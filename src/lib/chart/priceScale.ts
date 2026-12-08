@@ -1,13 +1,16 @@
 import type { Candle } from '#lib/types/market.ts';
-import type { PriceTick, VisibleRange } from './types';
+import type { PriceScaleMode, PriceTick, VisibleRange } from './types';
+
+const MIN_LOG_PRICE = 1e-12;
 
 export function fitPriceRange(
 	candles: readonly Candle[],
 	visibleRange: VisibleRange,
-	paddingRatio = 0.08
+	paddingRatio = 0.08,
+	mode: PriceScaleMode = 'linear'
 ): { min: number; max: number } {
 	if (candles.length === 0 || visibleRange.endIndex < visibleRange.startIndex) {
-		return { min: 0, max: 100 };
+		return mode === 'log' ? { min: 1, max: 100 } : { min: 0, max: 100 };
 	}
 
 	let low = Infinity;
@@ -16,12 +19,39 @@ export function fitPriceRange(
 	for (let i = visibleRange.startIndex; i <= visibleRange.endIndex; i++) {
 		const c = candles[i];
 		if (!c) continue;
-		if (c.low < low) low = c.low;
-		if (c.high > high) high = c.high;
+		if (mode === 'log') {
+			if (c.low > 0 && c.low < low) low = c.low;
+			if (c.high > 0 && c.high > high) high = c.high;
+		} else {
+			if (c.low < low) low = c.low;
+			if (c.high > high) high = c.high;
+		}
 	}
 
 	if (!Number.isFinite(low) || !Number.isFinite(high)) {
-		return { min: 0, max: 100 };
+		return mode === 'log' ? { min: 1, max: 100 } : { min: 0, max: 100 };
+	}
+
+	if (mode === 'log') {
+		const safeLow = Math.max(low, MIN_LOG_PRICE);
+		const safeHigh = Math.max(high, safeLow);
+		const logLow = Math.log(safeLow);
+		const logHigh = Math.log(safeHigh);
+		const logSpan = logHigh - logLow;
+
+		if (logSpan <= 0) {
+			const fallbackPad = 0.02;
+			return {
+				min: Math.exp(logLow - fallbackPad),
+				max: Math.exp(logHigh + fallbackPad)
+			};
+		}
+
+		const pad = logSpan * paddingRatio;
+		return {
+			min: Math.exp(logLow - pad),
+			max: Math.exp(logHigh + pad)
+		};
 	}
 
 	const span = high - low;
@@ -34,15 +64,42 @@ export function fitPriceRange(
 	return { min: low - pad, max: high + pad };
 }
 
-export function priceToY(price: number, min: number, max: number, plotHeight: number): number {
+export function priceToY(
+	price: number,
+	min: number,
+	max: number,
+	plotHeight: number,
+	mode: PriceScaleMode = 'linear'
+): number {
 	if (plotHeight <= 0 || max <= min) return 0;
+	if (mode === 'log') {
+		const safeMin = Math.max(min, MIN_LOG_PRICE);
+		const safeMax = Math.max(max, safeMin * (1 + 1e-9));
+		const safePrice = Math.max(price, MIN_LOG_PRICE);
+		const ratio =
+			(Math.log(safePrice) - Math.log(safeMin)) / (Math.log(safeMax) - Math.log(safeMin));
+		return plotHeight * (1 - ratio);
+	}
 	const ratio = (price - min) / (max - min);
 	return plotHeight * (1 - ratio);
 }
 
-export function yToPrice(y: number, min: number, max: number, plotHeight: number): number {
+export function yToPrice(
+	y: number,
+	min: number,
+	max: number,
+	plotHeight: number,
+	mode: PriceScaleMode = 'linear'
+): number {
 	if (plotHeight <= 0 || max <= min) return min;
 	const ratio = 1 - y / plotHeight;
+	if (mode === 'log') {
+		const safeMin = Math.max(min, MIN_LOG_PRICE);
+		const safeMax = Math.max(max, safeMin * (1 + 1e-9));
+		const logMin = Math.log(safeMin);
+		const logMax = Math.log(safeMax);
+		return Math.exp(logMin + ratio * (logMax - logMin));
+	}
 	return min + ratio * (max - min);
 }
 
@@ -79,9 +136,14 @@ export function computePriceTicks(
 	min: number,
 	max: number,
 	plotHeight: number,
-	minTickSpacingPx = 48
+	minTickSpacingPx = 48,
+	mode: PriceScaleMode = 'linear'
 ): PriceTick[] {
 	if (plotHeight <= 0 || max <= min) return [];
+
+	if (mode === 'log') {
+		return computeLogPriceTicks(min, max, plotHeight, minTickSpacingPx);
+	}
 
 	const targetCount = Math.max(2, Math.floor(plotHeight / minTickSpacingPx));
 	const step = niceStep((max - min) / targetCount);
@@ -89,13 +151,67 @@ export function computePriceTicks(
 
 	const ticks: PriceTick[] = [];
 	for (let price = firstTick; price <= max; price += step) {
-		const y = priceToY(price, min, max, plotHeight);
+		const y = priceToY(price, min, max, plotHeight, 'linear');
 		if (y < 10 || y > plotHeight - 10) continue;
 		ticks.push({
 			price,
 			y,
 			label: formatPrice(price)
 		});
+	}
+
+	return ticks;
+}
+
+const LOG_DECADE_MULTIPLIERS = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8];
+
+function computeLogPriceTicks(
+	min: number,
+	max: number,
+	plotHeight: number,
+	minTickSpacingPx: number
+): PriceTick[] {
+	const safeMin = Math.max(min, MIN_LOG_PRICE);
+	const safeMax = Math.max(max, safeMin * (1 + 1e-9));
+	const logRatio = Math.log10(safeMax / safeMin);
+
+	const candidates: number[] = [];
+
+	if (logRatio < 0.4) {
+		// Narrow range (< 2.5x): nice linear steps mapped onto the log axis
+		const targetCount = Math.max(2, Math.floor(plotHeight / minTickSpacingPx));
+		const step = niceStep((safeMax - safeMin) / targetCount);
+		const firstTick = Math.ceil(safeMin / step) * step;
+		for (let price = firstTick; price <= safeMax; price += step) {
+			if (price > 0) candidates.push(price);
+		}
+	} else {
+		const startDecade = Math.floor(Math.log10(safeMin));
+		const endDecade = Math.ceil(Math.log10(safeMax));
+		for (let decade = startDecade; decade <= endDecade; decade++) {
+			const base = Math.pow(10, decade);
+			for (const mult of LOG_DECADE_MULTIPLIERS) {
+				const price = mult * base;
+				if (price >= safeMin && price <= safeMax) {
+					candidates.push(price);
+				}
+			}
+		}
+	}
+
+	const ticks: PriceTick[] = [];
+	let lastY = Infinity;
+
+	for (const price of candidates) {
+		const y = priceToY(price, safeMin, safeMax, plotHeight, 'log');
+		if (y < 10 || y > plotHeight - 10) continue;
+		if (Math.abs(lastY - y) < minTickSpacingPx * 0.75) continue;
+		ticks.push({
+			price,
+			y,
+			label: formatPrice(price)
+		});
+		lastY = y;
 	}
 
 	return ticks;
