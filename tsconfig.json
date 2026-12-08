@@ -2,6 +2,7 @@
 	"extends": "$app/tsconfig",
 	"compilerOptions": {
 		"strict": true,
+		"rootDirs": [".", "./.svelte-kit/types"],
 		"types": ["$app/types", "node"]
 	},
 	"include": [
