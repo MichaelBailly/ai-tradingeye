@@ -1,0 +1,34 @@
+# Crypto Chart Viewer
+
+A single-chart cryptocurrency price viewer displaying OHLCV candlesticks across multiple timeframes with interactive pan and zoom.
+
+## Language
+
+**Pair**:
+A tradable cryptocurrency pair quoted as base asset over quote asset (e.g., `BTC/USD`).
+_Avoid_: Symbol, ticker, coin, instrument, market
+
+**Timeframe**:
+The duration represented by each **Candle** (`1H`, `4H`, `1D`, `1W`, or `1M`), aligned to UTC boundaries.
+_Avoid_: Interval, resolution, granularity, period
+
+**Candle**:
+An OHLCV price summary (open, high, low, close, volume) for a **Pair** over a single **Timeframe** bucket.
+_Avoid_: Bar, kline, candlestick, tick
+
+**Forming Candle**:
+The currently active, unclosed **Candle** for a **Pair** and **Timeframe** whose high, low, close, and volume update in real time.
+_Avoid_: Live bar, current candle, pending candle
+
+**Viewport**:
+The visible slice of **Candle** slots and price range currently framed on the chart.
+_Avoid_: Window, camera, visible range
+
+**Price Scale**:
+The vertical mapping from price values to screen position, operating in either linear or logarithmic mode and fitted automatically to visible **Candles** or adjusted manually.
+_Avoid_: Y-axis, vertical scale
+
+**Time Scale**:
+The slot-based horizontal mapping from sequential **Candle** indices to screen position, displaying UTC-aligned timestamps in either local or UTC time.
+_Avoid_: X-axis, horizontal axis
+
