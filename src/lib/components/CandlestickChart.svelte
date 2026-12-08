@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { ChartController } from '#lib/chart/controller.ts';
 	import { attachChartInteractions } from '#lib/chart/interactions.ts';
+	import { formatCandleCountdown } from '#lib/chart/lastPrice.ts';
 	import { loadPriceScalePreferences, savePriceScalePreferences } from '#lib/chart/preferences.ts';
+	import { formatPrice } from '#lib/chart/priceScale.ts';
 	import { renderChart } from '#lib/chart/renderer.ts';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import type { PriceScaleMode } from '#lib/chart/types.ts';
@@ -33,12 +35,20 @@
 	let autoFit = $state(true);
 	let priceScaleMode: PriceScaleMode = $state('linear');
 	let hoveredCandle: Candle | null = $state(null);
+	let nowMs = $state(Date.now());
 
 	const latestCandle = $derived(candles.length > 0 ? candles[candles.length - 1] : null);
 	const legendCandle = $derived(hoveredCandle ?? latestCandle);
+	const lastPriceLabel = $derived(
+		latestCandle ? formatPrice(latestCandle.close, priceDecimals) : ''
+	);
+	const countdownLabel = $derived(
+		latestCandle ? formatCandleCountdown(timeframe, nowMs, latestCandle.openTime) : ''
+	);
 
 	let previousPair: string | undefined;
 	let previousTimeframe: Timeframe | undefined;
+	let hasInitializedCandles = false;
 
 	$effect(() => {
 		const saved = loadPriceScalePreferences();
@@ -53,17 +63,32 @@
 		const nextPair = pair;
 		const nextTimeframe = timeframe;
 
-		if (previousPair === undefined || previousPair !== nextPair) {
+		if (previousPair === undefined || previousPair !== nextPair || !hasInitializedCandles) {
 			controller.setCandles(nextCandles);
+			hoveredCandle = null;
 		} else if (previousTimeframe !== nextTimeframe) {
 			controller.switchCandlesForTimeframe(nextCandles, nextTimeframe);
+			hoveredCandle = null;
 		} else {
-			controller.setCandles(nextCandles);
+			controller.updateCandlesLive(nextCandles);
 		}
 
 		previousPair = nextPair;
 		previousTimeframe = nextTimeframe;
-		hoveredCandle = null;
+		hasInitializedCandles = nextCandles.length > 0;
+	});
+
+	$effect(() => {
+		const tick = () => {
+			const now = Date.now();
+			nowMs = now;
+			controller.setNowMs(now);
+		};
+		tick();
+		const interval = setInterval(tick, 1000);
+		return () => {
+			clearInterval(interval);
+		};
 	});
 
 	$effect(() => {
@@ -206,6 +231,8 @@
 	data-timeframe={timeframe}
 	data-price-decimals={priceDecimals ?? ''}
 	data-stale={stale ? 'true' : 'false'}
+	data-last-price={lastPriceLabel}
+	data-countdown={countdownLabel}
 >
 	<OhlcvLegend {pair} {timeframe} candle={legendCandle} {priceDecimals} />
 	<canvas

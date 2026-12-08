@@ -1,4 +1,5 @@
 import { drawCrosshairAxisPills, drawCrosshairLines } from './crosshair';
+import { drawLastPriceBadge, drawLastPriceLine } from './lastPrice';
 import { priceToY } from './priceScale';
 import { indexToX } from './timeScale';
 import { DEFAULT_CHART_THEME, type ChartRenderState, type ChartTheme } from './types';
@@ -13,8 +14,17 @@ export function renderChart(
 	state: ChartRenderState,
 	theme: ChartTheme = DEFAULT_CHART_THEME
 ): void {
-	const { candles, layout, viewport, visibleRange, priceScale, priceTicks, timeTicks, crosshair } =
-		state;
+	const {
+		candles,
+		layout,
+		viewport,
+		visibleRange,
+		priceScale,
+		priceTicks,
+		timeTicks,
+		crosshair,
+		lastPrice
+	} = state;
 	const { width, height, plotWidth, plotHeight } = layout;
 
 	if (width <= 0 || height <= 0) return;
@@ -112,7 +122,10 @@ export function renderChart(
 		}
 	}
 
-	// 2d. Dashed crosshair inside plot area
+	// 2d. Horizontal dashed last-price line across the plot area
+	drawLastPriceLine(ctx, lastPrice, layout, theme);
+
+	// 2e. Dashed crosshair inside plot area
 	drawCrosshairLines(ctx, crosshair, layout, theme);
 
 	ctx.restore();
@@ -144,6 +157,9 @@ export function renderChart(
 		ctx.fillText(tick.label, tick.x, timeLabelY);
 	}
 
-	// 6. Crosshair axis pills (Price Scale & Time Scale)
+	// 6. Colored last-price badge & live countdown on Price Scale
+	drawLastPriceBadge(ctx, lastPrice, layout, theme);
+
+	// 7. Crosshair axis pills (Price Scale & Time Scale)
 	drawCrosshairAxisPills(ctx, crosshair, layout, theme);
 }

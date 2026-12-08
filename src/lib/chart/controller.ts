@@ -1,5 +1,6 @@
 import type { Candle, Timeframe } from '#lib/types/market.ts';
 import { resolveCrosshair, type CrosshairPointer } from './crosshair';
+import { resolveLastPrice } from './lastPrice';
 import { computePriceTicks, fitPriceRange, priceToY, yToPrice } from './priceScale';
 import { computeTimeTicks, getVisibleIndexRange, indexToX, xToIndex } from './timeScale';
 import type { TimezoneMode } from './timezone';
@@ -67,6 +68,7 @@ export class ChartController {
 	private priceDecimals: number | undefined = undefined;
 	private timezone: TimezoneMode = 'local';
 	private timeframe: Timeframe = '1D';
+	private nowMs: number | null = null;
 	private crosshairPointer: CrosshairPointer | null = null;
 	private dirty = true;
 	private listeners = new Set<() => void>();
@@ -159,6 +161,33 @@ export class ChartController {
 		}
 
 		this.updateAutoPriceScale();
+		this.markDirty();
+	}
+
+	updateCandlesLive(candles: Candle[]): void {
+		if (this.candles.length === 0) {
+			this.setCandles(candles);
+			return;
+		}
+		const oldLastIndex = this.candles.length - 1;
+		const addedSlots = candles.length - this.candles.length;
+		const isViewingRightEdge = this.viewport.rightIndex >= oldLastIndex - 1;
+
+		this.candles = candles;
+		if (addedSlots > 0 && isViewingRightEdge) {
+			this.viewport = {
+				...this.viewport,
+				rightIndex: this.viewport.rightIndex + addedSlots
+			};
+		}
+
+		this.updateAutoPriceScale();
+		this.markDirty();
+	}
+
+	setNowMs(nowMs: number): void {
+		if (this.nowMs === nowMs) return;
+		this.nowMs = nowMs;
 		this.markDirty();
 	}
 
@@ -483,6 +512,14 @@ export class ChartController {
 			timeframe: this.timeframe,
 			priceDecimals: this.priceDecimals
 		});
+		const lastPrice = resolveLastPrice({
+			candles: this.candles,
+			timeframe: this.timeframe,
+			priceScale: this.priceScale,
+			layout: this.layout,
+			nowMs: this.nowMs ?? Date.now(),
+			priceDecimals: this.priceDecimals
+		});
 
 		return {
 			candles: this.candles,
@@ -493,6 +530,7 @@ export class ChartController {
 			priceTicks,
 			timeTicks,
 			crosshair,
+			lastPrice,
 			timezone: this.timezone
 		};
 	}

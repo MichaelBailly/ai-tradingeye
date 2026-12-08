@@ -465,4 +465,56 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 			expect(tick.label).toMatch(/^\d{1,3}(,\d{3})*\.\d{2}$/);
 		}
 	});
+
+	it('updates Forming Candle live without resetting pan/zoom, shifts rightIndex on rollover, and exposes lastPrice countdown', () => {
+		const controller = new ChartController();
+		controller.resize(1000, 600);
+		controller.setTimeframe('1D');
+		controller.setPriceDecimals(1);
+
+		const initial = makeCandles(50, 1704067200);
+		controller.setCandles(initial);
+		controller.zoomAt(1.5, 900);
+		const zoomedStep = controller.getRenderState().viewport.candleStep;
+		const initialRightIndex = controller.getRenderState().viewport.rightIndex;
+
+		// In-place Forming Candle tick preserves zoom and rightIndex
+		const updated = initial.slice();
+		const last = updated[updated.length - 1];
+		updated[updated.length - 1] = {
+			...last,
+			close: last.open + 500,
+			high: Math.max(last.high, last.open + 550)
+		};
+		controller.setNowMs((last.openTime + 86400 - 3665) * 1000);
+		controller.updateCandlesLive(updated);
+
+		const stateAfterTick = controller.getRenderState();
+		expect(stateAfterTick.viewport.candleStep).toBeCloseTo(zoomedStep, 6);
+		expect(stateAfterTick.viewport.rightIndex).toBeCloseTo(initialRightIndex, 6);
+		expect(stateAfterTick.lastPrice?.price).toBe(last.open + 500);
+		expect(stateAfterTick.lastPrice?.isBullish).toBe(true);
+		expect(stateAfterTick.lastPrice?.countdownLabel).toBe('01:01:05');
+
+		// Appending a new rolled-over Candle shifts rightIndex by +1 while viewing right edge
+		const rolledOver = [
+			...updated.slice(0, -1),
+			{ ...updated[updated.length - 1], isClosed: true },
+			{
+				openTime: last.openTime + 86400,
+				open: last.open + 500,
+				high: last.open + 520,
+				low: last.open + 400,
+				close: last.open + 450,
+				volume: 10,
+				isClosed: false
+			}
+		];
+		controller.updateCandlesLive(rolledOver);
+
+		const stateAfterRollover = controller.getRenderState();
+		expect(stateAfterRollover.viewport.candleStep).toBeCloseTo(zoomedStep, 6);
+		expect(stateAfterRollover.viewport.rightIndex).toBeCloseTo(initialRightIndex + 1, 6);
+		expect(stateAfterRollover.lastPrice?.isBullish).toBe(false);
+	});
 });
