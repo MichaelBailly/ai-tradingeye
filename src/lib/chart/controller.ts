@@ -64,6 +64,7 @@ export class ChartController {
 		min: 0,
 		max: 100
 	};
+	private priceDecimals: number | undefined = undefined;
 	private timezone: TimezoneMode = 'local';
 	private timeframe: Timeframe = '1D';
 	private crosshairPointer: CrosshairPointer | null = null;
@@ -158,6 +159,12 @@ export class ChartController {
 		}
 
 		this.updateAutoPriceScale();
+		this.markDirty();
+	}
+
+	setPriceDecimals(decimals: number | undefined): void {
+		if (this.priceDecimals === decimals) return;
+		this.priceDecimals = decimals;
 		this.markDirty();
 	}
 
@@ -453,7 +460,8 @@ export class ChartController {
 			this.priceScale.max,
 			this.layout.plotHeight,
 			48,
-			this.priceScale.mode
+			this.priceScale.mode,
+			this.priceDecimals
 		);
 		const timeTicks = computeTimeTicks(
 			this.candles,
@@ -472,7 +480,8 @@ export class ChartController {
 			layout: this.layout,
 			yToPrice: (y) => this.yToPrice(y),
 			timezone: this.timezone,
-			timeframe: this.timeframe
+			timeframe: this.timeframe,
+			priceDecimals: this.priceDecimals
 		});
 
 		return {

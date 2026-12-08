@@ -434,4 +434,35 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 		const centerIndex = controller.xToIndex(afterState.layout.plotWidth / 2);
 		expect(Math.round(centerIndex)).toBe(0);
 	});
+
+	it('formats Price Scale tick labels using the configured Pair priceDecimals', () => {
+		const controller = new ChartController();
+		controller.resize(800, 500);
+		controller.setCandles(
+			Array.from({ length: 20 }, (_, i) => ({
+				openTime: 1704067200 + i * 86400,
+				open: 0.14 + i * 0.001,
+				high: 0.145 + i * 0.001,
+				low: 0.138 + i * 0.001,
+				close: 0.142 + i * 0.001,
+				volume: 5000,
+				isClosed: true
+			}))
+		);
+
+		controller.setPriceDecimals(5);
+		const state5 = controller.getRenderState();
+		expect(state5.priceTicks.length).toBeGreaterThan(0);
+		for (const tick of state5.priceTicks) {
+			expect(tick.label).toMatch(/^\d+\.\d{5}$/);
+		}
+
+		controller.setCandles(makeCandles(30));
+		controller.setPriceDecimals(2);
+		const state2 = controller.getRenderState();
+		expect(state2.priceTicks.length).toBeGreaterThan(0);
+		for (const tick of state2.priceTicks) {
+			expect(tick.label).toMatch(/^\d{1,3}(,\d{3})*\.\d{2}$/);
+		}
+	});
 });

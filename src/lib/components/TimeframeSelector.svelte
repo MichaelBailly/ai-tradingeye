@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { TIMEFRAMES, type Timeframe } from '#lib/types/market.ts';
+	import { isEditableTarget } from '#lib/utils/keyboard.ts';
 
 	interface Props {
 		timeframe: Timeframe;
@@ -17,17 +18,10 @@
 		'5': '1M'
 	};
 
-	function isEditableElement(target: EventTarget | null): boolean {
-		if (!(target instanceof HTMLElement)) return false;
-		const tag = target.tagName;
-		if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-		return target.isContentEditable;
-	}
-
 	function handleKeydown(event: KeyboardEvent): void {
 		if (disabled) return;
 		if (event.metaKey || event.ctrlKey || event.altKey) return;
-		if (isEditableElement(event.target) || isEditableElement(document.activeElement)) return;
+		if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return;
 
 		const mapped = SHORTCUT_TO_TIMEFRAME[event.key];
 		if (!mapped) return;

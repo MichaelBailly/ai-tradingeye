@@ -6,9 +6,10 @@
 		pair: string;
 		timeframe: Timeframe;
 		candle: Candle | null;
+		priceDecimals?: number;
 	}
 
-	let { pair, timeframe, candle }: Props = $props();
+	let { pair, timeframe, candle, priceDecimals = undefined }: Props = $props();
 
 	function formatVolume(volume: number): string {
 		if (volume >= 1_000_000_000) return `${(volume / 1_000_000_000).toFixed(2)}B`;
@@ -37,16 +38,28 @@
 
 	{#if candle}
 		<span class="text-[#787b86]">
-			O <span class={valueColorClass} data-testid="legend-open">{formatPrice(candle.open)}</span>
+			O
+			<span class={valueColorClass} data-testid="legend-open">
+				{formatPrice(candle.open, priceDecimals)}
+			</span>
 		</span>
 		<span class="text-[#787b86]">
-			H <span class={valueColorClass} data-testid="legend-high">{formatPrice(candle.high)}</span>
+			H
+			<span class={valueColorClass} data-testid="legend-high">
+				{formatPrice(candle.high, priceDecimals)}
+			</span>
 		</span>
 		<span class="text-[#787b86]">
-			L <span class={valueColorClass} data-testid="legend-low">{formatPrice(candle.low)}</span>
+			L
+			<span class={valueColorClass} data-testid="legend-low">
+				{formatPrice(candle.low, priceDecimals)}
+			</span>
 		</span>
 		<span class="text-[#787b86]">
-			C <span class={valueColorClass} data-testid="legend-close">{formatPrice(candle.close)}</span>
+			C
+			<span class={valueColorClass} data-testid="legend-close">
+				{formatPrice(candle.close, priceDecimals)}
+			</span>
 		</span>
 		<span class={valueColorClass} data-testid="legend-change">
 			{formatPercentChange(candle.open, candle.close)}

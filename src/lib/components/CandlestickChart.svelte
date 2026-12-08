@@ -12,6 +12,7 @@
 		candles: Candle[];
 		pair: string;
 		timeframe: Timeframe;
+		priceDecimals?: number;
 		stale?: boolean;
 		timezone?: TimezoneMode;
 		controller?: ChartController;
@@ -21,6 +22,7 @@
 		candles,
 		pair,
 		timeframe,
+		priceDecimals = undefined,
 		stale = false,
 		timezone = 'local',
 		controller = new ChartController()
@@ -62,6 +64,10 @@
 		previousPair = nextPair;
 		previousTimeframe = nextTimeframe;
 		hoveredCandle = null;
+	});
+
+	$effect(() => {
+		controller.setPriceDecimals(priceDecimals);
 	});
 
 	$effect(() => {
@@ -198,9 +204,10 @@
 	class="chart-container relative h-full w-full overflow-hidden bg-[#131722] select-none"
 	data-pair={pair}
 	data-timeframe={timeframe}
+	data-price-decimals={priceDecimals ?? ''}
 	data-stale={stale ? 'true' : 'false'}
 >
-	<OhlcvLegend {pair} {timeframe} candle={legendCandle} />
+	<OhlcvLegend {pair} {timeframe} candle={legendCandle} {priceDecimals} />
 	<canvas
 		bind:this={canvasEl}
 		data-testid="candlestick-canvas"

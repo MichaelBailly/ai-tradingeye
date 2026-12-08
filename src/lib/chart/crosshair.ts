@@ -22,9 +22,19 @@ export function resolveCrosshair(params: {
 	yToPrice: (y: number) => number;
 	timezone: TimezoneMode;
 	timeframe?: Timeframe;
+	priceDecimals?: number;
 }): CrosshairState | null {
-	const { pointer, candles, visibleRange, viewport, layout, yToPrice, timezone, timeframe } =
-		params;
+	const {
+		pointer,
+		candles,
+		visibleRange,
+		viewport,
+		layout,
+		yToPrice,
+		timezone,
+		timeframe,
+		priceDecimals
+	} = params;
 
 	if (!pointer || candles.length === 0 || layout.plotWidth <= 0 || layout.plotHeight <= 0) {
 		return null;
@@ -61,7 +71,7 @@ export function resolveCrosshair(params: {
 		x,
 		y,
 		price,
-		priceLabel: formatPrice(price),
+		priceLabel: formatPrice(price, priceDecimals),
 		timeLabel: formatCrosshairTime(candle.openTime, timezone, timeframe)
 	};
 }
