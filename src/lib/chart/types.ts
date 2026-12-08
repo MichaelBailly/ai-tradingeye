@@ -17,7 +17,7 @@ export interface Viewport {
 	candleStep: number;
 }
 
-export interface VisibleRange {
+export interface ViewportIndexSlice {
 	startIndex: number;
 	endIndex: number;
 }
@@ -67,7 +67,7 @@ export interface ChartRenderState {
 	candles: readonly Candle[];
 	layout: ChartLayout;
 	viewport: Viewport;
-	visibleRange: VisibleRange;
+	viewportRange: ViewportIndexSlice;
 	priceScale: PriceScaleState;
 	priceTicks: PriceTick[];
 	timeTicks: TimeTick[];

@@ -801,4 +801,68 @@ describe('CandlestickChart.svelte', () => {
 			host.remove();
 		}
 	});
+
+	it('refreshes hovered OHLCV legend immediately on a live Forming Candle update without moving the pointer', async () => {
+		const host = document.createElement('div');
+		host.style.width = '900px';
+		host.style.height = '500px';
+		document.body.appendChild(host);
+
+		const candles = makeSampleCandles();
+		const formingIndex = candles.length - 1;
+		const controller = new ChartController();
+
+		try {
+			const screen = await render(CandlestickChart, {
+				target: host,
+				props: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles,
+					priceDecimals: 1,
+					controller
+				}
+			});
+
+			await nextPaint();
+
+			// Hover directly over the Forming Candle
+			const canvas = host.querySelector('canvas')!;
+			const rect = canvas.getBoundingClientRect();
+			const formingX = controller.indexToX(formingIndex);
+			canvas.dispatchEvent(
+				new PointerEvent('pointermove', {
+					clientX: rect.left + formingX,
+					clientY: rect.top + 200,
+					bubbles: true
+				})
+			);
+			await nextPaint();
+
+			expect(controller.getRenderState().crosshair?.candleIndex).toBe(formingIndex);
+
+			// Push a live Forming Candle update without moving the pointer
+			const updatedCandles = candles.slice();
+			updatedCandles[formingIndex] = {
+				...candles[formingIndex],
+				high: 49999.5,
+				close: 49500.5,
+				volume: 9876
+			};
+
+			await screen.rerender({
+				pair: 'BTC/USD',
+				timeframe: '1D',
+				candles: updatedCandles,
+				priceDecimals: 1,
+				controller
+			});
+			await nextPaint();
+
+			await expect.element(page.getByTestId('legend-high')).toHaveTextContent('49,999.5');
+			await expect.element(page.getByTestId('legend-close')).toHaveTextContent('49,500.5');
+		} finally {
+			host.remove();
+		}
+	});
 });

@@ -50,9 +50,9 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 		controller.setCandles(makeCandles(500));
 
 		const state = controller.getRenderState();
-		expect(state.visibleRange.startIndex).toBeGreaterThan(0);
-		expect(state.visibleRange.endIndex).toBe(499);
-		expect(state.visibleRange.endIndex - state.visibleRange.startIndex).toBeLessThan(200);
+		expect(state.viewportRange.startIndex).toBeGreaterThan(0);
+		expect(state.viewportRange.endIndex).toBe(499);
+		expect(state.viewportRange.endIndex - state.viewportRange.startIndex).toBeLessThan(200);
 	});
 
 	it('auto-fits linear Price Scale strictly to visible Candles with vertical padding', () => {
@@ -69,7 +69,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 		controller.setCandles(candles);
 
 		const state = controller.getRenderState();
-		const visible = candles.slice(state.visibleRange.startIndex, state.visibleRange.endIndex + 1);
+		const visible = candles.slice(state.viewportRange.startIndex, state.viewportRange.endIndex + 1);
 		const visibleLow = Math.min(...visible.map((c) => c.low));
 		const visibleHigh = Math.max(...visible.map((c) => c.high));
 
@@ -353,7 +353,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 		const lastX = controller.indexToX(lastIndex);
 		const slotsFromRight = (state.layout.plotWidth - lastX) / state.viewport.candleStep;
 
-		expect(state.visibleRange.endIndex).toBe(lastIndex);
+		expect(state.viewportRange.endIndex).toBe(lastIndex);
 		expect(slotsFromRight).toBeCloseTo(DEFAULT_RIGHT_OFFSET_SLOTS + 0.5, 5);
 	});
 
@@ -374,7 +374,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 
 		// Verify we are scrolled back (latest candle 199 is off-screen)
 		const scrolledState = controller.getRenderState();
-		expect(scrolledState.visibleRange.endIndex).toBeLessThan(dailyCandles.length - 1);
+		expect(scrolledState.viewportRange.endIndex).toBeLessThan(dailyCandles.length - 1);
 
 		// Switch to 4H candles covering the same date range (6 candles per day)
 		const fourHourStep = 14400;

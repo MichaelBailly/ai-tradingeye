@@ -31,7 +31,8 @@
 	let timezone: TimezoneMode = $state('local');
 
 	interface ClientChartState {
-		pair: string;
+		selectedPair: string;
+		loadedPair: string;
 		selectedTimeframe: Timeframe;
 		loadedTimeframe: Timeframe;
 		candles: Candle[];
@@ -46,7 +47,8 @@
 	let loadingTimeframe = $state<Timeframe | null>(null);
 	let loadingPair = $state(false);
 
-	const activePair = $derived(clientState?.pair ?? data.pair);
+	const selectedPair = $derived(clientState?.selectedPair ?? data.pair);
+	const loadedPair = $derived(clientState?.loadedPair ?? data.pair);
 	const selectedTimeframe = $derived(clientState?.selectedTimeframe ?? data.timeframe);
 	const loadedTimeframe = $derived(clientState?.loadedTimeframe ?? data.timeframe);
 	const activeCandles = $derived(clientState?.candles ?? data.candles);
@@ -57,14 +59,12 @@
 	);
 	const activePairs = $derived(clientPairs?.pairs ?? data.pairs);
 	const activePairsStale = $derived(clientPairs?.stale ?? data.pairsStale);
-	const activeWsSymbol = $derived(
-		activePairs.find((p) => p.displayName === activePair)?.wsSymbol ?? activePair
+	const loadedWsPair = $derived(
+		activePairs.find((p) => p.displayName === loadedPair)?.wsSymbol ?? loadedPair
 	);
 
 	let wsStatus = $state<ConnectionStatus>('reconnecting');
-	const headerStatus = $derived<ConnectionStatus>(
-		wsStatus === 'live' ? 'live' : activeStale ? 'stale' : wsStatus
-	);
+	const headerStatus = $derived<ConnectionStatus>(activeStale ? 'stale' : wsStatus);
 
 	let activeRequestId = 0;
 	let activeAbortController: AbortController | null = null;
@@ -72,7 +72,8 @@
 	let monthlyTracker: MonthlyRollupTracker | null = null;
 
 	function handleLiveUpdates(updates: LiveOhlcUpdate[]): void {
-		const targetSymbol = activeWsSymbol;
+		const targetPair = loadedWsPair;
+		const targetLoadedPair = loadedPair;
 		const targetTimeframe = loadedTimeframe;
 		const expectedInterval = getKrakenWsInterval(targetTimeframe);
 
@@ -81,7 +82,7 @@
 		let anyChanged = false;
 
 		for (const update of updates) {
-			if (update.pair !== targetSymbol || update.intervalMinutes !== expectedInterval) {
+			if (update.pair !== targetPair || update.intervalMinutes !== expectedInterval) {
 				continue;
 			}
 			const merged = mergeLiveCandleUpdate(nextCandles, targetTimeframe, update, nextTracker);
@@ -95,7 +96,8 @@
 		if (anyChanged) {
 			monthlyTracker = nextTracker;
 			clientState = {
-				pair: activePair,
+				selectedPair,
+				loadedPair: targetLoadedPair,
 				selectedTimeframe,
 				loadedTimeframe: targetTimeframe,
 				candles: nextCandles,
@@ -119,14 +121,14 @@
 	}
 
 	onMount(() => {
-		syncUrl(activePair, selectedTimeframe);
+		syncUrl(selectedPair, selectedTimeframe);
 		liveClient = createKrakenLiveClient({
 			onUpdate: handleLiveUpdates,
 			onStatusChange: (status) => {
 				wsStatus = status;
 			}
 		});
-		liveClient.connect(activeWsSymbol, loadedTimeframe);
+		liveClient.connect(loadedWsPair, loadedTimeframe);
 
 		return () => {
 			activeAbortController?.abort();
@@ -136,10 +138,10 @@
 	});
 
 	$effect(() => {
-		const symbol = activeWsSymbol;
+		const wsPair = loadedWsPair;
 		const tf = loadedTimeframe;
 		monthlyTracker = null;
-		liveClient?.subscribe(symbol, tf);
+		liveClient?.subscribe(wsPair, tf);
 	});
 
 	async function ensurePairsLoaded(): Promise<void> {
@@ -153,10 +155,11 @@
 				pairs: payload.pairs,
 				stale: payload.stale
 			};
-			const match = payload.pairs.find((p) => p.displayName === activePair);
+			const match = payload.pairs.find((p) => p.displayName === loadedPair);
 			if (match && activePriceDecimals === undefined) {
 				clientState = {
-					pair: activePair,
+					selectedPair,
+					loadedPair,
 					selectedTimeframe,
 					loadedTimeframe,
 					candles: activeCandles,
@@ -175,100 +178,35 @@
 		}
 	}
 
-	async function handleTimeframeSelect(nextTimeframe: Timeframe): Promise<void> {
-		if (nextTimeframe === selectedTimeframe && loadingTimeframe === null && !loadingPair) {
-			return;
-		}
-
-		const pair = activePair;
-		const priceDecimals = activePriceDecimals;
+	async function loadCandles(options: {
+		pair: string;
+		timeframe: Timeframe;
+		priceDecimals: number | undefined;
+		mode: 'pair' | 'timeframe';
+	}): Promise<void> {
+		const { pair, timeframe, priceDecimals, mode } = options;
 		const requestId = ++activeRequestId;
 		activeAbortController?.abort();
 		const controller = new AbortController();
 		activeAbortController = controller;
 
-		loadingPair = false;
-		loadingTimeframe = nextTimeframe;
+		loadingPair = mode === 'pair';
+		loadingTimeframe = mode === 'timeframe' ? timeframe : null;
 		clientState = {
-			pair,
-			selectedTimeframe: nextTimeframe,
-			loadedTimeframe,
-			candles: activeCandles,
-			stale: activeStale,
-			error: activeError,
-			priceDecimals
-		};
-		syncUrl(pair, nextTimeframe);
-
-		try {
-			const query = new URLSearchParams({
-				pair: formatPairForUrl(pair),
-				tf: nextTimeframe
-			});
-			const response = await fetch(`/api/candles?${query.toString()}`, {
-				signal: controller.signal
-			});
-
-			if (requestId !== activeRequestId) return;
-
-			const payload = (await response.json()) as Partial<CandlesResponse> & { error?: string };
-			if (!response.ok || !Array.isArray(payload.candles)) {
-				throw new Error(payload.error ?? `Failed to load ${pair} (${nextTimeframe})`);
-			}
-
-			monthlyTracker = null;
-			clientState = {
-				pair: payload.pair ?? pair,
-				selectedTimeframe: nextTimeframe,
-				loadedTimeframe: payload.timeframe ?? nextTimeframe,
-				candles: payload.candles,
-				stale: Boolean(payload.stale),
-				error: payload.error ?? null,
-				priceDecimals
-			};
-		} catch (err) {
-			if (requestId !== activeRequestId) return;
-			if (err instanceof DOMException && err.name === 'AbortError') return;
-			const message = err instanceof Error ? err.message : 'Unable to load market data from Kraken';
-			clientState = {
-				pair,
-				selectedTimeframe: nextTimeframe,
-				loadedTimeframe,
-				candles: activeCandles,
-				stale: true,
-				error: message,
-				priceDecimals
-			};
-		} finally {
-			if (requestId === activeRequestId) {
-				loadingTimeframe = null;
-			}
-		}
-	}
-
-	async function handleSelectPair(selected: Pair): Promise<void> {
-		const timeframe = selectedTimeframe;
-		const requestId = ++activeRequestId;
-		activeAbortController?.abort();
-		const controller = new AbortController();
-		activeAbortController = controller;
-
-		loadingTimeframe = null;
-		loadingPair = true;
-		clientState = {
-			pair: selected.displayName,
+			selectedPair: pair,
+			loadedPair,
 			selectedTimeframe: timeframe,
 			loadedTimeframe,
 			candles: activeCandles,
 			stale: activeStale,
-			error: null,
-			priceDecimals: selected.priceDecimals
+			error: mode === 'pair' ? null : activeError,
+			priceDecimals: activePriceDecimals
 		};
-		syncUrl(selected.displayName, timeframe);
+		syncUrl(pair, timeframe);
 
 		try {
 			const query = new URLSearchParams({
-				pair: formatPairForUrl(selected.displayName),
+				pair: formatPairForUrl(pair),
 				tf: timeframe
 			});
 			const response = await fetch(`/api/candles?${query.toString()}`, {
@@ -279,46 +217,79 @@
 
 			const payload = (await response.json()) as Partial<CandlesResponse> & { error?: string };
 			if (!response.ok || !Array.isArray(payload.candles)) {
-				clientState = {
-					pair: selected.displayName,
-					selectedTimeframe: timeframe,
-					loadedTimeframe: timeframe,
-					candles: [],
-					stale: true,
-					error: payload.error ?? `Unable to load ${selected.displayName} (${timeframe})`,
-					priceDecimals: selected.priceDecimals
-				};
-				return;
+				throw new Error(payload.error ?? `Unable to load ${pair} (${timeframe})`);
 			}
 
 			monthlyTracker = null;
+			const resolvedPair = payload.pair ?? pair;
 			clientState = {
-				pair: payload.pair ?? selected.displayName,
+				selectedPair: resolvedPair,
+				loadedPair: resolvedPair,
 				selectedTimeframe: timeframe,
 				loadedTimeframe: payload.timeframe ?? timeframe,
 				candles: payload.candles,
 				stale: Boolean(payload.stale),
 				error: payload.error ?? null,
-				priceDecimals: selected.priceDecimals
+				priceDecimals
 			};
 		} catch (err) {
 			if (requestId !== activeRequestId) return;
 			if (err instanceof DOMException && err.name === 'AbortError') return;
 			const message = err instanceof Error ? err.message : 'Unable to load market data from Kraken';
-			clientState = {
-				pair: selected.displayName,
-				selectedTimeframe: timeframe,
-				loadedTimeframe: timeframe,
-				candles: [],
-				stale: true,
-				error: message,
-				priceDecimals: selected.priceDecimals
-			};
+			clientState =
+				mode === 'pair'
+					? {
+							selectedPair: pair,
+							loadedPair: pair,
+							selectedTimeframe: timeframe,
+							loadedTimeframe: timeframe,
+							candles: [],
+							stale: true,
+							error: message,
+							priceDecimals
+						}
+					: {
+							selectedPair: pair,
+							loadedPair,
+							selectedTimeframe: timeframe,
+							loadedTimeframe,
+							candles: activeCandles,
+							stale: true,
+							error: message,
+							priceDecimals: activePriceDecimals
+						};
 		} finally {
 			if (requestId === activeRequestId) {
-				loadingPair = false;
+				if (mode === 'pair') {
+					loadingPair = false;
+				} else {
+					loadingTimeframe = null;
+				}
 			}
 		}
+	}
+
+	async function handleTimeframeSelect(nextTimeframe: Timeframe): Promise<void> {
+		if (nextTimeframe === selectedTimeframe && loadingTimeframe === null && !loadingPair) {
+			return;
+		}
+		const targetDecimals =
+			activePairs.find((p) => p.displayName === selectedPair)?.priceDecimals ?? activePriceDecimals;
+		await loadCandles({
+			pair: selectedPair,
+			timeframe: nextTimeframe,
+			priceDecimals: targetDecimals,
+			mode: 'timeframe'
+		});
+	}
+
+	async function handleSelectPair(selected: Pair): Promise<void> {
+		await loadCandles({
+			pair: selected.displayName,
+			timeframe: selectedTimeframe,
+			priceDecimals: selected.priceDecimals,
+			mode: 'pair'
+		});
 	}
 </script>
 
@@ -328,7 +299,7 @@
 	>
 		<div class="flex items-center gap-3">
 			<PairSwitcher
-				{activePair}
+				activePair={selectedPair}
 				pairs={activePairs}
 				loading={loadingPairs}
 				stale={activePairsStale}
@@ -353,7 +324,7 @@
 			<div class="flex h-full w-full items-center justify-center p-6 text-center">
 				<div class="max-w-md rounded border border-[#2a2e39] bg-[#1e222d] p-4">
 					<p class="font-medium text-white">
-						Unable to load {activePair} ({selectedTimeframe})
+						Unable to load {selectedPair} ({selectedTimeframe})
 					</p>
 					<p class="mt-1 text-xs text-[#787b86]">{activeError}</p>
 				</div>
@@ -361,7 +332,7 @@
 		{:else}
 			<CandlestickChart
 				candles={activeCandles}
-				pair={activePair}
+				pair={loadedPair}
 				timeframe={loadedTimeframe}
 				priceDecimals={activePriceDecimals}
 				stale={activeStale}

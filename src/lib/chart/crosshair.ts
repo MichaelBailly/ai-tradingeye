@@ -1,12 +1,15 @@
 import type { Candle, Timeframe } from '#lib/types/market.ts';
+import { snapPixel } from './canvas';
 import { formatPrice } from './priceScale';
 import { indexToX, xToIndex } from './timeScale';
 import { formatCrosshairTime, type TimezoneMode } from './timezone';
-import type { ChartLayout, ChartTheme, CrosshairState, Viewport, VisibleRange } from './types';
-
-function snapPixel(value: number): number {
-	return Math.floor(value) + 0.5;
-}
+import type {
+	ChartLayout,
+	ChartTheme,
+	CrosshairState,
+	Viewport,
+	ViewportIndexSlice
+} from './types';
 
 export interface CrosshairPointer {
 	x: number;
@@ -16,7 +19,7 @@ export interface CrosshairPointer {
 export function resolveCrosshair(params: {
 	pointer: CrosshairPointer | null;
 	candles: readonly Candle[];
-	visibleRange: VisibleRange;
+	viewportRange: ViewportIndexSlice;
 	viewport: Viewport;
 	layout: ChartLayout;
 	yToPrice: (y: number) => number;
@@ -27,7 +30,7 @@ export function resolveCrosshair(params: {
 	const {
 		pointer,
 		candles,
-		visibleRange,
+		viewportRange,
 		viewport,
 		layout,
 		yToPrice,
@@ -49,14 +52,14 @@ export function resolveCrosshair(params: {
 		return null;
 	}
 
-	if (visibleRange.endIndex < visibleRange.startIndex) {
+	if (viewportRange.endIndex < viewportRange.startIndex) {
 		return null;
 	}
 
 	const rawIndex = xToIndex(pointer.x, viewport, layout.plotWidth);
 	const snappedIndex = Math.max(
-		visibleRange.startIndex,
-		Math.min(visibleRange.endIndex, Math.round(rawIndex))
+		viewportRange.startIndex,
+		Math.min(viewportRange.endIndex, Math.round(rawIndex))
 	);
 	const candle = candles[snappedIndex];
 	if (!candle) return null;

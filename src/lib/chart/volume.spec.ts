@@ -54,9 +54,9 @@ describe('volume histogram scaling', () => {
 		const candles = makeCandles();
 		const layout = makeLayout(800, 500);
 		const viewport: Viewport = { rightIndex: 10, candleStep: 10 };
-		const visibleRange = { startIndex: 1, endIndex: 2 };
+		const viewportRange = { startIndex: 1, endIndex: 2 };
 
-		const bars = computeVolumeBars(candles, visibleRange, viewport, layout);
+		const bars = computeVolumeBars(candles, viewportRange, viewport, layout);
 
 		expect(VOLUME_HEIGHT_RATIO).toBeCloseTo(0.18, 4);
 		expect(bars).toHaveLength(2);

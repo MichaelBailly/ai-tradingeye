@@ -272,4 +272,59 @@ describe('CandleService (SQLite cache + Kraken HTTP seam)', () => {
 		expect(staleMonthly.candles[1]?.close).toBe(46500);
 		expect(staleMonthly.candles[1]?.isClosed).toBe(true);
 	});
+
+	it('serves fresh SQLite cache without calling Kraken again within TTL when closed history is up to date', async () => {
+		const { db, client } = createDb(':memory:');
+		openClients.push(client);
+
+		const t0 = BASE_TIME;
+		const t1 = BASE_TIME + DAY_SECONDS;
+		const t2 = BASE_TIME + 2 * DAY_SECONDS; // current UTC day bucket
+		let currentNowMs = (t2 + 3600) * 1000;
+
+		const mockFetch = vi
+			.fn<typeof fetch>()
+			.mockResolvedValueOnce(
+				makeKrakenResponse(
+					[makeOhlcTuple(t0, 42000), makeOhlcTuple(t1, 43000), makeOhlcTuple(t2, 44000)],
+					t1
+				)
+			)
+			.mockResolvedValueOnce(
+				makeKrakenResponse([makeOhlcTuple(t1, 43000), makeOhlcTuple(t2, 44500)], t1)
+			);
+
+		const service = createCandleService({
+			db,
+			fetch: mockFetch,
+			now: () => currentNowMs,
+			cacheTtlMs: 30_000
+		});
+
+		const first = await service.getCandles({ pair: 'BTC/USD', timeframe: '1D' });
+		expect(first.candles).toHaveLength(3);
+		expect(mockFetch).toHaveBeenCalledTimes(1);
+
+		// Within TTL (10s later): served directly from SQLite cache + forming candle without Kraken HTTP call
+		currentNowMs += 10_000;
+		const cachedHit = await service.getCandles({ pair: 'BTC/USD', timeframe: '1D' });
+		expect(mockFetch).toHaveBeenCalledTimes(1);
+		expect(cachedHit.stale).toBe(false);
+		expect(cachedHit.candles).toHaveLength(3);
+		expect(cachedHit.candles[2]?.openTime).toBe(t2);
+		expect(cachedHit.candles[2]?.isClosed).toBe(false);
+
+		// 1M also benefits from fresh 1D cache without calling Kraken
+		const monthlyHit = await service.getCandles({ pair: 'BTC/USD', timeframe: '1M' });
+		expect(mockFetch).toHaveBeenCalledTimes(1);
+		expect(monthlyHit.stale).toBe(false);
+		expect(monthlyHit.candles).toHaveLength(1);
+
+		// Past TTL (35s after initial sync): fetches again from Kraken
+		currentNowMs += 25_000;
+		const refreshed = await service.getCandles({ pair: 'BTC/USD', timeframe: '1D' });
+		expect(mockFetch).toHaveBeenCalledTimes(2);
+		expect(refreshed.stale).toBe(false);
+		expect(refreshed.candles[2]?.open).toBe(44500);
+	});
 });

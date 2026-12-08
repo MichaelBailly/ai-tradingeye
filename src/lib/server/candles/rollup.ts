@@ -1,12 +1,6 @@
-import type { Candle } from '#lib/types/market.ts';
+import { getUtcMonthStartSeconds, type Candle } from '#lib/types/market.ts';
 
-/**
- * Returns the UTC calendar-month bucket start (`YYYY-MM-01T00:00:00Z`) in Unix seconds.
- */
-export function getUtcMonthStartSeconds(openTimeSeconds: number): number {
-	const date = new Date(openTimeSeconds * 1000);
-	return Math.floor(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1) / 1000);
-}
+export { getUtcMonthStartSeconds };
 
 /**
  * Synthesizes `1M` Candles by grouping `1D` Candles into UTC calendar-month buckets

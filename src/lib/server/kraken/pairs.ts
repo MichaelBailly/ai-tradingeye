@@ -1,5 +1,5 @@
 import type { Pair } from '#lib/types/market.ts';
-import { KrakenApiError, type FetchFn } from './client';
+import { fetchKrakenJson, type FetchFn } from './client';
 
 const KRAKEN_ASSET_PAIRS_ENDPOINT = 'https://api.kraken.com/0/public/AssetPairs';
 
@@ -13,17 +13,12 @@ interface KrakenAssetPairRaw {
 	status?: string;
 }
 
-interface KrakenAssetPairsPayload {
-	error?: string[];
-	result?: Record<string, KrakenAssetPairRaw>;
-}
-
 export interface FetchKrakenAssetPairsOptions {
 	fetch?: FetchFn;
 }
 
-function normalizeAssetSymbol(symbol: string): string {
-	const upper = symbol.trim().toUpperCase();
+function normalizeAsset(asset: string): string {
+	const upper = asset.trim().toUpperCase();
 	if (upper === 'XBT') return 'BTC';
 	return upper;
 }
@@ -31,41 +26,23 @@ function normalizeAssetSymbol(symbol: string): string {
 export async function fetchKrakenAssetPairs(
 	options: FetchKrakenAssetPairsOptions = {}
 ): Promise<Pair[]> {
-	const fetchImpl = options.fetch ?? globalThis.fetch;
-
-	const response = await fetchImpl(KRAKEN_ASSET_PAIRS_ENDPOINT, {
-		headers: { accept: 'application/json' }
-	});
-
-	if (!response.ok) {
-		throw new KrakenApiError(`Kraken AssetPairs request failed with HTTP ${response.status}`, {
-			status: response.status
-		});
-	}
-
-	const payload = (await response.json()) as KrakenAssetPairsPayload;
-
-	if (Array.isArray(payload.error) && payload.error.length > 0) {
-		throw new KrakenApiError(`Kraken AssetPairs API error: ${payload.error.join(', ')}`, {
-			krakenErrors: payload.error
-		});
-	}
-
-	if (!payload.result || typeof payload.result !== 'object') {
-		throw new KrakenApiError('Kraken AssetPairs response missing result payload');
-	}
+	const result = await fetchKrakenJson<Record<string, KrakenAssetPairRaw>>(
+		KRAKEN_ASSET_PAIRS_ENDPOINT,
+		'AssetPairs',
+		options.fetch
+	);
 
 	const pairs: Pair[] = [];
 
-	for (const [id, info] of Object.entries(payload.result)) {
+	for (const [id, info] of Object.entries(result)) {
 		if (!info || info.status !== 'online') continue;
 		if (!info.wsname || !info.wsname.includes('/')) continue;
 
 		const [rawBase, rawQuote] = info.wsname.split('/');
 		if (!rawBase || !rawQuote) continue;
 
-		const base = normalizeAssetSymbol(rawBase);
-		const quote = normalizeAssetSymbol(rawQuote);
+		const base = normalizeAsset(rawBase);
+		const quote = normalizeAsset(rawQuote);
 		const displayName = `${base}/${quote}`;
 
 		pairs.push({

@@ -1,22 +1,22 @@
 import type { Candle } from '#lib/types/market.ts';
-import type { PriceScaleMode, PriceTick, VisibleRange } from './types';
+import type { PriceScaleMode, PriceTick, ViewportIndexSlice } from './types';
 
 const MIN_LOG_PRICE = 1e-12;
 
 export function fitPriceRange(
 	candles: readonly Candle[],
-	visibleRange: VisibleRange,
+	viewportRange: ViewportIndexSlice,
 	paddingRatio = 0.08,
 	mode: PriceScaleMode = 'linear'
 ): { min: number; max: number } {
-	if (candles.length === 0 || visibleRange.endIndex < visibleRange.startIndex) {
+	if (candles.length === 0 || viewportRange.endIndex < viewportRange.startIndex) {
 		return mode === 'log' ? { min: 1, max: 100 } : { min: 0, max: 100 };
 	}
 
 	let low = Infinity;
 	let high = -Infinity;
 
-	for (let i = visibleRange.startIndex; i <= visibleRange.endIndex; i++) {
+	for (let i = viewportRange.startIndex; i <= viewportRange.endIndex; i++) {
 		const c = candles[i];
 		if (!c) continue;
 		if (mode === 'log') {

@@ -2,17 +2,20 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import type { AppDb } from '#lib/server/db/factory.ts';
 import { candles as candlesTable } from '#lib/server/db/schema.ts';
 import { fetchKrakenOhlc, type FetchFn } from '#lib/server/kraken/client.ts';
-import type {
-	Candle,
-	CandlesResponse,
-	NativeKrakenTimeframe,
-	Timeframe
+import {
+	TIMEFRAME_SECONDS,
+	type Candle,
+	type CandlesResponse,
+	type NativeKrakenTimeframe,
+	type Timeframe
 } from '#lib/types/market.ts';
 import { rollupDailyCandlesToMonthly } from './rollup';
 
 export interface CandleServiceDeps {
 	db: AppDb;
 	fetch?: FetchFn;
+	now?: () => number;
+	cacheTtlMs?: number;
 }
 
 export interface GetCandlesParams {
@@ -24,10 +27,17 @@ export interface CandleService {
 	getCandles(params: GetCandlesParams): Promise<CandlesResponse>;
 }
 
+interface SyncMetadata {
+	syncedAtMs: number;
+	formingCandles: Candle[];
+}
+
 const UPSERT_CHUNK_SIZE = 100;
+const DEFAULT_CACHE_TTL_MS = 30_000;
 
 export function createCandleService(deps: CandleServiceDeps): CandleService {
-	const { db, fetch: fetchImpl } = deps;
+	const { db, fetch: fetchImpl, now = () => Date.now(), cacheTtlMs = DEFAULT_CACHE_TTL_MS } = deps;
+	const syncByKey = new Map<string, SyncMetadata>();
 
 	async function readCachedCandles(pair: string, timeframe: string): Promise<Candle[]> {
 		const rows = await db
@@ -93,6 +103,35 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 		const latestCachedOpenTime =
 			cached.length > 0 ? cached[cached.length - 1]?.openTime : undefined;
 
+		const nowMs = now();
+		const stepSeconds = TIMEFRAME_SECONDS[timeframe];
+		const currentBucketStart = Math.floor(Math.floor(nowMs / 1000) / stepSeconds) * stepSeconds;
+		const cacheKey = `${pair}:${timeframe}`;
+		const lastSync = syncByKey.get(cacheKey);
+		const hasUpToDateClosedHistory =
+			latestCachedOpenTime !== undefined &&
+			latestCachedOpenTime + stepSeconds >= currentBucketStart;
+		const isWithinTtl = lastSync !== undefined && nowMs - lastSync.syncedAtMs < cacheTtlMs;
+
+		if (hasUpToDateClosedHistory && isWithinTtl) {
+			const mergedByTime = new Map<number, Candle>();
+			for (const c of cached) {
+				mergedByTime.set(c.openTime, c);
+			}
+			for (const c of lastSync.formingCandles) {
+				if (c.openTime >= currentBucketStart) {
+					mergedByTime.set(c.openTime, c);
+				}
+			}
+			const merged = Array.from(mergedByTime.values()).sort((a, b) => a.openTime - b.openTime);
+			return {
+				pair,
+				timeframe,
+				candles: merged,
+				stale: false
+			};
+		}
+
 		try {
 			const { candles: fetched } = await fetchKrakenOhlc({
 				pair,
@@ -105,6 +144,10 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 			const formingCandles = fetched.filter((c) => !c.isClosed);
 
 			await persistClosedCandles(pair, timeframe, closedFetched);
+			syncByKey.set(cacheKey, {
+				syncedAtMs: now(),
+				formingCandles
+			});
 
 			const mergedByTime = new Map<number, Candle>();
 			for (const c of cached) {

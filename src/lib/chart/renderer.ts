@@ -1,13 +1,10 @@
+import { snapPixel } from './canvas';
 import { drawCrosshairAxisPills, drawCrosshairLines } from './crosshair';
 import { drawLastPriceBadge, drawLastPriceLine } from './lastPrice';
 import { priceToY } from './priceScale';
 import { indexToX } from './timeScale';
 import { DEFAULT_CHART_THEME, type ChartRenderState, type ChartTheme } from './types';
 import { drawVolumeOverlay } from './volume';
-
-function snapPixel(value: number): number {
-	return Math.floor(value) + 0.5;
-}
 
 export function renderChart(
 	ctx: CanvasRenderingContext2D,
@@ -18,7 +15,7 @@ export function renderChart(
 		candles,
 		layout,
 		viewport,
-		visibleRange,
+		viewportRange,
 		priceScale,
 		priceTicks,
 		timeTicks,
@@ -56,14 +53,14 @@ export function renderChart(
 	ctx.stroke();
 
 	// 2b. Semi-transparent volume histogram in the bottom ~18% of the plot area
-	drawVolumeOverlay(ctx, candles, visibleRange, viewport, layout, theme);
+	drawVolumeOverlay(ctx, candles, viewportRange, viewport, layout, theme);
 
 	// 2c. Viewport-culled Candles
-	if (candles.length > 0 && visibleRange.endIndex >= visibleRange.startIndex) {
+	if (candles.length > 0 && viewportRange.endIndex >= viewportRange.startIndex) {
 		const bodyWidth = Math.max(1, Math.floor(viewport.candleStep * 0.7));
 		const halfBody = bodyWidth / 2;
 
-		for (let i = visibleRange.startIndex; i <= visibleRange.endIndex; i++) {
+		for (let i = viewportRange.startIndex; i <= viewportRange.endIndex; i++) {
 			const candle = candles[i];
 			if (!candle) continue;
 

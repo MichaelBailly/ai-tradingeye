@@ -1,20 +1,19 @@
 import {
 	DEFAULT_PAIR,
 	DEFAULT_TIMEFRAME,
+	formatPairForUrl,
 	isTimeframe,
 	normalizePairParam,
 	type Timeframe
 } from '#lib/types/market.ts';
+
+export { formatPairForUrl };
 
 const VALID_PAIR_PATTERN = /^[A-Z0-9]+\/[A-Z0-9]+$/;
 
 export interface ChartQueryState {
 	pair: string;
 	timeframe: Timeframe;
-}
-
-export function formatPairForUrl(pair: string): string {
-	return normalizePairParam(pair).replace('/', '-');
 }
 
 export function parsePairFromUrl(raw: string | null | undefined): string {

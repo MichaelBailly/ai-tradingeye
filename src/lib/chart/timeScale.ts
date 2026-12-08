@@ -1,6 +1,6 @@
 import type { Candle, Timeframe } from '#lib/types/market.ts';
 import { formatTimeScaleTick, type TimezoneMode } from './timezone';
-import type { TimeTick, Viewport, VisibleRange } from './types';
+import type { TimeTick, Viewport, ViewportIndexSlice } from './types';
 
 export function indexToX(index: number, viewport: Viewport, plotWidth: number): number {
 	return plotWidth - (viewport.rightIndex - index + 0.5) * viewport.candleStep;
@@ -14,7 +14,7 @@ export function getVisibleIndexRange(
 	viewport: Viewport,
 	plotWidth: number,
 	candleCount: number
-): VisibleRange {
+): ViewportIndexSlice {
 	if (candleCount <= 0 || plotWidth <= 0 || viewport.candleStep <= 0) {
 		return { startIndex: 0, endIndex: -1 };
 	}
@@ -28,34 +28,25 @@ export function getVisibleIndexRange(
 	return { startIndex, endIndex };
 }
 
-export function formatTimeTickLabel(
-	openTimeSeconds: number,
-	prevOpenTimeSeconds?: number,
-	timezone: TimezoneMode = 'utc',
-	timeframe?: Timeframe
-): string {
-	return formatTimeScaleTick(openTimeSeconds, timezone, timeframe, prevOpenTimeSeconds);
-}
-
 export function computeTimeTicks(
 	candles: readonly Candle[],
-	visibleRange: VisibleRange,
+	viewportRange: ViewportIndexSlice,
 	viewport: Viewport,
 	plotWidth: number,
 	minTickSpacingPx = 90,
 	timezone: TimezoneMode = 'local',
 	timeframe?: Timeframe
 ): TimeTick[] {
-	if (candles.length === 0 || visibleRange.endIndex < visibleRange.startIndex || plotWidth <= 0) {
+	if (candles.length === 0 || viewportRange.endIndex < viewportRange.startIndex || plotWidth <= 0) {
 		return [];
 	}
 
 	const stepSlots = Math.max(1, Math.ceil(minTickSpacingPx / Math.max(viewport.candleStep, 1)));
-	const firstAligned = Math.ceil(visibleRange.startIndex / stepSlots) * stepSlots;
+	const firstAligned = Math.ceil(viewportRange.startIndex / stepSlots) * stepSlots;
 	const ticks: TimeTick[] = [];
 	let prevOpenTime: number | undefined;
 
-	for (let i = firstAligned; i <= visibleRange.endIndex; i += stepSlots) {
+	for (let i = firstAligned; i <= viewportRange.endIndex; i += stepSlots) {
 		const candle = candles[i];
 		if (!candle) continue;
 		const x = indexToX(i, viewport, plotWidth);
@@ -64,7 +55,7 @@ export function computeTimeTicks(
 			index: i,
 			x,
 			openTime: candle.openTime,
-			label: formatTimeTickLabel(candle.openTime, prevOpenTime, timezone, timeframe)
+			label: formatTimeScaleTick(candle.openTime, timezone, timeframe, prevOpenTime)
 		});
 		prevOpenTime = candle.openTime;
 	}

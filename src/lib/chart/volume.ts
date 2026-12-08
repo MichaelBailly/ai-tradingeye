@@ -1,6 +1,6 @@
 import type { Candle } from '#lib/types/market.ts';
 import { indexToX } from './timeScale';
-import type { ChartLayout, ChartTheme, Viewport, VisibleRange } from './types';
+import type { ChartLayout, ChartTheme, Viewport, ViewportIndexSlice } from './types';
 
 export const VOLUME_HEIGHT_RATIO = 0.18;
 
@@ -15,14 +15,14 @@ export interface VolumeBar {
 
 export function computeVolumeBars(
 	candles: readonly Candle[],
-	visibleRange: VisibleRange,
+	viewportRange: ViewportIndexSlice,
 	viewport: Viewport,
 	layout: ChartLayout,
 	heightRatio = VOLUME_HEIGHT_RATIO
 ): VolumeBar[] {
 	if (
 		candles.length === 0 ||
-		visibleRange.endIndex < visibleRange.startIndex ||
+		viewportRange.endIndex < viewportRange.startIndex ||
 		layout.plotWidth <= 0 ||
 		layout.plotHeight <= 0
 	) {
@@ -30,7 +30,7 @@ export function computeVolumeBars(
 	}
 
 	let maxVolume = 0;
-	for (let i = visibleRange.startIndex; i <= visibleRange.endIndex; i++) {
+	for (let i = viewportRange.startIndex; i <= viewportRange.endIndex; i++) {
 		const candle = candles[i];
 		if (candle && candle.volume > maxVolume) {
 			maxVolume = candle.volume;
@@ -46,7 +46,7 @@ export function computeVolumeBars(
 	const halfWidth = barWidth / 2;
 	const bars: VolumeBar[] = [];
 
-	for (let i = visibleRange.startIndex; i <= visibleRange.endIndex; i++) {
+	for (let i = viewportRange.startIndex; i <= viewportRange.endIndex; i++) {
 		const candle = candles[i];
 		if (!candle || candle.volume <= 0) continue;
 
@@ -70,12 +70,12 @@ export function computeVolumeBars(
 export function drawVolumeOverlay(
 	ctx: CanvasRenderingContext2D,
 	candles: readonly Candle[],
-	visibleRange: VisibleRange,
+	viewportRange: ViewportIndexSlice,
 	viewport: Viewport,
 	layout: ChartLayout,
 	theme: ChartTheme
 ): void {
-	const bars = computeVolumeBars(candles, visibleRange, viewport, layout);
+	const bars = computeVolumeBars(candles, viewportRange, viewport, layout);
 	if (bars.length === 0) return;
 
 	for (const bar of bars) {

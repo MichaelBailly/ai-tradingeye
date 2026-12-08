@@ -33,7 +33,15 @@ export function normalizePairParam(raw: string): string {
 }
 
 export function formatPairForUrl(pair: string): string {
-	return pair.trim().toUpperCase().replace('/', '-');
+	return normalizePairParam(pair).replace('/', '-');
+}
+
+/**
+ * Returns the UTC calendar-month bucket start (`YYYY-MM-01T00:00:00Z`) in Unix seconds.
+ */
+export function getUtcMonthStartSeconds(openTimeSeconds: number): number {
+	const date = new Date(openTimeSeconds * 1000);
+	return Math.floor(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1) / 1000);
 }
 
 export interface Pair {

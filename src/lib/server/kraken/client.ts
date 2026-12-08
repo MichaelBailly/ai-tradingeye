@@ -20,12 +20,47 @@ export class KrakenApiError extends Error {
 	}
 }
 
+interface KrakenEnvelope<T> {
+	error?: string[];
+	result?: T;
+}
+
+export async function fetchKrakenJson<T>(
+	url: string,
+	endpointLabel: string,
+	fetchImpl: FetchFn = globalThis.fetch
+): Promise<T> {
+	const response = await fetchImpl(url, {
+		headers: { accept: 'application/json' }
+	});
+
+	if (!response.ok) {
+		throw new KrakenApiError(
+			`Kraken ${endpointLabel} request failed with HTTP ${response.status}`,
+			{
+				status: response.status
+			}
+		);
+	}
+
+	const payload = (await response.json()) as KrakenEnvelope<T>;
+
+	if (Array.isArray(payload.error) && payload.error.length > 0) {
+		throw new KrakenApiError(`Kraken ${endpointLabel} API error: ${payload.error.join(', ')}`, {
+			krakenErrors: payload.error
+		});
+	}
+
+	if (!payload.result || typeof payload.result !== 'object') {
+		throw new KrakenApiError(`Kraken ${endpointLabel} response missing result payload`);
+	}
+
+	return payload.result;
+}
+
 type KrakenOhlcTuple = [number, string, string, string, string, string, string, number];
 
-interface KrakenOhlcPayload {
-	error?: string[];
-	result?: Record<string, KrakenOhlcTuple[] | number>;
-}
+type KrakenOhlcResult = Record<string, KrakenOhlcTuple[] | number>;
 
 export interface FetchKrakenOhlcOptions {
 	pair: string;
@@ -42,7 +77,6 @@ export interface FetchKrakenOhlcResult {
 export async function fetchKrakenOhlc(
 	options: FetchKrakenOhlcOptions
 ): Promise<FetchKrakenOhlcResult> {
-	const fetchImpl = options.fetch ?? globalThis.fetch;
 	const url = new URL(KRAKEN_OHLC_ENDPOINT);
 	url.searchParams.set('pair', options.pair);
 	url.searchParams.set('interval', String(KRAKEN_INTERVAL_MINUTES[options.timeframe]));
@@ -50,31 +84,11 @@ export async function fetchKrakenOhlc(
 		url.searchParams.set('since', String(options.since));
 	}
 
-	const response = await fetchImpl(url.toString(), {
-		headers: { accept: 'application/json' }
-	});
+	const result = await fetchKrakenJson<KrakenOhlcResult>(url.toString(), 'OHLC', options.fetch);
 
-	if (!response.ok) {
-		throw new KrakenApiError(`Kraken OHLC request failed with HTTP ${response.status}`, {
-			status: response.status
-		});
-	}
-
-	const payload = (await response.json()) as KrakenOhlcPayload;
-
-	if (Array.isArray(payload.error) && payload.error.length > 0) {
-		throw new KrakenApiError(`Kraken OHLC API error: ${payload.error.join(', ')}`, {
-			krakenErrors: payload.error
-		});
-	}
-
-	if (!payload.result || typeof payload.result !== 'object') {
-		throw new KrakenApiError('Kraken OHLC response missing result payload');
-	}
-
-	const last = typeof payload.result.last === 'number' ? payload.result.last : 0;
-	const seriesKey = Object.keys(payload.result).find((key) => key !== 'last');
-	const rawRows = seriesKey ? payload.result[seriesKey] : undefined;
+	const last = typeof result.last === 'number' ? result.last : 0;
+	const seriesKey = Object.keys(result).find((key) => key !== 'last');
+	const rawRows = seriesKey ? result[seriesKey] : undefined;
 
 	if (!Array.isArray(rawRows)) {
 		throw new KrakenApiError('Kraken OHLC response missing candle series');

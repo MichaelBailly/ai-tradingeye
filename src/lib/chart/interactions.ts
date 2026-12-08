@@ -1,3 +1,4 @@
+import { isEditableTarget } from '#lib/utils/keyboard.ts';
 import type { ChartController } from './controller';
 import type { ChartLayout } from './types';
 
@@ -11,14 +12,6 @@ export function hitTestZone(x: number, y: number, layout: ChartLayout): ChartHit
 	if (x >= layout.plotWidth && inPlotY) return 'price-scale';
 	if (inPlotX && y >= layout.plotHeight) return 'time-scale';
 	return 'corner';
-}
-
-export function isEditableTarget(target: EventTarget | null): boolean {
-	if (!target || typeof target !== 'object') return false;
-	const el = target as { tagName?: string; isContentEditable?: boolean };
-	if (el.isContentEditable) return true;
-	const tag = el.tagName?.toUpperCase();
-	return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 }
 
 export interface ChartInteractionOptions {

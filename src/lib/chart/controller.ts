@@ -102,12 +102,12 @@ export class ChartController {
 			rightIndex: lastIndex + DEFAULT_RIGHT_OFFSET_SLOTS,
 			candleStep: DEFAULT_CANDLE_STEP_PX
 		};
-		const visibleRange = getVisibleIndexRange(
+		const viewportRange = getVisibleIndexRange(
 			this.viewport,
 			this.layout.plotWidth,
 			this.candles.length
 		);
-		const fitted = fitPriceRange(this.candles, visibleRange, 0.08, this.priceScale.mode);
+		const fitted = fitPriceRange(this.candles, viewportRange, 0.08, this.priceScale.mode);
 		this.priceScale = {
 			...this.priceScale,
 			min: fitted.min,
@@ -367,12 +367,12 @@ export class ChartController {
 		if (this.priceScale.autoFit) {
 			this.updateAutoPriceScale();
 		} else if (mode === 'log' && (this.priceScale.min <= 0 || this.priceScale.max <= 0)) {
-			const visibleRange = getVisibleIndexRange(
+			const viewportRange = getVisibleIndexRange(
 				this.viewport,
 				this.layout.plotWidth,
 				this.candles.length
 			);
-			const fitted = fitPriceRange(this.candles, visibleRange, 0.08, 'log');
+			const fitted = fitPriceRange(this.candles, viewportRange, 0.08, 'log');
 			this.priceScale = {
 				...this.priceScale,
 				min: fitted.min,
@@ -469,14 +469,14 @@ export class ChartController {
 	}
 
 	getRenderState(): ChartRenderState {
-		const visibleRange = getVisibleIndexRange(
+		const viewportRange = getVisibleIndexRange(
 			this.viewport,
 			this.layout.plotWidth,
 			this.candles.length
 		);
 
 		if (this.priceScale.autoFit) {
-			const fitted = fitPriceRange(this.candles, visibleRange, 0.08, this.priceScale.mode);
+			const fitted = fitPriceRange(this.candles, viewportRange, 0.08, this.priceScale.mode);
 			this.priceScale = {
 				...this.priceScale,
 				min: fitted.min,
@@ -494,7 +494,7 @@ export class ChartController {
 		);
 		const timeTicks = computeTimeTicks(
 			this.candles,
-			visibleRange,
+			viewportRange,
 			this.viewport,
 			this.layout.plotWidth,
 			90,
@@ -504,7 +504,7 @@ export class ChartController {
 		const crosshair = resolveCrosshair({
 			pointer: this.crosshairPointer,
 			candles: this.candles,
-			visibleRange,
+			viewportRange,
 			viewport: this.viewport,
 			layout: this.layout,
 			yToPrice: (y) => this.yToPrice(y),
@@ -525,7 +525,7 @@ export class ChartController {
 			candles: this.candles,
 			layout: this.layout,
 			viewport: this.viewport,
-			visibleRange,
+			viewportRange,
 			priceScale: this.priceScale,
 			priceTicks,
 			timeTicks,
@@ -537,12 +537,12 @@ export class ChartController {
 
 	private updateAutoPriceScale(): void {
 		if (!this.priceScale.autoFit) return;
-		const visibleRange = getVisibleIndexRange(
+		const viewportRange = getVisibleIndexRange(
 			this.viewport,
 			this.layout.plotWidth,
 			this.candles.length
 		);
-		const fitted = fitPriceRange(this.candles, visibleRange, 0.08, this.priceScale.mode);
+		const fitted = fitPriceRange(this.candles, viewportRange, 0.08, this.priceScale.mode);
 		this.priceScale = {
 			...this.priceScale,
 			min: fitted.min,

@@ -1,10 +1,7 @@
 import { TIMEFRAME_SECONDS, type Candle, type Timeframe } from '#lib/types/market.ts';
+import { snapPixel } from './canvas';
 import { formatPrice, priceToY } from './priceScale';
 import type { ChartLayout, ChartTheme, LastPriceState, PriceScaleState } from './types';
-
-function snapPixel(value: number): number {
-	return Math.floor(value) + 0.5;
-}
 
 function pad2(value: number): string {
 	return String(value).padStart(2, '0');

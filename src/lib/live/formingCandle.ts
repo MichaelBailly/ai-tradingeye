@@ -1,4 +1,9 @@
-import { KRAKEN_INTERVAL_MINUTES, type Candle, type Timeframe } from '#lib/types/market.ts';
+import {
+	getUtcMonthStartSeconds,
+	KRAKEN_INTERVAL_MINUTES,
+	type Candle,
+	type Timeframe
+} from '#lib/types/market.ts';
 
 export interface LiveOhlcUpdate {
 	pair: string;
@@ -30,11 +35,6 @@ export function getKrakenWsInterval(timeframe: Timeframe): number {
 		return KRAKEN_INTERVAL_MINUTES['1D'];
 	}
 	return KRAKEN_INTERVAL_MINUTES[timeframe];
-}
-
-function getUtcMonthStartSeconds(openTimeSeconds: number): number {
-	const date = new Date(openTimeSeconds * 1000);
-	return Math.floor(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1) / 1000);
 }
 
 export function mergeLiveCandleUpdate(

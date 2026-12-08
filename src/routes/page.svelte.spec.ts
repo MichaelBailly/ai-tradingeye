@@ -380,8 +380,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 							isClosed: false
 						}
 					],
-					stale: true,
-					error: 'Cached REST data',
+					stale: false,
+					error: null,
 					pairs: SAMPLE_PAIRS,
 					pairsStale: false,
 					priceDecimals: 1
@@ -391,9 +391,9 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			}
 		});
 
-		// Before WS opens while REST data is stale, header reflects stale
+		// Before WS opens while REST data is fresh, header reflects reconnecting
 		const statusBadge = page.getByTestId('connection-status');
-		await expect.element(statusBadge).toHaveAttribute('data-status', 'stale');
+		await expect.element(statusBadge).toHaveAttribute('data-status', 'reconnecting');
 
 		// WS opens -> header transitions to live and subscribes to BTC/USD 1440
 		expect(sockets).toHaveLength(1);
@@ -458,5 +458,147 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.poll(() => sockets.length).toBeGreaterThanOrEqual(2);
 		sockets[1].open();
 		await expect.element(statusBadge).toHaveAttribute('data-status', 'live');
+	});
+
+	it('keeps header status badge as stale when REST data is stale even after WebSocket connects', async () => {
+		window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');
+
+		const host = document.createElement('div');
+		host.style.width = '1000px';
+		host.style.height = '600px';
+		document.body.appendChild(host);
+		hosts.push(host);
+
+		const { sockets, webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
+
+		await render(Page, {
+			target: host,
+			props: {
+				data: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles: INITIAL_CANDLES,
+					stale: true,
+					error: 'Serving cached REST data',
+					pairs: SAMPLE_PAIRS,
+					pairsStale: false,
+					priceDecimals: 1
+				},
+				params: {},
+				form: undefined
+			}
+		});
+
+		const statusBadge = page.getByTestId('connection-status');
+		await expect.element(statusBadge).toHaveAttribute('data-status', 'stale');
+
+		// Even when WebSocket opens, stale REST state must not be masked as live
+		expect(sockets).toHaveLength(1);
+		sockets[0].open();
+		await expect.element(statusBadge).toHaveAttribute('data-status', 'stale');
+	});
+
+	it('delays loadedPair & WS subscription until /api/candles resolves so pair switches do not mix ticks or corrupt viewport', async () => {
+		window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');
+
+		let resolveFetch!: (response: Response) => void;
+		const deferredFetch = new Promise<Response>((resolve) => {
+			resolveFetch = resolve;
+		});
+
+		vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(deferredFetch);
+
+		const host = document.createElement('div');
+		host.style.width = '1000px';
+		host.style.height = '600px';
+		document.body.appendChild(host);
+		hosts.push(host);
+
+		const { sockets, webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
+
+		await render(Page, {
+			target: host,
+			props: {
+				data: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles: INITIAL_CANDLES,
+					stale: false,
+					error: null,
+					pairs: SAMPLE_PAIRS,
+					pairsStale: false,
+					priceDecimals: 1
+				},
+				params: {},
+				form: undefined
+			}
+		});
+
+		expect(sockets).toHaveLength(1);
+		sockets[0].open();
+		expect(JSON.parse(sockets[0].sent[0])).toEqual({
+			method: 'subscribe',
+			params: { channel: 'ohlc', symbol: ['BTC/USD'], interval: 1440, snapshot: true }
+		});
+
+		// Initiate switch to DOGE/USD while /api/candles is still in flight
+		await userEvent.keyboard('/');
+		const searchInput = page.getByTestId('pair-search-input');
+		await expect.element(searchInput).toBeVisible();
+		await userEvent.fill(searchInput, 'doge');
+		await userEvent.keyboard('{Enter}');
+
+		// Header shows selected pair DOGE/USD, but chart and WS stay on loaded pair BTC/USD
+		await expect.element(page.getByTestId('active-pair')).toHaveTextContent('DOGE/USD');
+		expect(host.querySelector('.chart-container')?.getAttribute('data-pair')).toBe('BTC/USD');
+		expect(sockets[0].sent).toHaveLength(1);
+
+		// A DOGE/USD live tick arriving before /api/candles resolves must NOT merge into BTC/USD candles
+		sockets[0].pushMessage({
+			channel: 'ohlc',
+			type: 'update',
+			data: [
+				{
+					symbol: 'DOGE/USD',
+					interval: 1440,
+					interval_begin: '2024-01-01T00:00:00.000000000Z',
+					open: 0.14123,
+					high: 0.15,
+					low: 0.13,
+					close: 0.14999,
+					volume: 500000
+				}
+			]
+		});
+		expect(host.querySelector('.chart-container')?.getAttribute('data-last-price')).toBe(
+			'42,800.0'
+		);
+
+		// Now resolve /api/candles for DOGE/USD -> chart switches pair cleanly and WS subscribes to DOGE/USD
+		resolveFetch(
+			new Response(
+				JSON.stringify({
+					pair: 'DOGE/USD',
+					timeframe: '1D',
+					candles: DOGE_CANDLES,
+					stale: false
+				} satisfies CandlesResponse),
+				{ status: 200, headers: { 'content-type': 'application/json' } }
+			)
+		);
+
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-pair'))
+			.toBe('DOGE/USD');
+		expect(host.querySelector('.chart-container')?.getAttribute('data-last-price')).toBe('0.14652');
+		expect(host.querySelector('.chart-container')?.getAttribute('data-price-decimals')).toBe('5');
+
+		const subscribedSymbols = sockets[0].sent
+			.map((raw) => JSON.parse(raw) as { method: string; params?: { symbol?: string[] } })
+			.filter((msg) => msg.method === 'subscribe')
+			.flatMap((msg) => msg.params?.symbol ?? []);
+		expect(subscribedSymbols).toEqual(['BTC/USD', 'DOGE/USD']);
 	});
 });

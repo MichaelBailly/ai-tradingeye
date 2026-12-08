@@ -34,9 +34,14 @@
 	let canvasEl: HTMLCanvasElement | undefined = $state();
 	let autoFit = $state(true);
 	let priceScaleMode: PriceScaleMode = $state('linear');
-	let hoveredCandle: Candle | null = $state(null);
+	let hoveredCandleIndex: number | null = $state(null);
 	let nowMs = $state(Date.now());
 
+	const hoveredCandle = $derived(
+		hoveredCandleIndex !== null && hoveredCandleIndex >= 0 && hoveredCandleIndex < candles.length
+			? candles[hoveredCandleIndex]
+			: null
+	);
 	const latestCandle = $derived(candles.length > 0 ? candles[candles.length - 1] : null);
 	const legendCandle = $derived(hoveredCandle ?? latestCandle);
 	const lastPriceLabel = $derived(
@@ -65,10 +70,10 @@
 
 		if (previousPair === undefined || previousPair !== nextPair || !hasInitializedCandles) {
 			controller.setCandles(nextCandles);
-			hoveredCandle = null;
+			hoveredCandleIndex = null;
 		} else if (previousTimeframe !== nextTimeframe) {
 			controller.switchCandlesForTimeframe(nextCandles, nextTimeframe);
-			hoveredCandle = null;
+			hoveredCandleIndex = null;
 		} else {
 			controller.updateCandlesLive(nextCandles);
 		}
@@ -111,12 +116,12 @@
 		const y = event.clientY - rect.top;
 		controller.setCrosshairPointer(x, y);
 		const renderState = controller.getRenderState();
-		hoveredCandle = renderState.crosshair?.candle ?? null;
+		hoveredCandleIndex = renderState.crosshair?.candleIndex ?? null;
 	}
 
 	function handlePointerLeave(): void {
 		controller.clearCrosshair();
-		hoveredCandle = null;
+		hoveredCandleIndex = null;
 	}
 
 	$effect(() => {
