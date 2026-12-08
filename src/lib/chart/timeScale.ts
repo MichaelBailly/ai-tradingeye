@@ -1,4 +1,5 @@
-import type { Candle } from '#lib/types/market.ts';
+import type { Candle, Timeframe } from '#lib/types/market.ts';
+import { formatTimeScaleTick, type TimezoneMode } from './timezone';
 import type { TimeTick, Viewport, VisibleRange } from './types';
 
 export function indexToX(index: number, viewport: Viewport, plotWidth: number): number {
@@ -27,38 +28,13 @@ export function getVisibleIndexRange(
 	return { startIndex, endIndex };
 }
 
-const MONTH_SHORT = [
-	'Jan',
-	'Feb',
-	'Mar',
-	'Apr',
-	'May',
-	'Jun',
-	'Jul',
-	'Aug',
-	'Sep',
-	'Oct',
-	'Nov',
-	'Dec'
-];
-
-export function formatTimeTickLabel(openTimeSeconds: number, prevOpenTimeSeconds?: number): string {
-	const date = new Date(openTimeSeconds * 1000);
-	const year = date.getUTCFullYear();
-	const month = MONTH_SHORT[date.getUTCMonth()] ?? 'Jan';
-	const day = date.getUTCDate();
-
-	if (prevOpenTimeSeconds !== undefined) {
-		const prevDate = new Date(prevOpenTimeSeconds * 1000);
-		if (prevDate.getUTCFullYear() !== year) {
-			return `${year}`;
-		}
-		if (prevDate.getUTCMonth() !== date.getUTCMonth()) {
-			return `${month}`;
-		}
-	}
-
-	return `${day} ${month}`;
+export function formatTimeTickLabel(
+	openTimeSeconds: number,
+	prevOpenTimeSeconds?: number,
+	timezone: TimezoneMode = 'utc',
+	timeframe?: Timeframe
+): string {
+	return formatTimeScaleTick(openTimeSeconds, timezone, timeframe, prevOpenTimeSeconds);
 }
 
 export function computeTimeTicks(
@@ -66,7 +42,9 @@ export function computeTimeTicks(
 	visibleRange: VisibleRange,
 	viewport: Viewport,
 	plotWidth: number,
-	minTickSpacingPx = 90
+	minTickSpacingPx = 90,
+	timezone: TimezoneMode = 'local',
+	timeframe?: Timeframe
 ): TimeTick[] {
 	if (candles.length === 0 || visibleRange.endIndex < visibleRange.startIndex || plotWidth <= 0) {
 		return [];
@@ -86,7 +64,7 @@ export function computeTimeTicks(
 			index: i,
 			x,
 			openTime: candle.openTime,
-			label: formatTimeTickLabel(candle.openTime, prevOpenTime)
+			label: formatTimeTickLabel(candle.openTime, prevOpenTime, timezone, timeframe)
 		});
 		prevOpenTime = candle.openTime;
 	}

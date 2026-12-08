@@ -1,8 +1,11 @@
 <script lang="ts">
+	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import CandlestickChart from '#lib/components/CandlestickChart.svelte';
+	import TimezoneToggle from '#lib/components/TimezoneToggle.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+	let timezone: TimezoneMode = $state('local');
 </script>
 
 <div class="flex h-full w-full flex-col bg-[#131722] text-[#d1d4dc]">
@@ -54,7 +57,17 @@
 				pair={data.pair}
 				timeframe={data.timeframe}
 				stale={data.stale}
+				{timezone}
 			/>
 		{/if}
 	</main>
+
+	<footer
+		class="flex h-8 shrink-0 items-center justify-between border-t border-[#2a2e39] px-3 text-xs"
+		data-testid="chart-bottom-bar"
+	>
+		<div class="flex items-center gap-2">
+			<TimezoneToggle bind:value={timezone} />
+		</div>
+	</footer>
 </div>
