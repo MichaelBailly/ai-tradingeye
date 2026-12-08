@@ -2,13 +2,16 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import CandlestickChart from '#lib/components/CandlestickChart.svelte';
 	import TimeframeSelector from '#lib/components/TimeframeSelector.svelte';
+	import TimezoneToggle from '#lib/components/TimezoneToggle.svelte';
 	import type { Candle, CandlesResponse, Timeframe } from '#lib/types/market.ts';
 	import { formatPairForUrl, syncChartUrlInBrowser } from '#lib/url/chartQuery.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+	let timezone: TimezoneMode = $state('local');
 
 	interface ClientChartState {
 		pair: string;
@@ -166,7 +169,17 @@
 				pair={activePair}
 				timeframe={loadedTimeframe}
 				stale={activeStale}
+				{timezone}
 			/>
 		{/if}
 	</main>
+
+	<footer
+		class="flex h-8 shrink-0 items-center justify-between border-t border-[#2a2e39] px-3 text-xs"
+		data-testid="chart-bottom-bar"
+	>
+		<div class="flex items-center gap-2">
+			<TimezoneToggle bind:value={timezone} />
+		</div>
+	</footer>
 </div>
