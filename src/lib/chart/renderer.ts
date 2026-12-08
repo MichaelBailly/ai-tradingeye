@@ -1,6 +1,8 @@
+import { drawCrosshairAxisPills, drawCrosshairLines } from './crosshair';
 import { priceToY } from './priceScale';
 import { indexToX } from './timeScale';
 import { DEFAULT_CHART_THEME, type ChartRenderState, type ChartTheme } from './types';
+import { drawVolumeOverlay } from './volume';
 
 function snapPixel(value: number): number {
 	return Math.floor(value) + 0.5;
@@ -11,7 +13,8 @@ export function renderChart(
 	state: ChartRenderState,
 	theme: ChartTheme = DEFAULT_CHART_THEME
 ): void {
-	const { candles, layout, viewport, visibleRange, priceScale, priceTicks, timeTicks } = state;
+	const { candles, layout, viewport, visibleRange, priceScale, priceTicks, timeTicks, crosshair } =
+		state;
 	const { width, height, plotWidth, plotHeight } = layout;
 
 	if (width <= 0 || height <= 0) return;
@@ -42,7 +45,10 @@ export function renderChart(
 	}
 	ctx.stroke();
 
-	// 2b. Viewport-culled Candles
+	// 2b. Semi-transparent volume histogram in the bottom ~18% of the plot area
+	drawVolumeOverlay(ctx, candles, visibleRange, viewport, layout, theme);
+
+	// 2c. Viewport-culled Candles
 	if (candles.length > 0 && visibleRange.endIndex >= visibleRange.startIndex) {
 		const bodyWidth = Math.max(1, Math.floor(viewport.candleStep * 0.7));
 		const halfBody = bodyWidth / 2;
@@ -82,6 +88,9 @@ export function renderChart(
 		}
 	}
 
+	// 2d. Dashed crosshair inside plot area
+	drawCrosshairLines(ctx, crosshair, layout, theme);
+
 	ctx.restore();
 
 	// 3. Axis borders
@@ -110,4 +119,7 @@ export function renderChart(
 	for (const tick of timeTicks) {
 		ctx.fillText(tick.label, tick.x, timeLabelY);
 	}
+
+	// 6. Crosshair axis pills (Price Scale & Time Scale)
+	drawCrosshairAxisPills(ctx, crosshair, layout, theme);
 }

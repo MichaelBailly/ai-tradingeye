@@ -1,4 +1,5 @@
 import type { Candle } from '#lib/types/market.ts';
+import type { TimezoneMode } from './timezone';
 
 export interface ChartLayout {
 	width: number;
@@ -43,6 +44,16 @@ export interface PriceTick {
 	label: string;
 }
 
+export interface CrosshairState {
+	candleIndex: number;
+	candle: Candle;
+	x: number;
+	y: number;
+	price: number;
+	priceLabel: string;
+	timeLabel: string;
+}
+
 export interface ChartRenderState {
 	candles: readonly Candle[];
 	layout: ChartLayout;
@@ -51,6 +62,8 @@ export interface ChartRenderState {
 	priceScale: PriceScaleState;
 	priceTicks: PriceTick[];
 	timeTicks: TimeTick[];
+	crosshair: CrosshairState | null;
+	timezone: TimezoneMode;
 }
 
 export interface ChartTheme {
@@ -60,6 +73,11 @@ export interface ChartTheme {
 	axisText: string;
 	bullish: string;
 	bearish: string;
+	bullishVolume: string;
+	bearishVolume: string;
+	crosshairLine: string;
+	crosshairPillBg: string;
+	crosshairPillText: string;
 	fontFamily: string;
 	fontSize: number;
 }
@@ -71,6 +89,11 @@ export const DEFAULT_CHART_THEME: ChartTheme = {
 	axisText: '#787b86',
 	bullish: '#26a69a',
 	bearish: '#ef5350',
+	bullishVolume: 'rgba(38, 166, 154, 0.32)',
+	bearishVolume: 'rgba(239, 83, 80, 0.32)',
+	crosshairLine: 'rgba(149, 152, 161, 0.7)',
+	crosshairPillBg: '#363a45',
+	crosshairPillText: '#f0f3fa',
 	fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
 	fontSize: 11
 };

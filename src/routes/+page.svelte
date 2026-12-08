@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import CandlestickChart from '#lib/components/CandlestickChart.svelte';
 	import PairSwitcher from '#lib/components/PairSwitcher.svelte';
+	import TimezoneToggle from '#lib/components/TimezoneToggle.svelte';
 	import {
 		formatPairForUrl,
 		type Candle,
@@ -13,6 +15,7 @@
 
 	let { data }: PageProps = $props();
 
+	let timezone: TimezoneMode = $state('local');
 	let activePair = $state(untrack(() => data.pair));
 	let activeTimeframe = $state(untrack(() => data.timeframe));
 	let candles = $state<Candle[]>(untrack(() => data.candles));
@@ -153,7 +156,17 @@
 				timeframe={activeTimeframe}
 				{priceDecimals}
 				{stale}
+				{timezone}
 			/>
 		{/if}
 	</main>
+
+	<footer
+		class="flex h-8 shrink-0 items-center justify-between border-t border-[#2a2e39] px-3 text-xs"
+		data-testid="chart-bottom-bar"
+	>
+		<div class="flex items-center gap-2">
+			<TimezoneToggle bind:value={timezone} />
+		</div>
+	</footer>
 </div>

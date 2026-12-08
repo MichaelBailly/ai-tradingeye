@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { ChartController } from '#lib/chart/controller.ts';
 	import { renderChart } from '#lib/chart/renderer.ts';
+	import type { TimezoneMode } from '#lib/chart/timezone.ts';
+	import OhlcvLegend from './OhlcvLegend.svelte';
 	import type { Candle, Timeframe } from '#lib/types/market.ts';
 
 	interface Props {
@@ -9,6 +11,7 @@
 		timeframe: Timeframe;
 		priceDecimals?: number;
 		stale?: boolean;
+		timezone?: TimezoneMode;
 		controller?: ChartController;
 	}
 
@@ -18,19 +21,49 @@
 		timeframe,
 		priceDecimals = undefined,
 		stale = false,
+		timezone = 'local',
 		controller = new ChartController()
 	}: Props = $props();
 
 	let containerEl: HTMLDivElement | undefined = $state();
 	let canvasEl: HTMLCanvasElement | undefined = $state();
+	let hoveredCandle: Candle | null = $state(null);
+
+	const latestCandle = $derived(candles.length > 0 ? candles[candles.length - 1] : null);
+	const legendCandle = $derived(hoveredCandle ?? latestCandle);
 
 	$effect(() => {
 		controller.setCandles(candles);
+		hoveredCandle = null;
 	});
 
 	$effect(() => {
 		controller.setPriceDecimals(priceDecimals);
 	});
+
+	$effect(() => {
+		controller.setTimeframe(timeframe);
+	});
+
+	$effect(() => {
+		controller.setTimezone(timezone);
+	});
+
+	function handlePointerMove(event: PointerEvent): void {
+		const canvas = canvasEl;
+		if (!canvas) return;
+		const rect = canvas.getBoundingClientRect();
+		const x = event.clientX - rect.left;
+		const y = event.clientY - rect.top;
+		controller.setCrosshairPointer(x, y);
+		const renderState = controller.getRenderState();
+		hoveredCandle = renderState.crosshair?.candle ?? null;
+	}
+
+	function handlePointerLeave(): void {
+		controller.clearCrosshair();
+		hoveredCandle = null;
+	}
 
 	$effect(() => {
 		const container = containerEl;
@@ -106,11 +139,14 @@
 	data-price-decimals={priceDecimals ?? ''}
 	data-stale={stale ? 'true' : 'false'}
 >
+	<OhlcvLegend {pair} {timeframe} candle={legendCandle} />
 	<canvas
 		bind:this={canvasEl}
 		data-testid="candlestick-canvas"
 		aria-label="{pair} {timeframe} candlestick chart"
-		class="chart-canvas absolute inset-0 block h-full w-full"
+		class="chart-canvas absolute inset-0 block h-full w-full cursor-crosshair"
+		onpointermove={handlePointerMove}
+		onpointerleave={handlePointerLeave}
 	></canvas>
 </div>
 
