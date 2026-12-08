@@ -1,0 +1,85 @@
+import type { Candle } from '#lib/types/market.ts';
+import { indexToX } from './timeScale';
+import type { ChartLayout, ChartTheme, Viewport, VisibleRange } from './types';
+
+export const VOLUME_HEIGHT_RATIO = 0.18;
+
+export interface VolumeBar {
+	index: number;
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+	isBullish: boolean;
+}
+
+export function computeVolumeBars(
+	candles: readonly Candle[],
+	visibleRange: VisibleRange,
+	viewport: Viewport,
+	layout: ChartLayout,
+	heightRatio = VOLUME_HEIGHT_RATIO
+): VolumeBar[] {
+	if (
+		candles.length === 0 ||
+		visibleRange.endIndex < visibleRange.startIndex ||
+		layout.plotWidth <= 0 ||
+		layout.plotHeight <= 0
+	) {
+		return [];
+	}
+
+	let maxVolume = 0;
+	for (let i = visibleRange.startIndex; i <= visibleRange.endIndex; i++) {
+		const candle = candles[i];
+		if (candle && candle.volume > maxVolume) {
+			maxVolume = candle.volume;
+		}
+	}
+
+	if (maxVolume <= 0) {
+		return [];
+	}
+
+	const maxBarHeight = layout.plotHeight * heightRatio;
+	const barWidth = Math.max(1, Math.floor(viewport.candleStep * 0.7));
+	const halfWidth = barWidth / 2;
+	const bars: VolumeBar[] = [];
+
+	for (let i = visibleRange.startIndex; i <= visibleRange.endIndex; i++) {
+		const candle = candles[i];
+		if (!candle || candle.volume <= 0) continue;
+
+		const centerX = indexToX(i, viewport, layout.plotWidth);
+		const height = Math.max(1, Math.round((candle.volume / maxVolume) * maxBarHeight));
+		const y = layout.plotHeight - height;
+
+		bars.push({
+			index: i,
+			x: Math.round(centerX - halfWidth),
+			y,
+			width: barWidth,
+			height,
+			isBullish: candle.close >= candle.open
+		});
+	}
+
+	return bars;
+}
+
+export function drawVolumeOverlay(
+	ctx: CanvasRenderingContext2D,
+	candles: readonly Candle[],
+	visibleRange: VisibleRange,
+	viewport: Viewport,
+	layout: ChartLayout,
+	theme: ChartTheme
+): void {
+	const bars = computeVolumeBars(candles, visibleRange, viewport, layout);
+	if (bars.length === 0) return;
+
+	for (const bar of bars) {
+		ctx.fillStyle = bar.isBullish ? theme.bullishVolume : theme.bearishVolume;
+		ctx.fillRect(bar.x, bar.y, bar.width, bar.height);
+	}
+}

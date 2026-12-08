@@ -1,6 +1,8 @@
-import type { Candle } from '#lib/types/market.ts';
+import type { Candle, Timeframe } from '#lib/types/market.ts';
+import { resolveCrosshair, type CrosshairPointer } from './crosshair';
 import { computePriceTicks, fitPriceRange, priceToY, yToPrice } from './priceScale';
 import { computeTimeTicks, getVisibleIndexRange, indexToX, xToIndex } from './timeScale';
+import type { TimezoneMode } from './timezone';
 import type {
 	ChartLayout,
 	ChartRenderState,
@@ -41,6 +43,9 @@ export class ChartController {
 		min: 0,
 		max: 100
 	};
+	private timezone: TimezoneMode = 'local';
+	private timeframe: Timeframe = '1D';
+	private crosshairPointer: CrosshairPointer | null = null;
 	private dirty = true;
 	private listeners = new Set<() => void>();
 	private zoomAnimation: { targetCandleStep: number; anchorX: number } | null = null;
@@ -84,6 +89,29 @@ export class ChartController {
 			min: fitted.min,
 			max: fitted.max
 		};
+		this.markDirty();
+	}
+
+	setTimezone(timezone: TimezoneMode): void {
+		if (this.timezone === timezone) return;
+		this.timezone = timezone;
+		this.markDirty();
+	}
+
+	setTimeframe(timeframe: Timeframe): void {
+		if (this.timeframe === timeframe) return;
+		this.timeframe = timeframe;
+		this.markDirty();
+	}
+
+	setCrosshairPointer(x: number, y: number): void {
+		this.crosshairPointer = { x, y };
+		this.markDirty();
+	}
+
+	clearCrosshair(): void {
+		if (this.crosshairPointer === null) return;
+		this.crosshairPointer = null;
 		this.markDirty();
 	}
 
@@ -362,8 +390,21 @@ export class ChartController {
 			this.candles,
 			visibleRange,
 			this.viewport,
-			this.layout.plotWidth
+			this.layout.plotWidth,
+			90,
+			this.timezone,
+			this.timeframe
 		);
+		const crosshair = resolveCrosshair({
+			pointer: this.crosshairPointer,
+			candles: this.candles,
+			visibleRange,
+			viewport: this.viewport,
+			layout: this.layout,
+			yToPrice: (y) => this.yToPrice(y),
+			timezone: this.timezone,
+			timeframe: this.timeframe
+		});
 
 		return {
 			candles: this.candles,
@@ -372,7 +413,9 @@ export class ChartController {
 			visibleRange,
 			priceScale: this.priceScale,
 			priceTicks,
-			timeTicks
+			timeTicks,
+			crosshair,
+			timezone: this.timezone
 		};
 	}
 

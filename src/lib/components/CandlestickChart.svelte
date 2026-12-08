@@ -3,7 +3,9 @@
 	import { attachChartInteractions } from '#lib/chart/interactions.ts';
 	import { loadPriceScalePreferences, savePriceScalePreferences } from '#lib/chart/preferences.ts';
 	import { renderChart } from '#lib/chart/renderer.ts';
+	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import type { PriceScaleMode } from '#lib/chart/types.ts';
+	import OhlcvLegend from './OhlcvLegend.svelte';
 	import type { Candle, Timeframe } from '#lib/types/market.ts';
 
 	interface Props {
@@ -11,6 +13,7 @@
 		pair: string;
 		timeframe: Timeframe;
 		stale?: boolean;
+		timezone?: TimezoneMode;
 		controller?: ChartController;
 	}
 
@@ -19,6 +22,7 @@
 		pair,
 		timeframe,
 		stale = false,
+		timezone = 'local',
 		controller = new ChartController()
 	}: Props = $props();
 
@@ -26,6 +30,10 @@
 	let canvasEl: HTMLCanvasElement | undefined = $state();
 	let autoFit = $state(true);
 	let priceScaleMode: PriceScaleMode = $state('linear');
+	let hoveredCandle: Candle | null = $state(null);
+
+	const latestCandle = $derived(candles.length > 0 ? candles[candles.length - 1] : null);
+	const legendCandle = $derived(hoveredCandle ?? latestCandle);
 
 	$effect(() => {
 		const saved = loadPriceScalePreferences();
@@ -37,7 +45,32 @@
 
 	$effect(() => {
 		controller.setCandles(candles);
+		hoveredCandle = null;
 	});
+
+	$effect(() => {
+		controller.setTimeframe(timeframe);
+	});
+
+	$effect(() => {
+		controller.setTimezone(timezone);
+	});
+
+	function handlePointerMove(event: PointerEvent): void {
+		const canvas = canvasEl;
+		if (!canvas) return;
+		const rect = canvas.getBoundingClientRect();
+		const x = event.clientX - rect.left;
+		const y = event.clientY - rect.top;
+		controller.setCrosshairPointer(x, y);
+		const renderState = controller.getRenderState();
+		hoveredCandle = renderState.crosshair?.candle ?? null;
+	}
+
+	function handlePointerLeave(): void {
+		controller.clearCrosshair();
+		hoveredCandle = null;
+	}
 
 	$effect(() => {
 		const container = containerEl;
@@ -151,11 +184,14 @@
 	data-timeframe={timeframe}
 	data-stale={stale ? 'true' : 'false'}
 >
+	<OhlcvLegend {pair} {timeframe} candle={legendCandle} />
 	<canvas
 		bind:this={canvasEl}
 		data-testid="candlestick-canvas"
 		aria-label="{pair} {timeframe} candlestick chart"
-		class="chart-canvas absolute inset-0 block h-full w-full touch-none"
+		class="chart-canvas absolute inset-0 block h-full w-full cursor-crosshair touch-none"
+		onpointermove={handlePointerMove}
+		onpointerleave={handlePointerLeave}
 	></canvas>
 
 	<div
