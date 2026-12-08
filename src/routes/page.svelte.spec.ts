@@ -1,8 +1,81 @@
 import { page, userEvent } from 'vitest/browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import {
+	configureKrakenWsDefaults,
+	resetKrakenWsDefaults,
+	type WebSocketFactory,
+	type WebSocketLike
+} from '#lib/live/krakenWs.ts';
 import type { Candle, CandlesResponse, Pair, Timeframe } from '#lib/types/market.ts';
 import Page from './+page.svelte';
+
+class FakeBrowserWebSocket implements WebSocketLike {
+	readyState = 0;
+	readonly url: string;
+	readonly sent: string[] = [];
+	private listeners = new Map<string, Set<(event: unknown) => void>>();
+
+	constructor(url: string) {
+		this.url = url;
+	}
+
+	send(data: string): void {
+		this.sent.push(data);
+	}
+
+	close(): void {
+		this.readyState = 3;
+		this.emit('close', {});
+	}
+
+	addEventListener(type: string, listener: (event: unknown) => void): void {
+		let set = this.listeners.get(type);
+		if (!set) {
+			set = new Set();
+			this.listeners.set(type, set);
+		}
+		set.add(listener);
+	}
+
+	removeEventListener(type: string, listener: (event: unknown) => void): void {
+		this.listeners.get(type)?.delete(listener);
+	}
+
+	open(): void {
+		this.readyState = 1;
+		this.emit('open', {});
+	}
+
+	pushMessage(payload: unknown): void {
+		const data = typeof payload === 'string' ? payload : JSON.stringify(payload);
+		this.emit('message', { data });
+	}
+
+	drop(): void {
+		this.readyState = 3;
+		this.emit('close', {});
+	}
+
+	private emit(type: string, event: unknown): void {
+		for (const listener of this.listeners.get(type) ?? []) {
+			listener(event);
+		}
+	}
+}
+
+function createFakeWsHarness(): {
+	sockets: FakeBrowserWebSocket[];
+	webSocketFactory: WebSocketFactory;
+} {
+	const sockets: FakeBrowserWebSocket[] = [];
+	const webSocketFactory: WebSocketFactory = (url) => {
+		const ws = new FakeBrowserWebSocket(url);
+		sockets.push(ws);
+		return ws;
+	};
+	return { sockets, webSocketFactory };
+}
 
 function makeCandles(stepSeconds: number, count = 30): Candle[] {
 	const baseTime = 1704067200;
@@ -76,6 +149,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 	const originalUrl = window.location.href;
 
 	afterEach(() => {
+		resetKrakenWsDefaults();
 		vi.restoreAllMocks();
 		window.history.replaceState(window.history.state, '', originalUrl);
 		while (hosts.length > 0) {
@@ -113,6 +187,9 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		host.style.height = '600px';
 		document.body.appendChild(host);
 		hosts.push(host);
+
+		const { webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
 
 		await render(Page, {
 			target: host,
@@ -190,6 +267,9 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			})
 		);
 
+		const { webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
+
 		await render(Page, {
 			target: host,
 			props: {
@@ -243,5 +323,140 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		const currentUrl = new URL(window.location.href);
 		expect(currentUrl.searchParams.get('pair')).toBe('DOGE-USD');
 		expect(currentUrl.searchParams.get('tf')).toBe('1D');
+	});
+
+	it('updates Forming Candle live, rolls 1D ticks into 1M, and transitions header status across live/reconnecting/stale', async () => {
+		window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');
+
+		const jan1 = Date.UTC(2024, 0, 1) / 1000;
+		const jan15 = Date.UTC(2024, 0, 15) / 1000;
+		const monthlyCandles: Candle[] = [
+			{
+				openTime: jan1,
+				open: 42000,
+				high: 45000,
+				low: 41000,
+				close: 43000,
+				volume: 1000,
+				isClosed: false
+			}
+		];
+
+		vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+			new Response(
+				JSON.stringify({
+					pair: 'BTC/USD',
+					timeframe: '1M',
+					candles: monthlyCandles,
+					stale: false
+				}),
+				{ status: 200, headers: { 'content-type': 'application/json' } }
+			)
+		);
+
+		const host = document.createElement('div');
+		host.style.width = '1000px';
+		host.style.height = '600px';
+		document.body.appendChild(host);
+		hosts.push(host);
+
+		const { sockets, webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory, initialBackoffMs: 25 });
+
+		await render(Page, {
+			target: host,
+			props: {
+				data: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles: [
+						{
+							openTime: jan15,
+							open: 42000,
+							high: 42500,
+							low: 41800,
+							close: 42300,
+							volume: 100,
+							isClosed: false
+						}
+					],
+					stale: true,
+					error: 'Cached REST data',
+					pairs: SAMPLE_PAIRS,
+					pairsStale: false,
+					priceDecimals: 1
+				},
+				params: {},
+				form: undefined
+			}
+		});
+
+		// Before WS opens while REST data is stale, header reflects stale
+		const statusBadge = page.getByTestId('connection-status');
+		await expect.element(statusBadge).toHaveAttribute('data-status', 'stale');
+
+		// WS opens -> header transitions to live and subscribes to BTC/USD 1440
+		expect(sockets).toHaveLength(1);
+		sockets[0].open();
+		await expect.element(statusBadge).toHaveAttribute('data-status', 'live');
+		expect(JSON.parse(sockets[0].sent[0])).toEqual({
+			method: 'subscribe',
+			params: { channel: 'ohlc', symbol: ['BTC/USD'], interval: 1440, snapshot: true }
+		});
+
+		// Push live tick for active 1D Forming Candle -> updates data-last-price and OHLCV legend
+		sockets[0].pushMessage({
+			channel: 'ohlc',
+			type: 'update',
+			data: [
+				{
+					symbol: 'BTC/USD',
+					interval: 1440,
+					interval_begin: '2024-01-15T00:00:00.000000000Z',
+					open: 42000,
+					high: 43250.5,
+					low: 41800,
+					close: 43120.5,
+					volume: 145
+				}
+			]
+		});
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-last-price'))
+			.toBe('43,120.5');
+
+		// Switch to 1M -> stays subscribed to interval 1440 and rolls incoming 1D tick into Jan 1M candle
+		await page.getByTestId('timeframe-btn-1M').click();
+		await expect
+			.poll(() => host.querySelector('[data-timeframe]')?.getAttribute('data-timeframe'))
+			.toBe('1M');
+
+		sockets[0].pushMessage({
+			channel: 'ohlc',
+			type: 'update',
+			data: [
+				{
+					symbol: 'BTC/USD',
+					interval: 1440,
+					interval_begin: '2024-01-15T00:00:00.000000000Z',
+					open: 43000,
+					high: 46200,
+					low: 42900,
+					close: 46100.5,
+					volume: 80
+				}
+			]
+		});
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-last-price'))
+			.toBe('46,100.5');
+
+		// Simulate WS disconnect -> header transitions to reconnecting, then reconnects and recovers to live
+		sockets[0].drop();
+		await expect.element(statusBadge).toHaveAttribute('data-status', 'reconnecting');
+
+		await expect.poll(() => sockets.length).toBeGreaterThanOrEqual(2);
+		sockets[1].open();
+		await expect.element(statusBadge).toHaveAttribute('data-status', 'live');
 	});
 });

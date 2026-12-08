@@ -4,12 +4,21 @@
 	import { resolve } from '$app/paths';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import CandlestickChart from '#lib/components/CandlestickChart.svelte';
+	import ConnectionStatusBadge from '#lib/components/ConnectionStatusBadge.svelte';
 	import PairSwitcher from '#lib/components/PairSwitcher.svelte';
 	import TimeframeSelector from '#lib/components/TimeframeSelector.svelte';
 	import TimezoneToggle from '#lib/components/TimezoneToggle.svelte';
+	import {
+		getKrakenWsInterval,
+		mergeLiveCandleUpdate,
+		type LiveOhlcUpdate,
+		type MonthlyRollupTracker
+	} from '#lib/live/formingCandle.ts';
+	import { createKrakenLiveClient, type KrakenLiveClient } from '#lib/live/krakenWs.ts';
 	import type {
 		Candle,
 		CandlesResponse,
+		ConnectionStatus,
 		Pair,
 		PairsResponse,
 		Timeframe
@@ -48,9 +57,54 @@
 	);
 	const activePairs = $derived(clientPairs?.pairs ?? data.pairs);
 	const activePairsStale = $derived(clientPairs?.stale ?? data.pairsStale);
+	const activeWsSymbol = $derived(
+		activePairs.find((p) => p.displayName === activePair)?.wsSymbol ?? activePair
+	);
+
+	let wsStatus = $state<ConnectionStatus>('reconnecting');
+	const headerStatus = $derived<ConnectionStatus>(
+		wsStatus === 'live' ? 'live' : activeStale ? 'stale' : wsStatus
+	);
 
 	let activeRequestId = 0;
 	let activeAbortController: AbortController | null = null;
+	let liveClient: KrakenLiveClient | null = null;
+	let monthlyTracker: MonthlyRollupTracker | null = null;
+
+	function handleLiveUpdates(updates: LiveOhlcUpdate[]): void {
+		const targetSymbol = activeWsSymbol;
+		const targetTimeframe = loadedTimeframe;
+		const expectedInterval = getKrakenWsInterval(targetTimeframe);
+
+		let nextCandles = activeCandles;
+		let nextTracker = monthlyTracker;
+		let anyChanged = false;
+
+		for (const update of updates) {
+			if (update.pair !== targetSymbol || update.intervalMinutes !== expectedInterval) {
+				continue;
+			}
+			const merged = mergeLiveCandleUpdate(nextCandles, targetTimeframe, update, nextTracker);
+			if (merged.changed) {
+				nextCandles = merged.candles;
+				nextTracker = merged.monthlyTracker;
+				anyChanged = true;
+			}
+		}
+
+		if (anyChanged) {
+			monthlyTracker = nextTracker;
+			clientState = {
+				pair: activePair,
+				selectedTimeframe,
+				loadedTimeframe: targetTimeframe,
+				candles: nextCandles,
+				stale: activeStale,
+				error: activeError,
+				priceDecimals: activePriceDecimals
+			};
+		}
+	}
 
 	function syncUrl(pair: string, timeframe: Timeframe): void {
 		void syncChartUrlInBrowser({ pair, timeframe }, (nextUrl) => {
@@ -66,9 +120,26 @@
 
 	onMount(() => {
 		syncUrl(activePair, selectedTimeframe);
+		liveClient = createKrakenLiveClient({
+			onUpdate: handleLiveUpdates,
+			onStatusChange: (status) => {
+				wsStatus = status;
+			}
+		});
+		liveClient.connect(activeWsSymbol, loadedTimeframe);
+
 		return () => {
 			activeAbortController?.abort();
+			liveClient?.disconnect();
+			liveClient = null;
 		};
+	});
+
+	$effect(() => {
+		const symbol = activeWsSymbol;
+		const tf = loadedTimeframe;
+		monthlyTracker = null;
+		liveClient?.subscribe(symbol, tf);
 	});
 
 	async function ensurePairsLoaded(): Promise<void> {
@@ -145,6 +216,7 @@
 				throw new Error(payload.error ?? `Failed to load ${pair} (${nextTimeframe})`);
 			}
 
+			monthlyTracker = null;
 			clientState = {
 				pair: payload.pair ?? pair,
 				selectedTimeframe: nextTimeframe,
@@ -219,6 +291,7 @@
 				return;
 			}
 
+			monthlyTracker = null;
 			clientState = {
 				pair: payload.pair ?? selected.displayName,
 				selectedTimeframe: timeframe,
@@ -271,21 +344,7 @@
 		</div>
 
 		<div class="flex items-center gap-2 text-xs">
-			{#if activeStale}
-				<span
-					class="inline-flex items-center gap-1.5 rounded bg-amber-500/15 px-2 py-0.5 text-amber-300"
-					data-testid="stale-indicator"
-					title={activeError ?? 'Serving cached SQLite data'}
-				>
-					<span class="h-1.5 w-1.5 rounded-full bg-amber-400"></span>
-					Stale cache
-				</span>
-			{:else}
-				<span class="inline-flex items-center gap-1.5 text-[#787b86]">
-					<span class="h-1.5 w-1.5 rounded-full bg-[#26a69a]"></span>
-					Kraken
-				</span>
-			{/if}
+			<ConnectionStatusBadge status={headerStatus} error={activeError} />
 		</div>
 	</header>
 

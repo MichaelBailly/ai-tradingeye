@@ -54,6 +54,15 @@ export interface CrosshairState {
 	timeLabel: string;
 }
 
+export interface LastPriceState {
+	price: number;
+	y: number;
+	isBullish: boolean;
+	priceLabel: string;
+	countdownLabel: string;
+	isVisible: boolean;
+}
+
 export interface ChartRenderState {
 	candles: readonly Candle[];
 	layout: ChartLayout;
@@ -63,6 +72,7 @@ export interface ChartRenderState {
 	priceTicks: PriceTick[];
 	timeTicks: TimeTick[];
 	crosshair: CrosshairState | null;
+	lastPrice: LastPriceState | null;
 	timezone: TimezoneMode;
 }
 
