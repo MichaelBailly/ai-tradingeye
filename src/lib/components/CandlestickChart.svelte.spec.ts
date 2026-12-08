@@ -1,6 +1,7 @@
 import { page } from 'vitest/browser';
 import { describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { ChartController } from '#lib/chart/controller.ts';
 import type { Candle } from '#lib/types/market.ts';
 import CandlestickChart from './CandlestickChart.svelte';
 
@@ -113,6 +114,70 @@ describe('CandlestickChart.svelte', () => {
 
 			expect(canvas!.width).toBe(Math.round(960 * dpr));
 			expect(canvas!.height).toBe(Math.round(540 * dpr));
+		} finally {
+			host.remove();
+		}
+	});
+
+	it('preserves historical Viewport center timestamp when timeframe and candles switch', async () => {
+		const host = document.createElement('div');
+		host.style.width = '900px';
+		host.style.height = '500px';
+		document.body.appendChild(host);
+
+		const controller = new ChartController();
+		const baseTime = 1704067200;
+		const dailyCandles: Candle[] = Array.from({ length: 150 }, (_, i) => ({
+			openTime: baseTime + i * 86400,
+			open: 40000 + i * 50,
+			high: 40300 + i * 50,
+			low: 39800 + i * 50,
+			close: 40150 + i * 50,
+			volume: 1000,
+			isClosed: i < 149
+		}));
+
+		try {
+			const screen = await render(CandlestickChart, {
+				target: host,
+				props: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles: dailyCandles,
+					controller
+				}
+			});
+
+			await nextPaint();
+
+			// Scroll back into history around day 40
+			const initialState = controller.getRenderState();
+			const halfPlotSlots = initialState.layout.plotWidth / 2 / initialState.viewport.candleStep;
+			const targetTimestamp = dailyCandles[40].openTime;
+			controller.setViewport({ rightIndex: 40 + halfPlotSlots - 0.5 });
+
+			// Switch to 4H candles covering the same period
+			const fourHourCandles: Candle[] = Array.from({ length: 150 * 6 }, (_, i) => ({
+				openTime: baseTime + i * 14400,
+				open: 40000 + i * 10,
+				high: 40200 + i * 10,
+				low: 39900 + i * 10,
+				close: 40100 + i * 10,
+				volume: 200,
+				isClosed: i < 150 * 6 - 1
+			}));
+
+			await screen.rerender({
+				pair: 'BTC/USD',
+				timeframe: '4H',
+				candles: fourHourCandles,
+				controller
+			});
+			await nextPaint();
+
+			const afterState = controller.getRenderState();
+			const centerIndex = Math.round(controller.xToIndex(afterState.layout.plotWidth / 2));
+			expect(fourHourCandles[centerIndex]?.openTime).toBe(targetTimestamp);
 		} finally {
 			host.remove();
 		}

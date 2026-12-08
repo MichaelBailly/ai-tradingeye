@@ -2,7 +2,13 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import type { AppDb } from '#lib/server/db/factory.ts';
 import { candles as candlesTable } from '#lib/server/db/schema.ts';
 import { fetchKrakenOhlc, type FetchFn } from '#lib/server/kraken/client.ts';
-import type { Candle, CandlesResponse, NativeKrakenTimeframe } from '#lib/types/market.ts';
+import type {
+	Candle,
+	CandlesResponse,
+	NativeKrakenTimeframe,
+	Timeframe
+} from '#lib/types/market.ts';
+import { rollupDailyCandlesToMonthly } from './rollup';
 
 export interface CandleServiceDeps {
 	db: AppDb;
@@ -11,7 +17,7 @@ export interface CandleServiceDeps {
 
 export interface GetCandlesParams {
 	pair: string;
-	timeframe: NativeKrakenTimeframe;
+	timeframe: Timeframe;
 }
 
 export interface CandleService {
@@ -79,57 +85,73 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 		}
 	}
 
-	return {
-		async getCandles({ pair, timeframe }: GetCandlesParams): Promise<CandlesResponse> {
-			const cached = await readCachedCandles(pair, timeframe);
-			const latestCachedOpenTime =
-				cached.length > 0 ? cached[cached.length - 1]?.openTime : undefined;
+	async function getNativeCandles(
+		pair: string,
+		timeframe: NativeKrakenTimeframe
+	): Promise<CandlesResponse> {
+		const cached = await readCachedCandles(pair, timeframe);
+		const latestCachedOpenTime =
+			cached.length > 0 ? cached[cached.length - 1]?.openTime : undefined;
 
-			try {
-				const { candles: fetched } = await fetchKrakenOhlc({
-					pair,
-					timeframe,
-					since: latestCachedOpenTime,
-					fetch: fetchImpl
-				});
+		try {
+			const { candles: fetched } = await fetchKrakenOhlc({
+				pair,
+				timeframe,
+				since: latestCachedOpenTime,
+				fetch: fetchImpl
+			});
 
-				const closedFetched = fetched.filter((c) => c.isClosed);
-				const formingCandles = fetched.filter((c) => !c.isClosed);
+			const closedFetched = fetched.filter((c) => c.isClosed);
+			const formingCandles = fetched.filter((c) => !c.isClosed);
 
-				await persistClosedCandles(pair, timeframe, closedFetched);
+			await persistClosedCandles(pair, timeframe, closedFetched);
 
-				const mergedByTime = new Map<number, Candle>();
-				for (const c of cached) {
-					mergedByTime.set(c.openTime, c);
-				}
-				for (const c of closedFetched) {
-					mergedByTime.set(c.openTime, c);
-				}
-				for (const c of formingCandles) {
-					mergedByTime.set(c.openTime, c);
-				}
+			const mergedByTime = new Map<number, Candle>();
+			for (const c of cached) {
+				mergedByTime.set(c.openTime, c);
+			}
+			for (const c of closedFetched) {
+				mergedByTime.set(c.openTime, c);
+			}
+			for (const c of formingCandles) {
+				mergedByTime.set(c.openTime, c);
+			}
 
-				const merged = Array.from(mergedByTime.values()).sort((a, b) => a.openTime - b.openTime);
+			const merged = Array.from(mergedByTime.values()).sort((a, b) => a.openTime - b.openTime);
 
+			return {
+				pair,
+				timeframe,
+				candles: merged,
+				stale: false
+			};
+		} catch (err) {
+			if (cached.length > 0) {
+				const message = err instanceof Error ? err.message : 'Unknown upstream error';
 				return {
 					pair,
 					timeframe,
-					candles: merged,
-					stale: false
+					candles: cached,
+					stale: true,
+					error: message
 				};
-			} catch (err) {
-				if (cached.length > 0) {
-					const message = err instanceof Error ? err.message : 'Unknown upstream error';
-					return {
-						pair,
-						timeframe,
-						candles: cached,
-						stale: true,
-						error: message
-					};
-				}
-				throw err;
 			}
+			throw err;
+		}
+	}
+
+	return {
+		async getCandles({ pair, timeframe }: GetCandlesParams): Promise<CandlesResponse> {
+			if (timeframe === '1M') {
+				const daily = await getNativeCandles(pair, '1D');
+				return {
+					...daily,
+					timeframe: '1M',
+					candles: rollupDailyCandlesToMonthly(daily.candles)
+				};
+			}
+
+			return getNativeCandles(pair, timeframe);
 		}
 	};
 }

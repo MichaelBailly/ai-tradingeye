@@ -152,4 +152,124 @@ describe('CandleService (SQLite cache + Kraken HTTP seam)', () => {
 			/network down/
 		);
 	});
+
+	it('serves 1H, 4H, 1D, and 1W from Kraken with isolated SQLite caching per (pair, timeframe)', async () => {
+		const { db, client } = createDb(':memory:');
+		openClients.push(client);
+
+		const cases = [
+			{ timeframe: '1H' as const, interval: '60', step: 3600, basePrice: 41000 },
+			{ timeframe: '4H' as const, interval: '240', step: 14400, basePrice: 42000 },
+			{ timeframe: '1D' as const, interval: '1440', step: 86400, basePrice: 43000 },
+			{ timeframe: '1W' as const, interval: '10080', step: 604800, basePrice: 44000 }
+		];
+
+		const requestedIntervals: string[] = [];
+		const mockFetch = vi.fn<typeof fetch>().mockImplementation((input) => {
+			const rawUrl =
+				typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			const url = new URL(rawUrl);
+			const interval = url.searchParams.get('interval') ?? '';
+			requestedIntervals.push(interval);
+			const match = cases.find((c) => c.interval === interval)!;
+			const t0 = BASE_TIME;
+			const t1 = BASE_TIME + match.step;
+			return Promise.resolve(
+				makeKrakenResponse(
+					[makeOhlcTuple(t0, match.basePrice), makeOhlcTuple(t1, match.basePrice + 100)],
+					t0
+				)
+			);
+		});
+
+		const service = createCandleService({ db, fetch: mockFetch });
+
+		for (const c of cases) {
+			const res = await service.getCandles({ pair: 'BTC/USD', timeframe: c.timeframe });
+			expect(res.timeframe).toBe(c.timeframe);
+			expect(res.stale).toBe(false);
+			expect(res.candles).toHaveLength(2);
+			expect(res.candles[0]?.open).toBe(c.basePrice);
+			expect(res.candles[1]?.openTime - res.candles[0].openTime).toBe(c.step);
+		}
+
+		expect(requestedIntervals).toEqual(['60', '240', '1440', '10080']);
+
+		// Verify each timeframe cache is isolated when Kraken later fails
+		mockFetch.mockRejectedValue(new Error('upstream down'));
+		for (const c of cases) {
+			const cached = await service.getCandles({ pair: 'BTC/USD', timeframe: c.timeframe });
+			expect(cached.stale).toBe(true);
+			expect(cached.candles).toHaveLength(1);
+			expect(cached.candles[0]?.open).toBe(c.basePrice);
+		}
+	});
+
+	it('synthesizes 1M Candles by rolling up 1D Candles into UTC calendar months and preserves stale fallback', async () => {
+		const { db, client } = createDb(':memory:');
+		openClients.push(client);
+
+		const jan1 = Date.UTC(2024, 0, 1) / 1000;
+		const jan15 = Date.UTC(2024, 0, 15) / 1000;
+		const feb1 = Date.UTC(2024, 1, 1) / 1000;
+		const feb10 = Date.UTC(2024, 1, 10) / 1000;
+
+		const rows = [
+			[jan1, '42000.0', '44000.0', '41500.0', '43000.0', '42500.0', '100.0', 50],
+			[jan15, '43000.0', '49000.0', '40500.0', '45500.0', '44000.0', '250.5', 80],
+			[feb1, '45500.0', '47000.0', '45000.0', '46500.0', '46000.0', '120.0', 40],
+			[feb10, '46500.0', '51000.0', '46200.0', '50500.0', '48000.0', '80.0', 30]
+		];
+
+		const mockFetch = vi
+			.fn<typeof fetch>()
+			.mockResolvedValueOnce(makeKrakenResponse(rows, feb1))
+			.mockRejectedValueOnce(new Error('Kraken offline'));
+
+		const service = createCandleService({ db, fetch: mockFetch });
+		const monthly = await service.getCandles({ pair: 'BTC/USD', timeframe: '1M' });
+
+		// Requested 1D (interval=1440) from Kraken
+		const firstArg = mockFetch.mock.calls[0]?.[0];
+		const rawCalledUrl =
+			typeof firstArg === 'string'
+				? firstArg
+				: firstArg instanceof URL
+					? firstArg.href
+					: firstArg.url;
+		const calledUrl = new URL(rawCalledUrl);
+		expect(calledUrl.searchParams.get('interval')).toBe('1440');
+
+		expect(monthly.pair).toBe('BTC/USD');
+		expect(monthly.timeframe).toBe('1M');
+		expect(monthly.stale).toBe(false);
+		expect(monthly.candles).toEqual([
+			{
+				openTime: jan1,
+				open: 42000,
+				high: 49000,
+				low: 40500,
+				close: 45500,
+				volume: 350.5,
+				isClosed: true
+			},
+			{
+				openTime: feb1,
+				open: 45500,
+				high: 51000,
+				low: 45000,
+				close: 50500,
+				volume: 200,
+				isClosed: false
+			}
+		]);
+
+		// Stale fallback rolls up cached closed 1D candles
+		const staleMonthly = await service.getCandles({ pair: 'BTC/USD', timeframe: '1M' });
+		expect(staleMonthly.timeframe).toBe('1M');
+		expect(staleMonthly.stale).toBe(true);
+		expect(staleMonthly.candles).toHaveLength(2);
+		expect(staleMonthly.candles[1]?.close).toBe(46500);
+		expect(staleMonthly.candles[1]?.isClosed).toBe(true);
+	});
 });

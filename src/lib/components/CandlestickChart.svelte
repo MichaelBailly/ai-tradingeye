@@ -22,8 +22,24 @@
 	let containerEl: HTMLDivElement | undefined = $state();
 	let canvasEl: HTMLCanvasElement | undefined = $state();
 
+	let previousPair: string | undefined;
+	let previousTimeframe: Timeframe | undefined;
+
 	$effect(() => {
-		controller.setCandles(candles);
+		const nextCandles = candles;
+		const nextPair = pair;
+		const nextTimeframe = timeframe;
+
+		if (previousPair === undefined || previousPair !== nextPair) {
+			controller.setCandles(nextCandles);
+		} else if (previousTimeframe !== nextTimeframe) {
+			controller.switchCandlesForTimeframe(nextCandles, nextTimeframe);
+		} else {
+			controller.setCandles(nextCandles);
+		}
+
+		previousPair = nextPair;
+		previousTimeframe = nextTimeframe;
 	});
 
 	$effect(() => {

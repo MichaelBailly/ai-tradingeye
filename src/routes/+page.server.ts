@@ -1,13 +1,13 @@
 import type { PageServerLoad } from './$types';
 import { db } from '#lib/server/db/index.ts';
 import { createCandleService } from '#lib/server/candles/service.ts';
-import { DEFAULT_PAIR, type Candle, type NativeKrakenTimeframe } from '#lib/types/market.ts';
+import type { Candle } from '#lib/types/market.ts';
+import { parseChartQuery } from '#lib/url/chartQuery.ts';
 
 const candleService = createCandleService({ db });
 
-export const load: PageServerLoad = async () => {
-	const pair = DEFAULT_PAIR;
-	const timeframe: NativeKrakenTimeframe = '1D';
+export const load: PageServerLoad = async ({ url }) => {
+	const { pair, timeframe } = parseChartQuery(url.searchParams);
 
 	try {
 		const result = await candleService.getCandles({ pair, timeframe });

@@ -1,7 +1,28 @@
-import type { Candle } from '#lib/types/market.ts';
+import type { Candle, Timeframe } from '#lib/types/market.ts';
 import { computePriceTicks, fitPriceRange, priceToY, yToPrice } from './priceScale';
 import { computeTimeTicks, getVisibleIndexRange, indexToX, xToIndex } from './timeScale';
 import type { ChartLayout, ChartRenderState, PriceScaleState, Viewport } from './types';
+
+function findAnchorIndexForTimestamp(candles: readonly Candle[], targetTimestamp: number): number {
+	if (candles.length === 0) return 0;
+	if (targetTimestamp <= candles[0].openTime) return 0;
+	const lastIdx = candles.length - 1;
+	if (targetTimestamp >= candles[lastIdx].openTime) return lastIdx;
+
+	let lo = 0;
+	let hi = lastIdx;
+	while (lo <= hi) {
+		const mid = (lo + hi) >>> 1;
+		const midTime = candles[mid].openTime;
+		if (midTime === targetTimestamp) return mid;
+		if (midTime < targetTimestamp) {
+			lo = mid + 1;
+		} else {
+			hi = mid - 1;
+		}
+	}
+	return Math.max(0, hi);
+}
 
 export const DEFAULT_RIGHT_OFFSET_SLOTS = 8;
 export const DEFAULT_CANDLE_STEP_PX = 10;
@@ -54,6 +75,51 @@ export class ChartController {
 	setCandles(candles: Candle[]): void {
 		this.candles = candles;
 		this.resetViewport();
+	}
+
+	setViewport(partial: Partial<Viewport>): void {
+		this.viewport = {
+			...this.viewport,
+			...partial
+		};
+		this.updateAutoPriceScale();
+		this.markDirty();
+	}
+
+	switchCandlesForTimeframe(candles: Candle[], timeframe?: Timeframe): void {
+		void timeframe;
+		const oldCandles = this.candles;
+		if (oldCandles.length === 0 || candles.length === 0) {
+			this.setCandles(candles);
+			return;
+		}
+
+		const oldLastIndex = oldCandles.length - 1;
+		const isViewingRecent = this.viewport.rightIndex >= oldLastIndex - 1;
+
+		this.candles = candles;
+
+		if (isViewingRecent) {
+			const rightOffset = Math.max(0, this.viewport.rightIndex - oldLastIndex);
+			const newLastIndex = candles.length - 1;
+			this.viewport = {
+				...this.viewport,
+				rightIndex: newLastIndex + rightOffset
+			};
+		} else {
+			const centerSlot = xToIndex(this.layout.plotWidth / 2, this.viewport, this.layout.plotWidth);
+			const oldCenterIndex = Math.max(0, Math.min(oldLastIndex, Math.round(centerSlot)));
+			const centerTimestamp = oldCandles[oldCenterIndex].openTime;
+			const newCenterIndex = findAnchorIndexForTimestamp(candles, centerTimestamp);
+			const halfPlotSlots = this.layout.plotWidth / 2 / this.viewport.candleStep;
+			this.viewport = {
+				...this.viewport,
+				rightIndex: newCenterIndex + halfPlotSlots - 0.5
+			};
+		}
+
+		this.updateAutoPriceScale();
+		this.markDirty();
 	}
 
 	resize(width: number, height: number): void {
