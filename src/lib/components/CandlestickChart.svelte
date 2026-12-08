@@ -35,6 +35,9 @@
 	const latestCandle = $derived(candles.length > 0 ? candles[candles.length - 1] : null);
 	const legendCandle = $derived(hoveredCandle ?? latestCandle);
 
+	let previousPair: string | undefined;
+	let previousTimeframe: Timeframe | undefined;
+
 	$effect(() => {
 		const saved = loadPriceScalePreferences();
 		controller.setAutoFit(saved.autoFit);
@@ -44,7 +47,20 @@
 	});
 
 	$effect(() => {
-		controller.setCandles(candles);
+		const nextCandles = candles;
+		const nextPair = pair;
+		const nextTimeframe = timeframe;
+
+		if (previousPair === undefined || previousPair !== nextPair) {
+			controller.setCandles(nextCandles);
+		} else if (previousTimeframe !== nextTimeframe) {
+			controller.switchCandlesForTimeframe(nextCandles, nextTimeframe);
+		} else {
+			controller.setCandles(nextCandles);
+		}
+
+		previousPair = nextPair;
+		previousTimeframe = nextTimeframe;
 		hoveredCandle = null;
 	});
 

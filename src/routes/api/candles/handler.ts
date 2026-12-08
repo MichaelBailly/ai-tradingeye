@@ -14,9 +14,9 @@ export async function handleGetCandles(url: URL, service: CandleService): Promis
 	const pair = rawPair ? normalizePairParam(rawPair) : DEFAULT_PAIR;
 	const tf = rawTf ? rawTf.trim().toUpperCase() : DEFAULT_TIMEFRAME;
 
-	if (!isTimeframe(tf) || tf === '1M') {
+	if (!isTimeframe(tf)) {
 		return json(
-			{ error: `Unsupported timeframe "${tf}". Supported: 1H, 4H, 1D, 1W.` },
+			{ error: `Unsupported timeframe "${tf}". Supported: 1H, 4H, 1D, 1W, 1M.` },
 			{ status: 400 }
 		);
 	}
