@@ -58,8 +58,18 @@ function niceStep(rawStep: number): number {
 	return 10 * base;
 }
 
-export function formatPrice(price: number): string {
+export function formatPrice(price: number, priceDecimals?: number): string {
 	const abs = Math.abs(price);
+	if (priceDecimals !== undefined && Number.isFinite(priceDecimals)) {
+		const decimals = Math.max(0, Math.min(20, Math.floor(priceDecimals)));
+		if (abs >= 1000) {
+			return price.toLocaleString('en-US', {
+				minimumFractionDigits: decimals,
+				maximumFractionDigits: decimals
+			});
+		}
+		return price.toFixed(decimals);
+	}
 	if (abs >= 1000) {
 		return price.toLocaleString('en-US', {
 			minimumFractionDigits: 1,
@@ -79,7 +89,8 @@ export function computePriceTicks(
 	min: number,
 	max: number,
 	plotHeight: number,
-	minTickSpacingPx = 48
+	minTickSpacingPx = 48,
+	priceDecimals?: number
 ): PriceTick[] {
 	if (plotHeight <= 0 || max <= min) return [];
 
@@ -94,7 +105,7 @@ export function computePriceTicks(
 		ticks.push({
 			price,
 			y,
-			label: formatPrice(price)
+			label: formatPrice(price, priceDecimals)
 		});
 	}
 

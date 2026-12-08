@@ -7,6 +7,7 @@
 		candles: Candle[];
 		pair: string;
 		timeframe: Timeframe;
+		priceDecimals?: number;
 		stale?: boolean;
 		controller?: ChartController;
 	}
@@ -15,6 +16,7 @@
 		candles,
 		pair,
 		timeframe,
+		priceDecimals = undefined,
 		stale = false,
 		controller = new ChartController()
 	}: Props = $props();
@@ -24,6 +26,10 @@
 
 	$effect(() => {
 		controller.setCandles(candles);
+	});
+
+	$effect(() => {
+		controller.setPriceDecimals(priceDecimals);
 	});
 
 	$effect(() => {
@@ -97,6 +103,7 @@
 	class="chart-container relative h-full w-full overflow-hidden bg-[#131722] select-none"
 	data-pair={pair}
 	data-timeframe={timeframe}
+	data-price-decimals={priceDecimals ?? ''}
 	data-stale={stale ? 'true' : 'false'}
 >
 	<canvas

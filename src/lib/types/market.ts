@@ -32,6 +32,10 @@ export function normalizePairParam(raw: string): string {
 	return trimmed;
 }
 
+export function formatPairForUrl(pair: string): string {
+	return pair.trim().toUpperCase().replace('/', '-');
+}
+
 export interface Pair {
 	id: string;
 	displayName: string;
@@ -59,6 +63,13 @@ export interface CandlesResponse {
 	timeframe: Timeframe;
 	candles: Candle[];
 	stale: boolean;
+	error?: string;
+}
+
+export interface PairsResponse {
+	pairs: Pair[];
+	stale: boolean;
+	syncedAt: number | null;
 	error?: string;
 }
 

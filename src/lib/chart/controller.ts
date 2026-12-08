@@ -28,6 +28,7 @@ export class ChartController {
 		min: 0,
 		max: 100
 	};
+	private priceDecimals: number | undefined = undefined;
 	private dirty = true;
 	private listeners = new Set<() => void>();
 
@@ -54,6 +55,12 @@ export class ChartController {
 	setCandles(candles: Candle[]): void {
 		this.candles = candles;
 		this.resetViewport();
+	}
+
+	setPriceDecimals(decimals: number | undefined): void {
+		if (this.priceDecimals === decimals) return;
+		this.priceDecimals = decimals;
+		this.markDirty();
 	}
 
 	resize(width: number, height: number): void {
@@ -123,7 +130,9 @@ export class ChartController {
 		const priceTicks = computePriceTicks(
 			this.priceScale.min,
 			this.priceScale.max,
-			this.layout.plotHeight
+			this.layout.plotHeight,
+			undefined,
+			this.priceDecimals
 		);
 		const timeTicks = computeTimeTicks(
 			this.candles,
