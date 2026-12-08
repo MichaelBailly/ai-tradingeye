@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { Candle } from '#lib/types/market.ts';
-import { ChartController, DEFAULT_RIGHT_OFFSET_SLOTS } from './controller';
+import {
+	ChartController,
+	DEFAULT_RIGHT_OFFSET_SLOTS,
+	MAX_CANDLE_STEP_PX,
+	MIN_CANDLE_STEP_PX
+} from './controller';
+import {
+	PRICE_SCALE_STORAGE_KEY,
+	loadPriceScalePreferences,
+	savePriceScalePreferences
+} from './preferences';
 
 function makeCandles(count: number, startTime = 1704067200): Candle[] {
 	return Array.from({ length: count }, (_, i) => {
@@ -89,5 +99,240 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 
 		controller.resize(1200, 700);
 		expect(controller.consumeDirty()).toBe(true);
+	});
+
+	it('zooms Time Scale anchored at the cursor X and clamps Candle width', () => {
+		const controller = new ChartController();
+		controller.resize(1000, 600);
+		controller.setCandles(makeCandles(200));
+
+		const anchorX = 320;
+		const indexBefore = controller.xToIndex(anchorX);
+		const stepBefore = controller.getRenderState().viewport.candleStep;
+
+		controller.zoomAt(1.5, anchorX);
+		const stepAfterIn = controller.getRenderState().viewport.candleStep;
+		expect(stepAfterIn).toBeCloseTo(stepBefore * 1.5, 5);
+		expect(controller.xToIndex(anchorX)).toBeCloseTo(indexBefore, 5);
+
+		// Extreme zoom in clamps to MAX_CANDLE_STEP_PX
+		controller.zoomAt(1000, anchorX);
+		expect(controller.getRenderState().viewport.candleStep).toBe(MAX_CANDLE_STEP_PX);
+		expect(controller.xToIndex(anchorX)).toBeCloseTo(indexBefore, 5);
+
+		// Extreme zoom out clamps to MIN_CANDLE_STEP_PX
+		controller.zoomAt(0.0001, anchorX);
+		expect(controller.getRenderState().viewport.candleStep).toBe(MIN_CANDLE_STEP_PX);
+		expect(controller.xToIndex(anchorX)).toBeCloseTo(indexBefore, 5);
+	});
+
+	it('smoothly damps zoom toward target while keeping the cursor slot anchored', () => {
+		const controller = new ChartController();
+		controller.resize(1000, 600);
+		controller.setCandles(makeCandles(200));
+
+		const anchorX = 450;
+		const indexBefore = controller.xToIndex(anchorX);
+		const stepBefore = controller.getRenderState().viewport.candleStep;
+
+		controller.zoomSmoothAt(2.0, anchorX);
+		// Immediately after queueing, step hasn't jumped all the way yet
+		expect(controller.getRenderState().viewport.candleStep).toBe(stepBefore);
+
+		// First frame moves smoothly part-way toward target
+		const stillAnimating = controller.stepAnimation(16);
+		const stepAfterOneFrame = controller.getRenderState().viewport.candleStep;
+		expect(stillAnimating).toBe(true);
+		expect(stepAfterOneFrame).toBeGreaterThan(stepBefore);
+		expect(stepAfterOneFrame).toBeLessThan(stepBefore * 2.0);
+		expect(controller.xToIndex(anchorX)).toBeCloseTo(indexBefore, 5);
+
+		// Stepping forward settles cleanly at the target
+		let active = true;
+		for (let i = 0; i < 60 && active; i++) {
+			active = controller.stepAnimation(16);
+		}
+		expect(active).toBe(false);
+		expect(controller.getRenderState().viewport.candleStep).toBeCloseTo(stepBefore * 2.0, 2);
+		expect(controller.xToIndex(anchorX)).toBeCloseTo(indexBefore, 5);
+	});
+
+	it('pans horizontally with crisp 1:1 pixel tracking and allows panning into future whitespace', () => {
+		const controller = new ChartController();
+		controller.resize(1000, 600);
+		controller.setCandles(makeCandles(200));
+
+		const lastIndex = 199;
+		const xBefore = controller.indexToX(lastIndex);
+		const priceRangeBefore = { ...controller.getRenderState().priceScale };
+
+		// Drag right by +125px => Candle moves right by exactly +125px (revealing older history)
+		controller.panByPixels(125);
+		expect(controller.indexToX(lastIndex)).toBeCloseTo(xBefore + 125, 5);
+
+		// Pan far left into older history and verify auto-fit Price Scale updates to lower prices
+		controller.panByPixels(1000);
+		const priceRangeOlder = controller.getRenderState().priceScale;
+		expect(priceRangeOlder.max).toBeLessThan(priceRangeBefore.max);
+
+		// Reset and pan left (negative deltaX) into empty future space past the latest Candle
+		controller.resetViewport();
+		const resetRightIndex = controller.getRenderState().viewport.rightIndex;
+		controller.panByPixels(-250);
+		expect(controller.getRenderState().viewport.rightIndex).toBeCloseTo(
+			resetRightIndex + 250 / controller.getRenderState().viewport.candleStep,
+			5
+		);
+		expect(controller.indexToX(lastIndex)).toBeCloseTo(xBefore - 250, 5);
+
+		// panBySlots shifts rightIndex directly
+		const beforeSlots = controller.getRenderState().viewport.rightIndex;
+		controller.panBySlots(-5);
+		expect(controller.getRenderState().viewport.rightIndex).toBeCloseTo(beforeSlots - 5, 5);
+	});
+
+	it('switches Price Scale to manual on vertical drag and restores auto-fit on reset', () => {
+		const controller = new ChartController();
+		controller.resize(1000, 600);
+		controller.setCandles(makeCandles(200));
+
+		const initial = controller.getRenderState().priceScale;
+		expect(initial.autoFit).toBe(true);
+		const initialSpan = initial.max - initial.min;
+		const initialMid = (initial.max + initial.min) / 2;
+
+		// Drag down (+100px) compresses Candles (widens price span) and disables autoFit
+		controller.scalePriceByDrag(100);
+		const afterDown = controller.getRenderState().priceScale;
+		expect(afterDown.autoFit).toBe(false);
+		expect(afterDown.max - afterDown.min).toBeGreaterThan(initialSpan);
+		expect((afterDown.max + afterDown.min) / 2).toBeCloseTo(initialMid, 4);
+
+		// Panning while manual does NOT overwrite manual min/max
+		controller.panByPixels(600);
+		const afterPan = controller.getRenderState().priceScale;
+		expect(afterPan.min).toBeCloseTo(afterDown.min, 4);
+		expect(afterPan.max).toBeCloseTo(afterDown.max, 4);
+
+		// Resetting Price Scale restores auto-fit for the currently visible Candles
+		controller.resetPriceScale();
+		const afterReset = controller.getRenderState().priceScale;
+		expect(afterReset.autoFit).toBe(true);
+		expect(afterReset.max).not.toBeCloseTo(afterDown.max, 1);
+	});
+
+	it('zooms Time Scale on horizontal gutter drag and resets Viewport cleanly', () => {
+		const controller = new ChartController();
+		controller.resize(1000, 600);
+		controller.setCandles(makeCandles(200));
+
+		const stepBefore = controller.getRenderState().viewport.candleStep;
+		controller.zoomTimeScaleByDrag(80);
+		expect(controller.getRenderState().viewport.candleStep).toBeGreaterThan(stepBefore);
+
+		const stepExpanded = controller.getRenderState().viewport.candleStep;
+		controller.zoomTimeScaleByDrag(-160);
+		expect(controller.getRenderState().viewport.candleStep).toBeLessThan(stepExpanded);
+
+		controller.resetViewport();
+		expect(controller.getRenderState().viewport.candleStep).toBe(stepBefore);
+		expect(controller.getRenderState().viewport.rightIndex).toBe(199 + DEFAULT_RIGHT_OFFSET_SLOTS);
+	});
+
+	it('maps prices logarithmically in Log mode with geometric midpoints and readable ticks', () => {
+		const controller = new ChartController();
+		controller.resize(1000, 600);
+
+		// Candles spanning 100 -> 10,000 (2 orders of magnitude)
+		const logCandles: Candle[] = [
+			{
+				openTime: 1704067200,
+				open: 100,
+				high: 200,
+				low: 100,
+				close: 180,
+				volume: 500,
+				isClosed: true
+			},
+			{
+				openTime: 1704153600,
+				open: 180,
+				high: 10000,
+				low: 180,
+				close: 9500,
+				volume: 800,
+				isClosed: false
+			}
+		];
+		controller.setCandles(logCandles);
+		controller.setPriceScaleMode('log');
+
+		const state = controller.getRenderState();
+		expect(state.priceScale.mode).toBe('log');
+		expect(state.priceScale.min).toBeGreaterThan(0);
+		expect(state.priceScale.min).toBeLessThan(100);
+		expect(state.priceScale.max).toBeGreaterThan(10000);
+
+		// Geometric mean of 100 and 10,000 is 1,000 => must sit halfway in pixel Y
+		const y100 = controller.priceToY(100);
+		const y1000 = controller.priceToY(1000);
+		const y10000 = controller.priceToY(10000);
+		expect(y1000).toBeCloseTo((y100 + y10000) / 2, 4);
+
+		// Roundtrip yToPrice(priceToY(p)) === p
+		expect(controller.yToPrice(y100)).toBeCloseTo(100, 4);
+		expect(controller.yToPrice(y1000)).toBeCloseTo(1000, 4);
+		expect(controller.yToPrice(y10000)).toBeCloseTo(10000, 4);
+
+		// Produces multiple monotonically increasing positive ticks inside the plot
+		expect(state.priceTicks.length).toBeGreaterThanOrEqual(3);
+		for (let i = 1; i < state.priceTicks.length; i++) {
+			expect(state.priceTicks[i].price).toBeGreaterThan(state.priceTicks[i - 1].price);
+			expect(state.priceTicks[i].y).toBeLessThan(state.priceTicks[i - 1].y);
+		}
+
+		// Manual drag in log mode keeps min > 0 and disables autoFit
+		controller.scalePriceByDrag(120);
+		const manualLog = controller.getRenderState().priceScale;
+		expect(manualLog.autoFit).toBe(false);
+		expect(manualLog.min).toBeGreaterThan(0);
+		expect(manualLog.max).toBeGreaterThan(manualLog.min);
+
+		// Toggle back to linear
+		expect(controller.togglePriceScaleMode()).toBe('linear');
+		expect(controller.getRenderState().priceScale.mode).toBe('linear');
+	});
+
+	it('persists and restores Auto/Log Price Scale preferences with safe fallbacks', () => {
+		const map = new Map<string, string>();
+		const fakeStorage = {
+			getItem: (key: string) => map.get(key) ?? null,
+			setItem: (key: string, value: string) => {
+				map.set(key, value);
+			}
+		};
+
+		// Defaults when storage is empty
+		expect(loadPriceScalePreferences(fakeStorage)).toEqual({ autoFit: true, mode: 'linear' });
+
+		// Save and reload
+		savePriceScalePreferences({ autoFit: false, mode: 'log' }, fakeStorage);
+		expect(loadPriceScalePreferences(fakeStorage)).toEqual({ autoFit: false, mode: 'log' });
+
+		// Corrupt JSON falls back safely
+		map.set(PRICE_SCALE_STORAGE_KEY, '{not-valid-json');
+		expect(loadPriceScalePreferences(fakeStorage)).toEqual({ autoFit: true, mode: 'linear' });
+
+		// Controller preserves restored autoFit=false across setCandles while still framing prices
+		const controller = new ChartController();
+		controller.resize(1000, 600);
+		controller.setAutoFit(false);
+		controller.setPriceScaleMode('log');
+		controller.setCandles(makeCandles(50));
+
+		const state = controller.getRenderState();
+		expect(state.priceScale.autoFit).toBe(false);
+		expect(state.priceScale.mode).toBe('log');
+		expect(state.priceScale.min).toBeGreaterThan(1000);
 	});
 });

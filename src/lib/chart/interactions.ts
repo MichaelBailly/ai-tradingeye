@@ -1,0 +1,282 @@
+import type { ChartController } from './controller';
+import type { ChartLayout } from './types';
+
+export type ChartHitZone = 'plot' | 'price-scale' | 'time-scale' | 'corner';
+
+export function hitTestZone(x: number, y: number, layout: ChartLayout): ChartHitZone {
+	const inPlotX = x >= 0 && x < layout.plotWidth;
+	const inPlotY = y >= 0 && y < layout.plotHeight;
+
+	if (inPlotX && inPlotY) return 'plot';
+	if (x >= layout.plotWidth && inPlotY) return 'price-scale';
+	if (inPlotX && y >= layout.plotHeight) return 'time-scale';
+	return 'corner';
+}
+
+export function isEditableTarget(target: EventTarget | null): boolean {
+	if (!target || typeof target !== 'object') return false;
+	const el = target as { tagName?: string; isContentEditable?: boolean };
+	if (el.isContentEditable) return true;
+	const tag = el.tagName?.toUpperCase();
+	return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
+
+export interface ChartInteractionOptions {
+	keyboardTarget?: Window | HTMLElement | null;
+}
+
+interface PointerPoint {
+	x: number;
+	y: number;
+}
+
+const WHEEL_ZOOM_SENSITIVITY = 0.0025;
+const PINCH_ZOOM_SENSITIVITY = 0.01;
+const KEYBOARD_PAN_SLOTS = 5;
+const KEYBOARD_ZOOM_IN_FACTOR = 1.25;
+const KEYBOARD_ZOOM_OUT_FACTOR = 0.8;
+
+function getPinchMetrics(pointers: Map<number, PointerPoint>): {
+	distance: number;
+	midX: number;
+} | null {
+	if (pointers.size !== 2) return null;
+	const iterator = pointers.values();
+	const a = iterator.next().value;
+	const b = iterator.next().value;
+	if (!a || !b) return null;
+	return {
+		distance: Math.hypot(b.x - a.x, b.y - a.y),
+		midX: (a.x + b.x) / 2
+	};
+}
+
+export function attachChartInteractions(
+	canvas: HTMLCanvasElement,
+	controller: ChartController,
+	options: ChartInteractionOptions = {}
+): () => void {
+	const keyboardTarget =
+		options.keyboardTarget !== undefined
+			? options.keyboardTarget
+			: typeof window !== 'undefined'
+				? window
+				: null;
+
+	const activePointers = new Map<number, PointerPoint>();
+	let dragZone: ChartHitZone | null = null;
+	let primaryPointerId: number | null = null;
+	let lastPinch: { distance: number; midX: number } | null = null;
+
+	const getLocalCoords = (clientX: number, clientY: number): PointerPoint => {
+		const rect = canvas.getBoundingClientRect();
+		return {
+			x: clientX - rect.left,
+			y: clientY - rect.top
+		};
+	};
+
+	const updateCursor = (zone: ChartHitZone, dragging: boolean): void => {
+		if (zone === 'price-scale') {
+			canvas.style.cursor = 'ns-resize';
+		} else if (zone === 'time-scale') {
+			canvas.style.cursor = 'ew-resize';
+		} else if (zone === 'plot') {
+			canvas.style.cursor = dragging ? 'grabbing' : 'crosshair';
+		} else {
+			canvas.style.cursor = 'default';
+		}
+	};
+
+	const onWheel = (event: WheelEvent): void => {
+		event.preventDefault();
+
+		const layout = controller.getRenderState().layout;
+		if (layout.plotWidth <= 0 || layout.plotHeight <= 0) return;
+
+		const { x } = getLocalCoords(event.clientX, event.clientY);
+		const lineScale =
+			event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? Math.max(layout.plotHeight, 100) : 1;
+		const deltaX = event.deltaX * lineScale;
+		const deltaY = event.deltaY * lineScale;
+
+		if (event.ctrlKey) {
+			if (deltaY !== 0) {
+				const factor = Math.exp(-deltaY * PINCH_ZOOM_SENSITIVITY);
+				controller.zoomSmoothAt(factor, x);
+			}
+			return;
+		}
+
+		if (Math.abs(deltaX) > 0 && Math.abs(deltaX) >= Math.abs(deltaY)) {
+			controller.panByPixels(-deltaX);
+			return;
+		}
+
+		if (deltaY !== 0) {
+			const factor = Math.exp(-deltaY * WHEEL_ZOOM_SENSITIVITY);
+			controller.zoomSmoothAt(factor, x);
+		}
+	};
+
+	const onPointerDown = (event: PointerEvent): void => {
+		if (event.pointerType === 'mouse' && event.button !== 0) return;
+
+		const point = getLocalCoords(event.clientX, event.clientY);
+		activePointers.set(event.pointerId, point);
+
+		try {
+			canvas.setPointerCapture(event.pointerId);
+		} catch {
+			// Ignore synthetic pointer events that cannot be captured
+		}
+
+		if (activePointers.size === 1) {
+			const layout = controller.getRenderState().layout;
+			const zone = hitTestZone(point.x, point.y, layout);
+			if (zone !== 'corner') {
+				dragZone = zone;
+				primaryPointerId = event.pointerId;
+				updateCursor(zone, true);
+			}
+			lastPinch = null;
+		} else if (activePointers.size === 2) {
+			dragZone = null;
+			primaryPointerId = null;
+			lastPinch = getPinchMetrics(activePointers);
+		}
+	};
+
+	const onPointerMove = (event: PointerEvent): void => {
+		const point = getLocalCoords(event.clientX, event.clientY);
+
+		if (activePointers.size === 2 && activePointers.has(event.pointerId)) {
+			activePointers.set(event.pointerId, point);
+			const nextPinch = getPinchMetrics(activePointers);
+			if (nextPinch && lastPinch && lastPinch.distance > 0 && nextPinch.distance > 0) {
+				const scaleFactor = nextPinch.distance / lastPinch.distance;
+				if (Math.abs(scaleFactor - 1) > 1e-4) {
+					controller.zoomAt(scaleFactor, nextPinch.midX);
+				}
+				const panDelta = nextPinch.midX - lastPinch.midX;
+				if (Math.abs(panDelta) > 0.01) {
+					controller.panByPixels(panDelta);
+				}
+			}
+			lastPinch = nextPinch;
+			return;
+		}
+
+		if (dragZone && event.pointerId === primaryPointerId) {
+			const prev = activePointers.get(event.pointerId);
+			activePointers.set(event.pointerId, point);
+			if (!prev) return;
+
+			const dx = point.x - prev.x;
+			const dy = point.y - prev.y;
+
+			if (dragZone === 'plot') {
+				controller.panByPixels(dx);
+			} else if (dragZone === 'price-scale') {
+				controller.scalePriceByDrag(dy);
+			} else if (dragZone === 'time-scale') {
+				controller.zoomTimeScaleByDrag(dx);
+			}
+			return;
+		}
+
+		if (activePointers.size === 0 && event.pointerType === 'mouse') {
+			const layout = controller.getRenderState().layout;
+			updateCursor(hitTestZone(point.x, point.y, layout), false);
+		}
+	};
+
+	const onPointerUpOrCancel = (event: PointerEvent): void => {
+		activePointers.delete(event.pointerId);
+
+		try {
+			if (canvas.hasPointerCapture?.(event.pointerId)) {
+				canvas.releasePointerCapture(event.pointerId);
+			}
+		} catch {
+			// Ignore synthetic pointer events
+		}
+
+		if (activePointers.size < 2) {
+			lastPinch = null;
+		}
+
+		if (event.pointerId === primaryPointerId || activePointers.size === 0) {
+			dragZone = null;
+			primaryPointerId = null;
+			const point = getLocalCoords(event.clientX, event.clientY);
+			const layout = controller.getRenderState().layout;
+			updateCursor(hitTestZone(point.x, point.y, layout), false);
+		}
+	};
+
+	const onDoubleClick = (event: MouseEvent): void => {
+		const point = getLocalCoords(event.clientX, event.clientY);
+		const layout = controller.getRenderState().layout;
+		const zone = hitTestZone(point.x, point.y, layout);
+
+		if (zone === 'price-scale') {
+			controller.resetPriceScale();
+		} else if (zone === 'time-scale') {
+			controller.resetViewport();
+		}
+	};
+
+	const onKeyDown = (event: Event): void => {
+		if (!(event instanceof KeyboardEvent)) return;
+		if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+		if (isEditableTarget(event.target)) return;
+
+		const layout = controller.getRenderState().layout;
+		const centerX = layout.plotWidth / 2;
+
+		switch (event.key) {
+			case 'ArrowLeft':
+				event.preventDefault();
+				controller.panBySlots(-KEYBOARD_PAN_SLOTS);
+				break;
+			case 'ArrowRight':
+				event.preventDefault();
+				controller.panBySlots(KEYBOARD_PAN_SLOTS);
+				break;
+			case '+':
+			case '=':
+				event.preventDefault();
+				controller.zoomSmoothAt(KEYBOARD_ZOOM_IN_FACTOR, centerX);
+				break;
+			case '-':
+			case '_':
+				event.preventDefault();
+				controller.zoomSmoothAt(KEYBOARD_ZOOM_OUT_FACTOR, centerX);
+				break;
+			case 'r':
+			case 'R':
+				event.preventDefault();
+				controller.resetViewport();
+				break;
+		}
+	};
+
+	canvas.addEventListener('wheel', onWheel, { passive: false });
+	canvas.addEventListener('pointerdown', onPointerDown);
+	canvas.addEventListener('pointermove', onPointerMove);
+	canvas.addEventListener('pointerup', onPointerUpOrCancel);
+	canvas.addEventListener('pointercancel', onPointerUpOrCancel);
+	canvas.addEventListener('dblclick', onDoubleClick);
+	keyboardTarget?.addEventListener('keydown', onKeyDown);
+
+	return () => {
+		canvas.removeEventListener('wheel', onWheel);
+		canvas.removeEventListener('pointerdown', onPointerDown);
+		canvas.removeEventListener('pointermove', onPointerMove);
+		canvas.removeEventListener('pointerup', onPointerUpOrCancel);
+		canvas.removeEventListener('pointercancel', onPointerUpOrCancel);
+		canvas.removeEventListener('dblclick', onDoubleClick);
+		keyboardTarget?.removeEventListener('keydown', onKeyDown);
+	};
+}

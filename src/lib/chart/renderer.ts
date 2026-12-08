@@ -58,10 +58,34 @@ export function renderChart(
 			if (!candle) continue;
 
 			const centerX = indexToX(i, viewport, plotWidth);
-			const openY = priceToY(candle.open, priceScale.min, priceScale.max, plotHeight);
-			const closeY = priceToY(candle.close, priceScale.min, priceScale.max, plotHeight);
-			const highY = priceToY(candle.high, priceScale.min, priceScale.max, plotHeight);
-			const lowY = priceToY(candle.low, priceScale.min, priceScale.max, plotHeight);
+			const openY = priceToY(
+				candle.open,
+				priceScale.min,
+				priceScale.max,
+				plotHeight,
+				priceScale.mode
+			);
+			const closeY = priceToY(
+				candle.close,
+				priceScale.min,
+				priceScale.max,
+				plotHeight,
+				priceScale.mode
+			);
+			const highY = priceToY(
+				candle.high,
+				priceScale.min,
+				priceScale.max,
+				plotHeight,
+				priceScale.mode
+			);
+			const lowY = priceToY(
+				candle.low,
+				priceScale.min,
+				priceScale.max,
+				plotHeight,
+				priceScale.mode
+			);
 
 			const isBullish = candle.close >= candle.open;
 			const color = isBullish ? theme.bullish : theme.bearish;
