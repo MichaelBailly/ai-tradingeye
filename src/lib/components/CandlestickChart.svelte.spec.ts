@@ -2198,4 +2198,414 @@ describe('CandlestickChart.svelte', () => {
 			window.localStorage.removeItem('tradingeye:rectangle-style');
 		}
 	});
+
+	it('opens Settings modal via toolbar gear button and double-click, suppresses chart shortcuts, and dismisses cleanly on Escape/close without deselecting', async () => {
+		const host = document.createElement('div');
+		host.style.width = '900px';
+		host.style.height = '500px';
+		document.body.appendChild(host);
+
+		try {
+			const candles = makeSampleCandles();
+			const controller = new ChartController();
+			const c30 = candles[30];
+			const rectDrawing: RectangleDrawing = {
+				id: 'rect-settings-trigger',
+				pair: 'BTC/USD',
+				type: 'rectangle',
+				points: [
+					{ time: candles[22].openTime, price: c30.high + 300 },
+					{ time: candles[32].openTime, price: c30.low - 300 }
+				],
+				style: {
+					borderColor: '#2962ff',
+					borderOpacity: 1,
+					borderWidth: 2,
+					fillColor: '#2962ff',
+					fillOpacity: 0.2
+				},
+				createdAt: 1,
+				updatedAt: 1
+			};
+
+			const deletes: string[] = [];
+
+			await render(CandlestickChart, {
+				target: host,
+				props: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles,
+					drawings: [rectDrawing],
+					controller,
+					onDeleteDrawing: (id: string) => deletes.push(id)
+				}
+			});
+			await nextPaint();
+
+			const canvas = host.querySelector('canvas')!;
+			const rect = canvas.getBoundingClientRect();
+
+			// Pan slightly so we can verify double-click on a Rectangle does NOT reset the viewport
+			controller.panBySlots(-4);
+			await nextPaint();
+			const rightIndexBeforeDblClick = controller.getRenderState().viewport.rightIndex;
+			const geom = controller.getDrawingGeometry('rect-settings-trigger')!;
+
+			// 1. Double-clicking unselected Rectangle border selects it and opens Settings modal without resetting viewport
+			canvas.dispatchEvent(
+				new MouseEvent('dblclick', {
+					clientX: rect.left + geom.left,
+					clientY: rect.top + (geom.top + geom.bottom) / 2,
+					bubbles: true
+				})
+			);
+			await nextPaint();
+
+			expect(controller.getSelectedDrawingId()).toBe('rect-settings-trigger');
+			expect(controller.getRenderState().viewport.rightIndex).toBe(rightIndexBeforeDblClick);
+
+			const modal = host.querySelector<HTMLElement>('[data-testid="rectangle-settings-modal"]');
+			expect(modal).not.toBeNull();
+			expect(modal?.getAttribute('data-suppress-chart-shortcuts')).toBe('true');
+
+			// 2. Chart keyboard shortcuts (r, Delete, ArrowLeft) are suppressed while modal is open
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }));
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+			await nextPaint();
+
+			expect(controller.getRenderState().viewport.rightIndex).toBe(rightIndexBeforeDblClick);
+			expect(deletes).toHaveLength(0);
+			expect(controller.getSelectedDrawingId()).toBe('rect-settings-trigger');
+
+			// 3. Pressing Escape closes modal cleanly WITHOUT deselecting the Rectangle
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+			await nextPaint();
+
+			expect(host.querySelector('[data-testid="rectangle-settings-modal"]')).toBeNull();
+			expect(controller.getSelectedDrawingId()).toBe('rect-settings-trigger');
+
+			// 4. Double-clicking selected Rectangle interior opens Settings modal
+			canvas.dispatchEvent(
+				new MouseEvent('dblclick', {
+					clientX: rect.left + (geom.left + geom.right) / 2,
+					clientY: rect.top + (geom.top + geom.bottom) / 2,
+					bubbles: true
+				})
+			);
+			await nextPaint();
+			expect(host.querySelector('[data-testid="rectangle-settings-modal"]')).not.toBeNull();
+
+			// 5. Clicking close button dismisses modal cleanly WITHOUT deselecting
+			const closeBtn = host.querySelector(
+				'[data-testid="settings-close-btn"]'
+			) as HTMLButtonElement;
+			closeBtn.click();
+			await nextPaint();
+
+			expect(host.querySelector('[data-testid="rectangle-settings-modal"]')).toBeNull();
+			expect(controller.getSelectedDrawingId()).toBe('rect-settings-trigger');
+
+			// 6. Clicking floating toolbar settings gear button opens Settings modal
+			const gearBtn = host.querySelector(
+				'[data-testid="toolbar-settings-btn"]'
+			) as HTMLButtonElement;
+			gearBtn.click();
+			await nextPaint();
+
+			expect(host.querySelector('[data-testid="rectangle-settings-modal"]')).not.toBeNull();
+			expect(controller.getSelectedDrawingId()).toBe('rect-settings-trigger');
+		} finally {
+			host.remove();
+		}
+	});
+
+	it('edits Rectangle Style (border color, opacity, width 1px-4px, fill color, opacity) in Settings modal with live canvas preview and sticky localStorage sync', async () => {
+		window.localStorage.removeItem('tradingeye:rectangle-style');
+		const host = document.createElement('div');
+		host.style.width = '900px';
+		host.style.height = '500px';
+		document.body.appendChild(host);
+
+		try {
+			const candles = makeSampleCandles();
+			const controller = new ChartController();
+			const c30 = candles[30];
+			const rectDrawing: RectangleDrawing = {
+				id: 'rect-settings-style',
+				pair: 'BTC/USD',
+				type: 'rectangle',
+				points: [
+					{ time: candles[22].openTime, price: c30.high + 400 },
+					{ time: candles[32].openTime, price: c30.low - 400 }
+				],
+				style: {
+					borderColor: '#2962ff',
+					borderOpacity: 1,
+					borderWidth: 1,
+					fillColor: '#2962ff',
+					fillOpacity: 0.2
+				},
+				createdAt: 1,
+				updatedAt: 1
+			};
+
+			const styleCommits: Array<{ id: string; style: RectangleDrawing['style'] }> = [];
+
+			await render(CandlestickChart, {
+				target: host,
+				props: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles,
+					drawings: [rectDrawing],
+					controller,
+					onUpdateDrawingStyle: (id: string, style: RectangleDrawing['style']) =>
+						styleCommits.push({ id, style })
+				}
+			});
+			await nextPaint();
+
+			controller.setSelectedDrawingId('rect-settings-style');
+			await nextPaint();
+
+			(host.querySelector('[data-testid="toolbar-settings-btn"]') as HTMLButtonElement).click();
+			await nextPaint();
+
+			const borderColor = host.querySelector(
+				'[data-testid="settings-border-color"]'
+			) as HTMLInputElement;
+			const borderOpacity = host.querySelector(
+				'[data-testid="settings-border-opacity"]'
+			) as HTMLInputElement;
+			const width4Btn = host.querySelector(
+				'[data-testid="settings-border-width-4"]'
+			) as HTMLButtonElement;
+			const fillColor = host.querySelector(
+				'[data-testid="settings-fill-color"]'
+			) as HTMLInputElement;
+			const fillOpacity = host.querySelector(
+				'[data-testid="settings-fill-opacity"]'
+			) as HTMLInputElement;
+
+			expect(borderColor).not.toBeNull();
+			expect(borderOpacity).not.toBeNull();
+			expect(width4Btn).not.toBeNull();
+			expect(fillColor).not.toBeNull();
+			expect(fillOpacity).not.toBeNull();
+
+			// Live preview fill color & opacity before commit
+			fillColor.value = '#00e676';
+			fillColor.dispatchEvent(new Event('input', { bubbles: true }));
+			fillOpacity.value = '80';
+			fillOpacity.dispatchEvent(new Event('input', { bubbles: true }));
+			await nextPaint();
+
+			const canvas = host.querySelector('canvas')!;
+			const ctx = canvas.getContext('2d')!;
+			const dpr = Math.max(1, window.devicePixelRatio || 1);
+			const geom = controller.getDrawingGeometry('rect-settings-style')!;
+			const fillSample = ctx.getImageData(
+				Math.round((geom.left + 8) * dpr),
+				Math.round((geom.top + 8) * dpr),
+				1,
+				1
+			).data;
+			expect(fillSample[1]).toBeGreaterThan(150);
+			expect(fillSample[1]).toBeGreaterThan(fillSample[0] + 80);
+
+			// Commit border color, border opacity, border width 4px, and fill changes
+			borderColor.value = '#ff5722';
+			borderColor.dispatchEvent(new Event('input', { bubbles: true }));
+			borderColor.dispatchEvent(new Event('change', { bubbles: true }));
+
+			borderOpacity.value = '70';
+			borderOpacity.dispatchEvent(new Event('input', { bubbles: true }));
+			borderOpacity.dispatchEvent(new Event('change', { bubbles: true }));
+
+			width4Btn.click();
+			await nextPaint();
+
+			expect(width4Btn.getAttribute('aria-pressed')).toBe('true');
+
+			const expectedStyle = {
+				borderColor: '#ff5722',
+				borderOpacity: 0.7,
+				borderWidth: 4,
+				fillColor: '#00e676',
+				fillOpacity: 0.8
+			};
+
+			expect(styleCommits[styleCommits.length - 1]).toEqual({
+				id: 'rect-settings-style',
+				style: expectedStyle
+			});
+			expect(controller.getDefaultRectangleStyle()).toEqual(expectedStyle);
+			expect(JSON.parse(window.localStorage.getItem('tradingeye:rectangle-style') ?? '{}')).toEqual(
+				expectedStyle
+			);
+		} finally {
+			host.remove();
+			window.localStorage.removeItem('tradingeye:rectangle-style');
+		}
+	});
+
+	it('displays and edits exact Rectangle Coordinates in UTC and Local timezones and rejects invalid inputs without mutating', async () => {
+		const host = document.createElement('div');
+		host.style.width = '900px';
+		host.style.height = '500px';
+		document.body.appendChild(host);
+
+		try {
+			const candles = makeSampleCandles();
+			const controller = new ChartController();
+			// candles[0].openTime = 1704067200 (2024-01-01 00:00 UTC)
+			const initialTime1 = 1704067200 + 10 * 86400; // 2024-01-11 00:00 UTC
+			const initialTime2 = 1704067200 + 20 * 86400; // 2024-01-21 00:00 UTC
+			const rectDrawing: RectangleDrawing = {
+				id: 'rect-settings-coords',
+				pair: 'BTC/USD',
+				type: 'rectangle',
+				points: [
+					{ time: initialTime1, price: 42500.5 },
+					{ time: initialTime2, price: 41200.25 }
+				],
+				style: {
+					borderColor: '#2962ff',
+					borderOpacity: 1,
+					borderWidth: 2,
+					fillColor: '#2962ff',
+					fillOpacity: 0.2
+				},
+				createdAt: 1,
+				updatedAt: 1
+			};
+
+			const pointUpdates: Array<{
+				id: string;
+				points: [{ time: number; price: number }, { time: number; price: number }];
+			}> = [];
+
+			const mounted = await render(CandlestickChart, {
+				target: host,
+				props: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					timezone: 'utc',
+					candles,
+					drawings: [rectDrawing],
+					controller,
+					onUpdateDrawingPoints: (
+						id: string,
+						points: [{ time: number; price: number }, { time: number; price: number }]
+					) => pointUpdates.push({ id, points })
+				}
+			});
+			await nextPaint();
+
+			controller.setSelectedDrawingId('rect-settings-coords');
+			await nextPaint();
+			(host.querySelector('[data-testid="toolbar-settings-btn"]') as HTMLButtonElement).click();
+			await nextPaint();
+
+			const price1Input = host.querySelector(
+				'[data-testid="settings-price-1"]'
+			) as HTMLInputElement;
+			const price2Input = host.querySelector(
+				'[data-testid="settings-price-2"]'
+			) as HTMLInputElement;
+			const time1Input = host.querySelector('[data-testid="settings-time-1"]') as HTMLInputElement;
+			const time2Input = host.querySelector('[data-testid="settings-time-2"]') as HTMLInputElement;
+			const applyBtn = host.querySelector(
+				'[data-testid="settings-apply-coordinates"]'
+			) as HTMLButtonElement;
+
+			expect(price1Input.value).toBe('42500.5');
+			expect(price2Input.value).toBe('41200.25');
+			expect(time1Input.value).toBe('2024-01-11 00:00');
+			expect(time2Input.value).toBe('2024-01-21 00:00');
+
+			const setInput = (el: HTMLInputElement, val: string) => {
+				el.value = val;
+				el.dispatchEvent(new Event('input', { bubbles: true }));
+			};
+
+			// 1. Invalid inputs: empty price, non-numeric price, non-positive price, invalid date
+			for (const badCase of [
+				{ p1: '', p2: '41200.25', t1: '2024-01-11 00:00', t2: '2024-01-21 00:00' },
+				{ p1: 'not-a-num', p2: '41200.25', t1: '2024-01-11 00:00', t2: '2024-01-21 00:00' },
+				{ p1: '42500.5', p2: '0', t1: '2024-01-11 00:00', t2: '2024-01-21 00:00' },
+				{ p1: '42500.5', p2: '-50', t1: '2024-01-11 00:00', t2: '2024-01-21 00:00' },
+				{ p1: '42500.5', p2: '41200.25', t1: 'invalid-date', t2: '2024-01-21 00:00' },
+				{ p1: '42500.5', p2: '41200.25', t1: '2024-02-30 12:00', t2: '2024-01-21 00:00' }
+			]) {
+				setInput(price1Input, badCase.p1);
+				setInput(price2Input, badCase.p2);
+				setInput(time1Input, badCase.t1);
+				setInput(time2Input, badCase.t2);
+				applyBtn.click();
+				await nextPaint();
+
+				const errorEl = host.querySelector('[data-testid="settings-coordinates-error"]');
+				expect(errorEl).not.toBeNull();
+				expect(errorEl?.textContent?.trim().length).toBeGreaterThan(0);
+				expect(pointUpdates).toHaveLength(0);
+				expect(controller.getRenderState().drawings[0].points).toEqual(rectDrawing.points);
+			}
+
+			// 2. Valid UTC coordinates update Rectangle and persist UTC Unix seconds
+			setInput(price1Input, '43100.75');
+			setInput(price2Input, '40900');
+			setInput(time1Input, '2024-01-12 06:30');
+			setInput(time2Input, '2024-01-22 18:45');
+			applyBtn.click();
+			await nextPaint();
+
+			expect(host.querySelector('[data-testid="settings-coordinates-error"]')).toBeNull();
+			expect(pointUpdates).toHaveLength(1);
+			const expectedUtc1 = Date.UTC(2024, 0, 12, 6, 30, 0) / 1000;
+			const expectedUtc2 = Date.UTC(2024, 0, 22, 18, 45, 0) / 1000;
+			expect(pointUpdates[0]).toEqual({
+				id: 'rect-settings-coords',
+				points: [
+					{ time: expectedUtc1, price: 43100.75 },
+					{ time: expectedUtc2, price: 40900 }
+				]
+			});
+			expect(controller.getRenderState().drawings[0].points).toEqual(pointUpdates[0].points);
+
+			// 3. Switch timezone prop to 'local' -> inputs reformat in Local time and parse Local time back to UTC Unix seconds
+			await mounted.rerender({
+				pair: 'BTC/USD',
+				timeframe: '1D',
+				timezone: 'local',
+				candles,
+				drawings: [{ ...rectDrawing, points: pointUpdates[0].points }],
+				controller,
+				onUpdateDrawingPoints: (
+					id: string,
+					points: [{ time: number; price: number }, { time: number; price: number }]
+				) => pointUpdates.push({ id, points })
+			});
+			await nextPaint();
+
+			const pad2 = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+			const dLocal1 = new Date(expectedUtc1 * 1000);
+			const expectedLocalFormatted1 = `${dLocal1.getFullYear()}-${pad2(dLocal1.getMonth() + 1)}-${pad2(dLocal1.getDate())} ${pad2(dLocal1.getHours())}:${pad2(dLocal1.getMinutes())}`;
+			expect(time1Input.value).toBe(expectedLocalFormatted1);
+
+			// Edit Time 1 in Local time
+			setInput(time1Input, '2024-01-15 14:15');
+			applyBtn.click();
+			await nextPaint();
+
+			expect(pointUpdates).toHaveLength(2);
+			const expectedLocalParsedUtc = Math.floor(new Date(2024, 0, 15, 14, 15, 0).getTime() / 1000);
+			expect(pointUpdates[1].points[0].time).toBe(expectedLocalParsedUtc);
+			expect(pointUpdates[1].points[1].time).toBe(expectedUtc2);
+		} finally {
+			host.remove();
+		}
+	});
 });

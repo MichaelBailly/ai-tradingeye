@@ -23,6 +23,7 @@ export interface ChartInteractionOptions {
 	onSelectedDrawingChange?: (drawingId: string | null) => void;
 	onUpdateDrawingPoints?: (drawingId: string, points: RectanglePoints) => void;
 	onDeleteDrawing?: (drawingId: string) => void;
+	onOpenSettings?: (drawingId: string) => void;
 }
 
 interface PointerPoint {
@@ -335,6 +336,15 @@ export function attachChartInteractions(
 		const point = getLocalCoords(event.clientX, event.clientY);
 		const layout = controller.getRenderState().layout;
 		const zone = hitTestZone(point.x, point.y, layout);
+
+		if (zone === 'plot' && controller.getActiveTool() === 'pointer') {
+			const hit = controller.hitTestDrawing(point.x, point.y);
+			if (hit) {
+				selectDrawing(hit.drawingId);
+				options.onOpenSettings?.(hit.drawingId);
+				return;
+			}
+		}
 
 		if (zone === 'price-scale') {
 			controller.resetPriceScale();

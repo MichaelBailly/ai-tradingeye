@@ -23,6 +23,7 @@
 	} from '#lib/types/drawings.ts';
 	import OhlcvLegend from './OhlcvLegend.svelte';
 	import RectangleFloatingToolbar from './RectangleFloatingToolbar.svelte';
+	import RectangleSettingsModal from './RectangleSettingsModal.svelte';
 	import type { Candle, Timeframe } from '#lib/types/market.ts';
 
 	interface Props {
@@ -75,6 +76,8 @@
 	let nowMs = $state(Date.now());
 	let selectedRectangle = $state<RectangleDrawing | null>(null);
 	let selectedGeometry = $state<RectangleGeometry | null>(null);
+	let settingsDrawingId = $state<string | null>(null);
+	let settingsRectangle = $state<RectangleDrawing | null>(null);
 	let plotBounds = $state<{ width: number; height: number }>({ width: 0, height: 0 });
 
 	const STYLE_COMMIT_DEBOUNCE_MS = 150;
@@ -121,6 +124,26 @@
 		onUpdateDrawingStyle?.(drawingId, { ...style });
 	}
 
+	function handleCommitDrawingPoints(drawingId: string, points: RectanglePoints): void {
+		controller.updateDrawingPoints(drawingId, points);
+		onUpdateDrawingPoints?.(drawingId, [{ ...points[0] }, { ...points[1] }]);
+	}
+
+	function handleOpenSettings(drawingId: string): void {
+		const found = controller.getRenderState().drawings.find((d) => d.id === drawingId);
+		if (found && found.type === 'rectangle') {
+			settingsDrawingId = drawingId;
+			settingsRectangle = found;
+		}
+		onOpenSettings?.(drawingId);
+	}
+
+	function handleCloseSettings(): void {
+		flushPendingStyleCommit();
+		settingsDrawingId = null;
+		settingsRectangle = null;
+	}
+
 	const hoveredCandle = $derived(
 		hoveredCandleIndex !== null && hoveredCandleIndex >= 0 && hoveredCandleIndex < candles.length
 			? candles[hoveredCandleIndex]
@@ -163,6 +186,10 @@
 		if (previousPair === undefined || previousPair !== nextPair || !hasInitializedCandles) {
 			controller.setCandles(nextCandles);
 			hoveredCandleIndex = null;
+			if (previousPair !== undefined && previousPair !== nextPair) {
+				settingsDrawingId = null;
+				settingsRectangle = null;
+			}
 		} else if (previousTimeframe !== nextTimeframe) {
 			controller.switchCandlesForTimeframe(nextCandles, nextTimeframe);
 			hoveredCandleIndex = null;
@@ -261,6 +288,17 @@
 			if (pendingStyleCommit && pendingStyleCommit.id !== selectedId) {
 				flushPendingStyleCommit();
 			}
+
+			if (settingsDrawingId !== null) {
+				const foundSettings = state.drawings.find((d) => d.id === settingsDrawingId);
+				if (!foundSettings || foundSettings.type !== 'rectangle') {
+					settingsDrawingId = null;
+					settingsRectangle = null;
+				} else {
+					settingsRectangle = foundSettings;
+				}
+			}
+
 			if (selectedId === null) {
 				if (selectedRectangle !== null) selectedRectangle = null;
 				if (selectedGeometry !== null) selectedGeometry = null;
@@ -333,7 +371,8 @@
 			onActiveToolChange: (tool) => onActiveToolChange?.(tool),
 			onSelectedDrawingChange: (id) => onSelectedDrawingChange?.(id),
 			onUpdateDrawingPoints: (id, points) => onUpdateDrawingPoints?.(id, points),
-			onDeleteDrawing: (id) => onDeleteDrawing?.(id)
+			onDeleteDrawing: (id) => onDeleteDrawing?.(id),
+			onOpenSettings: (id) => handleOpenSettings(id)
 		});
 
 		const observer = new ResizeObserver((entries) => {
@@ -420,9 +459,33 @@
 			}}
 			onOpenSettings={() => {
 				if (selectedRectangle) {
-					onOpenSettings?.(selectedRectangle.id);
+					handleOpenSettings(selectedRectangle.id);
 				}
 			}}
+		/>
+	{/if}
+
+	{#if settingsRectangle}
+		<RectangleSettingsModal
+			drawing={settingsRectangle}
+			{timezone}
+			{priceDecimals}
+			onPreviewStyle={(style: RectangleStyle) => {
+				if (settingsRectangle) {
+					handlePreviewDrawingStyle(settingsRectangle.id, style);
+				}
+			}}
+			onCommitStyle={(style: RectangleStyle) => {
+				if (settingsRectangle) {
+					handleCommitDrawingStyle(settingsRectangle.id, style);
+				}
+			}}
+			onCommitPoints={(points: RectanglePoints) => {
+				if (settingsRectangle) {
+					handleCommitDrawingPoints(settingsRectangle.id, points);
+				}
+			}}
+			onClose={handleCloseSettings}
 		/>
 	{/if}
 

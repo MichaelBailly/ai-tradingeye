@@ -1,4 +1,10 @@
 export function isEditableTarget(target: EventTarget | null): boolean {
+	if (
+		typeof document !== 'undefined' &&
+		document.querySelector('[role="dialog"][data-suppress-chart-shortcuts="true"]') !== null
+	) {
+		return true;
+	}
 	if (!target || !(target instanceof Element)) return false;
 	const tagName = target.tagName;
 	if (tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT') {
