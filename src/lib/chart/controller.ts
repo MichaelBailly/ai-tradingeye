@@ -253,9 +253,59 @@ export class ChartController {
 		this.markDirty();
 	}
 
-	panByPixels(deltaX: number): void {
+	panByPixels(deltaX: number, deltaY = 0): void {
+		if (Number.isFinite(deltaY) && deltaY !== 0) {
+			this.panPriceByPixels(deltaY);
+		}
 		if (!Number.isFinite(deltaX) || deltaX === 0 || this.viewport.candleStep <= 0) return;
 		this.panBySlots(-deltaX / this.viewport.candleStep);
+	}
+
+	panPriceByPixels(deltaY: number): void {
+		if (!Number.isFinite(deltaY) || deltaY === 0 || this.layout.plotHeight <= 0) return;
+		const { min, max, mode } = this.priceScale;
+		if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return;
+
+		this.zoomAnimation = null;
+
+		if (mode === 'log' && min > 0) {
+			const logMin = Math.log(min);
+			const logMax = Math.log(max);
+			const logSpan = logMax - logMin;
+			let deltaLog = (deltaY / this.layout.plotHeight) * logSpan;
+			const minLog = Math.log(1e-12);
+			const maxLog = 700;
+			if (logMin + deltaLog < minLog) {
+				deltaLog = minLog - logMin;
+			} else if (logMax + deltaLog > maxLog) {
+				deltaLog = maxLog - logMax;
+			}
+			const nextMin = Math.exp(logMin + deltaLog);
+			const nextMax = Math.exp(logMax + deltaLog);
+			if (!Number.isFinite(nextMin) || !Number.isFinite(nextMax) || nextMax <= nextMin) return;
+
+			this.priceScale = {
+				...this.priceScale,
+				autoFit: false,
+				min: nextMin,
+				max: nextMax
+			};
+		} else {
+			const span = max - min;
+			const deltaPrice = (deltaY / this.layout.plotHeight) * span;
+			const nextMin = min + deltaPrice;
+			const nextMax = max + deltaPrice;
+			if (!Number.isFinite(nextMin) || !Number.isFinite(nextMax) || nextMax <= nextMin) return;
+
+			this.priceScale = {
+				...this.priceScale,
+				autoFit: false,
+				min: nextMin,
+				max: nextMax
+			};
+		}
+
+		this.markDirty();
 	}
 
 	panBySlots(deltaSlots: number): void {

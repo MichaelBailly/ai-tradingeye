@@ -517,4 +517,44 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 		expect(stateAfterRollover.viewport.rightIndex).toBeCloseTo(initialRightIndex + 1, 6);
 		expect(stateAfterRollover.lastPrice?.isBullish).toBe(false);
 	});
+
+	it('pans vertically with 1:1 pixel tracking in linear and log modes and disables autoFit', () => {
+		const controller = new ChartController();
+		controller.resize(1000, 600);
+		const candles = makeCandles(200);
+		controller.setCandles(candles);
+
+		const lastIndex = 199;
+		const refPrice = candles[lastIndex].close;
+		const xBefore = controller.indexToX(lastIndex);
+		const yBefore = controller.priceToY(refPrice);
+		const spanBefore =
+			controller.getRenderState().priceScale.max - controller.getRenderState().priceScale.min;
+
+		// Diagonal pan: +100px right, +75px down => candle moves +100px right and +75px down
+		controller.panByPixels(100, 75);
+		const afterLinear = controller.getRenderState();
+		expect(afterLinear.priceScale.autoFit).toBe(false);
+		expect(controller.indexToX(lastIndex)).toBeCloseTo(xBefore + 100, 5);
+		expect(controller.priceToY(refPrice)).toBeCloseTo(yBefore + 75, 5);
+		expect(afterLinear.priceScale.max - afterLinear.priceScale.min).toBeCloseTo(spanBefore, 5);
+
+		// Pan up by -40px vertically only
+		controller.panByPixels(0, -40);
+		expect(controller.priceToY(refPrice)).toBeCloseTo(yBefore + 35, 5);
+
+		// Log mode vertical pan preserves geometric ratio and 1:1 pixel tracking
+		controller.setPriceScaleMode('log');
+		controller.resetPriceScale();
+		const logStateBefore = controller.getRenderState().priceScale;
+		const logRatioBefore = logStateBefore.max / logStateBefore.min;
+		const logYBefore = controller.priceToY(refPrice);
+
+		controller.panByPixels(-60, -80);
+		const logStateAfter = controller.getRenderState().priceScale;
+		expect(logStateAfter.autoFit).toBe(false);
+		expect(logStateAfter.min).toBeGreaterThan(0);
+		expect(logStateAfter.max / logStateAfter.min).toBeCloseTo(logRatioBefore, 5);
+		expect(controller.priceToY(refPrice)).toBeCloseTo(logYBefore - 80, 5);
+	});
 });

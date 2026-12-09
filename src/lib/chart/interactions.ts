@@ -178,7 +178,7 @@ export function attachChartInteractions(
 			const dy = point.y - prev.y;
 
 			if (dragZone === 'plot') {
-				controller.panByPixels(dx);
+				controller.panByPixels(dx, dy);
 			} else if (dragZone === 'price-scale') {
 				controller.scalePriceByDrag(dy);
 			} else if (dragZone === 'time-scale') {

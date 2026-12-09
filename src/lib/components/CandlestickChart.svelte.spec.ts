@@ -961,4 +961,70 @@ describe('CandlestickChart.svelte', () => {
 			host.remove();
 		}
 	});
+
+	it('pans both horizontally and vertically when clicking and dragging the plot area', async () => {
+		const host = document.createElement('div');
+		host.style.width = '900px';
+		host.style.height = '500px';
+		document.body.appendChild(host);
+
+		try {
+			const controller = new ChartController();
+			const candles = makeSampleCandles();
+			await render(CandlestickChart, {
+				target: host,
+				props: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles,
+					controller
+				}
+			});
+
+			await nextPaint();
+			const canvas = host.querySelector('canvas')!;
+			const rect = canvas.getBoundingClientRect();
+			const refPrice = candles[39].close;
+
+			const xBefore = controller.indexToX(39);
+			const yBefore = controller.priceToY(refPrice);
+			await expect.element(page.getByTestId('toggle-auto')).toHaveAttribute('aria-pressed', 'true');
+
+			canvas.dispatchEvent(
+				new PointerEvent('pointerdown', {
+					pointerId: 40,
+					button: 0,
+					clientX: rect.left + 400,
+					clientY: rect.top + 200,
+					bubbles: true
+				})
+			);
+			canvas.dispatchEvent(
+				new PointerEvent('pointermove', {
+					pointerId: 40,
+					clientX: rect.left + 320,
+					clientY: rect.top + 290,
+					bubbles: true
+				})
+			);
+			canvas.dispatchEvent(
+				new PointerEvent('pointerup', {
+					pointerId: 40,
+					clientX: rect.left + 320,
+					clientY: rect.top + 290,
+					bubbles: true
+				})
+			);
+			await nextPaint();
+
+			expect(controller.indexToX(39)).toBeCloseTo(xBefore - 80, 3);
+			expect(controller.priceToY(refPrice)).toBeCloseTo(yBefore + 90, 3);
+			expect(controller.getRenderState().priceScale.autoFit).toBe(false);
+			await expect
+				.element(page.getByTestId('toggle-auto'))
+				.toHaveAttribute('aria-pressed', 'false');
+		} finally {
+			host.remove();
+		}
+	});
 });
