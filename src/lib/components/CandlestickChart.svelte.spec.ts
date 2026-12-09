@@ -865,4 +865,100 @@ describe('CandlestickChart.svelte', () => {
 			host.remove();
 		}
 	});
+
+	it('zooms the Price Scale vertically on trackpad two-finger vertical scroll over the Price Scale without affecting the Time Scale', async () => {
+		const host = document.createElement('div');
+		host.style.width = '900px';
+		host.style.height = '500px';
+		document.body.appendChild(host);
+
+		try {
+			const controller = new ChartController();
+			await render(CandlestickChart, {
+				target: host,
+				props: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles: makeSampleCandles(),
+					controller
+				}
+			});
+
+			await nextPaint();
+			const canvas = host.querySelector('canvas')!;
+			const rect = canvas.getBoundingClientRect();
+			const layout = controller.getRenderState().layout;
+			const priceScaleX = rect.left + layout.plotWidth + 20;
+			const priceScaleY = rect.top + 200;
+
+			const initialState = controller.getRenderState();
+			const initialSpan = initialState.priceScale.max - initialState.priceScale.min;
+			const initialStep = initialState.viewport.candleStep;
+			const initialRightIndex = initialState.viewport.rightIndex;
+			expect(initialState.priceScale.autoFit).toBe(true);
+
+			// 1. Two-finger vertical scroll up (deltaY < 0) over Price Scale => zoom IN vertically (narrower price span)
+			canvas.dispatchEvent(
+				new WheelEvent('wheel', {
+					deltaX: 8,
+					deltaY: -120,
+					clientX: priceScaleX,
+					clientY: priceScaleY,
+					bubbles: true,
+					cancelable: true
+				})
+			);
+			await waitFrames(5);
+
+			const afterZoomIn = controller.getRenderState();
+			const spanAfterZoomIn = afterZoomIn.priceScale.max - afterZoomIn.priceScale.min;
+			expect(afterZoomIn.priceScale.autoFit).toBe(false);
+			expect(spanAfterZoomIn).toBeLessThan(initialSpan);
+			expect(afterZoomIn.viewport.candleStep).toBeCloseTo(initialStep, 5);
+			expect(afterZoomIn.viewport.rightIndex).toBeCloseTo(initialRightIndex, 5);
+
+			// 2. Two-finger vertical scroll down (deltaY > 0) over Price Scale => zoom OUT vertically (wider price span)
+			canvas.dispatchEvent(
+				new WheelEvent('wheel', {
+					deltaX: -12,
+					deltaY: 240,
+					clientX: priceScaleX,
+					clientY: priceScaleY,
+					bubbles: true,
+					cancelable: true
+				})
+			);
+			await waitFrames(5);
+
+			const afterZoomOut = controller.getRenderState();
+			const spanAfterZoomOut = afterZoomOut.priceScale.max - afterZoomOut.priceScale.min;
+			expect(spanAfterZoomOut).toBeGreaterThan(initialSpan);
+			expect(afterZoomOut.viewport.candleStep).toBeCloseTo(initialStep, 5);
+			expect(afterZoomOut.viewport.rightIndex).toBeCloseTo(initialRightIndex, 5);
+
+			// 3. Works in log Price Scale mode too (keeps min > 0 and narrows span on scroll up)
+			controller.setPriceScaleMode('log');
+			controller.resetPriceScale();
+			const logBefore = controller.getRenderState().priceScale;
+			const logRatioBefore = logBefore.max / logBefore.min;
+
+			canvas.dispatchEvent(
+				new WheelEvent('wheel', {
+					deltaY: -100,
+					clientX: priceScaleX,
+					clientY: priceScaleY,
+					bubbles: true,
+					cancelable: true
+				})
+			);
+			await waitFrames(5);
+
+			const logAfter = controller.getRenderState().priceScale;
+			expect(logAfter.autoFit).toBe(false);
+			expect(logAfter.min).toBeGreaterThan(0);
+			expect(logAfter.max / logAfter.min).toBeLessThan(logRatioBefore);
+		} finally {
+			host.remove();
+		}
+	});
 });
