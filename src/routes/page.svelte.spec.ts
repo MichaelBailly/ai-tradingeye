@@ -1341,4 +1341,282 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			window.localStorage.removeItem('tradingeye:rectangle-style');
 		}
 	});
+
+	it('opens Rectangle Settings modal via double-click and gear button, persists Style and Local/UTC Coordinates via PATCH, rejects invalid inputs, and suppresses shortcuts', async () => {
+		window.localStorage.removeItem('tradingeye:rectangle-style');
+		window.localStorage.removeItem('ai-tradingeye:timezone');
+		const candles = makeCandles(86400, 40);
+		const rectId = 'rect-settings-page-1';
+		let serverRect: Drawing = {
+			id: rectId,
+			pair: 'BTC/USD',
+			type: 'rectangle',
+			points: [
+				{ time: candles[20].openTime, price: candles[25].high + 200 },
+				{ time: candles[30].openTime, price: candles[25].low - 200 }
+			],
+			style: {
+				borderColor: '#2962ff',
+				borderOpacity: 1,
+				borderWidth: 1,
+				fillColor: '#2962ff',
+				fillOpacity: 0.2
+			},
+			createdAt: 1000,
+			updatedAt: 1000
+		};
+
+		const patchCalls: Array<{
+			url: string;
+			body: {
+				style?: RectangleDrawing['style'];
+				points?: RectangleDrawing['points'];
+			};
+		}> = [];
+		const deleteCalls: string[] = [];
+
+		vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+			const urlStr =
+				typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			const method = init?.method ?? 'GET';
+
+			if (urlStr.includes(`/api/drawings/${rectId}`) && method === 'PATCH') {
+				const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+				const body = JSON.parse(rawBody) as {
+					style?: RectangleDrawing['style'];
+					points?: RectangleDrawing['points'];
+				};
+				patchCalls.push({ url: urlStr, body });
+				serverRect = {
+					...serverRect,
+					style: body.style ?? serverRect.style,
+					points: body.points ?? serverRect.points,
+					updatedAt: Date.now()
+				};
+				return Promise.resolve(
+					new Response(JSON.stringify(serverRect), {
+						status: 200,
+						headers: { 'content-type': 'application/json' }
+					})
+				);
+			}
+
+			if (urlStr.includes(`/api/drawings/${rectId}`) && method === 'DELETE') {
+				deleteCalls.push(urlStr);
+				return Promise.resolve(new Response(null, { status: 204 }));
+			}
+
+			return Promise.resolve(
+				new Response(JSON.stringify({ error: 'unexpected' }), { status: 404 })
+			);
+		});
+
+		const host = document.createElement('div');
+		host.style.width = '1000px';
+		host.style.height = '600px';
+		document.body.appendChild(host);
+		hosts.push(host);
+
+		const { webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
+
+		try {
+			await render(Page, {
+				target: host,
+				props: {
+					data: {
+						pair: 'BTC/USD',
+						timeframe: '1D',
+						candles,
+						drawings: [serverRect],
+						stale: false,
+						error: null,
+						pairs: SAMPLE_PAIRS,
+						pairsStale: false,
+						priceDecimals: 1
+					},
+					params: {},
+					form: undefined
+				}
+			});
+
+			await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+			const canvas = host.querySelector('[data-testid="candlestick-canvas"]') as HTMLCanvasElement;
+			const rect = canvas.getBoundingClientRect();
+			const plotWidth = rect.width - 76;
+			const leftBorderX = plotWidth - (47 - 20 + 0.5) * 10;
+			const midY = (rect.height - 28) / 2;
+
+			// 1. Double-click Rectangle border -> selects it and opens Settings modal
+			canvas.dispatchEvent(
+				new MouseEvent('dblclick', {
+					clientX: rect.left + leftBorderX,
+					clientY: rect.top + midY,
+					bubbles: true
+				})
+			);
+
+			await expect
+				.poll(() => host.querySelector('[data-testid="rectangle-settings-modal"]'))
+				.not.toBeNull();
+			expect(host.querySelector('[data-testid="rectangle-floating-toolbar"]')).not.toBeNull();
+
+			// 2. Shortcuts (Delete, Alt+R, 1) are suppressed while modal is open
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+			window.dispatchEvent(
+				new KeyboardEvent('keydown', { key: 'r', code: 'KeyR', altKey: true, bubbles: true })
+			);
+			await new Promise((r) => requestAnimationFrame(r));
+			expect(deleteCalls).toHaveLength(0);
+			expect(
+				host.querySelector('[data-testid="tool-rectangle"]')?.getAttribute('aria-pressed')
+			).toBe('false');
+
+			// 3. Escape closes modal WITHOUT deselecting the Rectangle
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+			await expect
+				.poll(() => host.querySelector('[data-testid="rectangle-settings-modal"]'))
+				.toBeNull();
+			expect(host.querySelector('[data-testid="rectangle-floating-toolbar"]')).not.toBeNull();
+
+			// 4. Re-open via floating toolbar gear button
+			(host.querySelector('[data-testid="toolbar-settings-btn"]') as HTMLButtonElement).click();
+			await expect
+				.poll(() => host.querySelector('[data-testid="rectangle-settings-modal"]'))
+				.not.toBeNull();
+
+			// 5. Edit Style (including border width 3px) -> persists via PATCH and syncs localStorage
+			const borderColor = host.querySelector(
+				'[data-testid="settings-border-color"]'
+			) as HTMLInputElement;
+			const borderOpacity = host.querySelector(
+				'[data-testid="settings-border-opacity"]'
+			) as HTMLInputElement;
+			const borderWidth3 = host.querySelector(
+				'[data-testid="settings-border-width-3"]'
+			) as HTMLButtonElement;
+			const fillColor = host.querySelector(
+				'[data-testid="settings-fill-color"]'
+			) as HTMLInputElement;
+			const fillOpacity = host.querySelector(
+				'[data-testid="settings-fill-opacity"]'
+			) as HTMLInputElement;
+
+			borderColor.value = '#ab47bc';
+			borderColor.dispatchEvent(new Event('input', { bubbles: true }));
+			borderColor.dispatchEvent(new Event('change', { bubbles: true }));
+
+			borderOpacity.value = '85';
+			borderOpacity.dispatchEvent(new Event('input', { bubbles: true }));
+			borderOpacity.dispatchEvent(new Event('change', { bubbles: true }));
+
+			fillColor.value = '#26c6da';
+			fillColor.dispatchEvent(new Event('input', { bubbles: true }));
+			fillColor.dispatchEvent(new Event('change', { bubbles: true }));
+
+			fillOpacity.value = '40';
+			fillOpacity.dispatchEvent(new Event('input', { bubbles: true }));
+			fillOpacity.dispatchEvent(new Event('change', { bubbles: true }));
+
+			borderWidth3.click();
+
+			const expectedStyle = {
+				borderColor: '#ab47bc',
+				borderOpacity: 0.85,
+				borderWidth: 3,
+				fillColor: '#26c6da',
+				fillOpacity: 0.4
+			};
+			await expect.poll(() => patchCalls[patchCalls.length - 1]?.body.style).toEqual(expectedStyle);
+			expect(JSON.parse(window.localStorage.getItem('tradingeye:rectangle-style') ?? '{}')).toEqual(
+				expectedStyle
+			);
+
+			// 6. Edit Coordinates in Local timezone -> persists UTC Unix seconds via PATCH
+			const price1Input = host.querySelector(
+				'[data-testid="settings-price-1"]'
+			) as HTMLInputElement;
+			const price2Input = host.querySelector(
+				'[data-testid="settings-price-2"]'
+			) as HTMLInputElement;
+			const time1Input = host.querySelector('[data-testid="settings-time-1"]') as HTMLInputElement;
+			const time2Input = host.querySelector('[data-testid="settings-time-2"]') as HTMLInputElement;
+			const applyBtn = host.querySelector(
+				'[data-testid="settings-apply-coordinates"]'
+			) as HTMLButtonElement;
+
+			expect(
+				host.querySelector('[data-testid="settings-timezone-badge"]')?.textContent?.trim()
+			).toBe('Local');
+
+			const setInput = (el: HTMLInputElement, val: string) => {
+				el.value = val;
+				el.dispatchEvent(new Event('input', { bubbles: true }));
+			};
+
+			setInput(price1Input, '44123.5');
+			setInput(price2Input, '40250.5');
+			setInput(time1Input, '2024-01-16 09:30');
+			setInput(time2Input, '2024-01-24 15:45');
+			applyBtn.click();
+
+			const expectedLocalTime1Utc = Math.floor(new Date(2024, 0, 16, 9, 30, 0).getTime() / 1000);
+			const expectedLocalTime2Utc = Math.floor(new Date(2024, 0, 24, 15, 45, 0).getTime() / 1000);
+			await expect
+				.poll(() => patchCalls[patchCalls.length - 1]?.body.points)
+				.toEqual([
+					{ time: expectedLocalTime1Utc, price: 44123.5 },
+					{ time: expectedLocalTime2Utc, price: 40250.5 }
+				]);
+
+			// 7. Invalid coordinates show validation error and send NO PATCH request
+			const patchCountBeforeInvalid = patchCalls.length;
+			setInput(price1Input, '-10');
+			applyBtn.click();
+			await expect
+				.poll(() => host.querySelector('[data-testid="settings-coordinates-error"]'))
+				.not.toBeNull();
+			expect(patchCalls).toHaveLength(patchCountBeforeInvalid);
+
+			setInput(price1Input, '44123.5');
+			setInput(time1Input, 'bad-date');
+			applyBtn.click();
+			await expect
+				.poll(() => host.querySelector('[data-testid="settings-coordinates-error"]'))
+				.not.toBeNull();
+			expect(patchCalls).toHaveLength(patchCountBeforeInvalid);
+
+			// 8. Switch chart TimezoneToggle to UTC -> modal switches to UTC and persists UTC timestamps
+			(host.querySelector('[data-testid="tz-utc"]') as HTMLButtonElement).click();
+			await expect
+				.poll(() =>
+					host.querySelector('[data-testid="settings-timezone-badge"]')?.textContent?.trim()
+				)
+				.toBe('UTC');
+
+			setInput(price1Input, '45000');
+			setInput(price2Input, '41000');
+			setInput(time1Input, '2024-01-18 12:00');
+			setInput(time2Input, '2024-01-26 00:00');
+			applyBtn.click();
+
+			await expect
+				.poll(() => patchCalls[patchCalls.length - 1]?.body.points)
+				.toEqual([
+					{ time: Date.UTC(2024, 0, 18, 12, 0, 0) / 1000, price: 45000 },
+					{ time: Date.UTC(2024, 0, 26, 0, 0, 0) / 1000, price: 41000 }
+				]);
+
+			// 9. Close via button dismisses modal without deselecting
+			(host.querySelector('[data-testid="settings-close-btn"]') as HTMLButtonElement).click();
+			await expect
+				.poll(() => host.querySelector('[data-testid="rectangle-settings-modal"]'))
+				.toBeNull();
+			expect(host.querySelector('[data-testid="rectangle-floating-toolbar"]')).not.toBeNull();
+		} finally {
+			window.localStorage.removeItem('tradingeye:rectangle-style');
+			window.localStorage.removeItem('ai-tradingeye:timezone');
+		}
+	});
 });

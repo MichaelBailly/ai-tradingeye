@@ -326,6 +326,22 @@ export class ChartController {
 		return true;
 	}
 
+	updateDrawingPoints(drawingId: string, points: RectanglePoints): boolean {
+		const index = this.drawings.findIndex((d) => d.id === drawingId);
+		if (index < 0) return false;
+		const drawing = this.drawings[index];
+		if (!drawing || drawing.type !== 'rectangle') return false;
+
+		const updated = this.drawings.slice();
+		updated[index] = {
+			...drawing,
+			points: [{ ...points[0] }, { ...points[1] }]
+		};
+		this.drawings = updated;
+		this.markDirty();
+		return true;
+	}
+
 	hitTestDrawing(x: number, y: number): DrawingHitResult | null {
 		return hitTestDrawings(
 			x,
