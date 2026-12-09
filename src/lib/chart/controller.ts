@@ -115,6 +115,7 @@ export class ChartController {
 	private nowMs: number | null = null;
 	private crosshairPointer: CrosshairPointer | null = null;
 	private drawings: Drawing[] = [];
+	private defaultRectangleStyle: RectangleStyle = { ...DEFAULT_RECTANGLE_STYLE };
 	private selectedDrawingId: string | null = null;
 	private activeDrawingDrag: DrawingDragState | null = null;
 	private activeTool: DrawingTool = 'pointer';
@@ -307,6 +308,22 @@ export class ChartController {
 			this.priceScale,
 			this.layout
 		);
+	}
+
+	updateDrawingStyle(drawingId: string, style: RectangleStyle): boolean {
+		const index = this.drawings.findIndex((d) => d.id === drawingId);
+		if (index < 0) return false;
+		const drawing = this.drawings[index];
+		if (!drawing || drawing.type !== 'rectangle') return false;
+
+		const updated = this.drawings.slice();
+		updated[index] = {
+			...drawing,
+			style: { ...style }
+		};
+		this.drawings = updated;
+		this.markDirty();
+		return true;
 	}
 
 	hitTestDrawing(x: number, y: number): DrawingHitResult | null {
@@ -537,10 +554,18 @@ export class ChartController {
 		return { time, price };
 	}
 
+	setDefaultRectangleStyle(style: RectangleStyle): void {
+		this.defaultRectangleStyle = { ...style };
+	}
+
+	getDefaultRectangleStyle(): RectangleStyle {
+		return { ...this.defaultRectangleStyle };
+	}
+
 	startDrawingPlacement(
 		x: number,
 		y: number,
-		style: RectangleStyle = DEFAULT_RECTANGLE_STYLE
+		style: RectangleStyle = this.defaultRectangleStyle
 	): boolean {
 		if (this.activeTool !== 'rectangle') return false;
 		const point = this.pixelToDrawingPoint(x, y);

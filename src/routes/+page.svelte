@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { saveDefaultRectangleStyle } from '#lib/chart/preferences.ts';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import CandlestickChart from '#lib/components/CandlestickChart.svelte';
 	import ConnectionStatusBadge from '#lib/components/ConnectionStatusBadge.svelte';
@@ -21,7 +22,8 @@
 		DrawingsResponse,
 		DrawingTool,
 		RectangleDraft,
-		RectanglePoints
+		RectanglePoints,
+		RectangleStyle
 	} from '#lib/types/drawings.ts';
 	import type {
 		Candle,
@@ -434,6 +436,46 @@
 		}
 	}
 
+	async function handleUpdateDrawingStyle(drawingId: string, style: RectangleStyle): Promise<void> {
+		const targetPair = loadedPair;
+		const currentList = activeDrawings;
+		const previous = currentList.find((d) => d.id === drawingId);
+		if (!previous) return;
+
+		saveDefaultRectangleStyle(style);
+		clientDrawings = {
+			pair: targetPair,
+			drawings: currentList.map((d) =>
+				d.id === drawingId ? { ...d, style: { ...style }, updatedAt: Date.now() } : d
+			)
+		};
+
+		try {
+			const response = await fetch(`/api/drawings/${encodeURIComponent(drawingId)}`, {
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ style })
+			});
+			if (!response.ok) {
+				throw new Error(`Failed to update drawing style (${response.status})`);
+			}
+			const updated = (await response.json()) as Drawing;
+			if (clientDrawings?.pair === targetPair) {
+				clientDrawings = {
+					pair: targetPair,
+					drawings: clientDrawings.drawings.map((d) => (d.id === drawingId ? updated : d))
+				};
+			}
+		} catch {
+			if (clientDrawings?.pair === targetPair) {
+				clientDrawings = {
+					pair: targetPair,
+					drawings: clientDrawings.drawings.map((d) => (d.id === drawingId ? previous : d))
+				};
+			}
+		}
+	}
+
 	async function handleDeleteDrawing(drawingId: string): Promise<void> {
 		const targetPair = loadedPair;
 		const currentList = activeDrawings;
@@ -534,6 +576,7 @@
 					}}
 					onCreateDrawing={handleCreateDrawing}
 					onUpdateDrawingPoints={handleUpdateDrawingPoints}
+					onUpdateDrawingStyle={handleUpdateDrawingStyle}
 					onDeleteDrawing={handleDeleteDrawing}
 				/>
 			{/if}

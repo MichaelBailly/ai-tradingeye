@@ -1,6 +1,12 @@
+import {
+	DEFAULT_RECTANGLE_STYLE,
+	validateRectangleStyle,
+	type RectangleStyle
+} from '#lib/types/drawings.ts';
 import type { PriceScaleMode } from './types';
 
 export const PRICE_SCALE_STORAGE_KEY = 'tradingeye:price-scale';
+export const RECTANGLE_STYLE_STORAGE_KEY = 'tradingeye:rectangle-style';
 
 export interface PriceScalePreferences {
 	autoFit: boolean;
@@ -57,6 +63,37 @@ export function savePriceScalePreferences(
 
 	try {
 		storage.setItem(PRICE_SCALE_STORAGE_KEY, JSON.stringify(prefs));
+	} catch {
+		// Ignore quota or privacy-mode storage errors
+	}
+}
+
+export function loadDefaultRectangleStyle(
+	storage: StorageLike | null = getDefaultStorage()
+): RectangleStyle {
+	if (!storage) return { ...DEFAULT_RECTANGLE_STYLE };
+
+	try {
+		const raw = storage.getItem(RECTANGLE_STYLE_STORAGE_KEY);
+		if (!raw) return { ...DEFAULT_RECTANGLE_STYLE };
+		const parsed: unknown = JSON.parse(raw);
+		const validated = validateRectangleStyle(parsed, DEFAULT_RECTANGLE_STYLE);
+		return validated.ok ? validated.value : { ...DEFAULT_RECTANGLE_STYLE };
+	} catch {
+		return { ...DEFAULT_RECTANGLE_STYLE };
+	}
+}
+
+export function saveDefaultRectangleStyle(
+	style: RectangleStyle,
+	storage: StorageLike | null = getDefaultStorage()
+): void {
+	if (!storage) return;
+
+	try {
+		const validated = validateRectangleStyle(style, DEFAULT_RECTANGLE_STYLE);
+		const normalized = validated.ok ? validated.value : DEFAULT_RECTANGLE_STYLE;
+		storage.setItem(RECTANGLE_STYLE_STORAGE_KEY, JSON.stringify(normalized));
 	} catch {
 		// Ignore quota or privacy-mode storage errors
 	}
