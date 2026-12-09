@@ -1,4 +1,4 @@
-export function isEditableTarget(target: EventTarget | null): boolean {
+export function shouldSuppressChartShortcuts(target: EventTarget | null): boolean {
 	if (
 		typeof document !== 'undefined' &&
 		document.querySelector('[role="dialog"][data-suppress-chart-shortcuts="true"]') !== null

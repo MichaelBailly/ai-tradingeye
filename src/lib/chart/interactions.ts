@@ -1,5 +1,5 @@
 import type { DrawingTool, RectangleDraft, RectanglePoints } from '#lib/types/drawings.ts';
-import { isEditableTarget } from '#lib/utils/keyboard.ts';
+import { shouldSuppressChartShortcuts } from '#lib/utils/keyboard.ts';
 import type { ChartController } from './controller';
 import { getHandleCursor, type RectangleHandleId } from './drawings';
 import type { ChartLayout } from './types';
@@ -338,7 +338,7 @@ export function attachChartInteractions(
 		const zone = hitTestZone(point.x, point.y, layout);
 
 		if (zone === 'plot' && controller.getActiveTool() === 'pointer') {
-			const hit = controller.hitTestDrawing(point.x, point.y);
+			const hit = controller.hitTestDrawing(point.x, point.y, { includeUnselectedInterior: true });
 			if (hit) {
 				selectDrawing(hit.drawingId);
 				options.onOpenSettings?.(hit.drawingId);
@@ -356,7 +356,7 @@ export function attachChartInteractions(
 	const onKeyDown = (event: Event): void => {
 		if (!(event instanceof KeyboardEvent)) return;
 		if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-		if (isEditableTarget(event.target)) return;
+		if (shouldSuppressChartShortcuts(event.target)) return;
 
 		const layout = controller.getRenderState().layout;
 		const centerX = layout.plotWidth / 2;

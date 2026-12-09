@@ -5,6 +5,7 @@ import {
 	type DrawingPoint,
 	type DrawingTool,
 	type RectangleDraft,
+	type RectangleDrawing,
 	type RectanglePoints,
 	type RectangleStyle
 } from '#lib/types/drawings.ts';
@@ -17,6 +18,8 @@ import {
 	resolveRectangleGeometry,
 	timestampToIndex,
 	type DrawingHitResult,
+	type DrawingProjectionContext,
+	type HitTestDrawingsOptions,
 	type RectangleGeometry,
 	type RectangleHandleId
 } from './drawings';
@@ -297,62 +300,60 @@ export class ChartController {
 		return true;
 	}
 
+	private getProjectionContext(): DrawingProjectionContext {
+		return {
+			candles: this.candles,
+			timeframe: this.timeframe,
+			viewport: this.viewport,
+			priceScale: this.priceScale,
+			layout: this.layout
+		};
+	}
+
+	private updateRectangle(
+		drawingId: string,
+		updater: (drawing: RectangleDrawing) => RectangleDrawing
+	): boolean {
+		const index = this.drawings.findIndex((d) => d.id === drawingId);
+		if (index < 0) return false;
+		const drawing = this.drawings[index];
+		if (!drawing || drawing.type !== 'rectangle') return false;
+
+		const updated = this.drawings.slice();
+		updated[index] = updater(drawing);
+		this.drawings = updated;
+		this.markDirty();
+		return true;
+	}
+
 	getDrawingGeometry(drawingId: string): RectangleGeometry | null {
 		const drawing = this.drawings.find((d) => d.id === drawingId);
 		if (!drawing || drawing.type !== 'rectangle') return null;
-		return resolveRectangleGeometry(
-			drawing.points,
-			this.candles,
-			this.timeframe,
-			this.viewport,
-			this.priceScale,
-			this.layout
-		);
+		return resolveRectangleGeometry(drawing.points, this.getProjectionContext());
 	}
 
 	updateDrawingStyle(drawingId: string, style: RectangleStyle): boolean {
-		const index = this.drawings.findIndex((d) => d.id === drawingId);
-		if (index < 0) return false;
-		const drawing = this.drawings[index];
-		if (!drawing || drawing.type !== 'rectangle') return false;
-
-		const updated = this.drawings.slice();
-		updated[index] = {
+		return this.updateRectangle(drawingId, (drawing) => ({
 			...drawing,
 			style: { ...style }
-		};
-		this.drawings = updated;
-		this.markDirty();
-		return true;
+		}));
 	}
 
 	updateDrawingPoints(drawingId: string, points: RectanglePoints): boolean {
-		const index = this.drawings.findIndex((d) => d.id === drawingId);
-		if (index < 0) return false;
-		const drawing = this.drawings[index];
-		if (!drawing || drawing.type !== 'rectangle') return false;
-
-		const updated = this.drawings.slice();
-		updated[index] = {
+		return this.updateRectangle(drawingId, (drawing) => ({
 			...drawing,
 			points: [{ ...points[0] }, { ...points[1] }]
-		};
-		this.drawings = updated;
-		this.markDirty();
-		return true;
+		}));
 	}
 
-	hitTestDrawing(x: number, y: number): DrawingHitResult | null {
+	hitTestDrawing(x: number, y: number, options?: HitTestDrawingsOptions): DrawingHitResult | null {
 		return hitTestDrawings(
 			x,
 			y,
 			this.drawings,
 			this.selectedDrawingId,
-			this.candles,
-			this.timeframe,
-			this.viewport,
-			this.priceScale,
-			this.layout
+			this.getProjectionContext(),
+			options
 		);
 	}
 
@@ -417,11 +418,6 @@ export class ChartController {
 	updateDrawingDrag(x: number, y: number): boolean {
 		const drag = this.activeDrawingDrag;
 		if (!drag) return false;
-
-		const index = this.drawings.findIndex((d) => d.id === drag.drawingId);
-		if (index < 0) return false;
-		const drawing = this.drawings[index];
-		if (!drawing || drawing.type !== 'rectangle') return false;
 
 		let nextPoints: RectanglePoints;
 
@@ -489,16 +485,13 @@ export class ChartController {
 			Math.abs(nextPoints[0].price - drag.initialPoints[0].price) > 1e-12 ||
 			Math.abs(nextPoints[1].price - drag.initialPoints[1].price) > 1e-12;
 
-		drag.changed = pointsChanged;
-
-		const updated = this.drawings.slice();
-		updated[index] = {
-			...drawing,
-			points: nextPoints
-		};
-		this.drawings = updated;
-		this.markDirty();
-		return true;
+		return this.updateRectangle(drag.drawingId, (target) => {
+			drag.changed = pointsChanged;
+			return {
+				...target,
+				points: nextPoints
+			};
+		});
 	}
 
 	commitDrawingDrag(): { id: string; points: RectanglePoints } | null {
@@ -521,19 +514,13 @@ export class ChartController {
 		if (!drag) return false;
 		this.activeDrawingDrag = null;
 
-		const index = this.drawings.findIndex((d) => d.id === drag.drawingId);
-		if (index >= 0) {
-			const drawing = this.drawings[index];
-			if (drawing && drawing.type === 'rectangle') {
-				const restored = this.drawings.slice();
-				restored[index] = {
-					...drawing,
-					points: [{ ...drag.initialPoints[0] }, { ...drag.initialPoints[1] }]
-				};
-				this.drawings = restored;
-			}
+		const restored = this.updateRectangle(drag.drawingId, (drawing) => ({
+			...drawing,
+			points: [{ ...drag.initialPoints[0] }, { ...drag.initialPoints[1] }]
+		}));
+		if (!restored) {
+			this.markDirty();
 		}
-		this.markDirty();
 		return true;
 	}
 

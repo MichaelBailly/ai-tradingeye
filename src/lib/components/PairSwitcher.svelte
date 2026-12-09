@@ -2,7 +2,7 @@
 	import { tick } from 'svelte';
 	import { filterAndRankPairs } from '#lib/pairs/ranking.ts';
 	import type { Pair } from '#lib/types/market.ts';
-	import { isEditableTarget } from '#lib/utils/keyboard.ts';
+	import { shouldSuppressChartShortcuts } from '#lib/utils/keyboard.ts';
 
 	interface Props {
 		activePair: string;
@@ -118,7 +118,7 @@
 			!event.ctrlKey &&
 			!event.altKey &&
 			!open &&
-			!isEditableTarget(event.target)
+			!shouldSuppressChartShortcuts(event.target)
 		) {
 			event.preventDefault();
 			void openSwitcher();

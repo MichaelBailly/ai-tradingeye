@@ -1,5 +1,9 @@
 <script lang="ts">
 	import {
+		createRectangleStyleHandlers,
+		opacityToPercent
+	} from '#lib/chart/drawingStyleControls.ts';
+	import {
 		formatTimestampForInput,
 		parseTimestampFromInput,
 		type TimezoneMode
@@ -27,8 +31,6 @@
 	}: Props = $props();
 
 	const BORDER_WIDTHS = [1, 2, 3, 4] as const;
-
-	let modalEl: HTMLDivElement | undefined = $state();
 
 	function formatPriceForInput(price: number): string {
 		const precision = Math.max(priceDecimals ?? 2, 6);
@@ -59,10 +61,39 @@
 	let time2Input = $state('');
 	let coordinatesError = $state<string | null>(null);
 
+	let lastSyncedCoords: {
+		id: string;
+		timezone: TimezoneMode;
+		time0: number;
+		price0: number;
+		time1: number;
+		price1: number;
+	} | null = null;
+
 	$effect(() => {
+		const id = drawing.id;
+		const tz = timezone;
 		const p0 = drawing.points[0];
 		const p1 = drawing.points[1];
-		const tz = timezone;
+		if (
+			lastSyncedCoords &&
+			lastSyncedCoords.id === id &&
+			lastSyncedCoords.timezone === tz &&
+			lastSyncedCoords.time0 === p0.time &&
+			lastSyncedCoords.price0 === p0.price &&
+			lastSyncedCoords.time1 === p1.time &&
+			lastSyncedCoords.price1 === p1.price
+		) {
+			return;
+		}
+		lastSyncedCoords = {
+			id,
+			timezone: tz,
+			time0: p0.time,
+			price0: p0.price,
+			time1: p1.time,
+			price1: p1.price
+		};
 		price1Input = formatPriceForInput(p0.price);
 		price2Input = formatPriceForInput(p1.price);
 		time1Input = formatTimestampForInput(p0.time, tz);
@@ -101,63 +132,14 @@
 		]);
 	}
 
-	const borderOpacityPct = $derived(Math.round(drawing.style.borderOpacity * 100));
-	const fillOpacityPct = $derived(Math.round(drawing.style.fillOpacity * 100));
+	const borderOpacityPct = $derived(opacityToPercent(drawing.style.borderOpacity));
+	const fillOpacityPct = $derived(opacityToPercent(drawing.style.fillOpacity));
 
-	function nextStyleWith(patch: Partial<RectangleStyle>): RectangleStyle {
-		return {
-			...drawing.style,
-			...patch
-		};
-	}
-
-	function handleBorderColorInput(event: Event): void {
-		const value = (event.currentTarget as HTMLInputElement).value.toLowerCase();
-		onPreviewStyle(nextStyleWith({ borderColor: value }));
-	}
-
-	function handleBorderColorChange(event: Event): void {
-		const value = (event.currentTarget as HTMLInputElement).value.toLowerCase();
-		onCommitStyle(nextStyleWith({ borderColor: value }));
-	}
-
-	function handleBorderOpacityInput(event: Event): void {
-		const pct = Number((event.currentTarget as HTMLInputElement).value);
-		const opacity = Math.max(0, Math.min(1, Math.round(pct) / 100));
-		onPreviewStyle(nextStyleWith({ borderOpacity: opacity }));
-	}
-
-	function handleBorderOpacityChange(event: Event): void {
-		const pct = Number((event.currentTarget as HTMLInputElement).value);
-		const opacity = Math.max(0, Math.min(1, Math.round(pct) / 100));
-		onCommitStyle(nextStyleWith({ borderOpacity: opacity }));
-	}
-
-	function handleBorderWidthSelect(width: number): void {
-		onCommitStyle(nextStyleWith({ borderWidth: width }));
-	}
-
-	function handleFillColorInput(event: Event): void {
-		const value = (event.currentTarget as HTMLInputElement).value.toLowerCase();
-		onPreviewStyle(nextStyleWith({ fillColor: value }));
-	}
-
-	function handleFillColorChange(event: Event): void {
-		const value = (event.currentTarget as HTMLInputElement).value.toLowerCase();
-		onCommitStyle(nextStyleWith({ fillColor: value }));
-	}
-
-	function handleFillOpacityInput(event: Event): void {
-		const pct = Number((event.currentTarget as HTMLInputElement).value);
-		const opacity = Math.max(0, Math.min(1, Math.round(pct) / 100));
-		onPreviewStyle(nextStyleWith({ fillOpacity: opacity }));
-	}
-
-	function handleFillOpacityChange(event: Event): void {
-		const pct = Number((event.currentTarget as HTMLInputElement).value);
-		const opacity = Math.max(0, Math.min(1, Math.round(pct) / 100));
-		onCommitStyle(nextStyleWith({ fillOpacity: opacity }));
-	}
+	const styleHandlers = createRectangleStyleHandlers({
+		getStyle: () => drawing.style,
+		onPreviewStyle: (style) => onPreviewStyle(style),
+		onCommitStyle: (style) => onCommitStyle(style)
+	});
 
 	function stopPropagation(event: Event): void {
 		event.stopPropagation();
@@ -198,7 +180,6 @@
 	onwheel={stopPropagation}
 >
 	<div
-		bind:this={modalEl}
 		role="dialog"
 		aria-modal="true"
 		aria-labelledby="rectangle-settings-title"
@@ -258,8 +239,8 @@
 							data-testid="settings-border-color"
 							aria-label="Border color"
 							value={drawing.style.borderColor}
-							oninput={handleBorderColorInput}
-							onchange={handleBorderColorChange}
+							oninput={styleHandlers.onBorderColorInput}
+							onchange={styleHandlers.onBorderColorChange}
 							class="h-6 w-6 shrink-0 cursor-pointer rounded border border-[#363a45] bg-transparent p-0"
 						/>
 						<input
@@ -270,8 +251,8 @@
 							data-testid="settings-border-opacity"
 							aria-label="Border opacity"
 							value={borderOpacityPct}
-							oninput={handleBorderOpacityInput}
-							onchange={handleBorderOpacityChange}
+							oninput={styleHandlers.onBorderOpacityInput}
+							onchange={styleHandlers.onBorderOpacityChange}
 							class="h-1.5 flex-1 cursor-pointer accent-[#2962ff]"
 						/>
 						<span
@@ -289,7 +270,7 @@
 								type="button"
 								data-testid="settings-border-width-{width}"
 								aria-pressed={drawing.style.borderWidth === width}
-								onclick={() => handleBorderWidthSelect(width)}
+								onclick={() => styleHandlers.onBorderWidthSelect(width)}
 								class="flex-1 rounded border px-2 py-1 text-[11px] font-medium transition-colors {drawing
 									.style.borderWidth === width
 									? 'border-[#2962ff] bg-[#2962ff]/25 text-white'
@@ -308,8 +289,8 @@
 							data-testid="settings-fill-color"
 							aria-label="Fill color"
 							value={drawing.style.fillColor}
-							oninput={handleFillColorInput}
-							onchange={handleFillColorChange}
+							oninput={styleHandlers.onFillColorInput}
+							onchange={styleHandlers.onFillColorChange}
 							class="h-6 w-6 shrink-0 cursor-pointer rounded border border-[#363a45] bg-transparent p-0"
 						/>
 						<input
@@ -320,8 +301,8 @@
 							data-testid="settings-fill-opacity"
 							aria-label="Fill opacity"
 							value={fillOpacityPct}
-							oninput={handleFillOpacityInput}
-							onchange={handleFillOpacityChange}
+							oninput={styleHandlers.onFillOpacityInput}
+							onchange={styleHandlers.onFillOpacityChange}
 							class="h-1.5 flex-1 cursor-pointer accent-[#2962ff]"
 						/>
 						<span

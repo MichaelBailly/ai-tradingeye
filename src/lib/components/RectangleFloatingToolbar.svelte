@@ -1,4 +1,8 @@
 <script lang="ts">
+	import {
+		createRectangleStyleHandlers,
+		opacityToPercent
+	} from '#lib/chart/drawingStyleControls.ts';
 	import type { RectangleGeometry } from '#lib/chart/drawings.ts';
 	import type { RectangleDrawing, RectangleStyle } from '#lib/types/drawings.ts';
 
@@ -45,63 +49,18 @@
 		return { left, top };
 	});
 
-	const borderOpacityPct = $derived(Math.round(drawing.style.borderOpacity * 100));
-	const fillOpacityPct = $derived(Math.round(drawing.style.fillOpacity * 100));
+	const borderOpacityPct = $derived(opacityToPercent(drawing.style.borderOpacity));
+	const fillOpacityPct = $derived(opacityToPercent(drawing.style.fillOpacity));
 
 	function stopPropagation(event: Event): void {
 		event.stopPropagation();
 	}
 
-	function nextStyleWith(patch: Partial<RectangleStyle>): RectangleStyle {
-		return {
-			...drawing.style,
-			...patch
-		};
-	}
-
-	function handleBorderColorInput(event: Event): void {
-		const value = (event.currentTarget as HTMLInputElement).value.toLowerCase();
-		onPreviewStyle(nextStyleWith({ borderColor: value }));
-	}
-
-	function handleBorderColorChange(event: Event): void {
-		const value = (event.currentTarget as HTMLInputElement).value.toLowerCase();
-		onCommitStyle(nextStyleWith({ borderColor: value }));
-	}
-
-	function handleBorderOpacityInput(event: Event): void {
-		const pct = Number((event.currentTarget as HTMLInputElement).value);
-		const opacity = Math.max(0, Math.min(1, Math.round(pct) / 100));
-		onPreviewStyle(nextStyleWith({ borderOpacity: opacity }));
-	}
-
-	function handleBorderOpacityChange(event: Event): void {
-		const pct = Number((event.currentTarget as HTMLInputElement).value);
-		const opacity = Math.max(0, Math.min(1, Math.round(pct) / 100));
-		onCommitStyle(nextStyleWith({ borderOpacity: opacity }));
-	}
-
-	function handleFillColorInput(event: Event): void {
-		const value = (event.currentTarget as HTMLInputElement).value.toLowerCase();
-		onPreviewStyle(nextStyleWith({ fillColor: value }));
-	}
-
-	function handleFillColorChange(event: Event): void {
-		const value = (event.currentTarget as HTMLInputElement).value.toLowerCase();
-		onCommitStyle(nextStyleWith({ fillColor: value }));
-	}
-
-	function handleFillOpacityInput(event: Event): void {
-		const pct = Number((event.currentTarget as HTMLInputElement).value);
-		const opacity = Math.max(0, Math.min(1, Math.round(pct) / 100));
-		onPreviewStyle(nextStyleWith({ fillOpacity: opacity }));
-	}
-
-	function handleFillOpacityChange(event: Event): void {
-		const pct = Number((event.currentTarget as HTMLInputElement).value);
-		const opacity = Math.max(0, Math.min(1, Math.round(pct) / 100));
-		onCommitStyle(nextStyleWith({ fillOpacity: opacity }));
-	}
+	const styleHandlers = createRectangleStyleHandlers({
+		getStyle: () => drawing.style,
+		onPreviewStyle: (style) => onPreviewStyle(style),
+		onCommitStyle: (style) => onCommitStyle(style)
+	});
 </script>
 
 <div
@@ -127,8 +86,8 @@
 			data-testid="toolbar-border-color"
 			aria-label="Border color"
 			value={drawing.style.borderColor}
-			oninput={handleBorderColorInput}
-			onchange={handleBorderColorChange}
+			oninput={styleHandlers.onBorderColorInput}
+			onchange={styleHandlers.onBorderColorChange}
 			class="h-5 w-5 cursor-pointer rounded border border-[#363a45] bg-transparent p-0"
 		/>
 	</label>
@@ -142,8 +101,8 @@
 			data-testid="toolbar-border-opacity"
 			aria-label="Border opacity"
 			value={borderOpacityPct}
-			oninput={handleBorderOpacityInput}
-			onchange={handleBorderOpacityChange}
+			oninput={styleHandlers.onBorderOpacityInput}
+			onchange={styleHandlers.onBorderOpacityChange}
 			class="h-1.5 w-14 cursor-pointer accent-[#2962ff]"
 		/>
 		<span
@@ -163,8 +122,8 @@
 			data-testid="toolbar-fill-color"
 			aria-label="Fill color"
 			value={drawing.style.fillColor}
-			oninput={handleFillColorInput}
-			onchange={handleFillColorChange}
+			oninput={styleHandlers.onFillColorInput}
+			onchange={styleHandlers.onFillColorChange}
 			class="h-5 w-5 cursor-pointer rounded border border-[#363a45] bg-transparent p-0"
 		/>
 	</label>
@@ -178,8 +137,8 @@
 			data-testid="toolbar-fill-opacity"
 			aria-label="Fill opacity"
 			value={fillOpacityPct}
-			oninput={handleFillOpacityInput}
-			onchange={handleFillOpacityChange}
+			oninput={styleHandlers.onFillOpacityInput}
+			onchange={styleHandlers.onFillOpacityChange}
 			class="h-1.5 w-14 cursor-pointer accent-[#2962ff]"
 		/>
 		<span

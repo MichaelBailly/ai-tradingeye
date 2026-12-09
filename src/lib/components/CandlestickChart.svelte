@@ -12,7 +12,7 @@
 	import { formatPrice } from '#lib/chart/priceScale.ts';
 	import { renderChart } from '#lib/chart/renderer.ts';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
-	import type { PriceScaleMode } from '#lib/chart/types.ts';
+	import type { ChartRenderState, PriceScaleMode } from '#lib/chart/types.ts';
 	import type {
 		Drawing,
 		DrawingTool,
@@ -268,9 +268,8 @@
 		let rafId: number | null = null;
 		let lastFrameTime: number | null = null;
 
-		const syncPriceScaleControls = () => {
-			const state = controller.getRenderState();
-			const { priceScale, layout } = state;
+		const syncPriceScaleControls = (state: ChartRenderState) => {
+			const { priceScale } = state;
 			if (priceScale.autoFit !== autoFit || priceScale.mode !== priceScaleMode) {
 				autoFit = priceScale.autoFit;
 				priceScaleMode = priceScale.mode;
@@ -279,7 +278,10 @@
 					mode: priceScale.mode
 				});
 			}
+		};
 
+		const syncDrawingOverlays = (state: ChartRenderState) => {
+			const { layout } = state;
 			if (plotBounds.width !== layout.plotWidth || plotBounds.height !== layout.plotHeight) {
 				plotBounds = { width: layout.plotWidth, height: layout.plotHeight };
 			}
@@ -317,6 +319,12 @@
 			selectedGeometry = geom;
 		};
 
+		const syncUiFromController = () => {
+			const state = controller.getRenderState();
+			syncPriceScaleControls(state);
+			syncDrawingOverlays(state);
+		};
+
 		const syncCanvasSize = (width: number, height: number) => {
 			cssWidth = Math.max(0, Math.floor(width));
 			cssHeight = Math.max(0, Math.floor(height));
@@ -339,7 +347,7 @@
 			lastFrameTime = now;
 
 			const animating = controller.stepAnimation(dtMs);
-			syncPriceScaleControls();
+			syncUiFromController();
 
 			if (controller.consumeDirty() && cssWidth > 0 && cssHeight > 0) {
 				const ctx = canvas.getContext('2d');
@@ -362,7 +370,7 @@
 		};
 
 		const unsubscribe = controller.subscribe(() => {
-			syncPriceScaleControls();
+			syncUiFromController();
 			scheduleDraw();
 		});
 

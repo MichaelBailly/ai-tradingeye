@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { TIMEFRAMES, type Timeframe } from '#lib/types/market.ts';
-	import { isEditableTarget } from '#lib/utils/keyboard.ts';
+	import { shouldSuppressChartShortcuts } from '#lib/utils/keyboard.ts';
 
 	interface Props {
 		timeframe: Timeframe;
@@ -21,7 +21,11 @@
 	function handleKeydown(event: KeyboardEvent): void {
 		if (disabled) return;
 		if (event.metaKey || event.ctrlKey || event.altKey) return;
-		if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return;
+		if (
+			shouldSuppressChartShortcuts(event.target) ||
+			shouldSuppressChartShortcuts(document.activeElement)
+		)
+			return;
 
 		const mapped = SHORTCUT_TO_TIMEFRAME[event.key];
 		if (!mapped) return;
