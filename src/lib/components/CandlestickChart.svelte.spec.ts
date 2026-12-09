@@ -3,6 +3,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { ChartController, DEFAULT_RIGHT_OFFSET_SLOTS } from '#lib/chart/controller.ts';
 import { PRICE_SCALE_STORAGE_KEY } from '#lib/chart/preferences.ts';
+import type {
+	Drawing,
+	DrawingTool,
+	RectangleDraft,
+	RectangleDrawing
+} from '#lib/types/drawings.ts';
 import type { Candle } from '#lib/types/market.ts';
 import CandlestickChart from './CandlestickChart.svelte';
 
@@ -1023,6 +1029,301 @@ describe('CandlestickChart.svelte', () => {
 			await expect
 				.element(page.getByTestId('toggle-auto'))
 				.toHaveAttribute('aria-pressed', 'false');
+		} finally {
+			host.remove();
+		}
+	});
+
+	it('renders Rectangles behind Candles in linear & log modes, supports future slots & higher-TF min width, and does not affect Auto Price Scale', async () => {
+		const host = document.createElement('div');
+		host.style.width = '900px';
+		host.style.height = '500px';
+		document.body.appendChild(host);
+
+		try {
+			const candles = makeSampleCandles();
+			const baseController = new ChartController();
+			const baseRes = await render(CandlestickChart, {
+				target: host,
+				props: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles,
+					controller: baseController
+				}
+			});
+			await nextPaint();
+			const baselineScale = { ...baseController.getRenderState().priceScale };
+			await baseRes.unmount();
+
+			// 1) Rectangle overlapping bullish candle #30 (to test z-order behind Candles) + extending into future slot +4
+			const candle30 = candles[30];
+			const lastCandle = candles[candles.length - 1];
+			const futureTimestamp = lastCandle.openTime + 4 * 86400;
+			// 2) Same-day 1H Rectangle on 1D chart (both timestamps inside candle #20 -> must clamp to >= 6px visible width)
+			const candle20 = candles[20];
+			// 3) Extreme off-range Rectangle that must NOT alter Auto Price Scale
+			const drawings: RectangleDrawing[] = [
+				{
+					id: 'rect-main',
+					pair: 'BTC/USD',
+					type: 'rectangle',
+					points: [
+						{ time: candles[28].openTime, price: candle30.open - 300 },
+						{ time: futureTimestamp, price: candle30.close + 300 }
+					],
+					style: {
+						borderColor: '#ff00ff',
+						borderOpacity: 1,
+						borderWidth: 2,
+						fillColor: '#ff00ff',
+						fillOpacity: 0.6
+					},
+					createdAt: 1,
+					updatedAt: 1
+				},
+				{
+					id: 'rect-narrow',
+					pair: 'BTC/USD',
+					type: 'rectangle',
+					points: [
+						{ time: candle20.openTime + 3600, price: candle20.low - 100 },
+						{ time: candle20.openTime + 7200, price: candle20.high + 100 }
+					],
+					style: {
+						borderColor: '#ffaa00',
+						borderOpacity: 1,
+						borderWidth: 2,
+						fillColor: '#ffaa00',
+						fillOpacity: 0.8
+					},
+					createdAt: 2,
+					updatedAt: 2
+				},
+				{
+					id: 'rect-extreme',
+					pair: 'BTC/USD',
+					type: 'rectangle',
+					points: [
+						{ time: candles[25].openTime, price: 1 },
+						{ time: candles[35].openTime, price: 999999 }
+					],
+					style: {
+						borderColor: '#00ff00',
+						borderOpacity: 0.5,
+						borderWidth: 1,
+						fillColor: '#00ff00',
+						fillOpacity: 0.1
+					},
+					createdAt: 3,
+					updatedAt: 3
+				}
+			];
+
+			const controller = new ChartController();
+			await render(CandlestickChart, {
+				target: host,
+				props: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles,
+					drawings,
+					controller
+				}
+			});
+			await nextPaint();
+
+			// Auto Price Scale must match baseline strictly (unaffected by rect-extreme)
+			const stateLinear = controller.getRenderState();
+			expect(stateLinear.priceScale.autoFit).toBe(true);
+			expect(stateLinear.priceScale.min).toBeCloseTo(baselineScale.min, 5);
+			expect(stateLinear.priceScale.max).toBeCloseTo(baselineScale.max, 5);
+
+			const canvas = host.querySelector('canvas')!;
+			const ctx = canvas.getContext('2d')!;
+			const dpr = Math.max(1, window.devicePixelRatio || 1);
+
+			const samplePixel = (cssX: number, cssY: number) => {
+				const px = Math.round(cssX * dpr);
+				const py = Math.round(cssY * dpr);
+				const data = ctx.getImageData(px, py, 1, 1).data;
+				return { r: data[0], g: data[1], b: data[2] };
+			};
+
+			// Z-order check: at the center of bullish candle #30 body, pixel must be crisp bullish (#26a69a = 38,166,154), NOT tinted magenta
+			const c30X = controller.indexToX(30);
+			const c30MidY = controller.priceToY((candle30.open + candle30.close) / 2);
+			const candlePixel = samplePixel(c30X, c30MidY);
+			expect(candlePixel.g).toBeGreaterThan(140);
+			expect(candlePixel.r).toBeLessThan(70);
+
+			// Future-slot check: at slot (lastIndex + 2), inside rect-main's price band, pixel must show magenta fill (r > 120, b > 120, g < 60)
+			const futureX = controller.indexToX(candles.length - 1 + 2);
+			const futurePixel = samplePixel(futureX, c30MidY);
+			expect(futurePixel.r).toBeGreaterThan(120);
+			expect(futurePixel.b).toBeGreaterThan(120);
+			expect(futurePixel.g).toBeLessThan(60);
+
+			// Higher-TF minimum width check: scan across candle #20's X above candle20.high (where rect-narrow extends)
+			const c20X = controller.indexToX(20);
+			const aboveC20Y = controller.priceToY(candle20.high + 60);
+			let orangePixels = 0;
+			for (let dx = -5; dx <= 5; dx++) {
+				const p = samplePixel(c20X + dx, aboveC20Y);
+				if (p.r > 150 && p.g > 100 && p.b < 60) orangePixels++;
+			}
+			expect(orangePixels).toBeGreaterThanOrEqual(6);
+
+			// Log Price Scale mode check: renders without error and still shows magenta fill in future slot
+			controller.setPriceScaleMode('log');
+			await nextPaint();
+			const logFutureY = controller.priceToY((candle30.open + candle30.close) / 2);
+			const logFuturePixel = samplePixel(futureX, logFutureY);
+			expect(logFuturePixel.r).toBeGreaterThan(120);
+			expect(logFuturePixel.b).toBeGreaterThan(120);
+		} finally {
+			host.remove();
+		}
+	});
+
+	it('creates a Rectangle with click-click preview, future-slot snapping, exact price, auto-return to Pointer, and Escape cancel', async () => {
+		const host = document.createElement('div');
+		host.style.width = '900px';
+		host.style.height = '500px';
+		document.body.appendChild(host);
+
+		try {
+			const candles = makeSampleCandles();
+			const controller = new ChartController();
+			const created: Array<{
+				type: 'rectangle';
+				points: [{ time: number; price: number }, { time: number; price: number }];
+			}> = [];
+			const toolChanges: DrawingTool[] = [];
+
+			await render(CandlestickChart, {
+				target: host,
+				props: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles,
+					drawings: [] as Drawing[],
+					activeTool: 'rectangle',
+					onActiveToolChange: (tool: DrawingTool) => toolChanges.push(tool),
+					onCreateDrawing: (draft: RectangleDraft) => created.push(draft),
+					controller
+				}
+			});
+			await nextPaint();
+
+			const canvas = host.querySelector('canvas')!;
+			const rect = canvas.getBoundingClientRect();
+
+			// Corner 1 near slot 32
+			const x1 = controller.indexToX(32) + 2;
+			const y1 = 140;
+			canvas.dispatchEvent(
+				new PointerEvent('pointerdown', {
+					pointerId: 1,
+					button: 0,
+					clientX: rect.left + x1,
+					clientY: rect.top + y1,
+					bubbles: true
+				})
+			);
+			canvas.dispatchEvent(
+				new PointerEvent('pointerup', {
+					pointerId: 1,
+					button: 0,
+					clientX: rect.left + x1,
+					clientY: rect.top + y1,
+					bubbles: true
+				})
+			);
+			await nextPaint();
+			expect(controller.hasDraftDrawing()).toBe(true);
+
+			// Move pointer -> live preview updates
+			const xMid = controller.indexToX(36);
+			const yMid = 260;
+			canvas.dispatchEvent(
+				new PointerEvent('pointermove', {
+					pointerId: 1,
+					clientX: rect.left + xMid,
+					clientY: rect.top + yMid,
+					bubbles: true
+				})
+			);
+			await nextPaint();
+			expect(controller.getRenderState().draftDrawing?.points[1].time).toBe(candles[36].openTime);
+
+			// Escape cancels mid-placement
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+			await nextPaint();
+			expect(controller.hasDraftDrawing()).toBe(false);
+			expect(created).toHaveLength(0);
+
+			// Now place a real Rectangle extending into future slot (lastIndex + 3)
+			const futureSlot = candles.length - 1 + 3;
+			const x2 = controller.indexToX(futureSlot) - 1;
+			const y2 = 280;
+			const expectedPrice1 = controller.yToPrice(y1);
+			const expectedPrice2 = controller.yToPrice(y2);
+
+			canvas.dispatchEvent(
+				new PointerEvent('pointerdown', {
+					pointerId: 2,
+					button: 0,
+					clientX: rect.left + x1,
+					clientY: rect.top + y1,
+					bubbles: true
+				})
+			);
+			canvas.dispatchEvent(
+				new PointerEvent('pointerup', {
+					pointerId: 2,
+					button: 0,
+					clientX: rect.left + x1,
+					clientY: rect.top + y1,
+					bubbles: true
+				})
+			);
+			canvas.dispatchEvent(
+				new PointerEvent('pointermove', {
+					pointerId: 2,
+					clientX: rect.left + x2,
+					clientY: rect.top + y2,
+					bubbles: true
+				})
+			);
+			canvas.dispatchEvent(
+				new PointerEvent('pointerdown', {
+					pointerId: 3,
+					button: 0,
+					clientX: rect.left + x2,
+					clientY: rect.top + y2,
+					bubbles: true
+				})
+			);
+			canvas.dispatchEvent(
+				new PointerEvent('pointerup', {
+					pointerId: 3,
+					button: 0,
+					clientX: rect.left + x2,
+					clientY: rect.top + y2,
+					bubbles: true
+				})
+			);
+			await nextPaint();
+
+			expect(controller.hasDraftDrawing()).toBe(false);
+			expect(controller.getActiveTool()).toBe('pointer');
+			expect(toolChanges).toContain('pointer');
+			expect(created).toHaveLength(1);
+			expect(created[0].points[0].time).toBe(candles[32].openTime);
+			expect(created[0].points[1].time).toBe(candles[candles.length - 1].openTime + 3 * 86400);
+			expect(created[0].points[0].price).toBeCloseTo(expectedPrice1, 4);
+			expect(created[0].points[1].price).toBeCloseTo(expectedPrice2, 4);
 		} finally {
 			host.remove();
 		}

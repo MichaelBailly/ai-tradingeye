@@ -1,3 +1,4 @@
+import './layout.css';
 import { page, userEvent } from 'vitest/browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -7,6 +8,7 @@ import {
 	type WebSocketFactory,
 	type WebSocketLike
 } from '#lib/live/krakenWs.ts';
+import type { Drawing, DrawingsResponse, RectangleDrawing } from '#lib/types/drawings.ts';
 import type { Candle, CandlesResponse, Pair, Timeframe } from '#lib/types/market.ts';
 import Page from './+page.svelte';
 
@@ -198,6 +200,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 					pair: 'BTC/USD',
 					timeframe: '1D',
 					candles: makeCandles(86400),
+					drawings: [],
 					stale: false,
 					error: null,
 					pairs: SAMPLE_PAIRS,
@@ -260,12 +263,25 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			stale: false
 		};
 
-		const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-			new Response(JSON.stringify(candlesPayload), {
-				status: 200,
-				headers: { 'content-type': 'application/json' }
-			})
-		);
+		const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+			const urlStr =
+				typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			const parsed = new URL(urlStr, window.location.origin);
+			if (parsed.pathname === '/api/drawings') {
+				return Promise.resolve(
+					new Response(JSON.stringify({ pair: 'DOGE/USD', drawings: [] }), {
+						status: 200,
+						headers: { 'content-type': 'application/json' }
+					})
+				);
+			}
+			return Promise.resolve(
+				new Response(JSON.stringify(candlesPayload), {
+					status: 200,
+					headers: { 'content-type': 'application/json' }
+				})
+			);
+		});
 
 		const { webSocketFactory } = createFakeWsHarness();
 		configureKrakenWsDefaults({ webSocketFactory });
@@ -277,6 +293,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 					pair: 'BTC/USD',
 					timeframe: '1D',
 					candles: INITIAL_CANDLES,
+					drawings: [],
 					stale: false,
 					error: null,
 					pairs: SAMPLE_PAIRS,
@@ -301,23 +318,20 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 
 		await expect.element(page.getByTestId('active-pair')).toHaveTextContent('DOGE/USD');
 
-		expect(fetchSpy).toHaveBeenCalledTimes(1);
-		const firstCallArg = fetchSpy.mock.calls[0]?.[0];
-		const rawUrl =
-			typeof firstCallArg === 'string'
-				? firstCallArg
-				: firstCallArg instanceof URL
-					? firstCallArg.toString()
-					: (firstCallArg?.url ?? '');
-		const requestedUrl = new URL(rawUrl, window.location.origin);
-		expect(requestedUrl.pathname).toBe('/api/candles');
-		expect(requestedUrl.searchParams.get('pair')).toBe('DOGE-USD');
-		expect(requestedUrl.searchParams.get('tf')).toBe('1D');
+		const requestedUrls = fetchSpy.mock.calls.map(([arg]) => {
+			const raw = typeof arg === 'string' ? arg : arg instanceof URL ? arg.toString() : arg.url;
+			return new URL(raw, window.location.origin);
+		});
+		const candlesUrl = requestedUrls.find((u) => u.pathname === '/api/candles');
+		expect(candlesUrl).toBeDefined();
+		expect(candlesUrl!.searchParams.get('pair')).toBe('DOGE-USD');
+		expect(candlesUrl!.searchParams.get('tf')).toBe('1D');
 
 		// Verify chart container received updated pair and priceDecimals
-		const chartContainer = host.querySelector('.chart-container');
-		expect(chartContainer?.getAttribute('data-pair')).toBe('DOGE/USD');
-		expect(chartContainer?.getAttribute('data-price-decimals')).toBe('5');
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-pair'))
+			.toBe('DOGE/USD');
+		expect(host.querySelector('.chart-container')?.getAttribute('data-price-decimals')).toBe('5');
 
 		// Verify URL query string updated to pair=DOGE-USD while preserving tf=1D
 		const currentUrl = new URL(window.location.href);
@@ -380,6 +394,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 							isClosed: false
 						}
 					],
+					drawings: [],
 					stale: false,
 					error: null,
 					pairs: SAMPLE_PAIRS,
@@ -479,6 +494,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 					pair: 'BTC/USD',
 					timeframe: '1D',
 					candles: INITIAL_CANDLES,
+					drawings: [],
 					stale: true,
 					error: 'Serving cached REST data',
 					pairs: SAMPLE_PAIRS,
@@ -507,7 +523,20 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			resolveFetch = resolve;
 		});
 
-		vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(deferredFetch);
+		vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+			const urlStr =
+				typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			const parsed = new URL(urlStr, window.location.origin);
+			if (parsed.pathname === '/api/drawings') {
+				return Promise.resolve(
+					new Response(JSON.stringify({ pair: 'DOGE/USD', drawings: [] }), {
+						status: 200,
+						headers: { 'content-type': 'application/json' }
+					})
+				);
+			}
+			return deferredFetch;
+		});
 
 		const host = document.createElement('div');
 		host.style.width = '1000px';
@@ -525,6 +554,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 					pair: 'BTC/USD',
 					timeframe: '1D',
 					candles: INITIAL_CANDLES,
+					drawings: [],
 					stale: false,
 					error: null,
 					pairs: SAMPLE_PAIRS,
@@ -600,5 +630,290 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			.filter((msg) => msg.method === 'subscribe')
 			.flatMap((msg) => msg.params?.symbol ?? []);
 		expect(subscribedSymbols).toEqual(['BTC/USD', 'DOGE/USD']);
+	});
+
+	it('activates Rectangle tool via Drawing Toolbar or Alt+R (suppressed in inputs), creates & persists via POST /api/drawings, and returns to Pointer', async () => {
+		window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');
+
+		const postBodies: Array<Record<string, unknown>> = [];
+		vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+			const urlStr =
+				typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			const parsed = new URL(urlStr, window.location.origin);
+			if (parsed.pathname === '/api/drawings' && init?.method === 'POST') {
+				const rawBody = typeof init.body === 'string' ? init.body : '{}';
+				const parsedBody = JSON.parse(rawBody) as Record<string, unknown>;
+				postBodies.push(parsedBody);
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							id: 'rect-created-1',
+							...parsedBody,
+							createdAt: 1704067200000,
+							updatedAt: 1704067200000
+						}),
+						{ status: 201, headers: { 'content-type': 'application/json' } }
+					)
+				);
+			}
+			return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+		});
+
+		const host = document.createElement('div');
+		host.style.width = '1000px';
+		host.style.height = '600px';
+		document.body.appendChild(host);
+		hosts.push(host);
+
+		const { webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
+
+		await render(Page, {
+			target: host,
+			props: {
+				data: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles: makeCandles(86400, 30),
+					drawings: [],
+					stale: false,
+					error: null,
+					pairs: SAMPLE_PAIRS,
+					pairsStale: false,
+					priceDecimals: 1
+				},
+				params: {},
+				form: undefined
+			}
+		});
+
+		const pointerBtn = page.getByTestId('tool-pointer');
+		const rectBtn = page.getByTestId('tool-rectangle');
+		await expect.element(pointerBtn).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(rectBtn).toHaveAttribute('aria-pressed', 'false');
+
+		// Alt+R suppressed when Pair search input is focused
+		await userEvent.keyboard('/');
+		const searchInput = page.getByTestId('pair-search-input');
+		await expect.element(searchInput).toBeVisible();
+		searchInput
+			.element()
+			.dispatchEvent(
+				new KeyboardEvent('keydown', { key: 'r', code: 'KeyR', altKey: true, bubbles: true })
+			);
+		await expect.element(rectBtn).toHaveAttribute('aria-pressed', 'false');
+
+		// Close search input and press Alt+R globally -> activates Rectangle tool
+		await userEvent.keyboard('{Escape}');
+		window.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'r', code: 'KeyR', altKey: true, bubbles: true })
+		);
+		await expect.element(rectBtn).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(pointerBtn).toHaveAttribute('aria-pressed', 'false');
+
+		// Click-click on canvas to create a Rectangle
+		const canvas = host.querySelector('canvas')!;
+		const rect = canvas.getBoundingClientRect();
+		canvas.dispatchEvent(
+			new PointerEvent('pointerdown', {
+				pointerId: 10,
+				button: 0,
+				clientX: rect.left + 200,
+				clientY: rect.top + 120,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointerup', {
+				pointerId: 10,
+				button: 0,
+				clientX: rect.left + 200,
+				clientY: rect.top + 120,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointermove', {
+				pointerId: 10,
+				clientX: rect.left + 380,
+				clientY: rect.top + 260,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointerdown', {
+				pointerId: 11,
+				button: 0,
+				clientX: rect.left + 380,
+				clientY: rect.top + 260,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointerup', {
+				pointerId: 11,
+				button: 0,
+				clientX: rect.left + 380,
+				clientY: rect.top + 260,
+				bubbles: true
+			})
+		);
+
+		// Auto-returns to Pointer tool and persists via POST /api/drawings
+		await expect.element(pointerBtn).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(rectBtn).toHaveAttribute('aria-pressed', 'false');
+		await expect.poll(() => postBodies.length).toBe(1);
+		expect(postBodies[0].pair).toBe('BTC/USD');
+		expect(postBodies[0].type).toBe('rectangle');
+		expect(Array.isArray(postBodies[0].points)).toBe(true);
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
+			.toBe('1');
+	});
+
+	it('hydrates Pair Drawings on load, keeps them across Timeframes, and isolates them on Pair switch', async () => {
+		window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');
+
+		const btcRect: RectangleDrawing = {
+			id: 'btc-rect-1',
+			pair: 'BTC/USD',
+			type: 'rectangle',
+			points: [
+				{ time: 1704067200, price: 42000 },
+				{ time: 1704240000, price: 43000 }
+			],
+			style: {
+				borderColor: '#2962ff',
+				borderOpacity: 1,
+				borderWidth: 1,
+				fillColor: '#2962ff',
+				fillOpacity: 0.2
+			},
+			createdAt: 1,
+			updatedAt: 1
+		};
+		const dogeRects: Drawing[] = [
+			{
+				id: 'doge-rect-1',
+				pair: 'DOGE/USD',
+				type: 'rectangle',
+				points: [
+					{ time: 1704067200, price: 0.14 },
+					{ time: 1704240000, price: 0.15 }
+				],
+				style: {
+					borderColor: '#ff9800',
+					borderOpacity: 1,
+					borderWidth: 2,
+					fillColor: '#ff9800',
+					fillOpacity: 0.25
+				},
+				createdAt: 2,
+				updatedAt: 2
+			},
+			{
+				id: 'doge-rect-2',
+				pair: 'DOGE/USD',
+				type: 'rectangle',
+				points: [
+					{ time: 1704067200, price: 0.135 },
+					{ time: 1704153600, price: 0.142 }
+				],
+				style: {
+					borderColor: '#26a69a',
+					borderOpacity: 1,
+					borderWidth: 1,
+					fillColor: '#26a69a',
+					fillOpacity: 0.2
+				},
+				createdAt: 3,
+				updatedAt: 3
+			}
+		];
+
+		const drawingsFetches: string[] = [];
+		vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+			const urlStr =
+				typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			const parsed = new URL(urlStr, window.location.origin);
+			if (parsed.pathname === '/api/drawings') {
+				drawingsFetches.push(urlStr);
+				const payload: DrawingsResponse = { pair: 'DOGE/USD', drawings: dogeRects };
+				return Promise.resolve(
+					new Response(JSON.stringify(payload), {
+						status: 200,
+						headers: { 'content-type': 'application/json' }
+					})
+				);
+			}
+			const pairParam = parsed.searchParams.get('pair');
+			const tf = (parsed.searchParams.get('tf') ?? '1D') as Timeframe;
+			const isDoge = pairParam === 'DOGE-USD';
+			return Promise.resolve(
+				new Response(
+					JSON.stringify({
+						pair: isDoge ? 'DOGE/USD' : 'BTC/USD',
+						timeframe: tf,
+						candles: isDoge ? DOGE_CANDLES : makeCandles(14400, 30),
+						stale: false
+					} satisfies CandlesResponse),
+					{ status: 200, headers: { 'content-type': 'application/json' } }
+				)
+			);
+		});
+
+		const host = document.createElement('div');
+		host.style.width = '1000px';
+		host.style.height = '600px';
+		document.body.appendChild(host);
+		hosts.push(host);
+
+		const { webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
+
+		await render(Page, {
+			target: host,
+			props: {
+				data: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles: makeCandles(86400, 30),
+					drawings: [btcRect],
+					stale: false,
+					error: null,
+					pairs: SAMPLE_PAIRS,
+					pairsStale: false,
+					priceDecimals: 1
+				},
+				params: {},
+				form: undefined
+			}
+		});
+
+		// Hydrated BTC/USD drawing immediately available
+		expect(host.querySelector('.chart-container')?.getAttribute('data-drawing-count')).toBe('1');
+
+		// Switch Timeframe 1D -> 4H: keeps BTC/USD drawing without re-fetching /api/drawings
+		await page.getByTestId('timeframe-btn-4H').click();
+		await expect
+			.poll(() => host.querySelector('[data-timeframe]')?.getAttribute('data-timeframe'))
+			.toBe('4H');
+		expect(drawingsFetches).toHaveLength(0);
+		expect(host.querySelector('.chart-container')?.getAttribute('data-drawing-count')).toBe('1');
+
+		// Switch Pair BTC/USD -> DOGE/USD: fetches DOGE/USD drawings and isolates them
+		await userEvent.keyboard('/');
+		const searchInput = page.getByTestId('pair-search-input');
+		await userEvent.fill(searchInput, 'doge');
+		await userEvent.keyboard('{Enter}');
+
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-pair'))
+			.toBe('DOGE/USD');
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
+			.toBe('2');
+		expect(drawingsFetches).toHaveLength(1);
+		expect(drawingsFetches[0]).toContain('/api/drawings?pair=DOGE-USD');
 	});
 });

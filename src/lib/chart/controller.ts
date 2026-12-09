@@ -1,5 +1,15 @@
+import {
+	DEFAULT_RECTANGLE_STYLE,
+	type Drawing,
+	type DrawingDraft,
+	type DrawingPoint,
+	type DrawingTool,
+	type RectangleDraft,
+	type RectangleStyle
+} from '#lib/types/drawings.ts';
 import type { Candle, Timeframe } from '#lib/types/market.ts';
 import { resolveCrosshair, type CrosshairPointer } from './crosshair';
+import { indexToTimestamp, MIN_DRAWING_PRICE } from './drawings';
 import { resolveLastPrice } from './lastPrice';
 import { computePriceTicks, fitPriceRange, priceToY, yToPrice } from './priceScale';
 import { computeTimeTicks, getVisibleIndexRange, indexToX, xToIndex } from './timeScale';
@@ -70,6 +80,9 @@ export class ChartController {
 	private timeframe: Timeframe = '1D';
 	private nowMs: number | null = null;
 	private crosshairPointer: CrosshairPointer | null = null;
+	private drawings: Drawing[] = [];
+	private activeTool: DrawingTool = 'pointer';
+	private draftDrawing: DrawingDraft | null = null;
 	private dirty = true;
 	private listeners = new Set<() => void>();
 	private zoomAnimation: { targetCandleStep: number; anchorX: number } | null = null;
@@ -218,6 +231,96 @@ export class ChartController {
 		if (this.crosshairPointer === null) return;
 		this.crosshairPointer = null;
 		this.markDirty();
+	}
+
+	setDrawings(drawings: Drawing[]): void {
+		this.drawings = drawings;
+		this.markDirty();
+	}
+
+	setActiveTool(tool: DrawingTool): void {
+		if (this.activeTool === tool && (tool === 'rectangle' || this.draftDrawing === null)) return;
+		this.activeTool = tool;
+		if (tool !== 'rectangle') {
+			this.draftDrawing = null;
+		}
+		this.markDirty();
+	}
+
+	getActiveTool(): DrawingTool {
+		return this.activeTool;
+	}
+
+	hasDraftDrawing(): boolean {
+		return this.draftDrawing !== null;
+	}
+
+	pixelToDrawingPoint(x: number, y: number): DrawingPoint | null {
+		if (this.candles.length === 0 || this.layout.plotWidth <= 0 || this.layout.plotHeight <= 0) {
+			return null;
+		}
+		const slot = Math.round(this.xToIndex(x));
+		const time = indexToTimestamp(slot, this.candles, this.timeframe);
+		if (time === null) return null;
+
+		const rawPrice = this.yToPrice(y);
+		if (!Number.isFinite(rawPrice)) return null;
+		const price = Math.max(MIN_DRAWING_PRICE, rawPrice);
+		return { time, price };
+	}
+
+	startDrawingPlacement(
+		x: number,
+		y: number,
+		style: RectangleStyle = DEFAULT_RECTANGLE_STYLE
+	): boolean {
+		if (this.activeTool !== 'rectangle') return false;
+		const point = this.pixelToDrawingPoint(x, y);
+		if (!point) return false;
+
+		this.draftDrawing = {
+			type: 'rectangle',
+			points: [point, { ...point }],
+			style: { ...style }
+		};
+		this.markDirty();
+		return true;
+	}
+
+	updateDrawingPlacement(x: number, y: number): boolean {
+		if (!this.draftDrawing) return false;
+		const point = this.pixelToDrawingPoint(x, y);
+		if (!point) return false;
+
+		this.draftDrawing = {
+			...this.draftDrawing,
+			points: [this.draftDrawing.points[0], point]
+		};
+		this.markDirty();
+		return true;
+	}
+
+	commitDrawingPlacement(x: number, y: number): RectangleDraft | null {
+		if (!this.draftDrawing) return null;
+		const point = this.pixelToDrawingPoint(x, y);
+		if (!point) return null;
+
+		const committed: RectangleDraft = {
+			type: 'rectangle',
+			points: [this.draftDrawing.points[0], point],
+			style: { ...this.draftDrawing.style }
+		};
+		this.draftDrawing = null;
+		this.activeTool = 'pointer';
+		this.markDirty();
+		return committed;
+	}
+
+	cancelDrawingPlacement(): boolean {
+		if (!this.draftDrawing) return false;
+		this.draftDrawing = null;
+		this.markDirty();
+		return true;
 	}
 
 	resize(width: number, height: number): void {
@@ -579,6 +682,10 @@ export class ChartController {
 
 		return {
 			candles: this.candles,
+			timeframe: this.timeframe,
+			drawings: this.drawings,
+			draftDrawing: this.draftDrawing,
+			activeTool: this.activeTool,
 			layout: this.layout,
 			viewport: this.viewport,
 			viewportRange,
