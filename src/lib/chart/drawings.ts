@@ -33,6 +33,18 @@ export interface RectangleGeometry {
 	bottom: number;
 }
 
+export interface DrawingProjectionContext {
+	candles: readonly Candle[];
+	timeframe: Timeframe;
+	viewport: Viewport;
+	priceScale: PriceScaleState;
+	layout: ChartLayout;
+}
+
+export interface HitTestDrawingsOptions {
+	includeUnselectedInterior?: boolean;
+}
+
 export function addTimeframeSteps(
 	openTimeSeconds: number,
 	steps: number,
@@ -129,12 +141,9 @@ export function timestampToIndex(
 
 export function resolveRectangleGeometry(
 	points: RectanglePoints,
-	candles: readonly Candle[],
-	timeframe: Timeframe,
-	viewport: Viewport,
-	priceScale: PriceScaleState,
-	layout: ChartLayout
+	context: DrawingProjectionContext
 ): RectangleGeometry | null {
+	const { candles, timeframe, viewport, priceScale, layout } = context;
 	if (layout.plotWidth <= 0 || layout.plotHeight <= 0 || candles.length === 0) return null;
 
 	const index1 = timestampToIndex(points[0].time, candles, timeframe);
@@ -213,14 +222,7 @@ function drawSingleRectangle(
 	style: RectangleStyle,
 	state: ChartRenderState
 ): void {
-	const geom = resolveRectangleGeometry(
-		points,
-		state.candles,
-		state.timeframe,
-		state.viewport,
-		state.priceScale,
-		state.layout
-	);
+	const geom = resolveRectangleGeometry(points, state);
 	if (!geom) return;
 
 	// Viewport culling
@@ -307,18 +309,16 @@ function isPointInInterior(x: number, y: number, geom: RectangleGeometry): boole
  * Hit-tests Drawings in reverse z-order (topmost first):
  * 1. Active resize handles on the selected Drawing
  * 2. Rectangle borders (with comfortable pixel tolerance)
- * 3. Selected Rectangle's interior (unselected interior returns null so Viewport pan works)
+ * 3. Selected Rectangle's interior — or any Rectangle's interior in reverse z-order
+ *    when `options.includeUnselectedInterior` is enabled (e.g. double-click to open Settings).
  */
 export function hitTestDrawings(
 	x: number,
 	y: number,
 	drawings: readonly Drawing[],
 	selectedDrawingId: string | null,
-	candles: readonly Candle[],
-	timeframe: Timeframe,
-	viewport: Viewport,
-	priceScale: PriceScaleState,
-	layout: ChartLayout
+	context: DrawingProjectionContext,
+	options?: HitTestDrawingsOptions
 ): DrawingHitResult | null {
 	if (drawings.length === 0) return null;
 
@@ -328,14 +328,7 @@ export function hitTestDrawings(
 	if (selectedDrawingId !== null) {
 		const selected = drawings.find((d) => d.id === selectedDrawingId);
 		if (selected && selected.type === 'rectangle') {
-			selectedGeom = resolveRectangleGeometry(
-				selected.points,
-				candles,
-				timeframe,
-				viewport,
-				priceScale,
-				layout
-			);
+			selectedGeom = resolveRectangleGeometry(selected.points, context);
 			if (selectedGeom) {
 				const handles = getRectangleHandles(selectedGeom);
 				for (const handle of handles) {
@@ -351,14 +344,7 @@ export function hitTestDrawings(
 	for (let i = drawings.length - 1; i >= 0; i--) {
 		const drawing = drawings[i];
 		if (drawing.type !== 'rectangle') continue;
-		const geom = resolveRectangleGeometry(
-			drawing.points,
-			candles,
-			timeframe,
-			viewport,
-			priceScale,
-			layout
-		);
+		const geom = resolveRectangleGeometry(drawing.points, context);
 		if (!geom) continue;
 		const tolerance = Math.max(BORDER_HIT_TOLERANCE_PX, drawing.style.borderWidth / 2 + 4);
 		if (isPointNearBorder(x, y, geom, tolerance)) {
@@ -366,8 +352,17 @@ export function hitTestDrawings(
 		}
 	}
 
-	// 3. Selected Rectangle's interior
-	if (selectedDrawingId !== null && selectedGeom && isPointInInterior(x, y, selectedGeom)) {
+	// 3. Rectangle interiors
+	if (options?.includeUnselectedInterior) {
+		for (let i = drawings.length - 1; i >= 0; i--) {
+			const drawing = drawings[i];
+			if (drawing.type !== 'rectangle') continue;
+			const geom = resolveRectangleGeometry(drawing.points, context);
+			if (geom && isPointInInterior(x, y, geom)) {
+				return { kind: 'interior', drawingId: drawing.id };
+			}
+		}
+	} else if (selectedDrawingId !== null && selectedGeom && isPointInInterior(x, y, selectedGeom)) {
 		return { kind: 'interior', drawingId: selectedDrawingId };
 	}
 
@@ -404,14 +399,7 @@ export function drawSelectedDrawingOverlay(
 	const selected = drawings.find((d) => d.id === selectedDrawingId);
 	if (!selected || selected.type !== 'rectangle') return;
 
-	const geom = resolveRectangleGeometry(
-		selected.points,
-		state.candles,
-		state.timeframe,
-		state.viewport,
-		state.priceScale,
-		state.layout
-	);
+	const geom = resolveRectangleGeometry(selected.points, state);
 	if (!geom) return;
 
 	const margin = HANDLE_RADIUS_PX + 2;

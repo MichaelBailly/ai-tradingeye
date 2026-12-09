@@ -2608,4 +2608,212 @@ describe('CandlestickChart.svelte', () => {
 			host.remove();
 		}
 	});
+
+	it('opens Settings modal when double-clicking an unselected Rectangle interior without breaking single-click pan', async () => {
+		const host = document.createElement('div');
+		host.style.width = '900px';
+		host.style.height = '500px';
+		document.body.appendChild(host);
+
+		try {
+			const candles = makeSampleCandles();
+			const controller = new ChartController();
+			const c30 = candles[30];
+			const rectBottom: RectangleDrawing = {
+				id: 'rect-unselected-bottom',
+				pair: 'BTC/USD',
+				type: 'rectangle',
+				points: [
+					{ time: candles[20].openTime, price: c30.high + 500 },
+					{ time: candles[34].openTime, price: c30.low - 500 }
+				],
+				style: {
+					borderColor: '#2962ff',
+					borderOpacity: 1,
+					borderWidth: 2,
+					fillColor: '#2962ff',
+					fillOpacity: 0.2
+				},
+				createdAt: 1,
+				updatedAt: 1
+			};
+			const rectTop: RectangleDrawing = {
+				id: 'rect-unselected-top',
+				pair: 'BTC/USD',
+				type: 'rectangle',
+				points: [
+					{ time: candles[24].openTime, price: c30.high + 300 },
+					{ time: candles[32].openTime, price: c30.low - 300 }
+				],
+				style: {
+					borderColor: '#ff9800',
+					borderOpacity: 1,
+					borderWidth: 2,
+					fillColor: '#ff9800',
+					fillOpacity: 0.2
+				},
+				createdAt: 2,
+				updatedAt: 2
+			};
+
+			await render(CandlestickChart, {
+				target: host,
+				props: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles,
+					drawings: [rectBottom, rectTop],
+					controller
+				}
+			});
+			await nextPaint();
+
+			const canvas = host.querySelector('canvas')!;
+			const rect = canvas.getBoundingClientRect();
+			const geomTop = controller.getDrawingGeometry('rect-unselected-top')!;
+			const interiorX = (geomTop.left + geomTop.right) / 2;
+			const interiorY = (geomTop.top + geomTop.bottom) / 2;
+
+			// Single-click drag over unselected interior still pans viewport without selecting
+			const rightIndexBeforePan = controller.getRenderState().viewport.rightIndex;
+			canvas.dispatchEvent(
+				new PointerEvent('pointerdown', {
+					pointerId: 50,
+					button: 0,
+					clientX: rect.left + interiorX,
+					clientY: rect.top + interiorY,
+					bubbles: true
+				})
+			);
+			canvas.dispatchEvent(
+				new PointerEvent('pointermove', {
+					pointerId: 50,
+					clientX: rect.left + interiorX - 30,
+					clientY: rect.top + interiorY,
+					bubbles: true
+				})
+			);
+			canvas.dispatchEvent(
+				new PointerEvent('pointerup', {
+					pointerId: 50,
+					clientX: rect.left + interiorX - 30,
+					clientY: rect.top + interiorY,
+					bubbles: true
+				})
+			);
+			await nextPaint();
+
+			expect(controller.getSelectedDrawingId()).toBeNull();
+			expect(controller.getRenderState().viewport.rightIndex).toBeGreaterThan(rightIndexBeforePan);
+
+			// Double-clicking unselected interior selects topmost Rectangle and opens Settings modal
+			const geomTopAfterPan = controller.getDrawingGeometry('rect-unselected-top')!;
+			const dblX = (geomTopAfterPan.left + geomTopAfterPan.right) / 2;
+			const dblY = (geomTopAfterPan.top + geomTopAfterPan.bottom) / 2;
+			canvas.dispatchEvent(
+				new MouseEvent('dblclick', {
+					clientX: rect.left + dblX,
+					clientY: rect.top + dblY,
+					bubbles: true
+				})
+			);
+			await nextPaint();
+
+			expect(controller.getSelectedDrawingId()).toBe('rect-unselected-top');
+			const modal = host.querySelector<HTMLElement>('[data-testid="rectangle-settings-modal"]');
+			expect(modal).not.toBeNull();
+			expect(modal?.getAttribute('data-drawing-id')).toBe('rect-unselected-top');
+		} finally {
+			host.remove();
+		}
+	});
+
+	it('preserves unsubmitted Coordinate edits in Settings modal when Style controls are edited', async () => {
+		window.localStorage.removeItem('tradingeye:rectangle-style');
+		const host = document.createElement('div');
+		host.style.width = '900px';
+		host.style.height = '500px';
+		document.body.appendChild(host);
+
+		try {
+			const candles = makeSampleCandles();
+			const controller = new ChartController();
+			const initialTime1 = 1704067200 + 10 * 86400;
+			const initialTime2 = 1704067200 + 20 * 86400;
+			const rectDrawing: RectangleDrawing = {
+				id: 'rect-preserve-coords',
+				pair: 'BTC/USD',
+				type: 'rectangle',
+				points: [
+					{ time: initialTime1, price: 42500.5 },
+					{ time: initialTime2, price: 41200.25 }
+				],
+				style: {
+					borderColor: '#2962ff',
+					borderOpacity: 1,
+					borderWidth: 2,
+					fillColor: '#2962ff',
+					fillOpacity: 0.2
+				},
+				createdAt: 1,
+				updatedAt: 1
+			};
+
+			const mounted = await render(CandlestickChart, {
+				target: host,
+				props: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					timezone: 'utc',
+					candles,
+					drawings: [rectDrawing],
+					controller
+				}
+			});
+			await nextPaint();
+
+			controller.setSelectedDrawingId('rect-preserve-coords');
+			await nextPaint();
+			(host.querySelector('[data-testid="toolbar-settings-btn"]') as HTMLButtonElement).click();
+			await nextPaint();
+
+			const price1Input = host.querySelector(
+				'[data-testid="settings-price-1"]'
+			) as HTMLInputElement;
+			const borderWidth4Btn = host.querySelector(
+				'[data-testid="settings-border-width-4"]'
+			) as HTMLButtonElement;
+
+			// Type a new Price 1 without clicking Apply Coordinates
+			price1Input.value = '44999.99';
+			price1Input.dispatchEvent(new Event('input', { bubbles: true }));
+			await nextPaint();
+			expect(price1Input.value).toBe('44999.99');
+
+			// Edit a Style control AND simulate parent replacing the drawing object after PATCH
+			borderWidth4Btn.click();
+			await nextPaint();
+
+			await mounted.rerender({
+				pair: 'BTC/USD',
+				timeframe: '1D',
+				timezone: 'utc',
+				candles,
+				drawings: [
+					{
+						...rectDrawing,
+						style: { ...rectDrawing.style, borderWidth: 4 },
+						updatedAt: 2
+					}
+				],
+				controller
+			});
+			await nextPaint();
+
+			expect(price1Input.value).toBe('44999.99');
+		} finally {
+			host.remove();
+			window.localStorage.removeItem('tradingeye:rectangle-style');
+		}
+	});
 });

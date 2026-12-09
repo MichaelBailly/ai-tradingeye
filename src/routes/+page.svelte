@@ -394,9 +394,9 @@
 		}
 	}
 
-	async function handleUpdateDrawingPoints(
+	async function patchDrawing(
 		drawingId: string,
-		points: RectanglePoints
+		patch: { points?: RectanglePoints; style?: RectangleStyle }
 	): Promise<void> {
 		const targetPair = loadedPair;
 		const currentList = activeDrawings;
@@ -406,7 +406,14 @@
 		clientDrawings = {
 			pair: targetPair,
 			drawings: currentList.map((d) =>
-				d.id === drawingId ? { ...d, points, updatedAt: Date.now() } : d
+				d.id === drawingId
+					? {
+							...d,
+							...(patch.points ? { points: patch.points } : {}),
+							...(patch.style ? { style: { ...patch.style } } : {}),
+							updatedAt: Date.now()
+						}
+					: d
 			)
 		};
 
@@ -414,7 +421,7 @@
 			const response = await fetch(`/api/drawings/${encodeURIComponent(drawingId)}`, {
 				method: 'PATCH',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ points })
+				body: JSON.stringify(patch)
 			});
 			if (!response.ok) {
 				throw new Error(`Failed to update drawing (${response.status})`);
@@ -436,44 +443,16 @@
 		}
 	}
 
+	async function handleUpdateDrawingPoints(
+		drawingId: string,
+		points: RectanglePoints
+	): Promise<void> {
+		await patchDrawing(drawingId, { points });
+	}
+
 	async function handleUpdateDrawingStyle(drawingId: string, style: RectangleStyle): Promise<void> {
-		const targetPair = loadedPair;
-		const currentList = activeDrawings;
-		const previous = currentList.find((d) => d.id === drawingId);
-		if (!previous) return;
-
 		saveDefaultRectangleStyle(style);
-		clientDrawings = {
-			pair: targetPair,
-			drawings: currentList.map((d) =>
-				d.id === drawingId ? { ...d, style: { ...style }, updatedAt: Date.now() } : d
-			)
-		};
-
-		try {
-			const response = await fetch(`/api/drawings/${encodeURIComponent(drawingId)}`, {
-				method: 'PATCH',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ style })
-			});
-			if (!response.ok) {
-				throw new Error(`Failed to update drawing style (${response.status})`);
-			}
-			const updated = (await response.json()) as Drawing;
-			if (clientDrawings?.pair === targetPair) {
-				clientDrawings = {
-					pair: targetPair,
-					drawings: clientDrawings.drawings.map((d) => (d.id === drawingId ? updated : d))
-				};
-			}
-		} catch {
-			if (clientDrawings?.pair === targetPair) {
-				clientDrawings = {
-					pair: targetPair,
-					drawings: clientDrawings.drawings.map((d) => (d.id === drawingId ? previous : d))
-				};
-			}
-		}
+		await patchDrawing(drawingId, { style });
 	}
 
 	async function handleDeleteDrawing(drawingId: string): Promise<void> {

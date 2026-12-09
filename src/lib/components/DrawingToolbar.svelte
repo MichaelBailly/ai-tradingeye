@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { DrawingTool } from '#lib/types/drawings.ts';
-	import { isEditableTarget } from '#lib/utils/keyboard.ts';
+	import { shouldSuppressChartShortcuts } from '#lib/utils/keyboard.ts';
 
 	interface Props {
 		activeTool: DrawingTool;
@@ -11,7 +11,7 @@
 
 	function handleKeyDown(event: KeyboardEvent): void {
 		if (event.defaultPrevented || event.ctrlKey || event.metaKey) return;
-		if (isEditableTarget(event.target)) return;
+		if (shouldSuppressChartShortcuts(event.target)) return;
 
 		if (event.altKey && (event.code === 'KeyR' || event.key === 'r' || event.key === 'R')) {
 			event.preventDefault();
