@@ -5,11 +5,21 @@ import {
 	type DrawingPoint,
 	type DrawingTool,
 	type RectangleDraft,
+	type RectanglePoints,
 	type RectangleStyle
 } from '#lib/types/drawings.ts';
 import type { Candle, Timeframe } from '#lib/types/market.ts';
 import { resolveCrosshair, type CrosshairPointer } from './crosshair';
-import { indexToTimestamp, MIN_DRAWING_PRICE } from './drawings';
+import {
+	hitTestDrawings,
+	indexToTimestamp,
+	MIN_DRAWING_PRICE,
+	resolveRectangleGeometry,
+	timestampToIndex,
+	type DrawingHitResult,
+	type RectangleGeometry,
+	type RectangleHandleId
+} from './drawings';
 import { resolveLastPrice } from './lastPrice';
 import { computePriceTicks, fitPriceRange, priceToY, yToPrice } from './priceScale';
 import { computeTimeTicks, getVisibleIndexRange, indexToX, xToIndex } from './timeScale';
@@ -55,6 +65,30 @@ function clamp(value: number, min: number, max: number): number {
 	return Math.min(max, Math.max(min, value));
 }
 
+interface DrawingMoveDragState {
+	kind: 'move';
+	drawingId: string;
+	startSlot: number;
+	startPrice: number;
+	initialPoints: RectanglePoints;
+	initialSlots: [number, number];
+	changed: boolean;
+}
+
+interface DrawingResizeDragState {
+	kind: 'resize';
+	drawingId: string;
+	handle: RectangleHandleId;
+	initialPoints: RectanglePoints;
+	leftTime: number;
+	rightTime: number;
+	topPrice: number;
+	bottomPrice: number;
+	changed: boolean;
+}
+
+type DrawingDragState = DrawingMoveDragState | DrawingResizeDragState;
+
 export class ChartController {
 	private candles: Candle[] = [];
 	private layout: ChartLayout = {
@@ -81,6 +115,8 @@ export class ChartController {
 	private nowMs: number | null = null;
 	private crosshairPointer: CrosshairPointer | null = null;
 	private drawings: Drawing[] = [];
+	private selectedDrawingId: string | null = null;
+	private activeDrawingDrag: DrawingDragState | null = null;
 	private activeTool: DrawingTool = 'pointer';
 	private draftDrawing: DrawingDraft | null = null;
 	private dirty = true;
@@ -235,7 +271,237 @@ export class ChartController {
 
 	setDrawings(drawings: Drawing[]): void {
 		this.drawings = drawings;
+		if (this.selectedDrawingId !== null && !drawings.some((d) => d.id === this.selectedDrawingId)) {
+			this.selectedDrawingId = null;
+		}
+		if (
+			this.activeDrawingDrag !== null &&
+			!drawings.some((d) => d.id === this.activeDrawingDrag?.drawingId)
+		) {
+			this.activeDrawingDrag = null;
+		}
 		this.markDirty();
+	}
+
+	getSelectedDrawingId(): string | null {
+		return this.selectedDrawingId;
+	}
+
+	setSelectedDrawingId(drawingId: string | null): boolean {
+		const nextId =
+			drawingId !== null && this.drawings.some((d) => d.id === drawingId) ? drawingId : null;
+		if (this.selectedDrawingId === nextId) return false;
+		this.selectedDrawingId = nextId;
+		this.markDirty();
+		return true;
+	}
+
+	getDrawingGeometry(drawingId: string): RectangleGeometry | null {
+		const drawing = this.drawings.find((d) => d.id === drawingId);
+		if (!drawing || drawing.type !== 'rectangle') return null;
+		return resolveRectangleGeometry(
+			drawing.points,
+			this.candles,
+			this.timeframe,
+			this.viewport,
+			this.priceScale,
+			this.layout
+		);
+	}
+
+	hitTestDrawing(x: number, y: number): DrawingHitResult | null {
+		return hitTestDrawings(
+			x,
+			y,
+			this.drawings,
+			this.selectedDrawingId,
+			this.candles,
+			this.timeframe,
+			this.viewport,
+			this.priceScale,
+			this.layout
+		);
+	}
+
+	hasActiveDrawingDrag(): boolean {
+		return this.activeDrawingDrag !== null;
+	}
+
+	startDrawingMove(drawingId: string, x: number, y: number): boolean {
+		const drawing = this.drawings.find((d) => d.id === drawingId);
+		if (!drawing || drawing.type !== 'rectangle') return false;
+		if (this.candles.length === 0 || this.layout.plotWidth <= 0 || this.layout.plotHeight <= 0) {
+			return false;
+		}
+
+		const slot0 = timestampToIndex(drawing.points[0].time, this.candles, this.timeframe);
+		const slot1 = timestampToIndex(drawing.points[1].time, this.candles, this.timeframe);
+		if (slot0 === null || slot1 === null) return false;
+
+		const startSlot = Math.round(this.xToIndex(x));
+		const startPrice = this.yToPrice(y);
+		if (!Number.isFinite(startPrice)) return false;
+
+		this.activeDrawingDrag = {
+			kind: 'move',
+			drawingId,
+			startSlot,
+			startPrice: Math.max(MIN_DRAWING_PRICE, startPrice),
+			initialPoints: [{ ...drawing.points[0] }, { ...drawing.points[1] }],
+			initialSlots: [slot0, slot1],
+			changed: false
+		};
+		return true;
+	}
+
+	startDrawingResize(drawingId: string, handle: RectangleHandleId): boolean {
+		const drawing = this.drawings.find((d) => d.id === drawingId);
+		if (!drawing || drawing.type !== 'rectangle') return false;
+		if (this.candles.length === 0 || this.layout.plotWidth <= 0 || this.layout.plotHeight <= 0) {
+			return false;
+		}
+
+		const [p0, p1] = drawing.points;
+		const leftTime = Math.min(p0.time, p1.time);
+		const rightTime = Math.max(p0.time, p1.time);
+		const topPrice = Math.max(p0.price, p1.price);
+		const bottomPrice = Math.min(p0.price, p1.price);
+
+		this.activeDrawingDrag = {
+			kind: 'resize',
+			drawingId,
+			handle,
+			initialPoints: [{ ...p0 }, { ...p1 }],
+			leftTime,
+			rightTime,
+			topPrice,
+			bottomPrice,
+			changed: false
+		};
+		return true;
+	}
+
+	updateDrawingDrag(x: number, y: number): boolean {
+		const drag = this.activeDrawingDrag;
+		if (!drag) return false;
+
+		const index = this.drawings.findIndex((d) => d.id === drag.drawingId);
+		if (index < 0) return false;
+		const drawing = this.drawings[index];
+		if (!drawing || drawing.type !== 'rectangle') return false;
+
+		let nextPoints: RectanglePoints;
+
+		if (drag.kind === 'move') {
+			const currentSlot = Math.round(this.xToIndex(x));
+			const deltaSlots = currentSlot - drag.startSlot;
+
+			const time0 =
+				deltaSlots === 0
+					? drag.initialPoints[0].time
+					: (indexToTimestamp(drag.initialSlots[0] + deltaSlots, this.candles, this.timeframe) ??
+						drag.initialPoints[0].time);
+			const time1 =
+				deltaSlots === 0
+					? drag.initialPoints[1].time
+					: (indexToTimestamp(drag.initialSlots[1] + deltaSlots, this.candles, this.timeframe) ??
+						drag.initialPoints[1].time);
+
+			const rawCurrentPrice = this.yToPrice(y);
+			if (!Number.isFinite(rawCurrentPrice)) return false;
+
+			let price0: number;
+			let price1: number;
+			if (this.priceScale.mode === 'log') {
+				const safeCurrent = Math.max(MIN_DRAWING_PRICE, rawCurrentPrice);
+				const ratio = safeCurrent / drag.startPrice;
+				price0 = Math.max(MIN_DRAWING_PRICE, drag.initialPoints[0].price * ratio);
+				price1 = Math.max(MIN_DRAWING_PRICE, drag.initialPoints[1].price * ratio);
+			} else {
+				const deltaPrice = rawCurrentPrice - drag.startPrice;
+				price0 = Math.max(MIN_DRAWING_PRICE, drag.initialPoints[0].price + deltaPrice);
+				price1 = Math.max(MIN_DRAWING_PRICE, drag.initialPoints[1].price + deltaPrice);
+			}
+
+			nextPoints = [
+				{ time: time0, price: price0 },
+				{ time: time1, price: price1 }
+			];
+		} else {
+			const pointerSlot = Math.round(this.xToIndex(x));
+			const pointerTime = indexToTimestamp(pointerSlot, this.candles, this.timeframe);
+			const rawPointerPrice = this.yToPrice(y);
+			if (pointerTime === null || !Number.isFinite(rawPointerPrice)) return false;
+			const pointerPrice = Math.max(MIN_DRAWING_PRICE, rawPointerPrice);
+
+			const movesWest = drag.handle === 'nw' || drag.handle === 'w' || drag.handle === 'sw';
+			const movesEast = drag.handle === 'ne' || drag.handle === 'e' || drag.handle === 'se';
+			const movesNorth = drag.handle === 'nw' || drag.handle === 'n' || drag.handle === 'ne';
+			const movesSouth = drag.handle === 'sw' || drag.handle === 's' || drag.handle === 'se';
+
+			const nextTimeA = movesWest ? pointerTime : drag.leftTime;
+			const nextTimeB = movesEast ? pointerTime : drag.rightTime;
+			const nextPriceA = movesNorth ? pointerPrice : drag.topPrice;
+			const nextPriceB = movesSouth ? pointerPrice : drag.bottomPrice;
+
+			nextPoints = [
+				{ time: nextTimeA, price: nextPriceA },
+				{ time: nextTimeB, price: nextPriceB }
+			];
+		}
+
+		const pointsChanged =
+			nextPoints[0].time !== drag.initialPoints[0].time ||
+			nextPoints[1].time !== drag.initialPoints[1].time ||
+			Math.abs(nextPoints[0].price - drag.initialPoints[0].price) > 1e-12 ||
+			Math.abs(nextPoints[1].price - drag.initialPoints[1].price) > 1e-12;
+
+		drag.changed = pointsChanged;
+
+		const updated = this.drawings.slice();
+		updated[index] = {
+			...drawing,
+			points: nextPoints
+		};
+		this.drawings = updated;
+		this.markDirty();
+		return true;
+	}
+
+	commitDrawingDrag(): { id: string; points: RectanglePoints } | null {
+		const drag = this.activeDrawingDrag;
+		if (!drag) return null;
+		this.activeDrawingDrag = null;
+
+		if (!drag.changed) return null;
+		const drawing = this.drawings.find((d) => d.id === drag.drawingId);
+		if (!drawing || drawing.type !== 'rectangle') return null;
+
+		return {
+			id: drawing.id,
+			points: [{ ...drawing.points[0] }, { ...drawing.points[1] }]
+		};
+	}
+
+	cancelDrawingDrag(): boolean {
+		const drag = this.activeDrawingDrag;
+		if (!drag) return false;
+		this.activeDrawingDrag = null;
+
+		const index = this.drawings.findIndex((d) => d.id === drag.drawingId);
+		if (index >= 0) {
+			const drawing = this.drawings[index];
+			if (drawing && drawing.type === 'rectangle') {
+				const restored = this.drawings.slice();
+				restored[index] = {
+					...drawing,
+					points: [{ ...drag.initialPoints[0] }, { ...drag.initialPoints[1] }]
+				};
+				this.drawings = restored;
+			}
+		}
+		this.markDirty();
+		return true;
 	}
 
 	setActiveTool(tool: DrawingTool): void {
@@ -243,6 +509,8 @@ export class ChartController {
 		this.activeTool = tool;
 		if (tool !== 'rectangle') {
 			this.draftDrawing = null;
+		} else {
+			this.selectedDrawingId = null;
 		}
 		this.markDirty();
 	}
@@ -685,6 +953,7 @@ export class ChartController {
 			timeframe: this.timeframe,
 			drawings: this.drawings,
 			draftDrawing: this.draftDrawing,
+			selectedDrawingId: this.selectedDrawingId,
 			activeTool: this.activeTool,
 			layout: this.layout,
 			viewport: this.viewport,

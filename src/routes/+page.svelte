@@ -20,7 +20,8 @@
 		Drawing,
 		DrawingsResponse,
 		DrawingTool,
-		RectangleDraft
+		RectangleDraft,
+		RectanglePoints
 	} from '#lib/types/drawings.ts';
 	import type {
 		Candle,
@@ -51,6 +52,7 @@
 	let clientState = $state<ClientChartState | null>(null);
 	let clientPairs = $state<{ pairs: Pair[]; stale: boolean } | null>(null);
 	let clientDrawings = $state<{ pair: string; drawings: Drawing[] } | null>(null);
+	let selectedDrawingId = $state<string | null>(null);
 	let activeTool = $state<DrawingTool>('pointer');
 	let loadingPairs = $state(false);
 	let loadingTimeframe = $state<Timeframe | null>(null);
@@ -259,6 +261,7 @@
 					}
 				}
 				clientDrawings = { pair: resolvedPair, drawings: nextDrawings };
+				selectedDrawingId = null;
 				activeTool = 'pointer';
 			}
 
@@ -372,12 +375,94 @@
 					pair: targetPair,
 					drawings: clientDrawings.drawings.map((d) => (d.id === tempId ? created : d))
 				};
+				if (selectedDrawingId === tempId) {
+					selectedDrawingId = created.id;
+				}
 			}
 		} catch {
 			if (clientDrawings?.pair === targetPair) {
 				clientDrawings = {
 					pair: targetPair,
 					drawings: clientDrawings.drawings.filter((d) => d.id !== tempId)
+				};
+				if (selectedDrawingId === tempId) {
+					selectedDrawingId = null;
+				}
+			}
+		}
+	}
+
+	async function handleUpdateDrawingPoints(
+		drawingId: string,
+		points: RectanglePoints
+	): Promise<void> {
+		const targetPair = loadedPair;
+		const currentList = activeDrawings;
+		const previous = currentList.find((d) => d.id === drawingId);
+		if (!previous) return;
+
+		clientDrawings = {
+			pair: targetPair,
+			drawings: currentList.map((d) =>
+				d.id === drawingId ? { ...d, points, updatedAt: Date.now() } : d
+			)
+		};
+
+		try {
+			const response = await fetch(`/api/drawings/${encodeURIComponent(drawingId)}`, {
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ points })
+			});
+			if (!response.ok) {
+				throw new Error(`Failed to update drawing (${response.status})`);
+			}
+			const updated = (await response.json()) as Drawing;
+			if (clientDrawings?.pair === targetPair) {
+				clientDrawings = {
+					pair: targetPair,
+					drawings: clientDrawings.drawings.map((d) => (d.id === drawingId ? updated : d))
+				};
+			}
+		} catch {
+			if (clientDrawings?.pair === targetPair) {
+				clientDrawings = {
+					pair: targetPair,
+					drawings: clientDrawings.drawings.map((d) => (d.id === drawingId ? previous : d))
+				};
+			}
+		}
+	}
+
+	async function handleDeleteDrawing(drawingId: string): Promise<void> {
+		const targetPair = loadedPair;
+		const currentList = activeDrawings;
+		const previousIndex = currentList.findIndex((d) => d.id === drawingId);
+		if (previousIndex < 0) return;
+		const previous = currentList[previousIndex];
+
+		clientDrawings = {
+			pair: targetPair,
+			drawings: currentList.filter((d) => d.id !== drawingId)
+		};
+		if (selectedDrawingId === drawingId) {
+			selectedDrawingId = null;
+		}
+
+		try {
+			const response = await fetch(`/api/drawings/${encodeURIComponent(drawingId)}`, {
+				method: 'DELETE'
+			});
+			if (!response.ok && response.status !== 404) {
+				throw new Error(`Failed to delete drawing (${response.status})`);
+			}
+		} catch {
+			if (clientDrawings?.pair === targetPair) {
+				const restored = clientDrawings.drawings.slice();
+				restored.splice(Math.min(previousIndex, restored.length), 0, previous);
+				clientDrawings = {
+					pair: targetPair,
+					drawings: restored
 				};
 			}
 		}
@@ -415,6 +500,9 @@
 			{activeTool}
 			onSelect={(tool: DrawingTool) => {
 				activeTool = tool;
+				if (tool !== 'pointer') {
+					selectedDrawingId = null;
+				}
 			}}
 		/>
 		<div class="relative min-h-0 min-w-0 flex-1">
@@ -436,11 +524,17 @@
 					stale={activeStale}
 					{timezone}
 					drawings={activeDrawings}
+					{selectedDrawingId}
 					{activeTool}
 					onActiveToolChange={(tool: DrawingTool) => {
 						activeTool = tool;
 					}}
+					onSelectedDrawingChange={(id: string | null) => {
+						selectedDrawingId = id;
+					}}
 					onCreateDrawing={handleCreateDrawing}
+					onUpdateDrawingPoints={handleUpdateDrawingPoints}
+					onDeleteDrawing={handleDeleteDrawing}
 				/>
 			{/if}
 		</div>

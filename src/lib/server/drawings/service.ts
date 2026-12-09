@@ -6,7 +6,8 @@ import {
 	validateRectanglePoints,
 	validateRectangleStyle,
 	type CreateDrawingInput,
-	type Drawing
+	type Drawing,
+	type UpdateDrawingInput
 } from '#lib/types/drawings.ts';
 import { normalizePairParam } from '#lib/types/market.ts';
 
@@ -18,7 +19,10 @@ export interface DrawingServiceDeps {
 
 export interface DrawingService {
 	listByPair(pair: string): Drawing[];
+	getById(id: string): Drawing | null;
 	create(input: CreateDrawingInput): Drawing;
+	update(id: string, input: UpdateDrawingInput): Drawing | null;
+	delete(id: string): boolean;
 }
 
 function hydrateRow(row: typeof drawings.$inferSelect): Drawing | null {
@@ -66,6 +70,12 @@ export function createDrawingService(deps: DrawingServiceDeps): DrawingService {
 			return result;
 		},
 
+		getById(id: string): Drawing | null {
+			const row = db.select().from(drawings).where(eq(drawings.id, id)).get();
+			if (!row) return null;
+			return hydrateRow(row);
+		},
+
 		create(input: CreateDrawingInput): Drawing {
 			const timestamp = now();
 			const id = generateId();
@@ -92,6 +102,38 @@ export function createDrawingService(deps: DrawingServiceDeps): DrawingService {
 				createdAt: timestamp,
 				updatedAt: timestamp
 			};
+		},
+
+		update(id: string, input: UpdateDrawingInput): Drawing | null {
+			const row = db.select().from(drawings).where(eq(drawings.id, id)).get();
+			if (!row) return null;
+			const existing = hydrateRow(row);
+			if (!existing) return null;
+
+			const nextPoints = input.points ?? existing.points;
+			const nextStyle = input.style ?? existing.style;
+			const updatedAt = now();
+
+			db.update(drawings)
+				.set({
+					points: JSON.stringify(nextPoints),
+					style: JSON.stringify(nextStyle),
+					updatedAt
+				})
+				.where(eq(drawings.id, id))
+				.run();
+
+			return {
+				...existing,
+				points: nextPoints,
+				style: nextStyle,
+				updatedAt
+			};
+		},
+
+		delete(id: string): boolean {
+			const result = db.delete(drawings).where(eq(drawings.id, id)).run();
+			return result.changes > 0;
 		}
 	};
 }

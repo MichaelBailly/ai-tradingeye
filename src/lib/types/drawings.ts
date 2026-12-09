@@ -60,6 +60,13 @@ export interface CreateRectangleInput {
 
 export type CreateDrawingInput = CreateRectangleInput;
 
+export interface UpdateRectangleInput {
+	points?: RectanglePoints;
+	style?: RectangleStyle;
+}
+
+export type UpdateDrawingInput = UpdateRectangleInput;
+
 export interface DrawingsResponse {
 	pair: string;
 	drawings: Drawing[];
@@ -186,4 +193,35 @@ export function validateCreateDrawingInput(raw: unknown): ValidationResult<Creat
 				error: `Unsupported drawing type "${String(raw.type)}". Supported: ${DRAWING_TYPES.join(', ')}.`
 			};
 	}
+}
+
+export function validateUpdateDrawingInput(
+	raw: unknown,
+	existing: Drawing
+): ValidationResult<UpdateDrawingInput> {
+	if (!isRecord(raw)) {
+		return { ok: false, error: 'Update payload must be a JSON object.' };
+	}
+
+	const hasPoints = raw.points !== undefined;
+	const hasStyle = raw.style !== undefined;
+	if (!hasPoints && !hasStyle) {
+		return { ok: false, error: 'At least one of "points" or "style" must be provided.' };
+	}
+
+	const update: UpdateDrawingInput = {};
+
+	if (hasPoints) {
+		const points = validateRectanglePoints(raw.points);
+		if (!points.ok) return points;
+		update.points = points.value;
+	}
+
+	if (hasStyle) {
+		const style = validateRectangleStyle(raw.style, existing.style);
+		if (!style.ok) return style;
+		update.style = style.value;
+	}
+
+	return { ok: true, value: update };
 }
