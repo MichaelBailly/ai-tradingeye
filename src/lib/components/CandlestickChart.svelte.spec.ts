@@ -2,7 +2,7 @@ import { page } from 'vitest/browser';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { ChartController, DEFAULT_RIGHT_OFFSET_SLOTS } from '#lib/chart/controller.ts';
-import { PRICE_SCALE_STORAGE_KEY } from '#lib/chart/preferences.ts';
+import { PRICE_SCALE_STORAGE_KEY, RECTANGLE_STYLE_STORAGE_KEY } from '#lib/chart/preferences.ts';
 import type {
 	Drawing,
 	DrawingTool,
@@ -47,6 +47,7 @@ async function waitFrames(count = 12): Promise<void> {
 describe('CandlestickChart.svelte', () => {
 	beforeEach(() => {
 		window.localStorage.removeItem(PRICE_SCALE_STORAGE_KEY);
+		window.localStorage.removeItem(RECTANGLE_STYLE_STORAGE_KEY);
 	});
 	it('renders BTC/USD 1D bullish and bearish Candles onto the Canvas 2D surface', async () => {
 		const host = document.createElement('div');
@@ -1517,7 +1518,8 @@ describe('CandlestickChart.svelte', () => {
 			// 5. Dragging inside ALREADY-SELECTED rect-b's interior moves rect-b and persists on pointerup
 			const geomBBeforeMove = controller.getDrawingGeometry('rect-b')!;
 			const moveStartX = (geomBBeforeMove.left + geomBBeforeMove.right) / 2;
-			const moveStartY = geomBBeforeMove.top + (geomBBeforeMove.bottom - geomBBeforeMove.top) * 0.25;
+			const moveStartY =
+				geomBBeforeMove.top + (geomBBeforeMove.bottom - geomBBeforeMove.top) * 0.25;
 			const stepPx = controller.getRenderState().viewport.candleStep;
 
 			canvas.dispatchEvent(
@@ -1787,6 +1789,413 @@ describe('CandlestickChart.svelte', () => {
 			expect(updates[2].points[1].price).toBeGreaterThan(0);
 		} finally {
 			host.remove();
+		}
+	});
+
+	it('renders a floating toolbar near the selected Rectangle, updates on pan, and clamps inside chart bounds', async () => {
+		const host = document.createElement('div');
+		host.style.width = '900px';
+		host.style.height = '500px';
+		document.body.appendChild(host);
+
+		try {
+			const candles = makeSampleCandles();
+			const controller = new ChartController();
+			const c30 = candles[30];
+			const rectDrawing: RectangleDrawing = {
+				id: 'rect-toolbar-pos',
+				pair: 'BTC/USD',
+				type: 'rectangle',
+				points: [
+					{ time: candles[25].openTime, price: c30.high + 200 },
+					{ time: candles[35].openTime, price: c30.low - 200 }
+				],
+				style: {
+					borderColor: '#2962ff',
+					borderOpacity: 1,
+					borderWidth: 2,
+					fillColor: '#2962ff',
+					fillOpacity: 0.2
+				},
+				createdAt: 1,
+				updatedAt: 1
+			};
+
+			await render(CandlestickChart, {
+				target: host,
+				props: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles,
+					drawings: [rectDrawing],
+					controller
+				}
+			});
+			await nextPaint();
+
+			// Hidden when nothing is selected
+			expect(host.querySelector('[data-testid="rectangle-floating-toolbar"]')).toBeNull();
+
+			// Select Rectangle -> floating toolbar renders near it inside chart container
+			controller.setSelectedDrawingId('rect-toolbar-pos');
+			await nextPaint();
+
+			const toolbar = host.querySelector<HTMLElement>('[data-testid="rectangle-floating-toolbar"]');
+			expect(toolbar).not.toBeNull();
+
+			const containerRect = host.querySelector('.chart-container')!.getBoundingClientRect();
+			const toolbarRect1 = toolbar!.getBoundingClientRect();
+			expect(toolbarRect1.left).toBeGreaterThanOrEqual(containerRect.left);
+			expect(toolbarRect1.top).toBeGreaterThanOrEqual(containerRect.top);
+			expect(toolbarRect1.right).toBeLessThanOrEqual(containerRect.right - 76);
+			expect(toolbarRect1.bottom).toBeLessThanOrEqual(containerRect.bottom - 28);
+
+			// Pan viewport right so Rectangle shifts left toward chart center -> toolbar follows left
+			controller.panByPixels(-260);
+			await nextPaint();
+
+			const toolbarRect2 = toolbar!.getBoundingClientRect();
+			expect(toolbarRect2.left).toBeLessThan(toolbarRect1.left);
+			expect(toolbarRect2.left).toBeGreaterThanOrEqual(containerRect.left);
+			expect(toolbarRect2.right).toBeLessThanOrEqual(containerRect.right - 76);
+
+			// Pan far right so Rectangle goes past left edge -> toolbar clamps to left edge
+			controller.panByPixels(-1000);
+			await nextPaint();
+
+			const toolbarRect3 = toolbar!.getBoundingClientRect();
+			expect(toolbarRect3.left).toBeGreaterThanOrEqual(containerRect.left);
+			expect(toolbarRect3.top).toBeGreaterThanOrEqual(containerRect.top);
+
+			// Escape deselects -> toolbar disappears
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+			await nextPaint();
+			expect(host.querySelector('[data-testid="rectangle-floating-toolbar"]')).toBeNull();
+		} finally {
+			host.remove();
+		}
+	});
+
+	it('updates canvas live on border/fill color and opacity edits, suppresses chart shortcuts/deselection, and wires settings & delete buttons', async () => {
+		const host = document.createElement('div');
+		host.style.width = '900px';
+		host.style.height = '500px';
+		document.body.appendChild(host);
+
+		try {
+			const candles = makeSampleCandles();
+			const controller = new ChartController();
+			const c30 = candles[30];
+			const rectDrawing: RectangleDrawing = {
+				id: 'rect-style-1',
+				pair: 'BTC/USD',
+				type: 'rectangle',
+				points: [
+					{ time: candles[22].openTime, price: c30.high + 400 },
+					{ time: candles[32].openTime, price: c30.low - 400 }
+				],
+				style: {
+					borderColor: '#2962ff',
+					borderOpacity: 1,
+					borderWidth: 2,
+					fillColor: '#2962ff',
+					fillOpacity: 0.2
+				},
+				createdAt: 1,
+				updatedAt: 1
+			};
+
+			const styleCommits: Array<{ id: string; style: RectangleDrawing['style'] }> = [];
+			const settingsClicks: string[] = [];
+			const deletes: string[] = [];
+
+			await render(CandlestickChart, {
+				target: host,
+				props: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles,
+					drawings: [rectDrawing],
+					controller,
+					onUpdateDrawingStyle: (id: string, style: RectangleDrawing['style']) =>
+						styleCommits.push({ id, style }),
+					onOpenSettings: (id: string) => settingsClicks.push(id),
+					onDeleteDrawing: (id: string) => deletes.push(id)
+				}
+			});
+			await nextPaint();
+
+			controller.setSelectedDrawingId('rect-style-1');
+			await nextPaint();
+
+			const canvas = host.querySelector('canvas')!;
+			const ctx = canvas.getContext('2d')!;
+			const dpr = Math.max(1, window.devicePixelRatio || 1);
+			const samplePixel = (cssX: number, cssY: number) => {
+				const data = ctx.getImageData(Math.round(cssX * dpr), Math.round(cssY * dpr), 1, 1).data;
+				return { r: data[0], g: data[1], b: data[2] };
+			};
+
+			const toolbar = host.querySelector(
+				'[data-testid="rectangle-floating-toolbar"]'
+			) as HTMLElement;
+			const borderColorInput = host.querySelector(
+				'[data-testid="toolbar-border-color"]'
+			) as HTMLInputElement;
+			const borderOpacityInput = host.querySelector(
+				'[data-testid="toolbar-border-opacity"]'
+			) as HTMLInputElement;
+			const fillColorInput = host.querySelector(
+				'[data-testid="toolbar-fill-color"]'
+			) as HTMLInputElement;
+			const fillOpacityInput = host.querySelector(
+				'[data-testid="toolbar-fill-opacity"]'
+			) as HTMLInputElement;
+			const settingsBtn = host.querySelector(
+				'[data-testid="toolbar-settings-btn"]'
+			) as HTMLButtonElement;
+			const deleteBtn = host.querySelector(
+				'[data-testid="toolbar-delete-btn"]'
+			) as HTMLButtonElement;
+
+			// 1. Interacting inside toolbar (pointerdown, wheel, keydown R/Backspace) does NOT deselect or pan/zoom/delete
+			const rightIndexBefore = controller.getRenderState().viewport.rightIndex;
+			const candleStepBefore = controller.getRenderState().viewport.candleStep;
+
+			toolbar.dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true }));
+			toolbar.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true }));
+			borderOpacityInput.focus();
+			borderOpacityInput.dispatchEvent(
+				new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true })
+			);
+			toolbar.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }));
+			await nextPaint();
+
+			expect(controller.getSelectedDrawingId()).toBe('rect-style-1');
+			expect(controller.getRenderState().viewport.rightIndex).toBe(rightIndexBefore);
+			expect(controller.getRenderState().viewport.candleStep).toBe(candleStepBefore);
+			expect(deletes).toHaveLength(0);
+
+			// 2. Live preview on input (before change): fill color -> bright red (#ff0000), fill opacity -> 80%
+			fillColorInput.value = '#ff0000';
+			fillColorInput.dispatchEvent(new Event('input', { bubbles: true }));
+			fillOpacityInput.value = '80';
+			fillOpacityInput.dispatchEvent(new Event('input', { bubbles: true }));
+			await nextPaint();
+
+			// Canvas immediately reflects bright red fill even before commit
+			const geom = controller.getDrawingGeometry('rect-style-1')!;
+			const fillSample = samplePixel(geom.left + 8, geom.top + 8);
+			expect(fillSample.r).toBeGreaterThan(150);
+			expect(fillSample.r).toBeGreaterThan(fillSample.b + 80);
+
+			// Rapid input events do not spam onUpdateDrawingStyle synchronously; change commits immediately
+			expect(styleCommits).toHaveLength(0);
+
+			borderColorInput.value = '#00ff00';
+			borderColorInput.dispatchEvent(new Event('input', { bubbles: true }));
+			borderColorInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+			borderOpacityInput.value = '50';
+			borderOpacityInput.dispatchEvent(new Event('input', { bubbles: true }));
+			borderOpacityInput.dispatchEvent(new Event('change', { bubbles: true }));
+			await nextPaint();
+
+			expect(styleCommits.length).toBeGreaterThanOrEqual(1);
+			const latestCommit = styleCommits[styleCommits.length - 1];
+			expect(latestCommit.id).toBe('rect-style-1');
+			expect(latestCommit.style).toEqual({
+				borderColor: '#00ff00',
+				borderOpacity: 0.5,
+				borderWidth: 2,
+				fillColor: '#ff0000',
+				fillOpacity: 0.8
+			});
+			expect(controller.getSelectedDrawingId()).toBe('rect-style-1');
+
+			// 3. Settings button invokes onOpenSettings without deselecting
+			settingsBtn.click();
+			expect(settingsClicks).toEqual(['rect-style-1']);
+			expect(controller.getSelectedDrawingId()).toBe('rect-style-1');
+
+			// 4. Delete button invokes onDeleteDrawing and clears selection
+			deleteBtn.click();
+			await nextPaint();
+			expect(deletes).toEqual(['rect-style-1']);
+			expect(controller.getSelectedDrawingId()).toBeNull();
+			expect(host.querySelector('[data-testid="rectangle-floating-toolbar"]')).toBeNull();
+		} finally {
+			host.remove();
+		}
+	});
+
+	it('persists sticky default Rectangle style in localStorage and applies it to newly drawn Rectangles and live draft preview across remounts', async () => {
+		const host1 = document.createElement('div');
+		host1.style.width = '900px';
+		host1.style.height = '500px';
+		document.body.appendChild(host1);
+
+		const host2 = document.createElement('div');
+		host2.style.width = '900px';
+		host2.style.height = '500px';
+
+		try {
+			const candles = makeSampleCandles();
+			const controller1 = new ChartController();
+			const c30 = candles[30];
+			const rectDrawing: RectangleDrawing = {
+				id: 'rect-sticky-src',
+				pair: 'BTC/USD',
+				type: 'rectangle',
+				points: [
+					{ time: candles[22].openTime, price: c30.high + 300 },
+					{ time: candles[32].openTime, price: c30.low - 300 }
+				],
+				style: {
+					borderColor: '#2962ff',
+					borderOpacity: 1,
+					borderWidth: 2,
+					fillColor: '#2962ff',
+					fillOpacity: 0.2
+				},
+				createdAt: 1,
+				updatedAt: 1
+			};
+
+			const mounted1 = await render(CandlestickChart, {
+				target: host1,
+				props: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles,
+					drawings: [rectDrawing],
+					controller: controller1
+				}
+			});
+			await nextPaint();
+
+			controller1.setSelectedDrawingId('rect-sticky-src');
+			await nextPaint();
+
+			const borderColorInput = host1.querySelector(
+				'[data-testid="toolbar-border-color"]'
+			) as HTMLInputElement;
+			const borderOpacityInput = host1.querySelector(
+				'[data-testid="toolbar-border-opacity"]'
+			) as HTMLInputElement;
+			const fillColorInput = host1.querySelector(
+				'[data-testid="toolbar-fill-color"]'
+			) as HTMLInputElement;
+			const fillOpacityInput = host1.querySelector(
+				'[data-testid="toolbar-fill-opacity"]'
+			) as HTMLInputElement;
+
+			borderColorInput.value = '#ff9800';
+			borderColorInput.dispatchEvent(new Event('input', { bubbles: true }));
+			borderColorInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+			borderOpacityInput.value = '75';
+			borderOpacityInput.dispatchEvent(new Event('input', { bubbles: true }));
+			borderOpacityInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+			fillColorInput.value = '#26a69a';
+			fillColorInput.dispatchEvent(new Event('input', { bubbles: true }));
+			fillColorInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+			fillOpacityInput.value = '45';
+			fillOpacityInput.dispatchEvent(new Event('input', { bubbles: true }));
+			fillOpacityInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+			await mounted1.unmount();
+			host1.remove();
+
+			// Remount fresh CandlestickChart with fresh ChartController in Rectangle tool mode
+			document.body.appendChild(host2);
+			const controller2 = new ChartController();
+			const created: RectangleDraft[] = [];
+
+			await render(CandlestickChart, {
+				target: host2,
+				props: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles,
+					drawings: [],
+					activeTool: 'rectangle',
+					controller: controller2,
+					onCreateDrawing: (draft: RectangleDraft) => created.push(draft)
+				}
+			});
+			await nextPaint();
+
+			const canvas = host2.querySelector('canvas')!;
+			const rect = canvas.getBoundingClientRect();
+
+			// First click starts draft -> live draft preview inherits saved sticky style
+			canvas.dispatchEvent(
+				new PointerEvent('pointerdown', {
+					pointerId: 30,
+					button: 0,
+					clientX: rect.left + 200,
+					clientY: rect.top + 150,
+					bubbles: true
+				})
+			);
+			canvas.dispatchEvent(
+				new PointerEvent('pointerup', {
+					pointerId: 30,
+					button: 0,
+					clientX: rect.left + 200,
+					clientY: rect.top + 150,
+					bubbles: true
+				})
+			);
+			canvas.dispatchEvent(
+				new PointerEvent('pointermove', {
+					pointerId: 30,
+					clientX: rect.left + 320,
+					clientY: rect.top + 260,
+					bubbles: true
+				})
+			);
+			await nextPaint();
+
+			const expectedStyle = {
+				borderColor: '#ff9800',
+				borderOpacity: 0.75,
+				borderWidth: 2,
+				fillColor: '#26a69a',
+				fillOpacity: 0.45
+			};
+			expect(controller2.getRenderState().draftDrawing?.style).toEqual(expectedStyle);
+
+			// Second click commits Rectangle with inherited sticky style
+			canvas.dispatchEvent(
+				new PointerEvent('pointerdown', {
+					pointerId: 31,
+					button: 0,
+					clientX: rect.left + 320,
+					clientY: rect.top + 260,
+					bubbles: true
+				})
+			);
+			canvas.dispatchEvent(
+				new PointerEvent('pointerup', {
+					pointerId: 31,
+					button: 0,
+					clientX: rect.left + 320,
+					clientY: rect.top + 260,
+					bubbles: true
+				})
+			);
+			await nextPaint();
+
+			expect(created).toHaveLength(1);
+			expect(created[0].style).toEqual(expectedStyle);
+		} finally {
+			host1.remove();
+			host2.remove();
+			window.localStorage.removeItem('tradingeye:rectangle-style');
 		}
 	});
 });

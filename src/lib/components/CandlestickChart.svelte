@@ -1,8 +1,14 @@
 <script lang="ts">
 	import { ChartController } from '#lib/chart/controller.ts';
+	import type { RectangleGeometry } from '#lib/chart/drawings.ts';
 	import { attachChartInteractions } from '#lib/chart/interactions.ts';
 	import { formatCandleCountdown } from '#lib/chart/lastPrice.ts';
-	import { loadPriceScalePreferences, savePriceScalePreferences } from '#lib/chart/preferences.ts';
+	import {
+		loadDefaultRectangleStyle,
+		loadPriceScalePreferences,
+		saveDefaultRectangleStyle,
+		savePriceScalePreferences
+	} from '#lib/chart/preferences.ts';
 	import { formatPrice } from '#lib/chart/priceScale.ts';
 	import { renderChart } from '#lib/chart/renderer.ts';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
@@ -11,9 +17,12 @@
 		Drawing,
 		DrawingTool,
 		RectangleDraft,
-		RectanglePoints
+		RectangleDrawing,
+		RectanglePoints,
+		RectangleStyle
 	} from '#lib/types/drawings.ts';
 	import OhlcvLegend from './OhlcvLegend.svelte';
+	import RectangleFloatingToolbar from './RectangleFloatingToolbar.svelte';
 	import type { Candle, Timeframe } from '#lib/types/market.ts';
 
 	interface Props {
@@ -26,11 +35,14 @@
 		drawings?: Drawing[];
 		selectedDrawingId?: string | null;
 		activeTool?: DrawingTool;
+		defaultRectangleStyle?: RectangleStyle;
 		onActiveToolChange?: (tool: DrawingTool) => void;
 		onSelectedDrawingChange?: (drawingId: string | null) => void;
 		onCreateDrawing?: (draft: RectangleDraft) => void;
 		onUpdateDrawingPoints?: (drawingId: string, points: RectanglePoints) => void;
+		onUpdateDrawingStyle?: (drawingId: string, style: RectangleStyle) => void;
 		onDeleteDrawing?: (drawingId: string) => void;
+		onOpenSettings?: (drawingId: string) => void;
 		controller?: ChartController;
 	}
 
@@ -44,11 +56,14 @@
 		drawings = [],
 		selectedDrawingId = undefined,
 		activeTool = 'pointer',
+		defaultRectangleStyle = undefined,
 		onActiveToolChange = undefined,
 		onSelectedDrawingChange = undefined,
 		onCreateDrawing = undefined,
 		onUpdateDrawingPoints = undefined,
+		onUpdateDrawingStyle = undefined,
 		onDeleteDrawing = undefined,
+		onOpenSettings = undefined,
 		controller = new ChartController()
 	}: Props = $props();
 
@@ -58,6 +73,53 @@
 	let priceScaleMode: PriceScaleMode = $state('linear');
 	let hoveredCandleIndex: number | null = $state(null);
 	let nowMs = $state(Date.now());
+	let selectedRectangle = $state<RectangleDrawing | null>(null);
+	let selectedGeometry = $state<RectangleGeometry | null>(null);
+	let plotBounds = $state<{ width: number; height: number }>({ width: 0, height: 0 });
+
+	const STYLE_COMMIT_DEBOUNCE_MS = 150;
+	let pendingStyleTimer: ReturnType<typeof setTimeout> | null = null;
+	let pendingStyleCommit: { id: string; style: RectangleStyle } | null = null;
+
+	function flushPendingStyleCommit(): void {
+		if (pendingStyleTimer !== null) {
+			clearTimeout(pendingStyleTimer);
+			pendingStyleTimer = null;
+		}
+		if (pendingStyleCommit !== null) {
+			const pending = pendingStyleCommit;
+			pendingStyleCommit = null;
+			onUpdateDrawingStyle?.(pending.id, pending.style);
+		}
+	}
+
+	function handlePreviewDrawingStyle(drawingId: string, style: RectangleStyle): void {
+		controller.updateDrawingStyle(drawingId, style);
+		controller.setDefaultRectangleStyle(style);
+		saveDefaultRectangleStyle(style);
+		if (pendingStyleCommit && pendingStyleCommit.id !== drawingId) {
+			flushPendingStyleCommit();
+		}
+		pendingStyleCommit = { id: drawingId, style: { ...style } };
+		if (pendingStyleTimer !== null) {
+			clearTimeout(pendingStyleTimer);
+		}
+		pendingStyleTimer = setTimeout(() => {
+			flushPendingStyleCommit();
+		}, STYLE_COMMIT_DEBOUNCE_MS);
+	}
+
+	function handleCommitDrawingStyle(drawingId: string, style: RectangleStyle): void {
+		controller.updateDrawingStyle(drawingId, style);
+		controller.setDefaultRectangleStyle(style);
+		saveDefaultRectangleStyle(style);
+		if (pendingStyleTimer !== null) {
+			clearTimeout(pendingStyleTimer);
+			pendingStyleTimer = null;
+		}
+		pendingStyleCommit = null;
+		onUpdateDrawingStyle?.(drawingId, { ...style });
+	}
 
 	const hoveredCandle = $derived(
 		hoveredCandleIndex !== null && hoveredCandleIndex >= 0 && hoveredCandleIndex < candles.length
@@ -83,6 +145,14 @@
 		controller.setPriceScaleMode(saved.mode);
 		autoFit = saved.autoFit;
 		priceScaleMode = saved.mode;
+	});
+
+	$effect(() => {
+		if (defaultRectangleStyle) {
+			controller.setDefaultRectangleStyle(defaultRectangleStyle);
+		} else {
+			controller.setDefaultRectangleStyle(loadDefaultRectangleStyle());
+		}
 	});
 
 	$effect(() => {
@@ -172,7 +242,8 @@
 		let lastFrameTime: number | null = null;
 
 		const syncPriceScaleControls = () => {
-			const { priceScale } = controller.getRenderState();
+			const state = controller.getRenderState();
+			const { priceScale, layout } = state;
 			if (priceScale.autoFit !== autoFit || priceScale.mode !== priceScaleMode) {
 				autoFit = priceScale.autoFit;
 				priceScaleMode = priceScale.mode;
@@ -181,6 +252,31 @@
 					mode: priceScale.mode
 				});
 			}
+
+			if (plotBounds.width !== layout.plotWidth || plotBounds.height !== layout.plotHeight) {
+				plotBounds = { width: layout.plotWidth, height: layout.plotHeight };
+			}
+
+			const selectedId = state.selectedDrawingId;
+			if (pendingStyleCommit && pendingStyleCommit.id !== selectedId) {
+				flushPendingStyleCommit();
+			}
+			if (selectedId === null) {
+				if (selectedRectangle !== null) selectedRectangle = null;
+				if (selectedGeometry !== null) selectedGeometry = null;
+				return;
+			}
+
+			const found = state.drawings.find((d) => d.id === selectedId);
+			if (!found || found.type !== 'rectangle') {
+				if (selectedRectangle !== null) selectedRectangle = null;
+				if (selectedGeometry !== null) selectedGeometry = null;
+				return;
+			}
+
+			const geom = controller.getDrawingGeometry(found.id);
+			selectedRectangle = found;
+			selectedGeometry = geom;
 		};
 
 		const syncCanvasSize = (width: number, height: number) => {
@@ -253,6 +349,7 @@
 		scheduleDraw();
 
 		return () => {
+			flushPendingStyleCommit();
 			detachInteractions();
 			unsubscribe();
 			observer.disconnect();
@@ -291,6 +388,43 @@
 		onpointermove={handlePointerMove}
 		onpointerleave={handlePointerLeave}
 	></canvas>
+
+	{#if selectedRectangle && selectedGeometry && plotBounds.width > 0 && plotBounds.height > 0}
+		<RectangleFloatingToolbar
+			drawing={selectedRectangle}
+			geometry={selectedGeometry}
+			plotWidth={plotBounds.width}
+			plotHeight={plotBounds.height}
+			onPreviewStyle={(style: RectangleStyle) => {
+				if (selectedRectangle) {
+					handlePreviewDrawingStyle(selectedRectangle.id, style);
+				}
+			}}
+			onCommitStyle={(style: RectangleStyle) => {
+				if (selectedRectangle) {
+					handleCommitDrawingStyle(selectedRectangle.id, style);
+				}
+			}}
+			onDelete={() => {
+				if (selectedRectangle) {
+					const id = selectedRectangle.id;
+					if (pendingStyleTimer !== null) {
+						clearTimeout(pendingStyleTimer);
+						pendingStyleTimer = null;
+					}
+					pendingStyleCommit = null;
+					controller.setSelectedDrawingId(null);
+					onSelectedDrawingChange?.(null);
+					onDeleteDrawing?.(id);
+				}
+			}}
+			onOpenSettings={() => {
+				if (selectedRectangle) {
+					onOpenSettings?.(selectedRectangle.id);
+				}
+			}}
+		/>
+	{/if}
 
 	<div
 		class="price-scale-controls absolute right-0 bottom-0 z-10 flex h-[28px] min-w-[76px] items-center justify-center gap-1 border-t border-l border-[#2a2e39] bg-[#131722] px-1"

@@ -1058,4 +1058,287 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
 			.toBe('0');
 	});
+
+	it('persists floating toolbar style edits via PATCH, deletes via toolbar button, and inherits sticky default style across page remounts', async () => {
+		window.localStorage.removeItem('tradingeye:rectangle-style');
+		const candles = makeCandles(86400, 40);
+		const rectId = 'rect-style-page-1';
+		const initialRect: Drawing = {
+			id: rectId,
+			pair: 'BTC/USD',
+			type: 'rectangle',
+			points: [
+				{ time: candles[20].openTime, price: candles[25].high + 200 },
+				{ time: candles[30].openTime, price: candles[25].low - 200 }
+			],
+			style: {
+				borderColor: '#2962ff',
+				borderOpacity: 1,
+				borderWidth: 2,
+				fillColor: '#2962ff',
+				fillOpacity: 0.2
+			},
+			createdAt: 1000,
+			updatedAt: 1000
+		};
+
+		const patchCalls: Array<{
+			url: string;
+			body: { style?: RectangleDrawing['style'] };
+		}> = [];
+		const deleteCalls: string[] = [];
+		const postBodies: Array<Record<string, unknown>> = [];
+
+		vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+			const urlStr =
+				typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			const method = init?.method ?? 'GET';
+
+			if (urlStr.includes(`/api/drawings/${rectId}`) && method === 'PATCH') {
+				const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+				const body = JSON.parse(rawBody) as { style?: RectangleDrawing['style'] };
+				patchCalls.push({ url: urlStr, body });
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							...initialRect,
+							style: body.style ?? initialRect.style,
+							updatedAt: 2000
+						}),
+						{ status: 200, headers: { 'content-type': 'application/json' } }
+					)
+				);
+			}
+
+			if (urlStr.includes(`/api/drawings/${rectId}`) && method === 'DELETE') {
+				deleteCalls.push(urlStr);
+				return Promise.resolve(new Response(null, { status: 204 }));
+			}
+
+			if (urlStr.includes('/api/drawings') && method === 'POST') {
+				const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+				const body = JSON.parse(rawBody) as Record<string, unknown>;
+				postBodies.push(body);
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							id: 'rect-created-sticky',
+							...body,
+							createdAt: 3000,
+							updatedAt: 3000
+						}),
+						{ status: 201, headers: { 'content-type': 'application/json' } }
+					)
+				);
+			}
+
+			return Promise.resolve(
+				new Response(JSON.stringify({ error: 'unexpected' }), { status: 404 })
+			);
+		});
+
+		const host1 = document.createElement('div');
+		host1.style.width = '1000px';
+		host1.style.height = '600px';
+		document.body.appendChild(host1);
+		hosts.push(host1);
+
+		const { webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
+
+		try {
+			const mounted1 = await render(Page, {
+				target: host1,
+				props: {
+					data: {
+						pair: 'BTC/USD',
+						timeframe: '1D',
+						candles,
+						drawings: [initialRect],
+						stale: false,
+						error: null,
+						pairs: SAMPLE_PAIRS,
+						pairsStale: false,
+						priceDecimals: 1
+					},
+					params: {},
+					form: undefined
+				}
+			});
+
+			await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+			const canvas1 = host1.querySelector(
+				'[data-testid="candlestick-canvas"]'
+			) as HTMLCanvasElement;
+			const rect1 = canvas1.getBoundingClientRect();
+			const plotWidth = rect1.width - 76;
+			const leftBorderX = plotWidth - (47 - 20 + 0.5) * 10;
+			const midY = (rect1.height - 28) / 2;
+
+			// Click left border to select Rectangle -> floating toolbar appears
+			canvas1.dispatchEvent(
+				new PointerEvent('pointerdown', {
+					pointerId: 60,
+					button: 0,
+					clientX: rect1.left + leftBorderX,
+					clientY: rect1.top + midY,
+					bubbles: true
+				})
+			);
+			canvas1.dispatchEvent(
+				new PointerEvent('pointerup', {
+					pointerId: 60,
+					button: 0,
+					clientX: rect1.left + leftBorderX,
+					clientY: rect1.top + midY,
+					bubbles: true
+				})
+			);
+
+			await expect
+				.poll(() => host1.querySelector('[data-testid="rectangle-floating-toolbar"]'))
+				.not.toBeNull();
+
+			const borderColor = host1.querySelector(
+				'[data-testid="toolbar-border-color"]'
+			) as HTMLInputElement;
+			const borderOpacity = host1.querySelector(
+				'[data-testid="toolbar-border-opacity"]'
+			) as HTMLInputElement;
+			const fillColor = host1.querySelector(
+				'[data-testid="toolbar-fill-color"]'
+			) as HTMLInputElement;
+			const fillOpacity = host1.querySelector(
+				'[data-testid="toolbar-fill-opacity"]'
+			) as HTMLInputElement;
+
+			borderColor.value = '#e91e63';
+			borderColor.dispatchEvent(new Event('input', { bubbles: true }));
+			borderColor.dispatchEvent(new Event('change', { bubbles: true }));
+
+			borderOpacity.value = '60';
+			borderOpacity.dispatchEvent(new Event('input', { bubbles: true }));
+			borderOpacity.dispatchEvent(new Event('change', { bubbles: true }));
+
+			fillColor.value = '#ffeb3b';
+			fillColor.dispatchEvent(new Event('input', { bubbles: true }));
+			fillColor.dispatchEvent(new Event('change', { bubbles: true }));
+
+			fillOpacity.value = '35';
+			fillOpacity.dispatchEvent(new Event('input', { bubbles: true }));
+			fillOpacity.dispatchEvent(new Event('change', { bubbles: true }));
+
+			const expectedStyle = {
+				borderColor: '#e91e63',
+				borderOpacity: 0.6,
+				borderWidth: 2,
+				fillColor: '#ffeb3b',
+				fillOpacity: 0.35
+			};
+
+			await expect.poll(() => patchCalls[patchCalls.length - 1]?.body.style).toEqual(expectedStyle);
+
+			// Delete via floating toolbar button -> DELETE /api/drawings/:id
+			const deleteBtn = host1.querySelector(
+				'[data-testid="toolbar-delete-btn"]'
+			) as HTMLButtonElement;
+			deleteBtn.click();
+
+			await expect.poll(() => deleteCalls.length).toBe(1);
+			expect(deleteCalls[0]).toContain(`/api/drawings/${rectId}`);
+			await expect
+				.poll(() => host1.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
+				.toBe('0');
+			expect(host1.querySelector('[data-testid="rectangle-floating-toolbar"]')).toBeNull();
+
+			await mounted1.unmount();
+			host1.remove();
+
+			// Remount Page -> draw new Rectangle -> inherits sticky default style from localStorage
+			const host2 = document.createElement('div');
+			host2.style.width = '1000px';
+			host2.style.height = '600px';
+			document.body.appendChild(host2);
+			hosts.push(host2);
+
+			await render(Page, {
+				target: host2,
+				props: {
+					data: {
+						pair: 'BTC/USD',
+						timeframe: '1D',
+						candles,
+						drawings: [],
+						stale: false,
+						error: null,
+						pairs: SAMPLE_PAIRS,
+						pairsStale: false,
+						priceDecimals: 1
+					},
+					params: {},
+					form: undefined
+				}
+			});
+
+			await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+			(host2.querySelector('[data-testid="tool-rectangle"]') as HTMLButtonElement).click();
+			await new Promise((r) => requestAnimationFrame(r));
+			const canvas2 = host2.querySelector(
+				'[data-testid="candlestick-canvas"]'
+			) as HTMLCanvasElement;
+			const rect2 = canvas2.getBoundingClientRect();
+
+			canvas2.dispatchEvent(
+				new PointerEvent('pointerdown', {
+					pointerId: 61,
+					button: 0,
+					clientX: rect2.left + 220,
+					clientY: rect2.top + 140,
+					bubbles: true
+				})
+			);
+			canvas2.dispatchEvent(
+				new PointerEvent('pointerup', {
+					pointerId: 61,
+					button: 0,
+					clientX: rect2.left + 220,
+					clientY: rect2.top + 140,
+					bubbles: true
+				})
+			);
+			canvas2.dispatchEvent(
+				new PointerEvent('pointermove', {
+					pointerId: 61,
+					clientX: rect2.left + 360,
+					clientY: rect2.top + 250,
+					bubbles: true
+				})
+			);
+			canvas2.dispatchEvent(
+				new PointerEvent('pointerdown', {
+					pointerId: 62,
+					button: 0,
+					clientX: rect2.left + 360,
+					clientY: rect2.top + 250,
+					bubbles: true
+				})
+			);
+			canvas2.dispatchEvent(
+				new PointerEvent('pointerup', {
+					pointerId: 62,
+					button: 0,
+					clientX: rect2.left + 360,
+					clientY: rect2.top + 250,
+					bubbles: true
+				})
+			);
+
+			await expect.poll(() => postBodies.length).toBe(1);
+			expect(postBodies[0].style).toEqual(expectedStyle);
+		} finally {
+			window.localStorage.removeItem('tradingeye:rectangle-style');
+		}
+	});
 });
