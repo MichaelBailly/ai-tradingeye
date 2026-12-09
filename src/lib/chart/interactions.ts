@@ -25,8 +25,6 @@ interface PointerPoint {
 
 const WHEEL_ZOOM_SENSITIVITY = 0.0025;
 const PINCH_ZOOM_SENSITIVITY = 0.01;
-const PRICE_SCALE_WHEEL_MULTIPLIER = 0.5;
-const PRICE_SCALE_PINCH_WHEEL_MULTIPLIER = 2;
 const KEYBOARD_PAN_SLOTS = 5;
 const KEYBOARD_ZOOM_IN_FACTOR = 1.25;
 const KEYBOARD_ZOOM_OUT_FACTOR = 0.8;
@@ -97,11 +95,9 @@ export function attachChartInteractions(
 		const deltaY = event.deltaY * lineScale;
 
 		if (zone === 'price-scale') {
-			if (deltaY !== 0) {
-				const multiplier = event.ctrlKey
-					? PRICE_SCALE_PINCH_WHEEL_MULTIPLIER
-					: PRICE_SCALE_WHEEL_MULTIPLIER;
-				controller.scalePriceByDrag(deltaY * multiplier);
+			if (deltaY !== 0 && Math.abs(deltaY) >= Math.abs(deltaX)) {
+				const factor = Math.exp(deltaY * WHEEL_ZOOM_SENSITIVITY);
+				controller.scalePriceByFactor(factor);
 			}
 			return;
 		}

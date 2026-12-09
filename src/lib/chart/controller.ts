@@ -302,15 +302,21 @@ export class ChartController {
 
 	scalePriceByDrag(deltaY: number): void {
 		if (!Number.isFinite(deltaY) || deltaY === 0) return;
-
 		const factor = Math.exp(clamp(deltaY, -400, 400) * 0.005);
+		this.scalePriceByFactor(factor);
+	}
+
+	scalePriceByFactor(factor: number): void {
+		if (!Number.isFinite(factor) || factor <= 0 || factor === 1) return;
+
+		const safeFactor = clamp(factor, Math.exp(-2), Math.exp(2));
 		const { min, max, mode } = this.priceScale;
 
 		if (mode === 'log' && min > 0 && max > min) {
 			const logMin = Math.log(min);
 			const logMax = Math.log(max);
 			const logMid = (logMin + logMax) / 2;
-			const halfSpan = Math.max(((logMax - logMin) / 2) * factor, 1e-4);
+			const halfSpan = Math.max(((logMax - logMin) / 2) * safeFactor, 1e-4);
 			this.priceScale = {
 				...this.priceScale,
 				autoFit: false,
@@ -319,7 +325,7 @@ export class ChartController {
 			};
 		} else {
 			const mid = (min + max) / 2;
-			const halfSpan = Math.max(((max - min) / 2) * factor, 1e-6);
+			const halfSpan = Math.max(((max - min) / 2) * safeFactor, 1e-6);
 			this.priceScale = {
 				...this.priceScale,
 				autoFit: false,
