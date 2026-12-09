@@ -916,4 +916,146 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		expect(drawingsFetches).toHaveLength(1);
 		expect(drawingsFetches[0]).toContain('/api/drawings?pair=DOGE-USD');
 	});
+
+	it('persists Rectangle move via PATCH /api/drawings/:id and deletion via Delete/Backspace to DELETE /api/drawings/:id', async () => {
+		const candles = makeCandles(86400, 40);
+		const rectId = 'rect-manip-1';
+		const initialRect: Drawing = {
+			id: rectId,
+			pair: 'BTC/USD',
+			type: 'rectangle',
+			points: [
+				{ time: candles[20].openTime, price: candles[25].high + 200 },
+				{ time: candles[30].openTime, price: candles[25].low - 200 }
+			],
+			style: {
+				borderColor: '#2962ff',
+				borderOpacity: 1,
+				borderWidth: 2,
+				fillColor: '#2962ff',
+				fillOpacity: 0.2
+			},
+			createdAt: 1000,
+			updatedAt: 1000
+		};
+
+		const patchCalls: Array<{
+			url: string;
+			body: { points?: Array<{ time: number; price: number }> };
+		}> = [];
+		const deleteCalls: string[] = [];
+
+		vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+			const urlStr =
+				typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			const method = init?.method ?? 'GET';
+
+			if (urlStr.includes(`/api/drawings/${rectId}`) && method === 'PATCH') {
+				const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+				const body = JSON.parse(rawBody) as {
+					points?: Array<{ time: number; price: number }>;
+				};
+				patchCalls.push({ url: urlStr, body });
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							...initialRect,
+							points: body.points ?? initialRect.points,
+							updatedAt: 2000
+						}),
+						{ status: 200, headers: { 'content-type': 'application/json' } }
+					)
+				);
+			}
+
+			if (urlStr.includes(`/api/drawings/${rectId}`) && method === 'DELETE') {
+				deleteCalls.push(urlStr);
+				return Promise.resolve(new Response(null, { status: 204 }));
+			}
+
+			return Promise.resolve(
+				new Response(JSON.stringify({ error: 'unexpected' }), { status: 404 })
+			);
+		});
+
+		const host = document.createElement('div');
+		host.style.width = '1000px';
+		host.style.height = '600px';
+		document.body.appendChild(host);
+		hosts.push(host);
+
+		const { webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
+
+		await render(Page, {
+			target: host,
+			props: {
+				data: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles,
+					drawings: [initialRect],
+					stale: false,
+					error: null,
+					pairs: SAMPLE_PAIRS,
+					pairsStale: false,
+					priceDecimals: 1
+				},
+				params: {},
+				form: undefined
+			}
+		});
+
+		await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+		const canvas = host.querySelector('[data-testid="candlestick-canvas"]') as HTMLCanvasElement;
+		const rect = canvas.getBoundingClientRect();
+
+		// Compute the left border X of initialRect: default candleStep=10, rightIndex=(39+8)=47, plotWidth=rect.width-76
+		const plotWidth = rect.width - 76;
+		const leftBorderX = plotWidth - (47 - 20 + 0.5) * 10;
+		const midY = (rect.height - 28) / 2;
+
+		// Click & drag left border right by 30px (3 candle slots) to select and move
+		canvas.dispatchEvent(
+			new PointerEvent('pointerdown', {
+				pointerId: 50,
+				button: 0,
+				clientX: rect.left + leftBorderX,
+				clientY: rect.top + midY,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointermove', {
+				pointerId: 50,
+				clientX: rect.left + leftBorderX + 30,
+				clientY: rect.top + midY,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointerup', {
+				pointerId: 50,
+				clientX: rect.left + leftBorderX + 30,
+				clientY: rect.top + midY,
+				bubbles: true
+			})
+		);
+
+		await expect.poll(() => patchCalls.length).toBe(1);
+		expect(patchCalls[0].url).toContain(`/api/drawings/${rectId}`);
+		expect(patchCalls[0].body.points).toHaveLength(2);
+		expect(patchCalls[0].body.points![0].time).toBe(candles[23].openTime);
+		expect(patchCalls[0].body.points![1].time).toBe(candles[33].openTime);
+
+		// Press Backspace while selected -> deletes Rectangle and calls DELETE /api/drawings/:id
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
+
+		await expect.poll(() => deleteCalls.length).toBe(1);
+		expect(deleteCalls[0]).toContain(`/api/drawings/${rectId}`);
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
+			.toBe('0');
+	});
 });

@@ -20,7 +20,7 @@ export interface ChartPageData {
 export interface LoadChartPageDeps {
 	candleService: CandleService;
 	pairService: PairService;
-	drawingService?: DrawingService;
+	drawingService?: Pick<DrawingService, 'listByPair'>;
 }
 
 export async function loadChartPage(url: URL, deps: LoadChartPageDeps): Promise<ChartPageData> {

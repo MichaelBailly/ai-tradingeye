@@ -7,7 +7,12 @@
 	import { renderChart } from '#lib/chart/renderer.ts';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import type { PriceScaleMode } from '#lib/chart/types.ts';
-	import type { Drawing, DrawingTool, RectangleDraft } from '#lib/types/drawings.ts';
+	import type {
+		Drawing,
+		DrawingTool,
+		RectangleDraft,
+		RectanglePoints
+	} from '#lib/types/drawings.ts';
 	import OhlcvLegend from './OhlcvLegend.svelte';
 	import type { Candle, Timeframe } from '#lib/types/market.ts';
 
@@ -19,9 +24,13 @@
 		stale?: boolean;
 		timezone?: TimezoneMode;
 		drawings?: Drawing[];
+		selectedDrawingId?: string | null;
 		activeTool?: DrawingTool;
 		onActiveToolChange?: (tool: DrawingTool) => void;
+		onSelectedDrawingChange?: (drawingId: string | null) => void;
 		onCreateDrawing?: (draft: RectangleDraft) => void;
+		onUpdateDrawingPoints?: (drawingId: string, points: RectanglePoints) => void;
+		onDeleteDrawing?: (drawingId: string) => void;
 		controller?: ChartController;
 	}
 
@@ -33,9 +42,13 @@
 		stale = false,
 		timezone = 'local',
 		drawings = [],
+		selectedDrawingId = undefined,
 		activeTool = 'pointer',
 		onActiveToolChange = undefined,
+		onSelectedDrawingChange = undefined,
 		onCreateDrawing = undefined,
+		onUpdateDrawingPoints = undefined,
+		onDeleteDrawing = undefined,
 		controller = new ChartController()
 	}: Props = $props();
 
@@ -119,6 +132,12 @@
 
 	$effect(() => {
 		controller.setDrawings(drawings);
+	});
+
+	$effect(() => {
+		if (selectedDrawingId !== undefined) {
+			controller.setSelectedDrawingId(selectedDrawingId);
+		}
 	});
 
 	$effect(() => {
@@ -215,7 +234,10 @@
 
 		const detachInteractions = attachChartInteractions(canvas, controller, {
 			onCreateDrawing: (draft) => onCreateDrawing?.(draft),
-			onActiveToolChange: (tool) => onActiveToolChange?.(tool)
+			onActiveToolChange: (tool) => onActiveToolChange?.(tool),
+			onSelectedDrawingChange: (id) => onSelectedDrawingChange?.(id),
+			onUpdateDrawingPoints: (id, points) => onUpdateDrawingPoints?.(id, points),
+			onDeleteDrawing: (id) => onDeleteDrawing?.(id)
 		});
 
 		const observer = new ResizeObserver((entries) => {

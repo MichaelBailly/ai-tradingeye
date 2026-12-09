@@ -69,6 +69,7 @@ export interface ChartRenderState {
 	timeframe: Timeframe;
 	drawings: readonly Drawing[];
 	draftDrawing: DrawingDraft | null;
+	selectedDrawingId: string | null;
 	activeTool: DrawingTool;
 	layout: ChartLayout;
 	viewport: Viewport;

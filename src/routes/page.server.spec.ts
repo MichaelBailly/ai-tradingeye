@@ -123,7 +123,7 @@ describe('+page.server.ts loadChartPage', () => {
 		const result = await loadChartPage(new URL('http://localhost/?pair=ETH-USD&tf=1D'), {
 			candleService: { getCandles },
 			pairService: { getPairs },
-			drawingService: { listByPair, create: vi.fn() }
+			drawingService: { listByPair }
 		});
 
 		expect(listByPair).toHaveBeenCalledWith('ETH/USD');
