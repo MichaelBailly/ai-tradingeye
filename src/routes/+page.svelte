@@ -5,6 +5,7 @@
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import CandlestickChart from '#lib/components/CandlestickChart.svelte';
 	import ConnectionStatusBadge from '#lib/components/ConnectionStatusBadge.svelte';
+	import DrawingToolbar from '#lib/components/DrawingToolbar.svelte';
 	import PairSwitcher from '#lib/components/PairSwitcher.svelte';
 	import TimeframeSelector from '#lib/components/TimeframeSelector.svelte';
 	import TimezoneToggle from '#lib/components/TimezoneToggle.svelte';
@@ -15,6 +16,12 @@
 		type MonthlyRollupTracker
 	} from '#lib/live/formingCandle.ts';
 	import { createKrakenLiveClient, type KrakenLiveClient } from '#lib/live/krakenWs.ts';
+	import type {
+		Drawing,
+		DrawingsResponse,
+		DrawingTool,
+		RectangleDraft
+	} from '#lib/types/drawings.ts';
 	import type {
 		Candle,
 		CandlesResponse,
@@ -43,6 +50,8 @@
 
 	let clientState = $state<ClientChartState | null>(null);
 	let clientPairs = $state<{ pairs: Pair[]; stale: boolean } | null>(null);
+	let clientDrawings = $state<{ pair: string; drawings: Drawing[] } | null>(null);
+	let activeTool = $state<DrawingTool>('pointer');
 	let loadingPairs = $state(false);
 	let loadingTimeframe = $state<Timeframe | null>(null);
 	let loadingPair = $state(false);
@@ -59,6 +68,13 @@
 	);
 	const activePairs = $derived(clientPairs?.pairs ?? data.pairs);
 	const activePairsStale = $derived(clientPairs?.stale ?? data.pairsStale);
+	const activeDrawings = $derived(
+		clientDrawings && clientDrawings.pair === loadedPair
+			? clientDrawings.drawings
+			: loadedPair === data.pair
+				? (data.drawings ?? [])
+				: []
+	);
 	const loadedWsPair = $derived(
 		activePairs.find((p) => p.displayName === loadedPair)?.wsSymbol ?? loadedPair
 	);
@@ -209,9 +225,18 @@
 				pair: formatPairForUrl(pair),
 				tf: timeframe
 			});
-			const response = await fetch(`/api/candles?${query.toString()}`, {
+			const candlesPromise = fetch(`/api/candles?${query.toString()}`, {
 				signal: controller.signal
 			});
+			const drawingsPromise =
+				mode === 'pair'
+					? fetch(
+							`/api/drawings?${new URLSearchParams({ pair: formatPairForUrl(pair) }).toString()}`,
+							{ signal: controller.signal }
+						).catch(() => null)
+					: Promise.resolve(null);
+
+			const [response, drawingsResponse] = await Promise.all([candlesPromise, drawingsPromise]);
 
 			if (requestId !== activeRequestId) return;
 
@@ -220,8 +245,24 @@
 				throw new Error(payload.error ?? `Unable to load ${pair} (${timeframe})`);
 			}
 
-			monthlyTracker = null;
 			const resolvedPair = payload.pair ?? pair;
+			if (mode === 'pair') {
+				let nextDrawings: Drawing[] = [];
+				if (drawingsResponse && drawingsResponse.ok) {
+					try {
+						const drawingsPayload = (await drawingsResponse.json()) as Partial<DrawingsResponse>;
+						if (Array.isArray(drawingsPayload.drawings)) {
+							nextDrawings = drawingsPayload.drawings;
+						}
+					} catch {
+						nextDrawings = [];
+					}
+				}
+				clientDrawings = { pair: resolvedPair, drawings: nextDrawings };
+				activeTool = 'pointer';
+			}
+
+			monthlyTracker = null;
 			clientState = {
 				selectedPair: resolvedPair,
 				loadedPair: resolvedPair,
@@ -291,6 +332,56 @@
 			mode: 'pair'
 		});
 	}
+
+	async function handleCreateDrawing(draft: RectangleDraft): Promise<void> {
+		const targetPair = loadedPair;
+		const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+		const now = Date.now();
+		const optimistic: Drawing = {
+			id: tempId,
+			pair: targetPair,
+			type: draft.type,
+			points: draft.points,
+			style: draft.style,
+			createdAt: now,
+			updatedAt: now
+		};
+
+		clientDrawings = {
+			pair: targetPair,
+			drawings: [...activeDrawings, optimistic]
+		};
+
+		try {
+			const response = await fetch('/api/drawings', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					pair: targetPair,
+					type: draft.type,
+					points: draft.points,
+					style: draft.style
+				})
+			});
+			if (!response.ok) {
+				throw new Error(`Failed to persist drawing (${response.status})`);
+			}
+			const created = (await response.json()) as Drawing;
+			if (clientDrawings?.pair === targetPair) {
+				clientDrawings = {
+					pair: targetPair,
+					drawings: clientDrawings.drawings.map((d) => (d.id === tempId ? created : d))
+				};
+			}
+		} catch {
+			if (clientDrawings?.pair === targetPair) {
+				clientDrawings = {
+					pair: targetPair,
+					drawings: clientDrawings.drawings.filter((d) => d.id !== tempId)
+				};
+			}
+		}
+	}
 </script>
 
 <div class="flex h-full w-full flex-col bg-[#131722] text-[#d1d4dc]">
@@ -319,26 +410,40 @@
 		</div>
 	</header>
 
-	<main class="relative min-h-0 flex-1">
-		{#if activeCandles.length === 0 && activeError}
-			<div class="flex h-full w-full items-center justify-center p-6 text-center">
-				<div class="max-w-md rounded border border-[#2a2e39] bg-[#1e222d] p-4">
-					<p class="font-medium text-white">
-						Unable to load {selectedPair} ({selectedTimeframe})
-					</p>
-					<p class="mt-1 text-xs text-[#787b86]">{activeError}</p>
+	<main class="relative flex min-h-0 flex-1">
+		<DrawingToolbar
+			{activeTool}
+			onSelect={(tool: DrawingTool) => {
+				activeTool = tool;
+			}}
+		/>
+		<div class="relative min-h-0 min-w-0 flex-1">
+			{#if activeCandles.length === 0 && activeError}
+				<div class="flex h-full w-full items-center justify-center p-6 text-center">
+					<div class="max-w-md rounded border border-[#2a2e39] bg-[#1e222d] p-4">
+						<p class="font-medium text-white">
+							Unable to load {selectedPair} ({selectedTimeframe})
+						</p>
+						<p class="mt-1 text-xs text-[#787b86]">{activeError}</p>
+					</div>
 				</div>
-			</div>
-		{:else}
-			<CandlestickChart
-				candles={activeCandles}
-				pair={loadedPair}
-				timeframe={loadedTimeframe}
-				priceDecimals={activePriceDecimals}
-				stale={activeStale}
-				{timezone}
-			/>
-		{/if}
+			{:else}
+				<CandlestickChart
+					candles={activeCandles}
+					pair={loadedPair}
+					timeframe={loadedTimeframe}
+					priceDecimals={activePriceDecimals}
+					stale={activeStale}
+					{timezone}
+					drawings={activeDrawings}
+					{activeTool}
+					onActiveToolChange={(tool: DrawingTool) => {
+						activeTool = tool;
+					}}
+					onCreateDrawing={handleCreateDrawing}
+				/>
+			{/if}
+		</div>
 	</main>
 
 	<footer

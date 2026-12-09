@@ -26,6 +26,18 @@ CREATE TABLE IF NOT EXISTS pairs (
 	volume_decimals INTEGER NOT NULL,
 	updated_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS drawings (
+	id TEXT PRIMARY KEY,
+	pair TEXT NOT NULL,
+	type TEXT NOT NULL,
+	points TEXT NOT NULL,
+	style TEXT NOT NULL,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_drawings_pair_created ON drawings (pair, created_at);
 `;
 
 export function createDb(pathOrMemory = ':memory:') {

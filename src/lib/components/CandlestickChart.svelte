@@ -7,6 +7,7 @@
 	import { renderChart } from '#lib/chart/renderer.ts';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import type { PriceScaleMode } from '#lib/chart/types.ts';
+	import type { Drawing, DrawingTool, RectangleDraft } from '#lib/types/drawings.ts';
 	import OhlcvLegend from './OhlcvLegend.svelte';
 	import type { Candle, Timeframe } from '#lib/types/market.ts';
 
@@ -17,6 +18,10 @@
 		priceDecimals?: number;
 		stale?: boolean;
 		timezone?: TimezoneMode;
+		drawings?: Drawing[];
+		activeTool?: DrawingTool;
+		onActiveToolChange?: (tool: DrawingTool) => void;
+		onCreateDrawing?: (draft: RectangleDraft) => void;
 		controller?: ChartController;
 	}
 
@@ -27,6 +32,10 @@
 		priceDecimals = undefined,
 		stale = false,
 		timezone = 'local',
+		drawings = [],
+		activeTool = 'pointer',
+		onActiveToolChange = undefined,
+		onCreateDrawing = undefined,
 		controller = new ChartController()
 	}: Props = $props();
 
@@ -106,6 +115,14 @@
 
 	$effect(() => {
 		controller.setTimezone(timezone);
+	});
+
+	$effect(() => {
+		controller.setDrawings(drawings);
+	});
+
+	$effect(() => {
+		controller.setActiveTool(activeTool);
 	});
 
 	function handlePointerMove(event: PointerEvent): void {
@@ -196,7 +213,10 @@
 			scheduleDraw();
 		});
 
-		const detachInteractions = attachChartInteractions(canvas, controller);
+		const detachInteractions = attachChartInteractions(canvas, controller, {
+			onCreateDrawing: (draft) => onCreateDrawing?.(draft),
+			onActiveToolChange: (tool) => onActiveToolChange?.(tool)
+		});
 
 		const observer = new ResizeObserver((entries) => {
 			const entry = entries[0];
@@ -238,6 +258,7 @@
 	data-stale={stale ? 'true' : 'false'}
 	data-last-price={lastPriceLabel}
 	data-countdown={countdownLabel}
+	data-drawing-count={drawings.length}
 >
 	<OhlcvLegend {pair} {timeframe} candle={legendCandle} {priceDecimals} />
 	<canvas

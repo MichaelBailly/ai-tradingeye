@@ -1,3 +1,4 @@
+import type { DrawingTool, RectangleDraft } from '#lib/types/drawings.ts';
 import { isEditableTarget } from '#lib/utils/keyboard.ts';
 import type { ChartController } from './controller';
 import type { ChartLayout } from './types';
@@ -16,6 +17,8 @@ export function hitTestZone(x: number, y: number, layout: ChartLayout): ChartHit
 
 export interface ChartInteractionOptions {
 	keyboardTarget?: Window | HTMLElement | null;
+	onCreateDrawing?: (draft: RectangleDraft) => void;
+	onActiveToolChange?: (tool: DrawingTool) => void;
 }
 
 interface PointerPoint {
@@ -136,6 +139,24 @@ export function attachChartInteractions(
 		if (activePointers.size === 1) {
 			const layout = controller.getRenderState().layout;
 			const zone = hitTestZone(point.x, point.y, layout);
+
+			if (zone === 'plot' && controller.getActiveTool() === 'rectangle') {
+				if (!controller.hasDraftDrawing()) {
+					controller.startDrawingPlacement(point.x, point.y);
+				} else {
+					const created = controller.commitDrawingPlacement(point.x, point.y);
+					if (created) {
+						options.onActiveToolChange?.('pointer');
+						options.onCreateDrawing?.(created);
+					}
+				}
+				dragZone = null;
+				primaryPointerId = null;
+				lastPinch = null;
+				updateCursor(zone, false);
+				return;
+			}
+
 			if (zone !== 'corner') {
 				dragZone = zone;
 				primaryPointerId = event.pointerId;
@@ -166,6 +187,11 @@ export function attachChartInteractions(
 				}
 			}
 			lastPinch = nextPinch;
+			return;
+		}
+
+		if (controller.hasDraftDrawing()) {
+			controller.updateDrawingPlacement(point.x, point.y);
 			return;
 		}
 
@@ -238,6 +264,11 @@ export function attachChartInteractions(
 		const centerX = layout.plotWidth / 2;
 
 		switch (event.key) {
+			case 'Escape':
+				if (controller.cancelDrawingPlacement()) {
+					event.preventDefault();
+				}
+				break;
 			case 'ArrowLeft':
 				event.preventDefault();
 				controller.panBySlots(-KEYBOARD_PAN_SLOTS);

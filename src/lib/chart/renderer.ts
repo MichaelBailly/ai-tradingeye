@@ -1,5 +1,6 @@
 import { snapPixel } from './canvas';
 import { drawCrosshairAxisPills, drawCrosshairLines } from './crosshair';
+import { drawRectangles } from './drawings';
 import { drawLastPriceBadge, drawLastPriceLine } from './lastPrice';
 import { priceToY } from './priceScale';
 import { indexToX } from './timeScale';
@@ -54,6 +55,9 @@ export function renderChart(
 
 	// 2b. Semi-transparent volume histogram in the bottom ~18% of the plot area
 	drawVolumeOverlay(ctx, candles, viewportRange, viewport, layout, theme);
+
+	// 2b-2. Drawings (Rectangles + active draft preview) rendered behind Candles
+	drawRectangles(ctx, state);
 
 	// 2c. Viewport-culled Candles
 	if (candles.length > 0 && viewportRange.endIndex >= viewportRange.startIndex) {

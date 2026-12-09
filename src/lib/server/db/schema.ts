@@ -1,4 +1,4 @@
-import { integer, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 export const candles = sqliteTable(
 	'candles',
@@ -26,3 +26,17 @@ export const pairs = sqliteTable('pairs', {
 	volumeDecimals: integer('volume_decimals').notNull(),
 	updatedAt: integer('updated_at').notNull()
 });
+
+export const drawings = sqliteTable(
+	'drawings',
+	{
+		id: text('id').primaryKey(),
+		pair: text('pair').notNull(),
+		type: text('type').notNull(),
+		points: text('points').notNull(),
+		style: text('style').notNull(),
+		createdAt: integer('created_at').notNull(),
+		updatedAt: integer('updated_at').notNull()
+	},
+	(table) => [index('idx_drawings_pair_created').on(table.pair, table.createdAt)]
+);
