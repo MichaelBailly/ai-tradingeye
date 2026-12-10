@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import type { AppDb } from '#lib/server/db/factory.ts';
 import { drawingTemplates } from '#lib/server/db/schema.ts';
 import type { DrawingType } from '#lib/types/drawings.ts';
@@ -14,6 +14,7 @@ export interface DrawingTemplateService {
 	create(input: CreateDrawingTemplateInput): DrawingTemplate;
 	overwrite(id: string, revision: number, style: unknown): DrawingTemplate;
 	delete(id: string, revision: number): void;
+	rename(id: string, name: string): DrawingTemplate | null;
 }
 
 export class DrawingTemplateNameConflictError extends Error {
@@ -33,6 +34,22 @@ export class DrawingTemplateMutationError extends Error {
 	}
 }
 
+function templateFromRow(row: typeof drawingTemplates.$inferSelect): DrawingTemplate {
+	const validated = validateCreateDrawingTemplateInput({
+		type: row.type,
+		name: row.name,
+		style: JSON.parse(row.style) as unknown
+	});
+	if (!validated.ok) throw new Error('Invalid stored Drawing Template.');
+	return {
+		...validated.value,
+		id: row.id,
+		createdAt: row.createdAt,
+		updatedAt: row.updatedAt,
+		revision: row.revision
+	};
+}
+
 export function createDrawingTemplateService({
 	db,
 	now = Date.now,
@@ -50,21 +67,27 @@ export function createDrawingTemplateService({
 				.where(eq(drawingTemplates.type, type))
 				.orderBy(asc(drawingTemplates.normalizedName), asc(drawingTemplates.id))
 				.all()
-				.map((row) => {
-					const validated = validateCreateDrawingTemplateInput({
-						type: row.type,
-						name: row.name,
-						style: JSON.parse(row.style) as unknown
-					});
-					if (!validated.ok) throw new Error('Invalid stored Drawing Template.');
-					return {
-						...validated.value,
-						id: row.id,
-						createdAt: row.createdAt,
-						updatedAt: row.updatedAt,
-						revision: row.revision
-					};
-				});
+				.map(templateFromRow);
+		},
+		rename(id, name) {
+			try {
+				const row = db
+					.update(drawingTemplates)
+					.set({
+						name: name.trim(),
+						normalizedName: name.trim().toLowerCase(),
+						updatedAt: now(),
+						revision: sql`${drawingTemplates.revision} + 1`
+					})
+					.where(eq(drawingTemplates.id, id))
+					.returning()
+					.get();
+				return row ? templateFromRow(row) : null;
+			} catch (error) {
+				if (error instanceof Error && 'code' in error && error.code === 'SQLITE_CONSTRAINT_UNIQUE')
+					throw new DrawingTemplateNameConflictError();
+				throw error;
+			}
 		},
 		delete(id, revision) {
 			const result = db
