@@ -155,6 +155,31 @@ export function saveDefaultFibonacciStyle(
 	}
 }
 
+// Keep pane size separate from RSI visibility/length so independent updates cannot overwrite them.
+export const RSI_PANE_HEIGHT_STORAGE_KEY = 'tradingeye:rsi-pane-height';
+
+export function loadRsiPaneHeight(storage: StorageLike | null = getDefaultStorage()): number {
+	try {
+		const value: unknown = JSON.parse(storage?.getItem(RSI_PANE_HEIGHT_STORAGE_KEY) ?? 'null');
+		return typeof value === 'number' && Number.isFinite(value) && value >= 0.15 && value <= 0.5
+			? value
+			: 0.25;
+	} catch {
+		return 0.25;
+	}
+}
+
+export function saveRsiPaneHeight(
+	fraction: number,
+	storage: StorageLike | null = getDefaultStorage()
+): void {
+	try {
+		storage?.setItem(RSI_PANE_HEIGHT_STORAGE_KEY, JSON.stringify(fraction));
+	} catch {
+		// Ignore quota or privacy-mode storage errors.
+	}
+}
+
 export const RSI_STORAGE_KEY = 'tradingeye:rsi';
 
 export interface RsiPreferences {

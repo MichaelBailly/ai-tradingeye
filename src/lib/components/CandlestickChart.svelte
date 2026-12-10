@@ -8,6 +8,8 @@
 		loadDefaultFibonacciStyle,
 		saveDefaultFibonacciStyle,
 		loadPriceScalePreferences,
+		loadRsiPaneHeight,
+		saveRsiPaneHeight,
 		saveDefaultRectangleStyle,
 		savePriceScalePreferences
 	} from '#lib/chart/preferences.ts';
@@ -82,6 +84,7 @@
 	let rsiReadout = $state('—');
 	let rsiInsufficient = $state(true);
 	let rsiTop = $state(0);
+	let rsiHeightPercent = $state(25);
 	$effect(() => controller.setRsiEnabled(rsiEnabled));
 	$effect(() => controller.setRsiLength(rsiLength));
 	let priceScaleMode: PriceScaleMode = $state('linear');
@@ -193,6 +196,12 @@
 	let previousPair: string | undefined;
 	let previousTimeframe: Timeframe | undefined;
 	let hasInitializedCandles = false;
+
+	$effect(() => {
+		const fraction = loadRsiPaneHeight();
+		rsiHeightPercent = fraction * 100;
+		controller.setRsiHeightFraction(fraction);
+	});
 
 	$effect(initializePriceScalePreferences);
 	function initializePriceScalePreferences() {
@@ -467,6 +476,74 @@
 		};
 	}
 
+	function resizeRsi(percent: number): void {
+		rsiHeightPercent = Math.max(15, Math.min(50, Math.round(percent)));
+		controller.setRsiHeightFraction(rsiHeightPercent / 100);
+		saveRsiPaneHeight(rsiHeightPercent / 100);
+	}
+
+	let dividerDrag: { pointerId: number; y: number; percent: number } | null = null;
+	$effect(() => {
+		if (!rsiEnabled) dividerDrag = null;
+	});
+
+	function handleDividerPointerdown(event: PointerEvent): void {
+		if (event.button !== 0 || dividerDrag) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const divider = event.currentTarget as HTMLElement;
+		divider.focus();
+		dividerDrag = { pointerId: event.pointerId, y: event.clientY, percent: rsiHeightPercent };
+		// Synthetic events and cancelled pointers may no longer be active.
+		try {
+			divider.setPointerCapture(event.pointerId);
+		} catch {
+			/* No active pointer. */
+		}
+	}
+
+	function handleDividerPointermove(event: PointerEvent): void {
+		if (!dividerDrag || dividerDrag.pointerId !== event.pointerId) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const height = controller.getRenderState().layout.height;
+		if (height > 0)
+			resizeRsi(dividerDrag.percent + ((dividerDrag.y - event.clientY) / height) * 100);
+	}
+
+	function handleDividerPointerend(event: PointerEvent): void {
+		if (dividerDrag?.pointerId !== event.pointerId) return;
+		event.stopPropagation();
+		dividerDrag = null;
+		const divider = event.currentTarget as HTMLElement;
+		if (divider.hasPointerCapture(event.pointerId)) divider.releasePointerCapture(event.pointerId);
+	}
+
+	function handleDividerKeydown(event: KeyboardEvent): void {
+		// Keep all chart shortcuts local while this control has focus.
+		event.stopPropagation();
+		if (event.metaKey || event.ctrlKey || event.altKey) return;
+		let next: number;
+		switch (event.key) {
+			case 'ArrowUp':
+				next = rsiHeightPercent + 1;
+				break;
+			case 'ArrowDown':
+				next = rsiHeightPercent - 1;
+				break;
+			case 'Home':
+				next = 15;
+				break;
+			case 'End':
+				next = 50;
+				break;
+			default:
+				return;
+		}
+		event.preventDefault();
+		resizeRsi(next);
+	}
+
 	function handleToggleAuto() {
 		controller.toggleAutoFit();
 	}
@@ -498,6 +575,27 @@
 	></canvas>
 
 	{#if rsiEnabled}
+		<!-- A focusable separator is the ARIA window splitter pattern. -->
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+		<div
+			role="separator"
+			tabindex="0"
+			aria-label="RSI Pane height"
+			aria-orientation="horizontal"
+			aria-valuemin="15"
+			aria-valuemax="50"
+			aria-valuenow={rsiHeightPercent}
+			aria-valuetext="{rsiHeightPercent}% of chart height"
+			data-suppress-chart-shortcuts="true"
+			class="rsi-divider"
+			style:top="{rsiTop - 4}px"
+			onkeydown={handleDividerKeydown}
+			onpointerdown={handleDividerPointerdown}
+			onpointermove={handleDividerPointermove}
+			onpointerup={handleDividerPointerend}
+			onpointercancel={handleDividerPointerend}
+			onlostpointercapture={handleDividerPointerend}
+		></div>
 		<div data-testid="rsi-readout" class="rsi-readout" style:top="{rsiTop + 6}px">
 			RSI ({rsiLength}) {rsiReadout}
 			{#if legendCandle && !legendCandle.isClosed}<span>Forming</span>{/if}
@@ -640,6 +738,30 @@
 </div>
 
 <style>
+	.rsi-divider {
+		position: absolute;
+		left: 0;
+		right: 0;
+		height: 8px;
+		z-index: 2;
+		cursor: ns-resize;
+		touch-action: none;
+	}
+	.rsi-divider::after {
+		content: '';
+		position: absolute;
+		top: 4px;
+		left: 0;
+		right: 0;
+		height: 1px;
+		background: #2a2e39;
+	}
+	.rsi-divider:hover,
+	.rsi-divider:focus-visible {
+		background: #b39ddb55;
+		outline: 1px solid #b39ddb;
+	}
+
 	.rsi-readout {
 		position: absolute;
 		left: 8px;
