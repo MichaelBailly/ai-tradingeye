@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createDb } from '#lib/server/db/factory.ts';
 import { createDrawingTemplateService } from '#lib/server/drawing-templates/service.ts';
 import { handleGetDrawingTemplates, handlePostDrawingTemplate } from './handler';
+import { handleDeleteDrawingTemplate, handlePutDrawingTemplate } from './[id]/handler';
 import { DEFAULT_FIBONACCI_RETRACEMENT_STYLE } from '#lib/types/drawings.ts';
 import type { DrawingTemplate } from '#lib/types/drawingTemplates.ts';
 import Database from 'better-sqlite3';
@@ -40,6 +41,202 @@ describe('/api/drawing-templates handlers', () => {
 		directories
 			.splice(0)
 			.forEach((directory) => rmSync(directory, { recursive: true, force: true }));
+	});
+
+	it.each(['rectangle', 'fibonacci_retracement'] as const)(
+		'overwrites complete %s settings while preserving identity, name and type and invalidating old revisions',
+		async (type) => {
+			const { db, client } = createDb();
+			clients.push(client);
+			const writer = createDrawingTemplateService({ db, now: () => 1000 });
+			const reader = createDrawingTemplateService({ db, now: () => 2000 });
+			const original = type === 'rectangle' ? rectangleStyle : DEFAULT_FIBONACCI_RETRACEMENT_STYLE;
+			const response = await handlePostDrawingTemplate(
+				request({ type, name: 'Support', style: original }),
+				writer
+			);
+			const saved = (await response.json()) as DrawingTemplate;
+			const style =
+				type === 'rectangle'
+					? {
+							borderColor: '#123456',
+							borderOpacity: 0.3,
+							borderWidth: 1,
+							fillColor: '#654321',
+							fillOpacity: 0.9
+						}
+					: {
+							...DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
+							levels: [
+								{ ratio: 0.123, enabled: false, color: '#123456' },
+								{ ratio: 2.5, enabled: true, color: '#abcdef' }
+							],
+							lineWidth: 4,
+							reverse: true,
+							showLabels: false,
+							extendLeft: true
+						};
+			const updated = await handlePutDrawingTemplate(
+				saved.id,
+				request({ revision: saved.revision, style }),
+				reader
+			);
+			expect(updated.status).toBe(200);
+			const expected = { ...saved, style, updatedAt: 2000, revision: 2 };
+			expect(await updated.json()).toEqual(expected);
+			expect(
+				await handleGetDrawingTemplates(
+					new URL(`http://localhost/api/drawing-templates?type=${type}`),
+					writer
+				).json()
+			).toEqual({ type, templates: [expected] });
+			const stale = await handlePutDrawingTemplate(
+				saved.id,
+				request({ revision: 1, style: original }),
+				writer
+			);
+			expect(stale.status).toBe(409);
+			expect(await stale.json()).toEqual({
+				error: 'Drawing Template changed. Refresh templates and retry.'
+			});
+		}
+	);
+
+	it('rejects interleaved stale overwrites and deletions from independent SQLite callers, then deletes only the confirmed current target', async () => {
+		const path = databasePath();
+		const first = createDb(path);
+		const second = createDb(path);
+		clients.push(first.client, second.client);
+		const callerA = createDrawingTemplateService({ db: first.db });
+		const callerB = createDrawingTemplateService({ db: second.db });
+		const saved = (await (
+			await handlePostDrawingTemplate(
+				request({ type: 'rectangle', name: 'Support', style: rectangleStyle }),
+				callerA
+			)
+		).json()) as DrawingTemplate;
+		const other = (await (
+			await handlePostDrawingTemplate(
+				request({ type: 'rectangle', name: 'Resistance', style: rectangleStyle }),
+				callerB
+			)
+		).json()) as DrawingTemplate;
+		// Caller A's confirmation opens at revision 1. Caller B changes its target twice.
+		const change = { ...rectangleStyle, borderWidth: 4 };
+		const newer = (await (
+			await handlePutDrawingTemplate(saved.id, request({ revision: 1, style: change }), callerB)
+		).json()) as DrawingTemplate;
+		const newest = (await (
+			await handlePutDrawingTemplate(
+				saved.id,
+				request({ revision: newer.revision, style: { ...change, fillOpacity: 0.9 } }),
+				callerB
+			)
+		).json()) as DrawingTemplate;
+		for (const mutation of [handlePutDrawingTemplate, handleDeleteDrawingTemplate]) {
+			const response = await mutation(
+				saved.id,
+				request({
+					revision: saved.revision,
+					...(mutation === handlePutDrawingTemplate ? { style: rectangleStyle } : {})
+				}),
+				callerA
+			);
+			expect(response.status).toBe(409);
+			expect(await response.json()).toEqual({
+				error: 'Drawing Template changed. Refresh templates and retry.'
+			});
+		}
+		expect(
+			await handleGetDrawingTemplates(
+				new URL('http://localhost/api/drawing-templates?type=rectangle'),
+				callerA
+			).json()
+		).toEqual({ type: 'rectangle', templates: [other, newest] });
+		const deleted = await handleDeleteDrawingTemplate(
+			saved.id,
+			request({ revision: newest.revision }),
+			callerA
+		);
+		expect(deleted.status).toBe(204);
+		for (const mutation of [handlePutDrawingTemplate, handleDeleteDrawingTemplate]) {
+			const response = await mutation(
+				saved.id,
+				request({
+					revision: newest.revision,
+					...(mutation === handlePutDrawingTemplate ? { style: rectangleStyle } : {})
+				}),
+				callerB
+			);
+			expect(response.status).toBe(404);
+			expect(await response.json()).toEqual({
+				error: 'Drawing Template no longer exists. Refresh templates and retry.'
+			});
+		}
+		expect(
+			await handleGetDrawingTemplates(
+				new URL('http://localhost/api/drawing-templates?type=rectangle'),
+				callerB
+			).json()
+		).toEqual({ type: 'rectangle', templates: [other] });
+	});
+
+	it('rejects invalid overwrite/delete revisions and payloads without changing the saved settings or identity', async () => {
+		const { db, client } = createDb();
+		clients.push(client);
+		const service = createDrawingTemplateService({ db });
+		const saved = (await (
+			await handlePostDrawingTemplate(
+				request({ type: 'rectangle', name: 'Support', style: rectangleStyle }),
+				service
+			)
+		).json()) as DrawingTemplate;
+		for (const mutation of [handlePutDrawingTemplate, handleDeleteDrawingTemplate]) {
+			for (const body of [
+				null,
+				[],
+				{},
+				{ revision: '1' },
+				{ revision: 0 },
+				{ revision: -1 },
+				{ revision: 1.5 },
+				{ revision: Number.MAX_SAFE_INTEGER + 1 },
+				{ revision: 1, name: 'Renamed' },
+				{ revision: 1, points: [] },
+				{ revision: 1, type: 'fibonacci_retracement' }
+			]) {
+				const response = await mutation(saved.id, request(body), service);
+				expect(response.status, JSON.stringify(body)).toBe(400);
+			}
+			const malformed = await mutation(
+				saved.id,
+				new Request('http://localhost/api/drawing-templates/id', {
+					method: 'PUT',
+					body: '{broken'
+				}),
+				service
+			);
+			expect(malformed.status).toBe(400);
+			expect((await mutation('', request({ revision: 1 }), service)).status).toBe(400);
+		}
+		for (const style of [
+			undefined,
+			{},
+			{ ...rectangleStyle, borderWidth: 0 },
+			{ ...rectangleStyle, fillOpacity: 3 },
+			DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
+			{ ...rectangleStyle, points: [] }
+		]) {
+			expect(
+				(await handlePutDrawingTemplate(saved.id, request({ revision: 1, style }), service)).status
+			).toBe(400);
+		}
+		expect(
+			await handleGetDrawingTemplates(
+				new URL('http://localhost/api/drawing-templates?type=rectangle'),
+				service
+			).json()
+		).toEqual({ type: 'rectangle', templates: [saved] });
 	});
 
 	it('saves complete named Rectangle settings shared across independent callers, Pairs and Timeframes', async () => {

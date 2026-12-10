@@ -28,10 +28,19 @@
 	let loadError = $state('');
 	let saveError = $state('');
 	let status = $state('');
+	let mutating = $state(false);
+	let mutationError = $state('');
+	let confirmation = $state.raw<{
+		action: 'overwrite' | 'delete';
+		target: DrawingTemplate<T>;
+		style: DrawingStyleByType[T];
+	} | null>(null);
+	const busy = $derived(saving || mutating);
+	const blocked = $derived(loading || busy || confirmation !== null);
 	const selected = $derived(templates.find((template) => template.id === selectedId));
 
 	async function refresh() {
-		if (saving && loading) return;
+		if (loading && (saving || mutating)) return;
 		loading = true;
 		loadError = '';
 		try {
@@ -51,7 +60,7 @@
 
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
-		if (saving || loading) return;
+		if (blocked) return;
 		const validated = validateDrawingTemplateName(name);
 		if (!validated.ok) {
 			saveError = validated.error;
@@ -74,6 +83,41 @@
 		}
 	}
 
+	function requestConfirmation(action: 'overwrite' | 'delete') {
+		if (blocked || !selected) return;
+		mutationError = '';
+		status = '';
+		// Snapshot removes proxies; the style prop guarantees the type-specific shape.
+		const settings: unknown = $state.snapshot(style);
+		confirmation = {
+			action,
+			target: structuredClone(selected),
+			style: structuredClone(settings as DrawingStyleByType[T])
+		};
+	}
+
+	async function confirmMutation() {
+		if (!confirmation || busy) return;
+		const intended = confirmation;
+		mutating = true;
+		mutationError = '';
+		try {
+			if (intended.action === 'overwrite')
+				await collection.overwrite(intended.target, intended.style);
+			else await collection.delete(intended.target);
+			status = `Drawing Template “${intended.target.name}” ${intended.action === 'overwrite' ? 'overwritten' : 'deleted'}.`;
+			confirmation = null;
+			await refresh();
+			if (intended.action === 'delete') selectedId = '';
+		} catch (error) {
+			mutationError =
+				error instanceof Error ? error.message : 'Unable to change Drawing Template. Please retry.';
+			confirmation = null;
+		} finally {
+			mutating = false;
+		}
+	}
+
 	function apply() {
 		if (selected) onApply(structuredClone(selected));
 	}
@@ -87,7 +131,7 @@
 		<button
 			type="button"
 			onclick={refresh}
-			disabled={loading || saving}
+			disabled={blocked}
 			class="text-[#90b4ff] disabled:opacity-50"
 		>
 			Refresh templates
@@ -103,7 +147,7 @@
 			<select
 				aria-label="Drawing Template"
 				bind:value={selectedId}
-				disabled={loading || saving}
+				disabled={blocked}
 				class="min-w-0 flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-xs text-white"
 			>
 				<option value="">Choose a template</option>
@@ -114,25 +158,81 @@
 			<button
 				type="button"
 				onclick={apply}
-				disabled={!selected || loading || saving}
+				disabled={!selected || blocked}
 				class="rounded bg-[#2962ff] px-2 py-1 text-white disabled:opacity-50"
 			>
 				Apply template
 			</button>
 		</div>
+		<div class="flex gap-2">
+			<button
+				type="button"
+				onclick={() => requestConfirmation('overwrite')}
+				disabled={!selected || blocked}
+				class="rounded border border-[#363a45] px-2 py-1 disabled:opacity-50"
+			>
+				Overwrite template
+			</button>
+			<button
+				type="button"
+				onclick={() => requestConfirmation('delete')}
+				disabled={!selected || blocked}
+				class="rounded border border-[#363a45] px-2 py-1 disabled:opacity-50"
+			>
+				Delete template
+			</button>
+		</div>
 	{/if}
+	{#if confirmation}
+		<div
+			role="alertdialog"
+			aria-label="{confirmation.action === 'overwrite'
+				? 'Overwrite'
+				: 'Delete'} Drawing Template “{confirmation.target.name}”?"
+			class="space-y-2 rounded border border-[#787b86] p-3"
+		>
+			<p>
+				{confirmation.action === 'overwrite' ? 'Overwrite' : 'Delete'} Drawing Template “{confirmation
+					.target.name}”?
+			</p>
+			<p class="text-[#b2b5be]">
+				{confirmation.action === 'overwrite'
+					? 'Replace its saved settings with the current Drawing settings.'
+					: 'Remove this saved template.'}
+			</p>
+			<div class="flex gap-2">
+				<button
+					type="button"
+					onclick={confirmMutation}
+					disabled={busy}
+					class="rounded bg-[#2962ff] px-2 py-1 text-white disabled:opacity-50"
+				>
+					{confirmation.action === 'overwrite' ? 'Confirm overwrite' : 'Confirm delete'}
+				</button>
+				<button
+					type="button"
+					onclick={() => (confirmation = null)}
+					disabled={busy}
+					class="rounded border border-[#363a45] px-2 py-1 disabled:opacity-50"
+				>
+					Cancel
+				</button>
+			</div>
+		</div>
+	{/if}
+	{#if mutationError}<p role="alert" class="text-[#ef5350]">{mutationError}</p>{/if}
 	<form onsubmit={save} class="flex gap-2" novalidate>
 		<input
 			aria-label="Drawing Template name"
 			type="text"
 			bind:value={name}
-			disabled={saving}
+			disabled={busy || confirmation !== null}
 			placeholder="Template name"
 			class="min-w-0 flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-xs text-white"
 		/>
 		<button
 			type="submit"
-			disabled={saving || loading}
+			disabled={blocked}
 			class="rounded border border-[#363a45] px-2 py-1 disabled:opacity-50"
 		>
 			{saving ? 'Saving…' : 'Save as template'}

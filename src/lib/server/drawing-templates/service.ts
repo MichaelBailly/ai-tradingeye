@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import type { AppDb } from '#lib/server/db/factory.ts';
 import { drawingTemplates } from '#lib/server/db/schema.ts';
 import type { DrawingType } from '#lib/types/drawings.ts';
@@ -12,6 +12,8 @@ import {
 export interface DrawingTemplateService {
 	listByType(type: DrawingType): DrawingTemplate[];
 	create(input: CreateDrawingTemplateInput): DrawingTemplate;
+	overwrite(id: string, revision: number, style: unknown): DrawingTemplate;
+	delete(id: string, revision: number): void;
 }
 
 export class DrawingTemplateNameConflictError extends Error {
@@ -19,6 +21,15 @@ export class DrawingTemplateNameConflictError extends Error {
 		super(
 			'A Drawing Template with this name already exists for this Drawing type. Choose another name.'
 		);
+	}
+}
+
+export class DrawingTemplateMutationError extends Error {
+	constructor(
+		message: string,
+		readonly status: number
+	) {
+		super(message);
 	}
 }
 
@@ -54,6 +65,57 @@ export function createDrawingTemplateService({
 						revision: row.revision
 					};
 				});
+		},
+		delete(id, revision) {
+			const result = db
+				.delete(drawingTemplates)
+				.where(and(eq(drawingTemplates.id, id), eq(drawingTemplates.revision, revision)))
+				.run();
+			if (!result.changes) {
+				const exists = db
+					.select({ id: drawingTemplates.id })
+					.from(drawingTemplates)
+					.where(eq(drawingTemplates.id, id))
+					.get();
+				throw new DrawingTemplateMutationError(
+					exists
+						? 'Drawing Template changed. Refresh templates and retry.'
+						: 'Drawing Template no longer exists. Refresh templates and retry.',
+					exists ? 409 : 404
+				);
+			}
+		},
+		overwrite(id, revision, style) {
+			const existing = db.select().from(drawingTemplates).where(eq(drawingTemplates.id, id)).get();
+			if (!existing)
+				throw new DrawingTemplateMutationError(
+					'Drawing Template no longer exists. Refresh templates and retry.',
+					404
+				);
+			const validated = validateCreateDrawingTemplateInput({
+				type: existing.type,
+				name: existing.name,
+				style
+			});
+			if (!validated.ok) throw new DrawingTemplateMutationError(validated.error, 400);
+			const updatedAt = now();
+			const result = db
+				.update(drawingTemplates)
+				.set({ style: JSON.stringify(validated.value.style), updatedAt, revision: revision + 1 })
+				.where(and(eq(drawingTemplates.id, id), eq(drawingTemplates.revision, revision)))
+				.run();
+			if (!result.changes)
+				throw new DrawingTemplateMutationError(
+					'Drawing Template changed. Refresh templates and retry.',
+					409
+				);
+			return {
+				...validated.value,
+				id,
+				createdAt: existing.createdAt,
+				updatedAt,
+				revision: revision + 1
+			};
 		},
 		create(input) {
 			const timestamp = now();

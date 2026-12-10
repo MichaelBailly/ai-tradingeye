@@ -35,6 +35,29 @@ export function createHttpDrawingTemplateCollection(
 			)) as DrawingTemplatesResponse<T>;
 			return payload.templates.filter((template) => template.type === type);
 		},
+		async overwrite<T extends DrawingType>(
+			target: DrawingTemplate<T>,
+			style: DrawingStyleByType[T]
+		): Promise<DrawingTemplate<T>> {
+			const response = await request(`/api/drawing-templates/${encodeURIComponent(target.id)}`, {
+				method: 'PUT',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ revision: target.revision, style })
+			});
+			return (await responseBody(
+				response,
+				'Unable to overwrite Drawing Template. Please retry.'
+			)) as DrawingTemplate<T>;
+		},
+		async delete(target: Pick<DrawingTemplate, 'id' | 'revision'>): Promise<void> {
+			const response = await request(`/api/drawing-templates/${encodeURIComponent(target.id)}`, {
+				method: 'DELETE',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ revision: target.revision })
+			});
+			if (!response.ok)
+				await responseBody(response, 'Unable to delete Drawing Template. Please retry.');
+		},
 		async create<T extends DrawingType>(
 			type: T,
 			name: string,
