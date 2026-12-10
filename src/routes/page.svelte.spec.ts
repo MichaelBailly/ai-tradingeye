@@ -204,7 +204,27 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await page.getByRole('button', { name: 'Bollinger Bands settings' }).click();
 		await page.getByRole('textbox', { name: 'Bollinger Bands length' }).fill('2');
 		await page.getByRole('textbox', { name: 'Bollinger Bands multiplier' }).fill('1.5');
+		const appliedReadout = page.getByTestId('bollinger-readout').element().textContent;
+		await expect.element(page.getByTestId('bollinger-readout')).toMatchTextContent('(2, 1.5)');
+		await page.getByRole('textbox', { name: 'Bollinger Bands length' }).fill('invalid draft');
+		await expect
+			.element(page.getByRole('textbox', { name: 'Bollinger Bands length' }))
+			.toHaveFocus();
+		await expect
+			.element(page.getByRole('textbox', { name: 'Bollinger Bands length' }))
+			.toHaveAttribute('aria-invalid', 'true');
+		await page.getByRole('textbox', { name: 'Bollinger Bands multiplier' }).fill('1.25');
+		await expect
+			.element(page.getByRole('textbox', { name: 'Bollinger Bands multiplier' }))
+			.toHaveAttribute('aria-invalid', 'true');
+		await expect
+			.element(page.getByText('Enter a number from 0.1 to 10 in increments of 0.1.'))
+			.toBeVisible();
+		expect(page.getByTestId('bollinger-readout').element().textContent).toBe(appliedReadout);
 		await page.getByRole('button', { name: 'Close Bollinger Bands Settings' }).click();
+		await expect
+			.element(page.getByRole('button', { name: 'Bollinger Bands settings' }))
+			.toHaveFocus();
 		await page.getByRole('button', { name: 'Indicators' }).click();
 		await rsi.click();
 		await expect.element(bands).toBeChecked();
@@ -447,8 +467,9 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		expect(host.querySelector('[data-testid="rsi-readout"]')).toBeNull();
 	});
 
-	it('keeps applied RSI settings across Pair and Timeframe changes when storage reads and writes fail', async () => {
+	it('keeps both Indicators’ applied settings across Pair and Timeframe changes when storage reads and writes fail', async () => {
 		localStorage.setItem(RSI_STORAGE_KEY, '{"enabled":false,"length":28}');
+		localStorage.setItem('tradingeye:bollinger', '{"enabled":false,"length":28,"multiplier":3}');
 		const readRemembered = localStorage.getItem.bind(localStorage);
 		vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
 			throw new Error('blocked read');
@@ -508,11 +529,20 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await page.getByRole('button', { name: 'RSI Settings', exact: true }).click();
 		await page.getByRole('textbox', { name: 'RSI length' }).fill('2');
 		await page.getByRole('button', { name: 'Close RSI Settings' }).click();
+		await page.getByRole('button', { name: 'Indicators' }).click();
+		await page.getByRole('checkbox', { name: 'Bollinger Bands' }).click();
+		await page.getByRole('button', { name: 'Indicators' }).click();
+		await page.getByRole('button', { name: 'Bollinger Bands settings' }).click();
+		await page.getByRole('textbox', { name: 'Bollinger Bands length' }).fill('2');
+		await page.getByRole('textbox', { name: 'Bollinger Bands multiplier' }).fill('1.5');
+		await page.getByRole('button', { name: 'Close Bollinger Bands Settings' }).click();
+		await expect.element(page.getByTestId('bollinger-readout')).toMatchTextContent('(2, 1.5)');
 		await page.getByTestId('timeframe-btn-4H').click();
 		await expect
 			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-timeframe'))
 			.toBe('4H');
 		await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (2) 100.00');
+		await expect.element(page.getByTestId('bollinger-readout')).toMatchTextContent('(2, 1.5)');
 		await userEvent.keyboard('/');
 		await page.getByTestId('pair-search-input').fill('ETH');
 		await userEvent.keyboard('{Enter}');
@@ -522,7 +552,11 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (2) 100.00');
 		await page.getByRole('button', { name: 'Indicators' }).click();
 		await expect.element(page.getByRole('checkbox', { name: 'RSI', exact: true })).toBeChecked();
-		await expect.element(page.getByRole('checkbox', { name: 'Bollinger Bands' })).not.toBeChecked();
+		await expect.element(page.getByRole('checkbox', { name: 'Bollinger Bands' })).toBeChecked();
+		await expect.element(page.getByTestId('bollinger-readout')).toMatchTextContent('(2, 1.5)');
+		expect(readRemembered('tradingeye:bollinger')).toBe(
+			'{"enabled":false,"length":28,"multiplier":3}'
+		);
 		expect(readRemembered(RSI_STORAGE_KEY)).toBe('{"enabled":false,"length":28}');
 	});
 
