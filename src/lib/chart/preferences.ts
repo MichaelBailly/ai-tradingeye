@@ -19,7 +19,12 @@ import {
 	type RectangleStyle
 } from '#lib/types/drawings.ts';
 import type { PriceScaleMode } from './types';
-import { isValidRsiLength } from './rsi';
+import {
+	isValidRsiLength,
+	isValidRsiThresholds,
+	DEFAULT_RSI_THRESHOLDS,
+	type RsiThresholds
+} from './rsi';
 import { DEFAULT_RSI_PANE_HEIGHT, isValidRsiPaneHeight } from './rsiPaneHeight';
 
 export const PRICE_SCALE_STORAGE_KEY = 'tradingeye:price-scale';
@@ -196,6 +201,7 @@ export interface RsiPreferences {
 	swingStrength?: number;
 	maxPatternSpan?: number;
 	divergenceEnabled?: boolean;
+	thresholds?: RsiThresholds;
 	appearance?: RsiAppearance;
 	enabled: boolean;
 	length: number;
@@ -210,6 +216,7 @@ export function loadRsiPreferences(
 		divergenceEnabled: true,
 		enabled: false,
 		length: 14,
+		thresholds: { ...DEFAULT_RSI_THRESHOLDS },
 		appearance: normalizeRsiAppearance(undefined)
 	};
 	try {
@@ -229,6 +236,9 @@ export function loadRsiPreferences(
 				typeof record.divergenceEnabled === 'boolean'
 					? record.divergenceEnabled
 					: defaults.divergenceEnabled,
+			thresholds: isValidRsiThresholds(record.thresholds)
+				? { ...record.thresholds }
+				: { ...DEFAULT_RSI_THRESHOLDS },
 			appearance: normalizeRsiAppearance(record.appearance)
 		};
 	} catch {
@@ -245,6 +255,7 @@ export function saveRsiPreferences(
 		(prefs.swingStrength !== undefined && !isValidSwingStrength(prefs.swingStrength)) ||
 		(prefs.maxPatternSpan !== undefined && !isValidRsiPatternSpan(prefs.maxPatternSpan)) ||
 		(prefs.divergenceEnabled !== undefined && typeof prefs.divergenceEnabled !== 'boolean') ||
+		(prefs.thresholds !== undefined && !isValidRsiThresholds(prefs.thresholds)) ||
 		(prefs.appearance !== undefined && !isValidRsiAppearance(prefs.appearance))
 	)
 		return;

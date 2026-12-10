@@ -1,3 +1,4 @@
+import { DEFAULT_RSI_THRESHOLDS, type RsiThresholds } from '#lib/chart/rsi.ts';
 import { DEFAULT_RSI_APPEARANCE, type RsiAppearance } from './appearance';
 
 /** Applied calculation inputs, appearance and visibility; chart layout remains independently owned. */
@@ -8,6 +9,7 @@ export interface AppliedIndicatorSettings {
 		readonly swingStrength?: number;
 		readonly maxPatternSpan?: number;
 		readonly divergenceEnabled?: boolean;
+		readonly thresholds?: RsiThresholds;
 		readonly appearance?: RsiAppearance;
 	};
 	readonly bollinger: {
@@ -24,6 +26,7 @@ export const DEFAULT_APPLIED_INDICATOR_SETTINGS: AppliedIndicatorSettings = {
 		swingStrength: 1,
 		maxPatternSpan: 60,
 		divergenceEnabled: true,
+		thresholds: DEFAULT_RSI_THRESHOLDS,
 		appearance: DEFAULT_RSI_APPEARANCE
 	},
 	bollinger: { enabled: false, length: 20, multiplier: 2 }

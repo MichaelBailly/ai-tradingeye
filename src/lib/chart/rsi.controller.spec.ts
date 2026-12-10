@@ -385,6 +385,16 @@ it('retains calculation eligibility through visibility, layout and appearance ed
 		divergenceEnabled: false,
 		divergences: before
 	});
+	controller.applyIndicatorSettings({
+		...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+		rsi: {
+			enabled: true,
+			length: 2,
+			thresholds: { lower: 5, upper: 10 },
+			appearance: { ...DEFAULT_RSI_APPEARANCE, divergence: { color: '#ff00ff', transparency: 75 } }
+		}
+	});
+	expect(controller.getRenderState().rsi!.divergences).toEqual(before);
 	controller.setRsiHeightFraction(0.5);
 	controller.panBySlots(-1);
 	controller.zoomAt(2, 200);
@@ -433,4 +443,29 @@ it('does not fabricate a turning point from RSI warmup or an unfinished flat run
 	expect(patternChart(data).getRenderState().rsi!.divergences).toEqual([]);
 	for (const prices of [[], [100], [100, 100], Array<number>(20).fill(100)])
 		expect(patternChart(candles(prices)).getRenderState().rsi!.divergences).toEqual([]);
+});
+
+it('applies ordered RSI thresholds without changing readings and rejects invalid replacements', () => {
+	const controller = chart();
+	const before = controller.getRenderState();
+	expect(before.rsi).toMatchObject({ thresholds: { lower: 30, upper: 70 } });
+	const settings = {
+		...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+		rsi: { enabled: true, length: 14, thresholds: { lower: 20.5, upper: 80 } }
+	};
+	controller.applyIndicatorSettings(settings);
+	expect(controller.getRenderState().rsi).toMatchObject({ thresholds: { lower: 20.5, upper: 80 } });
+	for (const thresholds of [
+		{ lower: 80, upper: 80 },
+		{ lower: 90, upper: 20 },
+		{ lower: -1, upper: 70 },
+		{ lower: 30, upper: 101 },
+		{ lower: NaN, upper: 70 },
+		{ lower: 30, upper: Infinity }
+	]) {
+		controller.applyIndicatorSettings({ ...settings, rsi: { ...settings.rsi, thresholds } });
+		expect(controller.getRenderState().rsi!.thresholds).toEqual({ lower: 20.5, upper: 80 });
+	}
+	expect(controller.getRenderState().rsi!.values).toEqual(before.rsi!.values);
+	expect(controller.getRenderState().viewport).toEqual(before.viewport);
 });

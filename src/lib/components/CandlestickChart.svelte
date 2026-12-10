@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { RsiThresholds } from '#lib/chart/rsi.ts';
 	import type { RsiAppearance, IndicatorElementAppearance } from '#lib/indicators/appearance.ts';
 	import { get } from 'svelte/store';
 	import {
@@ -57,6 +58,7 @@
 		onRsiSwingStrengthChange?: (value: number) => void;
 		onRsiMaxPatternSpanChange?: (value: number) => void;
 		onRsiDivergenceToggle?: () => void;
+		onRsiThresholdsChange?: (thresholds: RsiThresholds) => void;
 		onRsiLengthChange?: (length: number) => void;
 		onRsiAppearanceChange?: (
 			element: keyof RsiAppearance,
@@ -90,6 +92,7 @@
 		onRsiSwingStrengthChange = undefined,
 		onRsiMaxPatternSpanChange = undefined,
 		onRsiDivergenceToggle = undefined,
+		onRsiThresholdsChange = undefined,
 		onRsiLengthChange = undefined,
 		onRsiAppearanceChange = undefined,
 		timezone = 'local',
@@ -730,6 +733,8 @@
 			onSwingStrengthChange={onRsiSwingStrengthChange}
 			onMaxPatternSpanChange={onRsiMaxPatternSpanChange}
 			onDivergenceToggle={onRsiDivergenceToggle}
+			thresholds={rsi.thresholds}
+			onThresholdsChange={onRsiThresholdsChange}
 			appearance={rsi.appearance}
 			onAppearanceChange={onRsiAppearanceChange}
 			onLengthChange={(length: number) => onRsiLengthChange?.(length)}

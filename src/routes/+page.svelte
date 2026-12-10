@@ -398,6 +398,7 @@
 					onRsiSwingStrengthChange={settings.setRsiSwingStrength}
 					onRsiMaxPatternSpanChange={settings.setRsiMaxPatternSpan}
 					onRsiDivergenceToggle={settings.toggleRsiDivergence}
+					onRsiThresholdsChange={settings.setRsiThresholds}
 					onRsiAppearanceChange={settings.setRsiAppearance}
 					pair={loadedPair}
 					timeframe={loadedTimeframe}

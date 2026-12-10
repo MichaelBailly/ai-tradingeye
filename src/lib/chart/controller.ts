@@ -43,7 +43,12 @@ import {
 	type DrawingHandleId
 } from './drawings';
 import { DEFAULT_RSI_PANE_HEIGHT, clampRsiPaneHeight } from './rsiPaneHeight';
-import { calculateRsi, isValidRsiLength } from './rsi';
+import {
+	calculateRsi,
+	isValidRsiLength,
+	isValidRsiThresholds,
+	DEFAULT_RSI_THRESHOLDS
+} from './rsi';
 import {
 	confirmedRsiTurningPoints,
 	regularRsiDivergences,
@@ -132,6 +137,7 @@ export class ChartController {
 	private rsiEnabled = false;
 	private rsiHeightFraction = DEFAULT_RSI_PANE_HEIGHT;
 	private rsiLength = 14;
+	private rsiThresholds = DEFAULT_RSI_THRESHOLDS;
 	private rsiAppearance = normalizeRsiAppearance(undefined);
 	private rsiSwingStrength = 1;
 	private rsiMaxPatternSpan = 60;
@@ -145,12 +151,17 @@ export class ChartController {
 			(rsi.swingStrength !== undefined && !isValidSwingStrength(rsi.swingStrength)) ||
 			(rsi.maxPatternSpan !== undefined && !isValidRsiPatternSpan(rsi.maxPatternSpan)) ||
 			(rsi.divergenceEnabled !== undefined && typeof rsi.divergenceEnabled !== 'boolean') ||
+			(rsi.thresholds !== undefined && !isValidRsiThresholds(rsi.thresholds)) ||
 			(rsi.appearance !== undefined && !isValidRsiAppearance(rsi.appearance)) ||
 			!isValidBollingerLength(bollinger.length) ||
 			!isValidBollingerMultiplier(bollinger.multiplier)
 		)
 			return;
 
+		const thresholds = rsi.thresholds ?? DEFAULT_RSI_THRESHOLDS;
+		const thresholdsChanged =
+			thresholds.lower !== this.rsiThresholds.lower ||
+			thresholds.upper !== this.rsiThresholds.upper;
 		const appearance = normalizeRsiAppearance(rsi.appearance);
 		const appearanceChanged = RSI_APPEARANCE_ELEMENTS.some(
 			(key) =>
@@ -168,6 +179,7 @@ export class ChartController {
 			bollinger.multiplier !== this.bollingerSettings.multiplier;
 		const rsiVisibilityChanged = rsi.enabled !== this.rsiEnabled;
 		if (
+			!thresholdsChanged &&
 			!appearanceChanged &&
 			!patternsChanged &&
 			divergenceEnabled === this.divergenceEnabled &&
@@ -178,6 +190,7 @@ export class ChartController {
 		)
 			return;
 
+		this.rsiThresholds = { ...thresholds };
 		this.rsiAppearance = appearance;
 		this.rsiEnabled = rsi.enabled;
 		this.rsiLength = rsi.length;
@@ -1078,6 +1091,7 @@ export class ChartController {
 				: null,
 			rsi: this.rsiEnabled
 				? {
+						thresholds: this.rsiThresholds,
 						length: this.rsiLength,
 						values: this.rsiValues,
 						appearance: this.rsiAppearance,
