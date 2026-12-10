@@ -1,3 +1,4 @@
+import type { AppliedIndicatorSettings } from '#lib/indicators/appliedSettings.ts';
 import {
 	calculateBollinger,
 	isValidBollingerLength,
@@ -116,45 +117,43 @@ export class ChartController {
 	private bollingerSettings: BollingerSettings = { length: 20, multiplier: 2 };
 	private bollingerValues: (BollingerValue | null)[] = [];
 
-	setBollingerEnabled(enabled: boolean): void {
-		if (this.bollingerEnabled === enabled) return;
-		this.bollingerEnabled = enabled;
-		this.markDirty();
-	}
-	setBollingerSettings(settings: BollingerSettings): void {
-		if (
-			!isValidBollingerLength(settings.length) ||
-			!isValidBollingerMultiplier(settings.multiplier)
-		)
-			return;
-		if (
-			settings.length === this.bollingerSettings.length &&
-			settings.multiplier === this.bollingerSettings.multiplier
-		)
-			return;
-		this.bollingerSettings = { ...settings };
-		this.bollingerValues = calculateBollinger(this.candles, this.bollingerSettings);
-		this.markDirty();
-	}
-
 	private rsiEnabled = false;
 	private rsiHeightFraction = DEFAULT_RSI_PANE_HEIGHT;
 	private rsiLength = 14;
-
-	setRsiLength(length: number): void {
-		if (!isValidRsiLength(length) || length === this.rsiLength) return;
-		this.rsiLength = length;
-		this.rsiValues = calculateRsi(this.candles, length);
-		this.markDirty();
-	}
 	private rsiValues: (number | null)[] = [];
 
-	setRsiEnabled(enabled: boolean): void {
-		if (this.rsiEnabled === enabled) return;
-		this.rsiEnabled = enabled;
-		this.updatePaneLayout();
+	applyIndicatorSettings({ rsi, bollinger }: AppliedIndicatorSettings): void {
+		if (
+			!isValidRsiLength(rsi.length) ||
+			!isValidBollingerLength(bollinger.length) ||
+			!isValidBollingerMultiplier(bollinger.multiplier)
+		)
+			return;
+
+		const rsiLengthChanged = rsi.length !== this.rsiLength;
+		const bandsChanged =
+			bollinger.length !== this.bollingerSettings.length ||
+			bollinger.multiplier !== this.bollingerSettings.multiplier;
+		const rsiVisibilityChanged = rsi.enabled !== this.rsiEnabled;
+		if (
+			!rsiLengthChanged &&
+			!bandsChanged &&
+			!rsiVisibilityChanged &&
+			bollinger.enabled === this.bollingerEnabled
+		)
+			return;
+
+		this.rsiEnabled = rsi.enabled;
+		this.rsiLength = rsi.length;
+		this.bollingerEnabled = bollinger.enabled;
+		this.bollingerSettings = { length: bollinger.length, multiplier: bollinger.multiplier };
+		if (rsiLengthChanged) this.rsiValues = calculateRsi(this.candles, this.rsiLength);
+		if (bandsChanged)
+			this.bollingerValues = calculateBollinger(this.candles, this.bollingerSettings);
+		if (rsiVisibilityChanged) this.updatePaneLayout();
 		this.markDirty();
 	}
+
 	setRsiHeightFraction(fraction: number): void {
 		if (!Number.isFinite(fraction)) return;
 		const next = clampRsiPaneHeight(fraction);

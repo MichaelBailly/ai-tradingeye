@@ -1,13 +1,8 @@
 <script lang="ts">
+	import { createIndicatorSettings } from '#lib/indicators/settings.ts';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import {
-		loadBollingerPreferences,
-		saveBollingerPreferences,
-		loadRsiPreferences,
-		saveRsiPreferences
-	} from '#lib/chart/preferences.ts';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import CandlestickChart from '#lib/components/CandlestickChart.svelte';
 	import ConnectionStatusBadge from '#lib/components/ConnectionStatusBadge.svelte';
@@ -40,38 +35,9 @@
 	let { data }: PageProps = $props();
 
 	let timezone: TimezoneMode = $state('local');
-	let bollingerEnabled = $state(false);
-	let bollingerLength = $state(20);
-	let bollingerMultiplier = $state(2);
-	function saveBollinger(): void {
-		saveBollingerPreferences({
-			enabled: bollingerEnabled,
-			length: bollingerLength,
-			multiplier: bollingerMultiplier
-		});
-	}
-	let rsiEnabled = $state(false);
-	let rsiLength = $state(14);
+	const settings = createIndicatorSettings();
 
-	onMount(() => {
-		const bands = loadBollingerPreferences();
-		bollingerEnabled = bands.enabled;
-		bollingerLength = bands.length;
-		bollingerMultiplier = bands.multiplier;
-		const saved = loadRsiPreferences();
-		rsiEnabled = saved.enabled;
-		rsiLength = saved.length;
-	});
-
-	function toggleRsi(): void {
-		rsiEnabled = !rsiEnabled;
-		saveRsiPreferences({ enabled: rsiEnabled, length: rsiLength });
-	}
-
-	function updateRsiLength(length: number): void {
-		rsiLength = length;
-		saveRsiPreferences({ enabled: rsiEnabled, length });
-	}
+	onMount(settings.restore);
 
 	interface ClientChartState {
 		selectedPair: string;
@@ -362,16 +328,13 @@
 			/>
 			<TimeframeSelector timeframe={selectedTimeframe} onSelect={handleTimeframeSelect} />
 			<IndicatorsMenu
-				{rsiEnabled}
-				{rsiLength}
-				{bollingerEnabled}
-				{bollingerLength}
-				{bollingerMultiplier}
-				onToggleRsi={toggleRsi}
-				onToggleBollinger={() => {
-					bollingerEnabled = !bollingerEnabled;
-					saveBollinger();
-				}}
+				rsiEnabled={$settings.rsi.enabled}
+				rsiLength={$settings.rsi.length}
+				bollingerEnabled={$settings.bollinger.enabled}
+				bollingerLength={$settings.bollinger.length}
+				bollingerMultiplier={$settings.bollinger.multiplier}
+				onToggleRsi={settings.toggleRsi}
+				onToggleBollinger={settings.toggleBollinger}
 			/>
 			{#if loadingTimeframe !== null}
 				<span class="text-xs text-[#787b86]" data-testid="timeframe-loading">Loading…</span>
@@ -428,20 +391,10 @@
 			{:else}
 				<CandlestickChart
 					candles={activeCandles}
-					{bollingerEnabled}
-					{bollingerLength}
-					{bollingerMultiplier}
-					onBollingerLengthChange={(length: number) => {
-						bollingerLength = length;
-						saveBollinger();
-					}}
-					onBollingerMultiplierChange={(multiplier: number) => {
-						bollingerMultiplier = multiplier;
-						saveBollinger();
-					}}
-					{rsiEnabled}
-					{rsiLength}
-					onRsiLengthChange={updateRsiLength}
+					indicatorSettings={$settings}
+					onBollingerLengthChange={settings.setBollingerLength}
+					onBollingerMultiplierChange={settings.setBollingerMultiplier}
+					onRsiLengthChange={settings.setRsiLength}
 					pair={loadedPair}
 					timeframe={loadedTimeframe}
 					priceDecimals={activePriceDecimals}
