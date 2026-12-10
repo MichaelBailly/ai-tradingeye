@@ -224,3 +224,168 @@ it('updates latest RSI through live replacement, rollover and Pair/Timeframe cha
 		host.remove();
 	}
 });
+
+it('selects the same Candle in either pane, shows warmup gaps, and restores latest RSI on leave', async () => {
+	const host = document.createElement('div');
+	host.style.cssText = 'width:900px;height:500px';
+	document.body.appendChild(host);
+	try {
+		const controller = new ChartController();
+		await render(CandlestickChart, {
+			target: host,
+			props: {
+				candles: candles.map((c, i) => (i === 19 ? { ...c, close: 117 } : c)),
+				pair: 'BTC/USD',
+				timeframe: '1D',
+				rsiEnabled: true,
+				controller
+			}
+		});
+		await paint();
+		const canvas = host.querySelector('canvas')!;
+		const rect = canvas.getBoundingClientRect();
+		const readout = page.getByTestId('rsi-readout');
+		for (const y of [100, 400]) {
+			canvas.dispatchEvent(
+				new PointerEvent('pointermove', {
+					clientX: rect.left + controller.indexToX(15),
+					clientY: rect.top + y,
+					bubbles: true
+				})
+			);
+			await expect.element(readout).toHaveTextContent('RSI (14) 100.00');
+			expect(host.querySelector('[data-testid="rsi-readout"]')!.textContent).not.toContain(
+				'Forming'
+			);
+			expect(controller.getRenderState().crosshair?.candleIndex).toBe(15);
+			await expect.element(page.getByTestId('legend-close')).toHaveTextContent('115.00');
+		}
+		canvas.dispatchEvent(
+			new PointerEvent('pointermove', {
+				clientX: rect.left + controller.indexToX(13),
+				clientY: rect.top + 400,
+				bubbles: true
+			})
+		);
+		await expect.element(readout).toHaveTextContent('RSI (14) —');
+		expect(host.querySelector('[data-testid="rsi-readout"]')!.textContent).not.toContain(
+			'Insufficient history'
+		);
+		canvas.dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }));
+		await expect.element(readout).toHaveTextContent('RSI (14) 92.86 Forming');
+		expect(controller.getRenderState().crosshair).toBeNull();
+	} finally {
+		host.remove();
+	}
+});
+
+it('paints a shared vertical crosshair after pan and zoom without a price guide for RSI hover', async () => {
+	const host = document.createElement('div');
+	host.style.cssText = 'width:900px;height:500px';
+	document.body.appendChild(host);
+	try {
+		const controller = new ChartController();
+		await render(CandlestickChart, {
+			target: host,
+			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+		});
+		await paint();
+		controller.panBySlots(-3);
+		controller.zoomAt(1.3, controller.indexToX(15));
+		await paint();
+		const canvas = host.querySelector('canvas')!;
+		const ctx = canvas.getContext('2d')!;
+		const rect = canvas.getBoundingClientRect();
+		const { layout } = controller.getRenderState();
+		const x = controller.indexToX(15);
+		const strip = (y: number, height: number) =>
+			Array.from(
+				ctx.getImageData(
+					Math.floor(x) * devicePixelRatio,
+					y * devicePixelRatio,
+					2 * devicePixelRatio,
+					height * devicePixelRatio
+				).data
+			);
+		const priceBefore = strip(20, 200);
+		const rsiBefore = strip(layout.plotHeight + 20, 80);
+		canvas.dispatchEvent(
+			new PointerEvent('pointermove', {
+				clientX: rect.left + x,
+				clientY: rect.top + layout.plotHeight + 60,
+				bubbles: true
+			})
+		);
+		await paint();
+		expect(controller.getRenderState().crosshair?.x).toBeCloseTo(x);
+		expect(strip(20, 200)).not.toEqual(priceBefore);
+		expect(strip(layout.plotHeight + 20, 80)).not.toEqual(rsiBefore);
+		// An RSI pointer must not paint a misleading price pill at the bottom of price.
+		const pricePill = ctx.getImageData(
+			(layout.plotWidth + 2) * devicePixelRatio,
+			(layout.plotHeight - 15) * devicePixelRatio,
+			devicePixelRatio,
+			devicePixelRatio
+		).data;
+		expect(Array.from(pricePill).slice(0, 3)).toEqual([19, 23, 34]);
+	} finally {
+		host.remove();
+	}
+});
+
+it('refreshes both readouts under a fixed pointer through live changes, rollover and series replacement', async () => {
+	const host = document.createElement('div');
+	host.style.cssText = 'width:900px;height:500px';
+	document.body.appendChild(host);
+	try {
+		const controller = new ChartController();
+		const mounted = await render(CandlestickChart, {
+			target: host,
+			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+		});
+		await paint();
+		const canvas = host.querySelector('canvas')!;
+		const rect = canvas.getBoundingClientRect();
+		canvas.dispatchEvent(
+			new PointerEvent('pointermove', {
+				clientX: rect.left + controller.indexToX(19),
+				clientY: rect.top + 400,
+				bubbles: true
+			})
+		);
+		const readout = page.getByTestId('rsi-readout');
+		await expect.element(readout).toHaveTextContent('RSI (14) 100.00 Forming');
+		const live = candles.map((candle) => ({ ...candle }));
+		live[19].close = 117;
+		await mounted.rerender({ candles: live });
+		await expect.element(readout).toHaveTextContent('RSI (14) 92.86 Forming');
+		await expect.element(page.getByTestId('legend-close')).toHaveTextContent('117.00');
+		await mounted.rerender({
+			candles: [
+				...live.slice(0, -1),
+				{ ...live[19], isClosed: true },
+				{ ...live[19], openTime: live[19].openTime + 86400, close: 118 }
+			]
+		});
+		await expect.element(readout).toHaveTextContent('RSI (14) 93.37 Forming');
+		await expect.element(page.getByTestId('legend-close')).toHaveTextContent('118.00');
+		// Navigation must reselect the Candle under the stationary pointer for both legends.
+		controller.panBySlots(-1);
+		await expect.element(readout).toHaveTextContent('RSI (14) 92.86');
+		await expect.element(page.getByTestId('legend-close')).toHaveTextContent('117.00');
+		await mounted.rerender({
+			pair: 'ETH/USD',
+			candles: candles.map((c) => ({ ...c, close: 80, isClosed: true }))
+		});
+		await expect.element(readout).toHaveTextContent('RSI (14) 50.00');
+		await expect.element(page.getByTestId('legend-close')).toHaveTextContent('80.00');
+		await mounted.rerender({
+			timeframe: '1M',
+			candles: candles.slice(0, 10).map((c) => ({ ...c, close: 70, isClosed: true }))
+		});
+		await expect.element(readout).toHaveTextContent('RSI (14) — Insufficient history');
+		await expect.element(page.getByTestId('legend-close')).toHaveTextContent('70.00');
+	} finally {
+		host.remove();
+	}
+});

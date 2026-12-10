@@ -376,8 +376,10 @@
 			syncPriceScaleControls(state);
 			syncDrawingOverlays(state);
 			rsiTop = state.layout.plotHeight;
-			const latestValue = state.rsi?.values.at(-1);
-			rsiReadout = latestValue == null ? '—' : latestValue.toFixed(2);
+			hoveredCandleIndex = state.crosshair?.candleIndex ?? null;
+			const selectedIndex = hoveredCandleIndex ?? state.candles.length - 1;
+			const selectedValue = state.rsi?.values[selectedIndex];
+			rsiReadout = selectedValue == null ? '—' : selectedValue.toFixed(2);
 			rsiInsufficient = !state.rsi?.values.some((value) => value !== null);
 		};
 
@@ -495,7 +497,7 @@
 	{#if rsiEnabled}
 		<div data-testid="rsi-readout" class="rsi-readout" style:top="{rsiTop + 6}px">
 			RSI (14) {rsiReadout}
-			{#if latestCandle && !latestCandle.isClosed}<span>Forming</span>{/if}
+			{#if legendCandle && !legendCandle.isClosed}<span>Forming</span>{/if}
 			{#if rsiInsufficient}<span>Insufficient history</span>{/if}
 		</div>
 	{/if}
