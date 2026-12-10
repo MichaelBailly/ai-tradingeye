@@ -557,4 +557,68 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 		expect(logStateAfter.max / logStateAfter.min).toBeCloseTo(logRatioBefore, 5);
 		expect(controller.priceToY(refPrice)).toBeCloseTo(logYBefore - 80, 5);
 	});
+
+	it('positions the last Candle at the middle right on initial load and Viewport reset in linear and log modes', () => {
+		const controller = new ChartController();
+		controller.resize(1000, 600);
+		// Strong uptrend so the last Candle sits near the top of the visible range without centering
+		const candles = makeCandles(200);
+		const lastIndex = candles.length - 1;
+		const lastClose = candles[lastIndex].close;
+
+		controller.setCandles(candles);
+
+		const linearState = controller.getRenderState();
+		const expectedMidY = linearState.layout.plotHeight / 2;
+		const lastX = controller.indexToX(lastIndex);
+		const slotsFromRight = (linearState.layout.plotWidth - lastX) / linearState.viewport.candleStep;
+
+		expect(slotsFromRight).toBeCloseTo(DEFAULT_RIGHT_OFFSET_SLOTS + 0.5, 5);
+		expect(controller.priceToY(lastClose)).toBeCloseTo(expectedMidY, 4);
+		expect(linearState.lastPrice?.y).toBeCloseTo(expectedMidY, 4);
+
+		// Pan away vertically and horizontally, then reset Viewport -> last Candle returns to middle right
+		controller.panByPixels(200, 120);
+		expect(controller.priceToY(lastClose)).not.toBeCloseTo(expectedMidY, 1);
+
+		controller.resetViewport();
+		const afterReset = controller.getRenderState();
+		expect(controller.priceToY(lastClose)).toBeCloseTo(afterReset.layout.plotHeight / 2, 4);
+		expect(
+			(afterReset.layout.plotWidth - controller.indexToX(lastIndex)) /
+				afterReset.viewport.candleStep
+		).toBeCloseTo(DEFAULT_RIGHT_OFFSET_SLOTS + 0.5, 5);
+
+		// Log mode also centers the last Candle vertically on reset / load
+		controller.setPriceScaleMode('log');
+		controller.resetViewport();
+		const logState = controller.getRenderState();
+		expect(controller.priceToY(lastClose)).toBeCloseTo(logState.layout.plotHeight / 2, 4);
+		expect(logState.priceScale.min).toBeGreaterThan(0);
+	});
+
+	it('positions the last Candle at the middle right when setCandles runs before resize with autoFit disabled', () => {
+		const candles = makeCandles(200);
+		const lastIndex = candles.length - 1;
+		const lastClose = candles[lastIndex].close;
+
+		for (const mode of ['linear', 'log'] as const) {
+			const controller = new ChartController();
+			controller.setAutoFit(false);
+			controller.setPriceScaleMode(mode);
+			controller.setCandles(candles);
+
+			// Container size arrives after initial setCandles (as in Svelte mount / page refresh)
+			controller.resize(1000, 600);
+
+			const state = controller.getRenderState();
+			expect(state.priceScale.autoFit).toBe(false);
+			expect(state.priceScale.mode).toBe(mode);
+			expect(controller.priceToY(lastClose)).toBeCloseTo(state.layout.plotHeight / 2, 4);
+			expect(state.lastPrice?.y).toBeCloseTo(state.layout.plotHeight / 2, 4);
+			expect(
+				(state.layout.plotWidth - controller.indexToX(lastIndex)) / state.viewport.candleStep
+			).toBeCloseTo(DEFAULT_RIGHT_OFFSET_SLOTS + 0.5, 5);
+		}
+	});
 });

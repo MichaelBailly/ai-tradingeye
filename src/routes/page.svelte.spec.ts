@@ -925,8 +925,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			pair: 'BTC/USD',
 			type: 'rectangle',
 			points: [
-				{ time: candles[20].openTime, price: candles[25].high + 200 },
-				{ time: candles[30].openTime, price: candles[25].low - 200 }
+				{ time: candles[20].openTime, price: candles[39].high + 200 },
+				{ time: candles[30].openTime, price: candles[39].low - 200 }
 			],
 			style: {
 				borderColor: '#2962ff',
@@ -1068,8 +1068,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			pair: 'BTC/USD',
 			type: 'rectangle',
 			points: [
-				{ time: candles[20].openTime, price: candles[25].high + 200 },
-				{ time: candles[30].openTime, price: candles[25].low - 200 }
+				{ time: candles[20].openTime, price: candles[39].high + 200 },
+				{ time: candles[30].openTime, price: candles[39].low - 200 }
 			],
 			style: {
 				borderColor: '#2962ff',
@@ -1352,8 +1352,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			pair: 'BTC/USD',
 			type: 'rectangle',
 			points: [
-				{ time: candles[20].openTime, price: candles[25].high + 200 },
-				{ time: candles[30].openTime, price: candles[25].low - 200 }
+				{ time: candles[20].openTime, price: candles[39].high + 200 },
+				{ time: candles[30].openTime, price: candles[39].low - 200 }
 			],
 			style: {
 				borderColor: '#2962ff',

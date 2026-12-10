@@ -24,7 +24,13 @@ import {
 	type RectangleHandleId
 } from './drawings';
 import { resolveLastPrice } from './lastPrice';
-import { computePriceTicks, fitPriceRange, priceToY, yToPrice } from './priceScale';
+import {
+	computePriceTicks,
+	fitPriceRange,
+	fitPriceRangeCenteredOnPrice,
+	priceToY,
+	yToPrice
+} from './priceScale';
 import { computeTimeTicks, getVisibleIndexRange, indexToX, xToIndex } from './timeScale';
 import type { TimezoneMode } from './timezone';
 import type {
@@ -126,6 +132,8 @@ export class ChartController {
 	private dirty = true;
 	private listeners = new Set<() => void>();
 	private zoomAnimation: { targetCandleStep: number; anchorX: number } | null = null;
+	private centerPriceOnLastCandle = false;
+	private pendingInitialPriceFit = false;
 
 	subscribe(listener: () => void): () => void {
 		this.listeners.add(listener);
@@ -150,26 +158,33 @@ export class ChartController {
 	setCandles(candles: Candle[]): void {
 		this.candles = candles;
 		this.zoomAnimation = null;
+		this.centerPriceOnLastCandle = true;
 		const lastIndex = Math.max(0, this.candles.length - 1);
 		this.viewport = {
 			rightIndex: lastIndex + DEFAULT_RIGHT_OFFSET_SLOTS,
 			candleStep: DEFAULT_CANDLE_STEP_PX
 		};
-		const viewportRange = getVisibleIndexRange(
-			this.viewport,
-			this.layout.plotWidth,
-			this.candles.length
-		);
-		const fitted = fitPriceRange(this.candles, viewportRange, 0.08, this.priceScale.mode);
-		this.priceScale = {
-			...this.priceScale,
-			min: fitted.min,
-			max: fitted.max
-		};
+		if (this.candles.length > 0 && this.layout.plotWidth <= 0) {
+			this.pendingInitialPriceFit = true;
+		} else {
+			this.pendingInitialPriceFit = false;
+			const viewportRange = getVisibleIndexRange(
+				this.viewport,
+				this.layout.plotWidth,
+				this.candles.length
+			);
+			const fitted = this.fitCurrentPriceRange(viewportRange);
+			this.priceScale = {
+				...this.priceScale,
+				min: fitted.min,
+				max: fitted.max
+			};
+		}
 		this.markDirty();
 	}
 
 	setViewport(partial: Partial<Viewport>): void {
+		this.centerPriceOnLastCandle = false;
 		this.viewport = {
 			...this.viewport,
 			...partial
@@ -193,6 +208,7 @@ export class ChartController {
 
 		this.candles = candles;
 		this.zoomAnimation = null;
+		this.centerPriceOnLastCandle = false;
 
 		if (isViewingRecent) {
 			const rightOffset = Math.max(0, this.viewport.rightIndex - oldLastIndex);
@@ -633,12 +649,29 @@ export class ChartController {
 			priceScaleWidth: this.layout.priceScaleWidth,
 			timeScaleHeight: this.layout.timeScaleHeight
 		};
-		this.updateAutoPriceScale();
+		if (this.pendingInitialPriceFit && this.layout.plotWidth > 0 && this.candles.length > 0) {
+			this.pendingInitialPriceFit = false;
+			const viewportRange = getVisibleIndexRange(
+				this.viewport,
+				this.layout.plotWidth,
+				this.candles.length
+			);
+			const fitted = this.fitCurrentPriceRange(viewportRange);
+			this.priceScale = {
+				...this.priceScale,
+				min: fitted.min,
+				max: fitted.max
+			};
+		} else {
+			this.updateAutoPriceScale();
+		}
 		this.markDirty();
 	}
 
 	resetViewport(): void {
 		this.zoomAnimation = null;
+		this.centerPriceOnLastCandle = true;
+		this.pendingInitialPriceFit = this.candles.length > 0 && this.layout.plotWidth <= 0;
 		const lastIndex = Math.max(0, this.candles.length - 1);
 		this.viewport = {
 			rightIndex: lastIndex + DEFAULT_RIGHT_OFFSET_SLOTS,
@@ -666,6 +699,7 @@ export class ChartController {
 		if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return;
 
 		this.zoomAnimation = null;
+		this.centerPriceOnLastCandle = false;
 
 		if (mode === 'log' && min > 0) {
 			const logMin = Math.log(min);
@@ -710,6 +744,7 @@ export class ChartController {
 	panBySlots(deltaSlots: number): void {
 		if (!Number.isFinite(deltaSlots) || deltaSlots === 0) return;
 		this.zoomAnimation = null;
+		this.centerPriceOnLastCandle = false;
 
 		const nextRightIndex = this.clampRightIndex(this.viewport.rightIndex + deltaSlots);
 		if (nextRightIndex === this.viewport.rightIndex) return;
@@ -757,6 +792,7 @@ export class ChartController {
 
 	scalePriceByFactor(factor: number): void {
 		if (!Number.isFinite(factor) || factor <= 0 || factor === 1) return;
+		this.centerPriceOnLastCandle = false;
 
 		const safeFactor = clamp(factor, Math.exp(-2), Math.exp(2));
 		const { min, max, mode } = this.priceScale;
@@ -805,6 +841,7 @@ export class ChartController {
 	}
 
 	resetPriceScale(): void {
+		this.centerPriceOnLastCandle = false;
 		this.priceScale = {
 			...this.priceScale,
 			autoFit: true
@@ -884,6 +921,7 @@ export class ChartController {
 
 		if (nextCandleStep === this.viewport.candleStep) return;
 
+		this.centerPriceOnLastCandle = false;
 		const nextRightIndex =
 			anchorIndex + (this.layout.plotWidth - clampedAnchorX) / nextCandleStep - 0.5;
 
@@ -931,7 +969,7 @@ export class ChartController {
 		);
 
 		if (this.priceScale.autoFit) {
-			const fitted = fitPriceRange(this.candles, viewportRange, 0.08, this.priceScale.mode);
+			const fitted = this.fitCurrentPriceRange(viewportRange);
 			this.priceScale = {
 				...this.priceScale,
 				min: fitted.min,
@@ -995,6 +1033,23 @@ export class ChartController {
 		};
 	}
 
+	private fitCurrentPriceRange(viewportRange: { startIndex: number; endIndex: number }): {
+		min: number;
+		max: number;
+	} {
+		if (this.centerPriceOnLastCandle && this.candles.length > 0) {
+			const lastCandle = this.candles[this.candles.length - 1];
+			return fitPriceRangeCenteredOnPrice(
+				this.candles,
+				viewportRange,
+				lastCandle.close,
+				0.08,
+				this.priceScale.mode
+			);
+		}
+		return fitPriceRange(this.candles, viewportRange, 0.08, this.priceScale.mode);
+	}
+
 	private updateAutoPriceScale(): void {
 		if (!this.priceScale.autoFit) return;
 		const viewportRange = getVisibleIndexRange(
@@ -1002,7 +1057,7 @@ export class ChartController {
 			this.layout.plotWidth,
 			this.candles.length
 		);
-		const fitted = fitPriceRange(this.candles, viewportRange, 0.08, this.priceScale.mode);
+		const fitted = this.fitCurrentPriceRange(viewportRange);
 		this.priceScale = {
 			...this.priceScale,
 			min: fitted.min,

@@ -64,6 +64,42 @@ export function fitPriceRange(
 	return { min: low - pad, max: high + pad };
 }
 
+export function fitPriceRangeCenteredOnPrice(
+	candles: readonly Candle[],
+	viewportRange: ViewportIndexSlice,
+	anchorPrice: number,
+	paddingRatio = 0.08,
+	mode: PriceScaleMode = 'linear'
+): { min: number; max: number } {
+	const fitted = fitPriceRange(candles, viewportRange, paddingRatio, mode);
+	if (
+		candles.length === 0 ||
+		viewportRange.endIndex < viewportRange.startIndex ||
+		!Number.isFinite(anchorPrice)
+	) {
+		return fitted;
+	}
+
+	if (mode === 'log') {
+		const safeAnchor = Math.max(anchorPrice, MIN_LOG_PRICE);
+		const logAnchor = Math.log(safeAnchor);
+		const logMin = Math.log(Math.max(fitted.min, MIN_LOG_PRICE));
+		const logMax = Math.log(Math.max(fitted.max, MIN_LOG_PRICE));
+		const halfLogSpan = Math.max(logMax - logAnchor, logAnchor - logMin, 0.02);
+		return {
+			min: Math.exp(logAnchor - halfLogSpan),
+			max: Math.exp(logAnchor + halfLogSpan)
+		};
+	}
+
+	const rawHalfSpan = Math.max(fitted.max - anchorPrice, anchorPrice - fitted.min);
+	const halfSpan = rawHalfSpan > 0 ? rawHalfSpan : Math.max(Math.abs(anchorPrice) * 0.01, 1e-6);
+	return {
+		min: anchorPrice - halfSpan,
+		max: anchorPrice + halfSpan
+	};
+}
+
 export function priceToY(
 	price: number,
 	min: number,
