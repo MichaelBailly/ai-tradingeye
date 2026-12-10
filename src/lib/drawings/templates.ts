@@ -35,6 +35,20 @@ export function createHttpDrawingTemplateCollection(
 			)) as DrawingTemplatesResponse<T>;
 			return payload.templates.filter((template) => template.type === type);
 		},
+		async rename<T extends DrawingType>(
+			template: DrawingTemplate<T>,
+			name: string
+		): Promise<DrawingTemplate<T>> {
+			const response = await request(`/api/drawing-templates/${encodeURIComponent(template.id)}`, {
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ name })
+			});
+			return (await responseBody(
+				response,
+				'Unable to rename Drawing Template. Please retry.'
+			)) as DrawingTemplate<T>;
+		},
 		async create<T extends DrawingType>(
 			type: T,
 			name: string,

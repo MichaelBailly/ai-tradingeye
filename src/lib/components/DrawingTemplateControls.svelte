@@ -28,14 +28,20 @@
 	let loadError = $state('');
 	let saveError = $state('');
 	let status = $state('');
+	let renaming = $state(false);
+	let renameName = $state('');
+	let renameError = $state('');
 	const selected = $derived(templates.find((template) => template.id === selectedId));
 
 	async function refresh() {
 		if (saving && loading) return;
 		loading = true;
 		loadError = '';
+		renaming = false;
+		renameError = '';
 		try {
 			templates = await collection.list(type);
+			if (!templates.some((template) => template.id === selectedId)) selectedId = '';
 		} catch (error) {
 			loadError =
 				error instanceof Error
@@ -51,7 +57,7 @@
 
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
-		if (saving || loading) return;
+		if (saving || loading || renaming) return;
 		const validated = validateDrawingTemplateName(name);
 		if (!validated.ok) {
 			saveError = validated.error;
@@ -69,6 +75,40 @@
 		} catch (error) {
 			saveError =
 				error instanceof Error ? error.message : 'Unable to save Drawing Template. Please retry.';
+		} finally {
+			saving = false;
+		}
+	}
+
+	function beginRename() {
+		if (!selected || saving || loading) return;
+		renameName = selected.name;
+		renameError = '';
+		saveError = '';
+		status = '';
+		renaming = true;
+	}
+
+	async function rename(event: SubmitEvent) {
+		event.preventDefault();
+		if (!selected || saving || loading) return;
+		status = '';
+		const validated = validateDrawingTemplateName(renameName);
+		if (!validated.ok) {
+			renameError = validated.error;
+			return;
+		}
+		saving = true;
+		renameError = '';
+		try {
+			const renamed = await collection.rename(selected, validated.value);
+			renaming = false;
+			status = `Drawing Template renamed to “${renamed.name}”.`;
+			await refresh();
+			selectedId = renamed.id;
+		} catch (error) {
+			renameError =
+				error instanceof Error ? error.message : 'Unable to rename Drawing Template. Please retry.';
 		} finally {
 			saving = false;
 		}
@@ -103,7 +143,7 @@
 			<select
 				aria-label="Drawing Template"
 				bind:value={selectedId}
-				disabled={loading || saving}
+				disabled={loading || saving || renaming}
 				class="min-w-0 flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-xs text-white"
 			>
 				<option value="">Choose a template</option>
@@ -114,25 +154,67 @@
 			<button
 				type="button"
 				onclick={apply}
-				disabled={!selected || loading || saving}
+				disabled={!selected || loading || saving || renaming}
 				class="rounded bg-[#2962ff] px-2 py-1 text-white disabled:opacity-50"
 			>
 				Apply template
 			</button>
 		</div>
+		<button
+			type="button"
+			onclick={beginRename}
+			disabled={!selected || loading || saving || renaming}
+			class="rounded border border-[#363a45] px-2 py-1 disabled:opacity-50"
+		>
+			Rename template
+		</button>
 	{/if}
+	{#if renaming && selected}
+		<form onsubmit={rename} class="space-y-2" novalidate>
+			<label for="{id}-rename">Rename “{selected.name}”</label>
+			<div class="flex gap-2">
+				<input
+					id="{id}-rename"
+					aria-label="New Drawing Template name"
+					type="text"
+					bind:value={renameName}
+					disabled={saving}
+					class="min-w-0 flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-xs text-white"
+				/>
+				<button
+					type="submit"
+					disabled={saving}
+					class="rounded border border-[#363a45] px-2 py-1 disabled:opacity-50"
+				>
+					{saving ? 'Renaming…' : 'Save name'}
+				</button>
+				<button
+					type="button"
+					onclick={() => {
+						renaming = false;
+						renameError = '';
+					}}
+					disabled={saving}
+					class="text-[#90b4ff] disabled:opacity-50"
+				>
+					Cancel rename
+				</button>
+			</div>
+		</form>
+	{/if}
+	{#if renameError}<p role="alert" class="text-[#ef5350]">{renameError}</p>{/if}
 	<form onsubmit={save} class="flex gap-2" novalidate>
 		<input
 			aria-label="Drawing Template name"
 			type="text"
 			bind:value={name}
-			disabled={saving}
+			disabled={saving || renaming}
 			placeholder="Template name"
 			class="min-w-0 flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-xs text-white"
 		/>
 		<button
 			type="submit"
-			disabled={saving || loading}
+			disabled={saving || loading || renaming}
 			class="rounded border border-[#363a45] px-2 py-1 disabled:opacity-50"
 		>
 			{saving ? 'Saving…' : 'Save as template'}
