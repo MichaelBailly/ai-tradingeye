@@ -55,4 +55,3 @@ _Avoid_: Box, zone, range
 **Fibonacci Retracement**:
 A two-point **Drawing** anchored from a `1` (`100%`) origin point to a `0` (`0%`) target point, projecting horizontal retracement and extension price levels scaled to the active **Price Scale** mode.
 _Avoid_: Fib, Retracement, Fib Tool
-
