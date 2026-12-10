@@ -95,3 +95,44 @@ describe('RSI history and live updates', () => {
 		expect(controller.getRenderState().layout.plotHeight).toBe(572);
 	});
 });
+
+describe('configurable RSI length', () => {
+	it('recalculates the seed and recurrence when length changes', () => {
+		const controller = chart([10, 12, 11, 14, 12]);
+		controller.setRsiLength(2);
+		const state = controller.getRenderState().rsi!;
+		expect(state.length).toBe(2);
+		expect(state.values.slice(0, 2)).toEqual([null, null]);
+		expect(state.values[2]).toBeCloseTo(66.6666666667, 8);
+		expect(state.values[3]).toBeCloseTo(88.8888888889, 8);
+		expect(state.values[4]).toBeCloseTo(47.0588235294, 8);
+	});
+});
+
+it.each([1, 500])(
+	'requires N+1 Candles at length %i and retains length across series replacements',
+	(length) => {
+		const controller = chart(Array<number>(length).fill(10));
+		controller.setRsiLength(length);
+		expect(controller.getRenderState().rsi!.values).toEqual(Array(length).fill(null));
+		controller.updateCandlesLive(candles(Array<number>(length + 1).fill(10)));
+		expect(controller.getRenderState().rsi!.values.at(-1)).toBe(50);
+		controller.switchCandlesForTimeframe(candles([10]), '1M');
+		expect(controller.getRenderState().rsi).toEqual({ length, values: [null] });
+		controller.setCandles([]);
+		expect(controller.getRenderState().rsi).toEqual({ length, values: [] });
+	}
+);
+
+it('keeps the applied length and series when callers supply invalid lengths or toggle visibility', () => {
+	const controller = chart([10, 12, 11]);
+	controller.setRsiLength(1);
+	const applied = controller.getRenderState().rsi;
+	for (const length of [0, -1, 501, 1.5, NaN, Infinity]) {
+		controller.setRsiLength(length);
+		expect(controller.getRenderState().rsi).toEqual(applied);
+	}
+	controller.setRsiEnabled(false);
+	controller.setRsiEnabled(true);
+	expect(controller.getRenderState().rsi).toEqual({ length: 1, values: [null, 100, 0] });
+});

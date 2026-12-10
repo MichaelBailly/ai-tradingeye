@@ -8,6 +8,7 @@ import {
 	type RectangleStyle
 } from '#lib/types/drawings.ts';
 import type { PriceScaleMode } from './types';
+import { isValidRsiLength } from './rsi';
 
 export const PRICE_SCALE_STORAGE_KEY = 'tradingeye:price-scale';
 export const FIBONACCI_STYLE_STORAGE_KEY = 'tradingeye:fibonacci-retracement-style';
@@ -149,6 +150,42 @@ export function saveDefaultFibonacciStyle(
 			FIBONACCI_STYLE_STORAGE_KEY,
 			JSON.stringify(result.ok ? result.value : DEFAULT_FIBONACCI_RETRACEMENT_STYLE)
 		);
+	} catch {
+		// Ignore quota or privacy-mode storage errors.
+	}
+}
+
+export const RSI_STORAGE_KEY = 'tradingeye:rsi';
+
+export interface RsiPreferences {
+	enabled: boolean;
+	length: number;
+}
+
+export function loadRsiPreferences(
+	storage: StorageLike | null = getDefaultStorage()
+): RsiPreferences {
+	const defaults: RsiPreferences = { enabled: false, length: 14 };
+	try {
+		const parsed: unknown = JSON.parse(storage?.getItem(RSI_STORAGE_KEY) ?? 'null');
+		if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return defaults;
+		const record = parsed as Record<string, unknown>;
+		return {
+			enabled: typeof record.enabled === 'boolean' ? record.enabled : defaults.enabled,
+			length: isValidRsiLength(record.length) ? record.length : defaults.length
+		};
+	} catch {
+		return defaults;
+	}
+}
+
+export function saveRsiPreferences(
+	prefs: RsiPreferences,
+	storage: StorageLike | null = getDefaultStorage()
+): void {
+	if (!isValidRsiLength(prefs.length)) return;
+	try {
+		storage?.setItem(RSI_STORAGE_KEY, JSON.stringify(prefs));
 	} catch {
 		// Ignore quota or privacy-mode storage errors.
 	}
