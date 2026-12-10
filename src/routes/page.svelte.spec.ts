@@ -325,6 +325,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (2) 100.00');
 		await page.getByRole('textbox', { name: 'RSI length' }).fill('invalid draft');
 		await page.getByRole('button', { name: 'Close RSI Settings' }).click();
+		await page.getByRole('button', { name: 'Indicators' }).click();
 		await page.getByRole('checkbox', { name: 'RSI' }).click();
 		expect(host.querySelector('[data-testid="rsi-readout"]')).toBeNull();
 		expect(JSON.parse(localStorage.getItem(RSI_STORAGE_KEY)!)).toMatchObject({
@@ -441,6 +442,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect
 			.element(page.getByRole('button', { name: 'RSI Settings', exact: true }))
 			.toHaveFocus();
+		await page.getByRole('button', { name: 'Indicators' }).click();
 		await page.getByRole('checkbox', { name: 'RSI' }).click();
 		expect(host.querySelector('[data-testid="rsi-readout"]')).toBeNull();
 	});

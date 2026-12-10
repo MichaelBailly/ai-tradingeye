@@ -13,6 +13,7 @@
 	import CandlestickChart from '#lib/components/CandlestickChart.svelte';
 	import ConnectionStatusBadge from '#lib/components/ConnectionStatusBadge.svelte';
 	import DrawingToolbar from '#lib/components/DrawingToolbar.svelte';
+	import IndicatorsMenu from '#lib/components/IndicatorsMenu.svelte';
 	import PairSwitcher from '#lib/components/PairSwitcher.svelte';
 	import TimeframeSelector from '#lib/components/TimeframeSelector.svelte';
 	import TimezoneToggle from '#lib/components/TimezoneToggle.svelte';
@@ -57,7 +58,6 @@
 	}
 	let rsiEnabled = $state(false);
 	let rsiLength = $state(14);
-	let indicatorsOpen = $state(false);
 
 	onMount(() => {
 		const bands = loadBollingerPreferences();
@@ -540,39 +540,18 @@
 				onOpen={ensurePairsLoaded}
 			/>
 			<TimeframeSelector timeframe={selectedTimeframe} onSelect={handleTimeframeSelect} />
-			<div class="relative">
-				<button
-					type="button"
-					aria-expanded={indicatorsOpen}
-					aria-controls="indicator-settings"
-					class="rounded px-2 py-1 text-xs hover:bg-[#2a2e39]"
-					onclick={() => {
-						indicatorsOpen = !indicatorsOpen;
-					}}
-				>
-					Indicators
-				</button>
-				{#if indicatorsOpen}
-					<div
-						id="indicator-settings"
-						class="absolute top-full left-0 z-30 mt-2 w-64 rounded border border-[#2a2e39] bg-[#1e222d] p-3 shadow-lg"
-					>
-						<label class="flex items-center gap-2">
-							<input type="checkbox" checked={rsiEnabled} onchange={toggleRsi} /> RSI
-						</label>
-						<label class="mt-2 flex items-center gap-2">
-							<input
-								type="checkbox"
-								checked={bollingerEnabled}
-								onchange={() => {
-									bollingerEnabled = !bollingerEnabled;
-									saveBollinger();
-								}}
-							/> Bollinger Bands
-						</label>
-					</div>
-				{/if}
-			</div>
+			<IndicatorsMenu
+				{rsiEnabled}
+				{rsiLength}
+				{bollingerEnabled}
+				{bollingerLength}
+				{bollingerMultiplier}
+				onToggleRsi={toggleRsi}
+				onToggleBollinger={() => {
+					bollingerEnabled = !bollingerEnabled;
+					saveBollinger();
+				}}
+			/>
 			{#if loadingTimeframe !== null}
 				<span class="text-xs text-[#787b86]" data-testid="timeframe-loading">Loading…</span>
 			{:else if loadingPair}
