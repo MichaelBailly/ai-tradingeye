@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { trapDialogFocus } from './dialogFocus';
-	import { isValidRsiLength } from '#lib/chart/rsi.ts';
+	import { isValidRsiLength } from '#lib/indicators/settings.ts';
 
 	interface Props {
 		length: number;
