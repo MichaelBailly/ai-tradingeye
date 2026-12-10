@@ -352,8 +352,27 @@ export class ChartController {
 		this.markDirty();
 	}
 
-	setDrawings(drawings: Drawing[]): void {
-		this.drawings = drawings;
+	setDrawings(
+		drawings: Drawing[],
+		identityReplacement?: { temporaryId: string; savedId: string } | null
+	): void {
+		const drag = this.activeDrawingDrag;
+		const previousId = drag?.drawingId;
+		if (identityReplacement) {
+			const { temporaryId, savedId } = identityReplacement;
+			if (this.selectedDrawingId === temporaryId) this.selectedDrawingId = savedId;
+			if (drag?.drawingId === temporaryId) {
+				drag.drawingId = savedId;
+				drag.initialDrawing = { ...drag.initialDrawing, id: savedId };
+			}
+		}
+		// Pointer previews live in the geometry controller until pointerup. A save
+		// or style publication must not replace the coordinates under an active drag.
+		const preview = this.drawings.find((d) => d.id === previousId);
+		this.drawings =
+			drag && preview
+				? drawings.map((d) => (d.id === drag.drawingId ? { ...d, points: preview.points } : d))
+				: drawings;
 		if (this.selectedDrawingId !== null && !drawings.some((d) => d.id === this.selectedDrawingId)) {
 			this.selectedDrawingId = null;
 		}

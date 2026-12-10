@@ -384,8 +384,8 @@ export function attachChartInteractions(
 				const selectedId = controller.getSelectedDrawingId();
 				if (selectedId !== null) {
 					event.preventDefault();
-					selectDrawing(null);
 					options.onDeleteDrawing?.(selectedId);
+					selectDrawing(null);
 				}
 				break;
 			}

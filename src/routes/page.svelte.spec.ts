@@ -868,9 +868,9 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await userEvent.fill(searchInput, 'doge');
 		await userEvent.keyboard('{Enter}');
 
-		// Header shows selected pair DOGE/USD, but chart and WS stay on loaded pair BTC/USD
+		// Header shows DOGE/USD; the chart waits while WS remains on loaded BTC/USD.
 		await expect.element(page.getByTestId('active-pair')).toHaveTextContent('DOGE/USD');
-		expect(host.querySelector('.chart-container')?.getAttribute('data-pair')).toBe('BTC/USD');
+		expect(host.querySelector('.chart-container')).toBeNull();
 		expect(sockets[0].sent).toHaveLength(1);
 
 		// A DOGE/USD live tick arriving before /api/candles resolves must NOT merge into BTC/USD candles
@@ -890,9 +890,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				}
 			]
 		});
-		expect(host.querySelector('.chart-container')?.getAttribute('data-last-price')).toBe(
-			'42,800.0'
-		);
+		expect(host.querySelector('.chart-container')).toBeNull();
 
 		// Now resolve /api/candles for DOGE/USD -> chart switches pair cleanly and WS subscribes to DOGE/USD
 		resolveFetch(
@@ -1420,6 +1418,70 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		expect(drawingsFetches).toHaveLength(1);
 		expect(drawingsFetches[0]).toContain('/api/drawings?pair=DOGE-USD');
 	});
+
+	it.each(['candles', 'drawings'] as const)(
+		'waits for independently delayed %s before displaying and editing the destination Pair',
+		async (delayed) => {
+			window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');
+			const { webSocketFactory } = createFakeWsHarness();
+			configureKrakenWsDefaults({ webSocketFactory });
+			let release!: () => void;
+			const gate = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			const completed: string[] = [];
+			vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+				const url = new URL(
+					typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+					window.location.origin
+				);
+				if (url.pathname === '/api/pairs')
+					return Response.json({ pairs: SAMPLE_PAIRS, stale: false });
+				const resource = url.pathname.endsWith('drawings') ? 'drawings' : 'candles';
+				if (resource === delayed) await gate;
+				completed.push(resource);
+				return Response.json(
+					resource === 'drawings'
+						? { pair: 'DOGE/USD', drawings: [] }
+						: { pair: 'DOGE/USD', timeframe: '1D', candles: DOGE_CANDLES, stale: false }
+				);
+			});
+			const host = document.createElement('div');
+			host.style.width = '1000px';
+			host.style.height = '600px';
+			document.body.appendChild(host);
+			hosts.push(host);
+			await render(Page, {
+				target: host,
+				props: {
+					data: {
+						pair: 'BTC/USD',
+						timeframe: '1D',
+						candles: makeCandles(86400),
+						drawings: [],
+						stale: false,
+						error: null,
+						pairs: SAMPLE_PAIRS,
+						pairsStale: false,
+						priceDecimals: 1
+					},
+					params: {},
+					form: undefined
+				}
+			});
+			expect(host.querySelector('.chart-container')?.getAttribute('data-pair')).toBe('BTC/USD');
+			await userEvent.keyboard('/');
+			await userEvent.fill(page.getByTestId('pair-search-input'), 'doge');
+			await userEvent.keyboard('{Enter}');
+			await expect.poll(() => completed.length).toBe(1);
+			// No pointer surface may combine destination Drawings with previous Candles.
+			expect(host.querySelector('.chart-container')).toBeNull();
+			release();
+			await expect
+				.poll(() => host.querySelector('.chart-container')?.getAttribute('data-pair'))
+				.toBe('DOGE/USD');
+		}
+	);
 
 	it('persists Rectangle move via PATCH /api/drawings/:id and deletion via Delete/Backspace to DELETE /api/drawings/:id', async () => {
 		const candles = makeCandles(86400, 40);
@@ -2313,6 +2375,10 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			await expect
 				.poll(() => host.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
 				.toBe('1');
+			expect(host.querySelector('[data-testid="fibonacci-floating-toolbar"]')).toBeNull();
+			await expect
+				.poll(() => host.querySelector('[data-testid="drawing-deletion-error"]')?.textContent)
+				.toContain('Unable to delete Drawing.');
 			click(350, 150);
 			await expect
 				.poll(() => host.querySelector('[data-testid="fibonacci-floating-toolbar"]'))
@@ -2672,4 +2738,217 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		const remounted = await renderFibonacciSettingsPage(stored);
 		expect(remounted.postStyles[0]).toMatchObject({ reverse: true });
 	});
+
+	it.each(['rectangle', 'fibonacci_retracement'] as const)(
+		'shows immediate %s edits and visible update failure feedback through the page',
+		async (type) => {
+			const key =
+				type === 'rectangle'
+					? 'tradingeye:rectangle-style'
+					: 'tradingeye:fibonacci-retracement-style';
+			window.localStorage.removeItem(key);
+			let saved: Drawing | undefined;
+			let finishUpdate!: (response: Response) => void;
+			let updateCount = 0;
+			vi.spyOn(globalThis, 'fetch').mockImplementation((_input, init) => {
+				if (init?.method === 'POST') {
+					saved = {
+						...(JSON.parse(typeof init.body === 'string' ? init.body : '{}') as Drawing),
+						id: 'update-feedback',
+						createdAt: 1,
+						updatedAt: 1
+					};
+					return Promise.resolve(new Response(JSON.stringify(saved)));
+				}
+				if (init?.method === 'PATCH') {
+					updateCount++;
+					return new Promise((resolve) => {
+						finishUpdate = resolve;
+					});
+				}
+				return Promise.resolve(new Response('{}'));
+			});
+			configureKrakenWsDefaults({ webSocketFactory: createFakeWsHarness().webSocketFactory });
+			const host = document.createElement('div');
+			host.style.width = '1000px';
+			host.style.height = '600px';
+			document.body.appendChild(host);
+			hosts.push(host);
+			await render(Page, {
+				target: host,
+				props: {
+					data: {
+						pair: 'BTC/USD',
+						timeframe: '1D',
+						candles: makeCandles(86400, 40),
+						drawings: [],
+						stale: false,
+						error: null,
+						pairs: SAMPLE_PAIRS,
+						pairsStale: false,
+						priceDecimals: 1
+					},
+					params: {},
+					form: undefined
+				}
+			});
+			await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+			const canvas = host.querySelector('canvas')!;
+			const rect = canvas.getBoundingClientRect();
+			const pointer = (event: string, x: number, y: number) =>
+				canvas.dispatchEvent(
+					new PointerEvent(event, {
+						pointerId: 99,
+						button: 0,
+						clientX: rect.left + x,
+						clientY: rect.top + y,
+						bubbles: true
+					})
+				);
+			const click = (x: number, y: number) => {
+				pointer('pointerdown', x, y);
+				pointer('pointerup', x, y);
+			};
+			(
+				host.querySelector(
+					`[data-testid="tool-${type === 'rectangle' ? 'rectangle' : 'fibonacci-retracement'}"]`
+				) as HTMLButtonElement
+			).click();
+			await new Promise((r) => requestAnimationFrame(r));
+			click(230, 160);
+			pointer('pointermove', 430, 360);
+			click(430, 360);
+			await expect.poll(() => saved?.type).toBe(type);
+			await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+			canvas.dispatchEvent(
+				new MouseEvent('dblclick', {
+					clientX: rect.left + (type === 'rectangle' ? 230 : 300),
+					clientY: rect.top + (type === 'rectangle' ? 250 : 220),
+					bubbles: true
+				})
+			);
+			const widthSelector =
+				type === 'rectangle'
+					? '[data-testid="settings-border-width-4"]'
+					: '[aria-label="Line width"]';
+			await expect.poll(() => host.querySelector(widthSelector)).not.toBeNull();
+			const width = host.querySelector(widthSelector) as HTMLInputElement;
+			if (type === 'rectangle') width.click();
+			else {
+				width.value = '4';
+				width.dispatchEvent(new Event('change', { bubbles: true }));
+			}
+			await expect
+				.poll(() => (type === 'rectangle' ? width.getAttribute('aria-pressed') : width.value))
+				.toBe(type === 'rectangle' ? 'true' : '4');
+			await expect.poll(() => updateCount).toBe(1);
+			expect(host.querySelector('[data-testid="drawing-update-error"]')).toBeNull();
+			finishUpdate(new Response('{}', { status: 500 }));
+			await expect
+				.poll(() => host.querySelector('[data-testid="drawing-update-error"]')?.textContent)
+				.toContain('Unable to save Drawing changes.');
+			await expect
+				.poll(() => (type === 'rectangle' ? width.getAttribute('aria-pressed') : width.value))
+				.toBe(type === 'rectangle' ? 'false' : '1');
+			expect(JSON.parse(window.localStorage.getItem(key)!)).toMatchObject(
+				type === 'rectangle' ? { borderWidth: 4 } : { lineWidth: 4 }
+			);
+			expect(updateCount).toBe(1);
+			window.localStorage.removeItem(key);
+		}
+	);
+	it.each(['rectangle', 'fibonacci_retracement'] as const)(
+		'reports failed pending %s creation and removes its editing controls without retry',
+		async (type) => {
+			let finishCreate!: (response: Response) => void;
+			let creates = 0;
+			let updates = 0;
+			vi.spyOn(globalThis, 'fetch').mockImplementation((_input, init) => {
+				if (init?.method === 'POST') {
+					creates++;
+					return new Promise((resolve) => {
+						finishCreate = resolve;
+					});
+				}
+				if (init?.method === 'PATCH') updates++;
+				return Promise.resolve(new Response('{}'));
+			});
+			configureKrakenWsDefaults({ webSocketFactory: createFakeWsHarness().webSocketFactory });
+			const host = document.createElement('div');
+			host.style.cssText = 'width:1000px;height:600px';
+			document.body.append(host);
+			hosts.push(host);
+			await render(Page, {
+				target: host,
+				props: {
+					data: {
+						pair: 'BTC/USD',
+						timeframe: '1D',
+						candles: makeCandles(86400, 40),
+						drawings: [],
+						stale: false,
+						error: null,
+						pairs: SAMPLE_PAIRS,
+						pairsStale: false,
+						priceDecimals: 1
+					},
+					params: {},
+					form: undefined
+				}
+			});
+			await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+			const canvas = host.querySelector('canvas')!;
+			const bounds = canvas.getBoundingClientRect();
+			const pointer = (kind: string, x: number, y: number) =>
+				canvas.dispatchEvent(
+					new PointerEvent(kind, {
+						pointerId: 99,
+						button: 0,
+						clientX: bounds.left + x,
+						clientY: bounds.top + y,
+						bubbles: true
+					})
+				);
+			host
+				.querySelector<HTMLButtonElement>(
+					`[data-testid="tool-${type === 'rectangle' ? 'rectangle' : 'fibonacci-retracement'}"]`
+				)!
+				.click();
+			await new Promise((r) => requestAnimationFrame(r));
+			pointer('pointerdown', 230, 160);
+			pointer('pointerup', 230, 160);
+			pointer('pointermove', 430, 360);
+			pointer('pointerdown', 430, 360);
+			pointer('pointerup', 430, 360);
+			await expect.poll(() => creates).toBe(1);
+			canvas.dispatchEvent(
+				new MouseEvent('dblclick', {
+					clientX: bounds.left + (type === 'rectangle' ? 230 : 300),
+					clientY: bounds.top + (type === 'rectangle' ? 250 : 220),
+					bubbles: true
+				})
+			);
+			const selector =
+				type === 'rectangle'
+					? '[data-testid="settings-border-width-4"]'
+					: '[aria-label="Line width"]';
+			await expect.poll(() => host.querySelector(selector)).not.toBeNull();
+			const width = host.querySelector<HTMLInputElement>(selector)!;
+			if (type === 'rectangle') width.click();
+			else {
+				width.value = '4';
+				width.dispatchEvent(new Event('change', { bubbles: true }));
+			}
+			expect(updates).toBe(0);
+			finishCreate(new Response('{}', { status: 500 }));
+			await expect
+				.poll(() => host.querySelector('[data-testid="drawing-creation-error"]')?.textContent)
+				.toContain('Unable to create Drawing.');
+			expect(host.querySelector('[role="dialog"]')).toBeNull();
+			expect(host.querySelector('[role="toolbar"][data-suppress-chart-shortcuts]')).toBeNull();
+			await new Promise((resolve) => setTimeout(resolve, 200));
+			expect(creates).toBe(1);
+			expect(updates).toBe(0);
+		}
+	);
 });

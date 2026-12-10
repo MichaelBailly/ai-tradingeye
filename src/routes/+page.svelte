@@ -3,7 +3,6 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import {
-		saveDefaultDrawingStyle,
 		loadBollingerPreferences,
 		saveBollingerPreferences,
 		loadRsiPreferences,
@@ -24,14 +23,9 @@
 		type MonthlyRollupTracker
 	} from '#lib/live/formingCandle.ts';
 	import { createKrakenLiveClient, type KrakenLiveClient } from '#lib/live/krakenWs.ts';
-	import {
-		applyDrawingUpdate,
-		type Drawing,
-		type DrawingsResponse,
-		type DrawingTool,
-		type DrawingDraft,
-		type UpdateDrawingInput
-	} from '#lib/types/drawings.ts';
+	import type { DrawingTool } from '#lib/types/drawings.ts';
+	import { createDrawingEditing } from '#lib/drawings/editing.ts';
+	import { createHttpDrawingPersistence } from '#lib/drawings/http.ts';
 	import type {
 		Candle,
 		CandlesResponse,
@@ -92,8 +86,11 @@
 
 	let clientState = $state<ClientChartState | null>(null);
 	let clientPairs = $state<{ pairs: Pair[]; stale: boolean } | null>(null);
-	let clientDrawings = $state<{ pair: string; drawings: Drawing[] } | null>(null);
-	let selectedDrawingId = $state<string | null>(null);
+	const drawingPersistence = createHttpDrawingPersistence();
+	const editing = createDrawingEditing(initialDrawings());
+	function initialDrawings() {
+		return { pair: data.pair, drawings: data.drawings ?? [], persistence: drawingPersistence };
+	}
 	let activeTool = $state<DrawingTool>('pointer');
 	let loadingPairs = $state(false);
 	let loadingTimeframe = $state<Timeframe | null>(null);
@@ -111,13 +108,7 @@
 	);
 	const activePairs = $derived(clientPairs?.pairs ?? data.pairs);
 	const activePairsStale = $derived(clientPairs?.stale ?? data.pairsStale);
-	const activeDrawings = $derived(
-		clientDrawings && clientDrawings.pair === loadedPair
-			? clientDrawings.drawings
-			: loadedPair === data.pair
-				? (data.drawings ?? [])
-				: []
-	);
+
 	const loadedWsPair = $derived(
 		activePairs.find((p) => p.displayName === loadedPair)?.wsSymbol ?? loadedPair
 	);
@@ -262,6 +253,8 @@
 			priceDecimals: activePriceDecimals
 		};
 		syncUrl(pair, timeframe);
+		const drawingsPromise = mode === 'pair' ? editing.loadPair(pair) : Promise.resolve();
+		if (mode === 'pair') activeTool = 'pointer';
 
 		try {
 			const query = new URLSearchParams({
@@ -271,15 +264,7 @@
 			const candlesPromise = fetch(`/api/candles?${query.toString()}`, {
 				signal: controller.signal
 			});
-			const drawingsPromise =
-				mode === 'pair'
-					? fetch(
-							`/api/drawings?${new URLSearchParams({ pair: formatPairForUrl(pair) }).toString()}`,
-							{ signal: controller.signal }
-						).catch(() => null)
-					: Promise.resolve(null);
-
-			const [response, drawingsResponse] = await Promise.all([candlesPromise, drawingsPromise]);
+			const [response] = await Promise.all([candlesPromise, drawingsPromise]);
 
 			if (requestId !== activeRequestId) return;
 
@@ -289,22 +274,6 @@
 			}
 
 			const resolvedPair = payload.pair ?? pair;
-			if (mode === 'pair') {
-				let nextDrawings: Drawing[] = [];
-				if (drawingsResponse && drawingsResponse.ok) {
-					try {
-						const drawingsPayload = (await drawingsResponse.json()) as Partial<DrawingsResponse>;
-						if (Array.isArray(drawingsPayload.drawings)) {
-							nextDrawings = drawingsPayload.drawings;
-						}
-					} catch {
-						nextDrawings = [];
-					}
-				}
-				clientDrawings = { pair: resolvedPair, drawings: nextDrawings };
-				selectedDrawingId = null;
-				activeTool = 'pointer';
-			}
 
 			monthlyTracker = null;
 			clientState = {
@@ -376,154 +345,6 @@
 			mode: 'pair'
 		});
 	}
-
-	async function handleCreateDrawing(draft: DrawingDraft): Promise<void> {
-		const targetPair = loadedPair;
-		const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-		const now = Date.now();
-		const optimistic: Drawing = {
-			id: tempId,
-			pair: targetPair,
-			...draft,
-			createdAt: now,
-			updatedAt: now
-		};
-
-		clientDrawings = {
-			pair: targetPair,
-			drawings: [...activeDrawings, optimistic]
-		};
-
-		try {
-			const response = await fetch('/api/drawings', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({
-					pair: targetPair,
-					type: draft.type,
-					points: draft.points,
-					style: draft.style
-				})
-			});
-			if (!response.ok) {
-				throw new Error(`Failed to persist drawing (${response.status})`);
-			}
-			const created = (await response.json()) as Drawing;
-			if (clientDrawings?.pair === targetPair) {
-				clientDrawings = {
-					pair: targetPair,
-					drawings: clientDrawings.drawings.map((d) => (d.id === tempId ? created : d))
-				};
-				if (selectedDrawingId === tempId) {
-					selectedDrawingId = created.id;
-				}
-			}
-		} catch {
-			if (clientDrawings?.pair === targetPair) {
-				clientDrawings = {
-					pair: targetPair,
-					drawings: clientDrawings.drawings.filter((d) => d.id !== tempId)
-				};
-				if (selectedDrawingId === tempId) {
-					selectedDrawingId = null;
-				}
-			}
-		}
-	}
-
-	async function patchDrawing(drawingId: string, patch: UpdateDrawingInput): Promise<void> {
-		const targetPair = loadedPair;
-		const currentList = activeDrawings;
-		const previous = currentList.find((d) => d.id === drawingId);
-		if (!previous) return;
-
-		clientDrawings = {
-			pair: targetPair,
-			drawings: currentList.map((d) =>
-				d.id === drawingId
-					? {
-							...applyDrawingUpdate(d, patch),
-							updatedAt: Date.now()
-						}
-					: d
-			)
-		};
-
-		try {
-			const response = await fetch(`/api/drawings/${encodeURIComponent(drawingId)}`, {
-				method: 'PATCH',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify(patch)
-			});
-			if (!response.ok) {
-				throw new Error(`Failed to update drawing (${response.status})`);
-			}
-			const updated = (await response.json()) as Drawing;
-			if (clientDrawings?.pair === targetPair) {
-				clientDrawings = {
-					pair: targetPair,
-					drawings: clientDrawings.drawings.map((d) => (d.id === drawingId ? updated : d))
-				};
-			}
-		} catch {
-			if (clientDrawings?.pair === targetPair) {
-				clientDrawings = {
-					pair: targetPair,
-					drawings: clientDrawings.drawings.map((d) => (d.id === drawingId ? previous : d))
-				};
-			}
-		}
-	}
-
-	async function handleUpdateDrawingPoints(
-		drawingId: string,
-		points: Drawing['points']
-	): Promise<void> {
-		await patchDrawing(drawingId, { points });
-	}
-
-	async function handleUpdateDrawingStyle(
-		drawingId: string,
-		style: Drawing['style']
-	): Promise<void> {
-		const drawing = activeDrawings.find((drawing) => drawing.id === drawingId);
-		if (drawing) saveDefaultDrawingStyle(drawing, style);
-		await patchDrawing(drawingId, { style });
-	}
-
-	async function handleDeleteDrawing(drawingId: string): Promise<void> {
-		const targetPair = loadedPair;
-		const currentList = activeDrawings;
-		const previousIndex = currentList.findIndex((d) => d.id === drawingId);
-		if (previousIndex < 0) return;
-		const previous = currentList[previousIndex];
-
-		clientDrawings = {
-			pair: targetPair,
-			drawings: currentList.filter((d) => d.id !== drawingId)
-		};
-		if (selectedDrawingId === drawingId) {
-			selectedDrawingId = null;
-		}
-
-		try {
-			const response = await fetch(`/api/drawings/${encodeURIComponent(drawingId)}`, {
-				method: 'DELETE'
-			});
-			if (!response.ok && response.status !== 404) {
-				throw new Error(`Failed to delete drawing (${response.status})`);
-			}
-		} catch {
-			if (clientDrawings?.pair === targetPair) {
-				const restored = clientDrawings.drawings.slice();
-				restored.splice(Math.min(previousIndex, restored.length), 0, previous);
-				clientDrawings = {
-					pair: targetPair,
-					drawings: restored
-				};
-			}
-		}
-	}
 </script>
 
 <div class="flex h-full w-full flex-col bg-[#131722] text-[#d1d4dc]">
@@ -565,17 +386,37 @@
 	</header>
 
 	<main class="relative flex min-h-0 flex-1">
+		{#if $editing.creationError || $editing.updateError || $editing.deletionError}
+			<div
+				role="alert"
+				data-testid={$editing.creationError
+					? 'drawing-creation-error'
+					: $editing.deletionError
+						? 'drawing-deletion-error'
+						: 'drawing-update-error'}
+				class="absolute bottom-4 left-1/2 z-60 -translate-x-1/2 rounded border border-[#f23645] bg-[#1e222d] px-4 py-2 text-sm text-white"
+			>
+				{$editing.creationError ?? $editing.deletionError ?? $editing.updateError}
+			</div>
+		{/if}
 		<DrawingToolbar
 			{activeTool}
 			onSelect={(tool: DrawingTool) => {
 				activeTool = tool;
 				if (tool !== 'pointer') {
-					selectedDrawingId = null;
+					editing.select(null);
 				}
 			}}
 		/>
 		<div class="relative min-h-0 min-w-0 flex-1">
-			{#if activeCandles.length === 0 && activeError}
+			{#if loadingPair}
+				<div
+					class="flex h-full w-full items-center justify-center text-sm text-[#787b86]"
+					role="status"
+				>
+					Loading {selectedPair}…
+				</div>
+			{:else if activeCandles.length === 0 && activeError}
 				<div class="flex h-full w-full items-center justify-center p-6 text-center">
 					<div class="max-w-md rounded border border-[#2a2e39] bg-[#1e222d] p-4">
 						<p class="font-medium text-white">
@@ -606,19 +447,11 @@
 					priceDecimals={activePriceDecimals}
 					stale={activeStale}
 					{timezone}
-					drawings={activeDrawings}
-					{selectedDrawingId}
+					{editing}
 					{activeTool}
 					onActiveToolChange={(tool: DrawingTool) => {
 						activeTool = tool;
 					}}
-					onSelectedDrawingChange={(id: string | null) => {
-						selectedDrawingId = id;
-					}}
-					onCreateDrawing={handleCreateDrawing}
-					onUpdateDrawingPoints={handleUpdateDrawingPoints}
-					onUpdateDrawingStyle={handleUpdateDrawingStyle}
-					onDeleteDrawing={handleDeleteDrawing}
 				/>
 			{/if}
 		</div>
