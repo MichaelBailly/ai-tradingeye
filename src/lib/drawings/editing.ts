@@ -1,5 +1,4 @@
 import { writable } from 'svelte/store';
-import { applyDrawingUpdate } from '#lib/types/drawings.ts';
 import {
 	loadDefaultRectangleStyle,
 	loadDefaultFibonacciStyle,
@@ -20,8 +19,57 @@ export interface DrawingPersistence {
 	delete(id: string): Promise<void>;
 }
 
-/** Open-page editing lifecycle. Save serialization and Pair-scoped pending intent are
- * deliberately left to subsequent #29 tickets; this extraction preserves existing saves. */
+type Change = { path: string[]; value: unknown };
+
+// Capture only fields the user changed. Arrays of unchanged length (anchors and
+// Fibonacci levels) retain independent fields; adding/removing levels replaces the list.
+function changes(
+	previous: unknown,
+	next: unknown,
+	path: string[] = [],
+	confirmed: unknown = previous
+): Change[] {
+	if (JSON.stringify(previous) === JSON.stringify(next)) return [];
+	// A later edit to a structurally changed level list reasserts that list. Its
+	// indices cannot safely address the confirmed list if the structural save fails.
+	if (
+		path.at(-1) === 'levels' &&
+		Array.isArray(previous) &&
+		Array.isArray(confirmed) &&
+		JSON.stringify(previous.map((level: { ratio: unknown }) => level.ratio)) !==
+			JSON.stringify(confirmed.map((level: { ratio: unknown }) => level.ratio))
+	) {
+		return [{ path, value: next }];
+	}
+	if (
+		previous &&
+		next &&
+		typeof previous === 'object' &&
+		typeof next === 'object' &&
+		(!Array.isArray(next) || (Array.isArray(previous) && previous.length === next.length))
+	) {
+		return Object.entries(next).flatMap(([key, value]) =>
+			changes(
+				Reflect.get(previous, key),
+				value,
+				[...path, key],
+				confirmed && typeof confirmed === 'object' ? Reflect.get(confirmed, key) : undefined
+			)
+		);
+	}
+	return [{ path, value: next }];
+}
+function applyIntent(drawing: Drawing, intent: Change[]): Drawing {
+	const result = JSON.parse(JSON.stringify(drawing)) as Drawing;
+	for (const { path, value } of intent) {
+		let target: object = result;
+		for (const key of path.slice(0, -1)) target = Reflect.get(target, key) as object;
+		Reflect.set(target, path.at(-1)!, JSON.parse(JSON.stringify(value)));
+	}
+	return result;
+}
+
+/** Open-page Drawing editing. Geometry and transport remain separate. */
 export function createDrawingEditing(options: {
 	pair: string;
 	drawings?: Drawing[];
@@ -34,11 +82,16 @@ export function createDrawingEditing(options: {
 		drawings: options.drawings ?? [],
 		selectedDrawingId: null as string | null,
 		settingsDrawingId: null as string | null,
+		updateError: null as string | null,
 		defaultRectangleStyle: loadDefaultRectangleStyle(options.storage),
 		defaultFibonacciStyle: loadDefaultFibonacciStyle(options.storage)
 	};
 	const store = writable(state);
-	let pending: { id: string; style: Drawing['style'] } | null = null;
+	type Operation = { intent: Change[]; finish: () => void };
+	type Updates = { pair: string; confirmed: Drawing; operations: Operation[] };
+	const updates = new Map<string, Updates>();
+	let pending: { id: string; intent: Change[] } | null = null;
+	let cancelError: (() => void) | null = null;
 	let cancelTimer: (() => void) | null = null;
 	const scheduler = options.scheduler ?? {
 		schedule(callback: () => void, delay: number) {
@@ -46,20 +99,23 @@ export function createDrawingEditing(options: {
 			return () => clearTimeout(timer);
 		}
 	};
-	const publish = () =>
-		store.set({
-			...state,
-			drawings: state.drawings.map((d) =>
-				pending?.id === d.id ? applyDrawingUpdate(d, { style: pending.style }) : d
-			)
-		});
+	function visible(drawing: Drawing) {
+		const saving = updates.get(drawing.id);
+		let result =
+			saving?.pair === state.pair
+				? saving.operations.reduce((d, op) => applyIntent(d, op.intent), saving.confirmed)
+				: drawing;
+		if (pending?.id === drawing.id) result = applyIntent(result, pending.intent);
+		return result;
+	}
+	const publish = () => store.set({ ...state, drawings: state.drawings.map(visible) });
 	function flush() {
 		cancelTimer?.();
 		cancelTimer = null;
 		if (!pending) return;
 		const edit = pending;
 		pending = null;
-		void update(edit.id, { style: edit.style });
+		void enqueue(edit.id, edit.intent);
 	}
 	function select(id: string | null) {
 		if (pending && pending.id !== id) flush();
@@ -86,38 +142,86 @@ export function createDrawingEditing(options: {
 	function previewStyle(id: string, style: Drawing['style']) {
 		rememberStyle(id, style);
 		if (pending && pending.id !== id) flush();
-		pending = { id, style: { ...style } };
+		const drawing = state.drawings.find((d) => d.id === id);
+		if (!drawing) return;
+		const intent = changes(
+			visible(drawing).style,
+			style,
+			['style'],
+			updates.get(id)?.confirmed.style ?? drawing.style
+		);
+		pending = { id, intent: [...(pending?.intent ?? []), ...intent] };
 		cancelTimer?.();
 		cancelTimer = scheduler.schedule(flush, 150);
 		publish();
 	}
 	function commitStyle(id: string, style: Drawing['style']) {
 		rememberStyle(id, style);
+		if (pending && pending.id !== id) flush();
+		const drawing = state.drawings.find((d) => d.id === id);
+		if (!drawing) return Promise.resolve();
+		const intent = [
+			...(pending?.intent ?? []),
+			...changes(
+				visible(drawing).style,
+				style,
+				['style'],
+				updates.get(id)?.confirmed.style ?? drawing.style
+			)
+		];
 		cancelTimer?.();
 		cancelTimer = null;
 		pending = null;
-		return update(id, { style: { ...style } });
+		return enqueue(id, intent);
 	}
-	async function update(id: string, patch: UpdateDrawingInput) {
-		const pair = state.pair;
-		const previous = state.drawings.find((d) => d.id === id);
-		if (!previous) return;
-		state.drawings = state.drawings.map((d) =>
-			d.id === id ? { ...applyDrawingUpdate(d, patch), updatedAt: Date.now() } : d
-		);
-		publish();
-		try {
-			const saved = await options.persistence.update(id, patch);
-			if (state.pair === pair && saved) {
-				state.drawings = state.drawings.map((d) => (d.id === id ? saved : d));
-				publish();
-			}
-		} catch {
-			if (state.pair === pair) {
-				state.drawings = state.drawings.map((d) => (d.id === id ? previous : d));
-				publish();
-			}
+	function commitPoints(id: string, points: Drawing['points']) {
+		flush();
+		const drawing = state.drawings.find((d) => d.id === id);
+		return drawing
+			? enqueue(id, changes(visible(drawing).points, points, ['points']))
+			: Promise.resolve();
+	}
+	function enqueue(id: string, intent: Change[]): Promise<void> {
+		const drawing = state.drawings.find((d) => d.id === id);
+		if (!drawing || !intent.length) return Promise.resolve();
+		let saving = updates.get(id);
+		if (!saving || saving.pair !== state.pair) {
+			saving = { pair: state.pair, confirmed: drawing, operations: [] };
+			updates.set(id, saving);
 		}
+		const current = saving;
+		const completion = new Promise<void>((finish) => current.operations.push({ intent, finish }));
+		publish();
+		if (current.operations.length === 1) void saveNext(id, current);
+		return completion;
+	}
+	async function saveNext(id: string, saving: Updates) {
+		const operation = saving.operations[0];
+		const intended = applyIntent(saving.confirmed, operation.intent);
+		// The endpoint accepts whole style/points values. Materialize only the requested
+		// fields on confirmed state, so a failed earlier value cannot hitchhike on a save.
+		const patch: UpdateDrawingInput = {};
+		if (operation.intent.some((c) => c.path[0] === 'style')) patch.style = intended.style;
+		if (operation.intent.some((c) => c.path[0] === 'points')) patch.points = intended.points;
+		try {
+			saving.confirmed = (await options.persistence.update(id, patch)) ?? intended;
+		} catch {
+			state.updateError = 'Unable to save Drawing changes.';
+			cancelError?.();
+			cancelError = scheduler.schedule(() => {
+				state.updateError = null;
+				cancelError = null;
+				publish();
+			}, 4000);
+		}
+		saving.operations.shift();
+		if (state.pair === saving.pair) {
+			state.drawings = state.drawings.map((d) => (d.id === id ? saving.confirmed : d));
+		}
+		publish();
+		operation.finish();
+		if (saving.operations.length) void saveNext(id, saving);
+		else if (updates.get(id) === saving) updates.delete(id);
 	}
 	function replace(pair: string, drawings: Drawing[]) {
 		if (state.pair !== pair) {
@@ -184,7 +288,7 @@ export function createDrawingEditing(options: {
 		closeSettings,
 		previewStyle,
 		commitStyle,
-		commitPoints: (id: string, points: Drawing['points']) => update(id, { points }),
+		commitPoints,
 		delete: remove,
 		flush
 	};

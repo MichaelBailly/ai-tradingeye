@@ -2672,4 +2672,123 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		const remounted = await renderFibonacciSettingsPage(stored);
 		expect(remounted.postStyles[0]).toMatchObject({ reverse: true });
 	});
+
+	it.each(['rectangle', 'fibonacci_retracement'] as const)(
+		'shows immediate %s edits and visible update failure feedback through the page',
+		async (type) => {
+			const key =
+				type === 'rectangle'
+					? 'tradingeye:rectangle-style'
+					: 'tradingeye:fibonacci-retracement-style';
+			window.localStorage.removeItem(key);
+			let saved: Drawing | undefined;
+			let finishUpdate!: (response: Response) => void;
+			let updateCount = 0;
+			vi.spyOn(globalThis, 'fetch').mockImplementation((_input, init) => {
+				if (init?.method === 'POST') {
+					saved = {
+						...(JSON.parse(typeof init.body === 'string' ? init.body : '{}') as Drawing),
+						id: 'update-feedback',
+						createdAt: 1,
+						updatedAt: 1
+					};
+					return Promise.resolve(new Response(JSON.stringify(saved)));
+				}
+				if (init?.method === 'PATCH') {
+					updateCount++;
+					return new Promise((resolve) => {
+						finishUpdate = resolve;
+					});
+				}
+				return Promise.resolve(new Response('{}'));
+			});
+			configureKrakenWsDefaults({ webSocketFactory: createFakeWsHarness().webSocketFactory });
+			const host = document.createElement('div');
+			host.style.width = '1000px';
+			host.style.height = '600px';
+			document.body.appendChild(host);
+			hosts.push(host);
+			await render(Page, {
+				target: host,
+				props: {
+					data: {
+						pair: 'BTC/USD',
+						timeframe: '1D',
+						candles: makeCandles(86400, 40),
+						drawings: [],
+						stale: false,
+						error: null,
+						pairs: SAMPLE_PAIRS,
+						pairsStale: false,
+						priceDecimals: 1
+					},
+					params: {},
+					form: undefined
+				}
+			});
+			await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+			const canvas = host.querySelector('canvas')!;
+			const rect = canvas.getBoundingClientRect();
+			const pointer = (event: string, x: number, y: number) =>
+				canvas.dispatchEvent(
+					new PointerEvent(event, {
+						pointerId: 99,
+						button: 0,
+						clientX: rect.left + x,
+						clientY: rect.top + y,
+						bubbles: true
+					})
+				);
+			const click = (x: number, y: number) => {
+				pointer('pointerdown', x, y);
+				pointer('pointerup', x, y);
+			};
+			(
+				host.querySelector(
+					`[data-testid="tool-${type === 'rectangle' ? 'rectangle' : 'fibonacci-retracement'}"]`
+				) as HTMLButtonElement
+			).click();
+			await new Promise((r) => requestAnimationFrame(r));
+			click(230, 160);
+			pointer('pointermove', 430, 360);
+			click(430, 360);
+			await expect.poll(() => saved?.type).toBe(type);
+			await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+			canvas.dispatchEvent(
+				new MouseEvent('dblclick', {
+					clientX: rect.left + (type === 'rectangle' ? 230 : 300),
+					clientY: rect.top + (type === 'rectangle' ? 250 : 220),
+					bubbles: true
+				})
+			);
+			const widthSelector =
+				type === 'rectangle'
+					? '[data-testid="settings-border-width-4"]'
+					: '[aria-label="Line width"]';
+			await expect.poll(() => host.querySelector(widthSelector)).not.toBeNull();
+			const width = host.querySelector(widthSelector) as HTMLInputElement;
+			if (type === 'rectangle') width.click();
+			else {
+				width.value = '4';
+				width.dispatchEvent(new Event('change', { bubbles: true }));
+			}
+			await expect
+				.poll(() => (type === 'rectangle' ? width.getAttribute('aria-pressed') : width.value))
+				.toBe(type === 'rectangle' ? 'true' : '4');
+			await expect.poll(() => updateCount).toBe(1);
+			expect(host.querySelector('[data-testid="drawing-update-error"]')).toBeNull();
+			finishUpdate(new Response('{}', { status: 500 }));
+			await expect
+				.poll(() => host.querySelector('[data-testid="drawing-update-error"]')?.textContent)
+				.toContain('Unable to save Drawing changes.');
+			await expect
+				.poll(() => (type === 'rectangle' ? width.getAttribute('aria-pressed') : width.value))
+				.toBe(type === 'rectangle' ? 'false' : '1');
+			expect(JSON.parse(window.localStorage.getItem(key)!)).toMatchObject(
+				type === 'rectangle' ? { borderWidth: 4 } : { lineWidth: 4 }
+			);
+			expect(updateCount).toBe(1);
+			window.localStorage.removeItem(key);
+		}
+	);
 });
