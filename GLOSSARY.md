@@ -36,6 +36,10 @@ _Avoid_: X-axis, horizontal axis
 A user-created geometric annotation anchored to a **Pair** by UTC timestamp and price, visible across all **Timeframes** of that **Pair**.
 _Avoid_: Annotation, overlay, shape, object
 
+**Drawing Template**:
+A named, reusable, complete set of settings for one **Drawing** type, excluding timestamp and price anchors and shared across all **Pairs** and **Timeframes**. Applying it gives an existing **Drawing** an independent copy of those settings.
+_Avoid_: Drawing preset, Drawing copy
+
 **Indicator**:
 A chart study derived from **Candle** price or volume data for a **Pair** and **Timeframe**, displayed alongside price or in a separate pane.
 _Avoid_: Signal, Drawing
