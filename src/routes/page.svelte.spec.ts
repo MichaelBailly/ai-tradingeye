@@ -2791,4 +2791,98 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			window.localStorage.removeItem(key);
 		}
 	);
+	it.each(['rectangle', 'fibonacci_retracement'] as const)(
+		'reports failed pending %s creation and removes its editing controls without retry',
+		async (type) => {
+			let finishCreate!: (response: Response) => void;
+			let creates = 0;
+			let updates = 0;
+			vi.spyOn(globalThis, 'fetch').mockImplementation((_input, init) => {
+				if (init?.method === 'POST') {
+					creates++;
+					return new Promise((resolve) => {
+						finishCreate = resolve;
+					});
+				}
+				if (init?.method === 'PATCH') updates++;
+				return Promise.resolve(new Response('{}'));
+			});
+			configureKrakenWsDefaults({ webSocketFactory: createFakeWsHarness().webSocketFactory });
+			const host = document.createElement('div');
+			host.style.cssText = 'width:1000px;height:600px';
+			document.body.append(host);
+			hosts.push(host);
+			await render(Page, {
+				target: host,
+				props: {
+					data: {
+						pair: 'BTC/USD',
+						timeframe: '1D',
+						candles: makeCandles(86400, 40),
+						drawings: [],
+						stale: false,
+						error: null,
+						pairs: SAMPLE_PAIRS,
+						pairsStale: false,
+						priceDecimals: 1
+					},
+					params: {},
+					form: undefined
+				}
+			});
+			await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+			const canvas = host.querySelector('canvas')!;
+			const bounds = canvas.getBoundingClientRect();
+			const pointer = (kind: string, x: number, y: number) =>
+				canvas.dispatchEvent(
+					new PointerEvent(kind, {
+						pointerId: 99,
+						button: 0,
+						clientX: bounds.left + x,
+						clientY: bounds.top + y,
+						bubbles: true
+					})
+				);
+			host
+				.querySelector<HTMLButtonElement>(
+					`[data-testid="tool-${type === 'rectangle' ? 'rectangle' : 'fibonacci-retracement'}"]`
+				)!
+				.click();
+			await new Promise((r) => requestAnimationFrame(r));
+			pointer('pointerdown', 230, 160);
+			pointer('pointerup', 230, 160);
+			pointer('pointermove', 430, 360);
+			pointer('pointerdown', 430, 360);
+			pointer('pointerup', 430, 360);
+			await expect.poll(() => creates).toBe(1);
+			canvas.dispatchEvent(
+				new MouseEvent('dblclick', {
+					clientX: bounds.left + (type === 'rectangle' ? 230 : 300),
+					clientY: bounds.top + (type === 'rectangle' ? 250 : 220),
+					bubbles: true
+				})
+			);
+			const selector =
+				type === 'rectangle'
+					? '[data-testid="settings-border-width-4"]'
+					: '[aria-label="Line width"]';
+			await expect.poll(() => host.querySelector(selector)).not.toBeNull();
+			const width = host.querySelector<HTMLInputElement>(selector)!;
+			if (type === 'rectangle') width.click();
+			else {
+				width.value = '4';
+				width.dispatchEvent(new Event('change', { bubbles: true }));
+			}
+			expect(updates).toBe(0);
+			finishCreate(new Response('{}', { status: 500 }));
+			await expect
+				.poll(() => host.querySelector('[data-testid="drawing-creation-error"]')?.textContent)
+				.toContain('Unable to create Drawing.');
+			expect(host.querySelector('[role="dialog"]')).toBeNull();
+			expect(host.querySelector('[role="toolbar"][data-suppress-chart-shortcuts]')).toBeNull();
+			await new Promise((resolve) => setTimeout(resolve, 200));
+			expect(creates).toBe(1);
+			expect(updates).toBe(0);
+		}
+	);
 });

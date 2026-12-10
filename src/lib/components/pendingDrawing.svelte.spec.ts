@@ -1,0 +1,187 @@
+import { expect, it } from 'vitest';
+import { render } from 'vitest-browser-svelte';
+import { get } from 'svelte/store';
+import { ChartController } from '#lib/chart/controller.ts';
+import { createDrawingEditing } from '#lib/drawings/editing.ts';
+import {
+	DEFAULT_RECTANGLE_STYLE,
+	DEFAULT_FIBONACCI_RETRACEMENT_STYLE
+} from '#lib/types/drawings.ts';
+import type { Drawing, UpdateDrawingInput } from '#lib/types/drawings.ts';
+import CandlestickChart from './CandlestickChart.svelte';
+
+const candles = Array.from({ length: 40 }, (_, i) => ({
+	openTime: 1704067200 + i * 86400,
+	open: 42000,
+	high: 46000,
+	low: 41000,
+	close: 44000,
+	volume: 100,
+	isClosed: true
+}));
+async function paint() {
+	await new Promise<void>((resolve) =>
+		requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+	);
+}
+function setup() {
+	let finish!: (drawing: Drawing) => void;
+	let initial!: Drawing;
+	const updates: { id: string; patch: UpdateDrawingInput }[] = [];
+	const editing = createDrawingEditing({
+		pair: 'BTC/USD',
+		storage: null,
+		persistence: {
+			create: (input) => {
+				initial = { ...input, id: 'saved', createdAt: 1, updatedAt: 1 };
+				return new Promise<Drawing>((resolve) => {
+					finish = resolve;
+				});
+			},
+			update: (id, patch) => {
+				updates.push({ id, patch });
+				return Promise.resolve();
+			},
+			delete: async () => {}
+		}
+	});
+	const controller = new ChartController();
+	const host = document.createElement('div');
+	host.style.cssText = 'width:900px;height:500px';
+	document.body.append(host);
+	return { editing, controller, host, updates, complete: () => finish(initial) };
+}
+
+it.each(['rectangle', 'fibonacci_retracement'] as const)(
+	'keeps pending %s pointer edits active across saved identity replacement',
+	async (type) => {
+		const { editing, controller, host, updates, complete } = setup();
+		const mounted = await render(CandlestickChart, {
+			target: host,
+			props: { pair: 'BTC/USD', timeframe: '1D', candles, editing, controller, activeTool: type }
+		});
+		try {
+			await paint();
+			const canvas = host.querySelector('canvas')!;
+			const bounds = canvas.getBoundingClientRect();
+			const pointer = (kind: string, x: number, y: number) =>
+				canvas.dispatchEvent(
+					new PointerEvent(kind, {
+						pointerId: 1,
+						button: 0,
+						clientX: bounds.left + x,
+						clientY: bounds.top + y,
+						bubbles: true
+					})
+				);
+			const x1 = controller.indexToX(26),
+				x2 = controller.indexToX(34);
+			pointer('pointerdown', x1, 150);
+			pointer('pointerup', x1, 150);
+			pointer('pointermove', x2, 300);
+			pointer('pointerdown', x2, 300);
+			pointer('pointerup', x2, 300);
+			await paint();
+			const id = get(editing).drawings[0].id;
+			// Select at the first anchor, then resize that anchor before creation completes.
+			pointer('pointerdown', x1, 150);
+			pointer('pointerup', x1, 150);
+			await paint();
+			expect(controller.getSelectedDrawingId()).toBe(id);
+			pointer('pointerdown', x1, 150);
+			pointer('pointermove', x1 + 20, 170);
+			pointer('pointerup', x1 + 20, 170);
+			await paint();
+			const resized = get(editing).drawings[0].points;
+			expect(updates).toEqual([]);
+			const geom = controller.getDrawingGeometry(id)!;
+			// A selected Rectangle body or Fibonacci level can be moved.
+			const moveX = (geom.left + geom.right) / 2;
+			const moveY =
+				type === 'rectangle' ? (geom.top + geom.bottom) / 2 : controller.priceToY(resized[1].price);
+			pointer('pointerdown', moveX, moveY);
+			pointer('pointermove', moveX + 20, moveY + 10);
+			expect(controller.hasActiveDrawingDrag()).toBe(true);
+			const duringDrag = controller.getRenderState().drawings[0].points;
+			complete();
+			await paint();
+			expect(controller.getSelectedDrawingId()).toBe('saved');
+			expect(controller.hasActiveDrawingDrag()).toBe(true);
+			expect(controller.getRenderState().drawings[0].points).toEqual(duringDrag);
+			pointer('pointermove', moveX + 40, moveY + 20);
+			pointer('pointerup', moveX + 40, moveY + 20);
+			await paint();
+			expect(updates.length).toBeGreaterThanOrEqual(2);
+			expect(updates.every((update) => update.id === 'saved')).toBe(true);
+			expect(get(editing).drawings[0].points).not.toEqual(resized);
+		} finally {
+			await mounted.unmount();
+			host.remove();
+		}
+	}
+);
+
+it.each(['rectangle', 'fibonacci_retracement'] as const)(
+	'retains pending %s settings, coordinate draft and focus after creation',
+	async (type) => {
+		const { editing, controller, host, updates, complete } = setup();
+		const mounted = await render(CandlestickChart, {
+			target: host,
+			props: { pair: 'BTC/USD', timeframe: '1D', candles, editing, controller }
+		});
+		try {
+			const creating = editing.create({
+				points: [
+					{ time: candles[26].openTime, price: 45000 },
+					{ time: candles[34].openTime, price: 43000 }
+				],
+				...(type === 'rectangle'
+					? { type, style: { ...DEFAULT_RECTANGLE_STYLE } }
+					: { type, style: structuredClone(DEFAULT_FIBONACCI_RETRACEMENT_STYLE) })
+			});
+			const id = get(editing).drawings[0].id;
+			editing.select(id);
+			await paint();
+			const settingsButton = host.querySelector<HTMLButtonElement>(
+				type === 'rectangle'
+					? '[data-testid="toolbar-settings-btn"]'
+					: '[aria-label="Fibonacci Retracement Settings"]'
+			)!;
+			settingsButton.click();
+			await paint();
+			const modal = host.querySelector<HTMLElement>('[role="dialog"]')!;
+			if (type === 'rectangle') {
+				modal.querySelector<HTMLButtonElement>('[data-testid="settings-border-width-3"]')!.click();
+			} else {
+				const width = modal.querySelector<HTMLSelectElement>('[aria-label="Line width"]')!;
+				width.value = '3';
+				width.dispatchEvent(new Event('change', { bubbles: true }));
+			}
+			const price = modal.querySelector<HTMLInputElement>(
+				type === 'rectangle' ? '[data-testid="settings-price-1"]' : '[aria-label="Point 1 price"]'
+			)!;
+			price.focus();
+			price.value = '44999.99';
+			price.dispatchEvent(new Event('input', { bubbles: true }));
+			expect(updates).toEqual([]);
+			complete();
+			await creating;
+			await paint();
+			expect(get(editing)).toMatchObject({
+				selectedDrawingId: 'saved',
+				settingsDrawingId: 'saved'
+			});
+			expect(host.querySelector('[role="dialog"]')).toBe(modal);
+			expect(price.value).toBe('44999.99');
+			expect(document.activeElement).toBe(price);
+			const style = get(editing).drawings[0].style;
+			expect('borderWidth' in style ? style.borderWidth : style.lineWidth).toBe(3);
+			editing.closeSettings();
+			await paint();
+			expect(updates.at(-1)).toMatchObject({ id: 'saved', patch: { style } });
+		} finally {
+			await mounted.unmount();
+			host.remove();
+		}
+	}
+);

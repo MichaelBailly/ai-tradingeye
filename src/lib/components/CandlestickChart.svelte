@@ -281,7 +281,7 @@
 			syncingEditing = true;
 			controller.setDefaultFibonacciStyle(state.defaultFibonacciStyle);
 			controller.setDefaultRectangleStyle(defaultRectangleStyle ?? state.defaultRectangleStyle);
-			controller.setDrawings(state.drawings);
+			controller.setDrawings(state.drawings, state.identityReplacement);
 			controller.setSelectedDrawingId(state.selectedDrawingId);
 			syncingEditing = false;
 		})
@@ -743,6 +743,7 @@
 	{#if settingsRectangle}
 		<RectangleSettingsModal
 			drawing={settingsRectangle}
+			identityReplacement={$editing.identityReplacement}
 			{timezone}
 			{priceDecimals}
 			onPreviewStyle={(style: RectangleStyle) => {

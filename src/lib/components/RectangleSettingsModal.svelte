@@ -14,6 +14,7 @@
 		drawing: RectangleDrawing;
 		timezone: TimezoneMode;
 		priceDecimals?: number;
+		identityReplacement?: { temporaryId: string; savedId: string } | null;
 		onPreviewStyle: (style: RectangleStyle) => void;
 		onCommitStyle: (style: RectangleStyle) => void;
 		onCommitPoints: (points: RectanglePoints) => void;
@@ -24,6 +25,7 @@
 		drawing,
 		timezone,
 		priceDecimals = undefined,
+		identityReplacement = null,
 		onPreviewStyle,
 		onCommitStyle,
 		onCommitPoints,
@@ -77,13 +79,16 @@
 		const p1 = drawing.points[1];
 		if (
 			lastSyncedCoords &&
-			lastSyncedCoords.id === id &&
+			(lastSyncedCoords.id === id ||
+				(lastSyncedCoords.id === identityReplacement?.temporaryId &&
+					id === identityReplacement.savedId)) &&
 			lastSyncedCoords.timezone === tz &&
 			lastSyncedCoords.time0 === p0.time &&
 			lastSyncedCoords.price0 === p0.price &&
 			lastSyncedCoords.time1 === p1.time &&
 			lastSyncedCoords.price1 === p1.price
 		) {
+			lastSyncedCoords.id = id;
 			return;
 		}
 		lastSyncedCoords = {

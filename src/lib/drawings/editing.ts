@@ -83,14 +83,17 @@ export function createDrawingEditing(options: {
 		selectedDrawingId: null as string | null,
 		settingsDrawingId: null as string | null,
 		updateError: null as string | null,
+		creationError: null as string | null,
+		identityReplacement: null as { temporaryId: string; savedId: string } | null,
 		defaultRectangleStyle: loadDefaultRectangleStyle(options.storage),
 		defaultFibonacciStyle: loadDefaultFibonacciStyle(options.storage)
 	};
 	const store = writable(state);
 	type Operation = { intent: Change[]; finish: () => void };
-	type Updates = { pair: string; confirmed: Drawing; operations: Operation[] };
+	type Updates = { pair: string; confirmed: Drawing; operations: Operation[]; creating?: boolean };
 	const updates = new Map<string, Updates>();
 	let pending: { id: string; intent: Change[] } | null = null;
+	let cancelCreationError: (() => void) | null = null;
 	let cancelError: (() => void) | null = null;
 	let cancelTimer: (() => void) | null = null;
 	const scheduler = options.scheduler ?? {
@@ -192,7 +195,7 @@ export function createDrawingEditing(options: {
 		const current = saving;
 		const completion = new Promise<void>((finish) => current.operations.push({ intent, finish }));
 		publish();
-		if (current.operations.length === 1) void saveNext(id, current);
+		if (!current.creating && current.operations.length === 1) void saveNext(id, current);
 		return completion;
 	}
 	async function saveNext(id: string, saving: Updates) {
@@ -262,21 +265,51 @@ export function createDrawingEditing(options: {
 		const pair = state.pair;
 		const id = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 		const now = Date.now();
-		state.drawings = [...state.drawings, { ...draft, id, pair, createdAt: now, updatedAt: now }];
+		const drawing = { ...draft, id, pair, createdAt: now, updatedAt: now };
+		const saving: Updates = { pair, confirmed: drawing, operations: [], creating: true };
+		updates.set(id, saving);
+		state.drawings = [...state.drawings, drawing];
 		publish();
 		try {
 			const saved = await options.persistence.create({ ...draft, pair });
-			if (state.pair === pair && saved) {
+			// Callback-only hosts supply their own list. Without a saved identity,
+			// keep intent local rather than passing a temporary ID to update transport.
+			if (!saved) return;
+			saving.confirmed = saved;
+			saving.creating = false;
+			updates.delete(id);
+			updates.set(saved.id, saving);
+			if (pending?.id === id) pending.id = saved.id;
+			if (state.pair === pair) {
 				state.drawings = state.drawings.map((d) => (d.id === id ? saved : d));
 				if (state.selectedDrawingId === id) state.selectedDrawingId = saved.id;
-				publish();
+				if (state.settingsDrawingId === id) state.settingsDrawingId = saved.id;
+				state.identityReplacement = { temporaryId: id, savedId: saved.id };
 			}
+			publish();
+			if (saving.operations.length) void saveNext(saved.id, saving);
+			else updates.delete(saved.id);
 		} catch {
+			updates.delete(id);
+			for (const operation of saving.operations) operation.finish();
+			if (pending?.id === id) {
+				cancelTimer?.();
+				cancelTimer = null;
+				pending = null;
+			}
 			if (state.pair === pair) {
 				state.drawings = state.drawings.filter((d) => d.id !== id);
 				if (state.selectedDrawingId === id) state.selectedDrawingId = null;
-				publish();
+				if (state.settingsDrawingId === id) state.settingsDrawingId = null;
 			}
+			state.creationError = 'Unable to create Drawing.';
+			cancelCreationError?.();
+			cancelCreationError = scheduler.schedule(() => {
+				state.creationError = null;
+				cancelCreationError = null;
+				publish();
+			}, 4000);
+			publish();
 		}
 	}
 	return {
