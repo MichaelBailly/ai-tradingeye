@@ -633,3 +633,15 @@ it('refreshes both readouts under a fixed pointer through live changes, rollover
 		host.remove();
 	}
 });
+
+it('updates the visible label, warmup and latest readout when length changes', async () => {
+	const mounted = await render(CandlestickChart, {
+		props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true }
+	});
+	await mounted.rerender({ rsiLength: 500 });
+	await expect
+		.element(page.getByTestId('rsi-readout'))
+		.toHaveTextContent('RSI (500) — Forming Insufficient history');
+	await mounted.rerender({ rsiLength: 1 });
+	await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (1) 100.00 Forming');
+});

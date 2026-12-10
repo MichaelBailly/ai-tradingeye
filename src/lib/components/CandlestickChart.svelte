@@ -39,6 +39,7 @@
 		priceDecimals?: number;
 		stale?: boolean;
 		rsiEnabled?: boolean;
+		rsiLength?: number;
 		timezone?: TimezoneMode;
 		drawings?: Drawing[];
 		selectedDrawingId?: string | null;
@@ -61,6 +62,7 @@
 		priceDecimals = undefined,
 		stale = false,
 		rsiEnabled = false,
+		rsiLength = 14,
 		timezone = 'local',
 		drawings = [],
 		selectedDrawingId = undefined,
@@ -84,6 +86,7 @@
 	let rsiTop = $state(0);
 	let rsiHeightPercent = $state(25);
 	$effect(() => controller.setRsiEnabled(rsiEnabled));
+	$effect(() => controller.setRsiLength(rsiLength));
 	let priceScaleMode: PriceScaleMode = $state('linear');
 	let hoveredCandleIndex: number | null = $state(null);
 	let nowMs = $state(Date.now());
@@ -591,7 +594,7 @@
 			onlostpointercapture={handleDividerPointerend}
 		></div>
 		<div data-testid="rsi-readout" class="rsi-readout" style:top="{rsiTop + 6}px">
-			RSI (14) {rsiReadout}
+			RSI ({rsiLength}) {rsiReadout}
 			{#if legendCandle && !legendCandle.isClosed}<span>Forming</span>{/if}
 			{#if rsiInsufficient}<span>Insufficient history</span>{/if}
 		</div>

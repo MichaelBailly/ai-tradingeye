@@ -1,5 +1,9 @@
 import type { Candle } from '#lib/types/market.ts';
 
+export function isValidRsiLength(length: unknown): length is number {
+	return typeof length === 'number' && Number.isInteger(length) && length >= 1 && length <= 500;
+}
+
 /** Rebuild from history so replacing a Forming Candle never advances smoothing twice. */
 export function calculateRsi(candles: readonly Candle[], length: number): (number | null)[] {
 	const values: (number | null)[] = Array<number | null>(candles.length).fill(null);
