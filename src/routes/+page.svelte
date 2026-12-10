@@ -39,6 +39,7 @@
 	let { data }: PageProps = $props();
 
 	let timezone: TimezoneMode = $state('local');
+	let rsiEnabled = $state(false);
 
 	interface ClientChartState {
 		selectedPair: string;
@@ -501,6 +502,17 @@
 				onOpen={ensurePairsLoaded}
 			/>
 			<TimeframeSelector timeframe={selectedTimeframe} onSelect={handleTimeframeSelect} />
+			<button
+				type="button"
+				aria-pressed={rsiEnabled}
+				title="Enable or disable the RSI (14) pane"
+				class="rounded px-2 py-1 text-xs hover:bg-[#2a2e39] aria-pressed:bg-[#2962ff]/25 aria-pressed:text-[#b39ddb]"
+				onclick={() => {
+					rsiEnabled = !rsiEnabled;
+				}}
+			>
+				Indicators
+			</button>
 			{#if loadingTimeframe !== null}
 				<span class="text-xs text-[#787b86]" data-testid="timeframe-loading">Loading…</span>
 			{:else if loadingPair}
@@ -536,6 +548,7 @@
 			{:else}
 				<CandlestickChart
 					candles={activeCandles}
+					{rsiEnabled}
 					pair={loadedPair}
 					timeframe={loadedTimeframe}
 					priceDecimals={activePriceDecimals}

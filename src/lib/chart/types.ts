@@ -7,6 +7,8 @@ export interface ChartLayout {
 	height: number;
 	plotWidth: number;
 	plotHeight: number;
+	/** Height below the price pane; the Time Scale sits below both panes. */
+	rsiHeight?: number;
 	priceScaleWidth: number;
 	timeScaleHeight: number;
 }
@@ -64,7 +66,13 @@ export interface LastPriceState {
 	isVisible: boolean;
 }
 
+export interface RsiState {
+	length: number;
+	values: readonly (number | null)[];
+}
+
 export interface ChartRenderState {
+	rsi?: RsiState | null;
 	priceDecimals?: number;
 	candles: readonly Candle[];
 	timeframe: Timeframe;
