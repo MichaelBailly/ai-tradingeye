@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderChart } from './renderer';
 import { ChartController } from './controller';
+import { drawDrawings } from './drawings';
 import {
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	type FibonacciRetracementDrawing
@@ -47,23 +48,26 @@ function setup() {
 describe('Fibonacci Retracement controller projection', () => {
 	it('projects scale-coupled level prices and skips non-positive linear extensions without changing Auto fitting', () => {
 		const { controller, drawing } = setup();
+		drawing.style.levels.push({ ratio: -1, enabled: true, color: '#ffffff' });
 		const before = controller.getRenderState().priceScale;
 		controller.setDrawings([drawing]);
 		expect(controller.getDrawingGeometry('fib')).toMatchObject({
 			levels: [
-				{ ratio: 0, price: 400 },
+				{ ratio: 0, price: 100 },
 				{ ratio: 0.5, price: 250 },
-				{ ratio: 1, price: 100 }
+				{ ratio: 1, price: 400 },
+				{ ratio: 2, price: 700 }
 			]
 		});
 		expect(controller.getRenderState().priceScale).toEqual(before);
 		controller.setPriceScaleMode('log');
 		expect(controller.getDrawingGeometry('fib')).toMatchObject({
 			levels: [
-				{ ratio: 0, price: expect.closeTo(400) as unknown },
+				{ ratio: 0, price: expect.closeTo(100) as unknown },
 				{ ratio: 0.5, price: expect.closeTo(200) as unknown },
-				{ ratio: 1, price: expect.closeTo(100) as unknown },
-				{ ratio: 2, price: expect.closeTo(25) as unknown }
+				{ ratio: 1, price: expect.closeTo(400) as unknown },
+				{ ratio: 2, price: expect.closeTo(1600) as unknown },
+				{ ratio: -1, price: expect.closeTo(25) as unknown }
 			]
 		});
 	});
@@ -268,10 +272,9 @@ describe('Fibonacci Retracement settings', () => {
 		expect(controller.getDrawingGeometry('fib')).toMatchObject({
 			left: 0,
 			levels: [
-				{ ratio: 0, price: 100 },
+				{ ratio: 0, price: 400 },
 				{ ratio: 0.5, price: 250 },
-				{ ratio: 1, price: 400 },
-				{ ratio: 2, price: 700 }
+				{ ratio: 1, price: 100 }
 			]
 		});
 		expect(controller.getRenderState().drawings[0].points).toEqual(drawing.points);
@@ -280,6 +283,79 @@ describe('Fibonacci Retracement settings', () => {
 			drawingId: 'fib'
 		});
 	});
+});
+
+describe.each(['linear', 'log'] as const)('Fibonacci bands on the %s Price Scale', (mode) => {
+	it.each([
+		{ first: 100, second: 400, reverse: false, zero: 100, one: 400 },
+		{ first: 100, second: 400, reverse: true, zero: 400, one: 100 },
+		{ first: 400, second: 100, reverse: false, zero: 400, one: 100 },
+		{ first: 400, second: 100, reverse: true, zero: 100, one: 400 }
+	])(
+		'projects $first → $second with reverse=$reverse and colors bands by numeric ratio',
+		({ first, second, reverse, zero, one }) => {
+			const { controller, drawing } = setup();
+			drawing.points[0].price = first;
+			drawing.points[1].price = second;
+			drawing.style = {
+				...drawing.style,
+				reverse,
+				showLabels: false,
+				backgroundOpacity: 0.2,
+				// Settings order and disabled levels must not determine band boundaries or colors.
+				levels: [
+					{ ratio: 1, enabled: true, color: '#808080' },
+					{ ratio: 0.1, enabled: false, color: '#ff0000' },
+					{ ratio: 0, enabled: true, color: '#00ff00' },
+					{ ratio: 0.2, enabled: true, color: '#0000ff' }
+				]
+			};
+			controller.setPriceScaleMode(mode);
+			controller.setDrawings([drawing]);
+			const middle =
+				mode === 'linear' ? (zero === 100 ? 160 : 340) : zero === 100 ? 131.950791 : 303.143313;
+			expect(controller.getDrawingGeometry('fib')).toMatchObject({
+				levels: [
+					{ ratio: 1, price: expect.closeTo(one) as unknown, color: '#808080' },
+					{ ratio: 0, price: expect.closeTo(zero) as unknown, color: '#00ff00' },
+					{ ratio: 0.2, price: expect.closeTo(middle) as unknown, color: '#0000ff' }
+				]
+			});
+
+			const fills: Array<{ color: string; top: number; height: number }> = [];
+			const context = new Proxy(
+				{
+					fillStyle: '',
+					fillRect(_x: number, y: number, _width: number, height: number) {
+						fills.push({ color: this.fillStyle, top: y, height });
+					}
+				},
+				{
+					get: (target, key) => {
+						const value: unknown = Reflect.get(target, key);
+						return value ?? (() => {});
+					}
+				}
+			) as unknown as CanvasRenderingContext2D;
+			drawDrawings(context, controller.getRenderState());
+			const [zeroY, middleY, oneY] = [zero, middle, one].map((price) => controller.priceToY(price));
+			expect(fills).toHaveLength(2);
+			expect(fills).toEqual(
+				expect.arrayContaining([
+					{
+						color: 'rgba(0, 255, 0, 0.2)',
+						top: expect.closeTo(Math.min(zeroY, middleY)) as unknown,
+						height: expect.closeTo(Math.abs(zeroY - middleY)) as unknown
+					},
+					{
+						color: 'rgba(0, 0, 255, 0.2)',
+						top: expect.closeTo(Math.min(middleY, oneY)) as unknown,
+						height: expect.closeTo(Math.abs(middleY - oneY)) as unknown
+					}
+				])
+			);
+		}
+	);
 });
 
 // Canvas is the platform boundary: record visible label positions from real controller render state.

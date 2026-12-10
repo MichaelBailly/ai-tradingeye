@@ -95,14 +95,16 @@ export function resolveFibonacciGeometry(
 		};
 	});
 	if (anchors.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return null;
-	const [p1, p2] = style.reverse ? [points[1], points[0]] : points;
+	const [zero, one] = style.reverse ? [points[1], points[0]] : points;
 	const levels = style.levels
 		.filter((level) => level.enabled)
 		.flatMap((level) => {
 			const price =
 				priceScale.mode === 'log'
-					? Math.exp(Math.log(p2.price) + (Math.log(p1.price) - Math.log(p2.price)) * level.ratio)
-					: p2.price + (p1.price - p2.price) * level.ratio;
+					? Math.exp(
+							Math.log(zero.price) + (Math.log(one.price) - Math.log(zero.price)) * level.ratio
+						)
+					: zero.price + (one.price - zero.price) * level.ratio;
 			if (price <= 0 || !Number.isFinite(price)) return [];
 			const y = priceToY(price, priceScale.min, priceScale.max, layout.plotHeight, priceScale.mode);
 			return Number.isFinite(y)
@@ -697,11 +699,13 @@ function drawFibonacciRetracement(
 	const { left, right, width, anchors, levels } = geometry;
 	if (right < 0 || left > state.layout.plotWidth) return;
 	ctx.save();
-	const sorted = [...levels].sort((a, b) => a.y - b.y);
+	const sorted = [...levels].sort((a, b) => a.ratio - b.ratio);
 	if (style.backgroundOpacity > 0) {
 		for (let i = 1; i < sorted.length; i++) {
-			ctx.fillStyle = hexToRgba(sorted[i].color, style.backgroundOpacity);
-			ctx.fillRect(left, sorted[i - 1].y, width, sorted[i].y - sorted[i - 1].y);
+			const lower = sorted[i - 1];
+			const upper = sorted[i];
+			ctx.fillStyle = hexToRgba(lower.color, style.backgroundOpacity);
+			ctx.fillRect(left, Math.min(lower.y, upper.y), width, Math.abs(upper.y - lower.y));
 		}
 	}
 	ctx.lineWidth = style.lineWidth;

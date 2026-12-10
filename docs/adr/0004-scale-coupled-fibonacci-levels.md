@@ -1,6 +1,6 @@
 # Scale-Coupled Fibonacci Retracement Levels
 
-Intermediate levels of a **Fibonacci Retracement** are computed automatically in the active **Price Scale** mode rather than fixed to linear price interpolation or controlled by a per-**Drawing** toggle. In `linear` mode, level prices interpolate linearly between the two anchor prices (`p2 + (p1 - p2) * r`); in `log` mode, they interpolate in logarithmic price space (`exp(lerp(ln(p2), ln(p1), r))`). This keeps retracement levels visually proportional to price movement regardless of whether the user views a **Pair** on a linear or logarithmic **Price Scale**, without adding another setting to manage.
+Intermediate levels of a **Fibonacci Retracement** are computed automatically in the active **Price Scale** mode rather than fixed to linear price interpolation or controlled by a per-**Drawing** toggle. Let `p0` and `p1` denote the prices assigned to ratios `0` and `1`, respectively, after applying Reverse. In `linear` mode, level prices interpolate linearly between those prices (`p0 + (p1 - p0) * r`); in `log` mode, they interpolate in logarithmic price space (`exp(lerp(ln(p0), ln(p1), r))`). This keeps retracement levels visually proportional to price movement regardless of whether the user views a **Pair** on a linear or logarithmic **Price Scale**, without adding another setting to manage.
 
 ## Considered Options
 

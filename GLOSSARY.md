@@ -77,5 +77,13 @@ A two-point **Drawing** defined by opposite price-and-time corners, rendered wit
 _Avoid_: Box, zone, range
 
 **Fibonacci Retracement**:
-A two-point **Drawing** anchored from a `1` (`100%`) origin point to a `0` (`0%`) target point, projecting horizontal retracement and extension price levels scaled to the active **Price Scale** mode.
+A two-point **Drawing** whose first anchor represents `0` (`0%`) and second anchor represents `1` (`100%`), regardless of drawing direction, with Reverse exchanging those assignments. Its horizontal retracement and extension price levels follow the active **Price Scale** mode.
 _Avoid_: Fib, Retracement, Fib Tool
+
+**Fibonacci Level**:
+A horizontal price level of a **Fibonacci Retracement**, identified by a numeric ratio and an assigned color. An active level contributes a visible line and a boundary for **Fibonacci Bands**.
+_Avoid_: Fib line
+
+**Fibonacci Band**:
+The colored region between two adjacent active **Fibonacci Levels** in numeric ratio order, belonging to the level with the lower ratio regardless of drawing direction or Reverse.
+_Avoid_: Fib zone
