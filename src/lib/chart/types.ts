@@ -1,4 +1,5 @@
-import type { Candle } from '#lib/types/market.ts';
+import type { Drawing, DrawingDraft, DrawingTool } from '#lib/types/drawings.ts';
+import type { Candle, Timeframe } from '#lib/types/market.ts';
 import type { TimezoneMode } from './timezone';
 
 export interface ChartLayout {
@@ -65,6 +66,11 @@ export interface LastPriceState {
 
 export interface ChartRenderState {
 	candles: readonly Candle[];
+	timeframe: Timeframe;
+	drawings: readonly Drawing[];
+	draftDrawing: DrawingDraft | null;
+	selectedDrawingId: string | null;
+	activeTool: DrawingTool;
 	layout: ChartLayout;
 	viewport: Viewport;
 	viewportRange: ViewportIndexSlice;

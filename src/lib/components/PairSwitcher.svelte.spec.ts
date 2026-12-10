@@ -2,7 +2,7 @@ import { page, userEvent } from 'vitest/browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import type { Pair } from '#lib/types/market.ts';
-import { isEditableTarget } from '#lib/utils/keyboard.ts';
+import { shouldSuppressChartShortcuts } from '#lib/utils/keyboard.ts';
 import PairSwitcher from './PairSwitcher.svelte';
 
 const TEST_PAIRS: Pair[] = [
@@ -182,7 +182,7 @@ describe('PairSwitcher.svelte', () => {
 		const chartShortcutFired = vi.fn();
 
 		const globalListener = (event: KeyboardEvent) => {
-			if (isEditableTarget(event.target)) return;
+			if (shouldSuppressChartShortcuts(event.target)) return;
 			chartShortcutFired(event.key);
 		};
 		window.addEventListener('keydown', globalListener);

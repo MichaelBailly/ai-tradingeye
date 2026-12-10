@@ -1,3 +1,4 @@
+import './layout.css';
 import { page, userEvent } from 'vitest/browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -7,6 +8,7 @@ import {
 	type WebSocketFactory,
 	type WebSocketLike
 } from '#lib/live/krakenWs.ts';
+import type { Drawing, DrawingsResponse, RectangleDrawing } from '#lib/types/drawings.ts';
 import type { Candle, CandlesResponse, Pair, Timeframe } from '#lib/types/market.ts';
 import Page from './+page.svelte';
 
@@ -198,6 +200,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 					pair: 'BTC/USD',
 					timeframe: '1D',
 					candles: makeCandles(86400),
+					drawings: [],
 					stale: false,
 					error: null,
 					pairs: SAMPLE_PAIRS,
@@ -260,12 +263,25 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			stale: false
 		};
 
-		const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-			new Response(JSON.stringify(candlesPayload), {
-				status: 200,
-				headers: { 'content-type': 'application/json' }
-			})
-		);
+		const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+			const urlStr =
+				typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			const parsed = new URL(urlStr, window.location.origin);
+			if (parsed.pathname === '/api/drawings') {
+				return Promise.resolve(
+					new Response(JSON.stringify({ pair: 'DOGE/USD', drawings: [] }), {
+						status: 200,
+						headers: { 'content-type': 'application/json' }
+					})
+				);
+			}
+			return Promise.resolve(
+				new Response(JSON.stringify(candlesPayload), {
+					status: 200,
+					headers: { 'content-type': 'application/json' }
+				})
+			);
+		});
 
 		const { webSocketFactory } = createFakeWsHarness();
 		configureKrakenWsDefaults({ webSocketFactory });
@@ -277,6 +293,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 					pair: 'BTC/USD',
 					timeframe: '1D',
 					candles: INITIAL_CANDLES,
+					drawings: [],
 					stale: false,
 					error: null,
 					pairs: SAMPLE_PAIRS,
@@ -301,23 +318,20 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 
 		await expect.element(page.getByTestId('active-pair')).toHaveTextContent('DOGE/USD');
 
-		expect(fetchSpy).toHaveBeenCalledTimes(1);
-		const firstCallArg = fetchSpy.mock.calls[0]?.[0];
-		const rawUrl =
-			typeof firstCallArg === 'string'
-				? firstCallArg
-				: firstCallArg instanceof URL
-					? firstCallArg.toString()
-					: (firstCallArg?.url ?? '');
-		const requestedUrl = new URL(rawUrl, window.location.origin);
-		expect(requestedUrl.pathname).toBe('/api/candles');
-		expect(requestedUrl.searchParams.get('pair')).toBe('DOGE-USD');
-		expect(requestedUrl.searchParams.get('tf')).toBe('1D');
+		const requestedUrls = fetchSpy.mock.calls.map(([arg]) => {
+			const raw = typeof arg === 'string' ? arg : arg instanceof URL ? arg.toString() : arg.url;
+			return new URL(raw, window.location.origin);
+		});
+		const candlesUrl = requestedUrls.find((u) => u.pathname === '/api/candles');
+		expect(candlesUrl).toBeDefined();
+		expect(candlesUrl!.searchParams.get('pair')).toBe('DOGE-USD');
+		expect(candlesUrl!.searchParams.get('tf')).toBe('1D');
 
 		// Verify chart container received updated pair and priceDecimals
-		const chartContainer = host.querySelector('.chart-container');
-		expect(chartContainer?.getAttribute('data-pair')).toBe('DOGE/USD');
-		expect(chartContainer?.getAttribute('data-price-decimals')).toBe('5');
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-pair'))
+			.toBe('DOGE/USD');
+		expect(host.querySelector('.chart-container')?.getAttribute('data-price-decimals')).toBe('5');
 
 		// Verify URL query string updated to pair=DOGE-USD while preserving tf=1D
 		const currentUrl = new URL(window.location.href);
@@ -380,6 +394,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 							isClosed: false
 						}
 					],
+					drawings: [],
 					stale: false,
 					error: null,
 					pairs: SAMPLE_PAIRS,
@@ -479,6 +494,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 					pair: 'BTC/USD',
 					timeframe: '1D',
 					candles: INITIAL_CANDLES,
+					drawings: [],
 					stale: true,
 					error: 'Serving cached REST data',
 					pairs: SAMPLE_PAIRS,
@@ -507,7 +523,20 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			resolveFetch = resolve;
 		});
 
-		vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(deferredFetch);
+		vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+			const urlStr =
+				typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			const parsed = new URL(urlStr, window.location.origin);
+			if (parsed.pathname === '/api/drawings') {
+				return Promise.resolve(
+					new Response(JSON.stringify({ pair: 'DOGE/USD', drawings: [] }), {
+						status: 200,
+						headers: { 'content-type': 'application/json' }
+					})
+				);
+			}
+			return deferredFetch;
+		});
 
 		const host = document.createElement('div');
 		host.style.width = '1000px';
@@ -525,6 +554,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 					pair: 'BTC/USD',
 					timeframe: '1D',
 					candles: INITIAL_CANDLES,
+					drawings: [],
 					stale: false,
 					error: null,
 					pairs: SAMPLE_PAIRS,
@@ -600,5 +630,993 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			.filter((msg) => msg.method === 'subscribe')
 			.flatMap((msg) => msg.params?.symbol ?? []);
 		expect(subscribedSymbols).toEqual(['BTC/USD', 'DOGE/USD']);
+	});
+
+	it('activates Rectangle tool via Drawing Toolbar or Alt+R (suppressed in inputs), creates & persists via POST /api/drawings, and returns to Pointer', async () => {
+		window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');
+
+		const postBodies: Array<Record<string, unknown>> = [];
+		vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+			const urlStr =
+				typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			const parsed = new URL(urlStr, window.location.origin);
+			if (parsed.pathname === '/api/drawings' && init?.method === 'POST') {
+				const rawBody = typeof init.body === 'string' ? init.body : '{}';
+				const parsedBody = JSON.parse(rawBody) as Record<string, unknown>;
+				postBodies.push(parsedBody);
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							id: 'rect-created-1',
+							...parsedBody,
+							createdAt: 1704067200000,
+							updatedAt: 1704067200000
+						}),
+						{ status: 201, headers: { 'content-type': 'application/json' } }
+					)
+				);
+			}
+			return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+		});
+
+		const host = document.createElement('div');
+		host.style.width = '1000px';
+		host.style.height = '600px';
+		document.body.appendChild(host);
+		hosts.push(host);
+
+		const { webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
+
+		await render(Page, {
+			target: host,
+			props: {
+				data: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles: makeCandles(86400, 30),
+					drawings: [],
+					stale: false,
+					error: null,
+					pairs: SAMPLE_PAIRS,
+					pairsStale: false,
+					priceDecimals: 1
+				},
+				params: {},
+				form: undefined
+			}
+		});
+
+		const pointerBtn = page.getByTestId('tool-pointer');
+		const rectBtn = page.getByTestId('tool-rectangle');
+		await expect.element(pointerBtn).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(rectBtn).toHaveAttribute('aria-pressed', 'false');
+
+		// Alt+R suppressed when Pair search input is focused
+		await userEvent.keyboard('/');
+		const searchInput = page.getByTestId('pair-search-input');
+		await expect.element(searchInput).toBeVisible();
+		searchInput
+			.element()
+			.dispatchEvent(
+				new KeyboardEvent('keydown', { key: 'r', code: 'KeyR', altKey: true, bubbles: true })
+			);
+		await expect.element(rectBtn).toHaveAttribute('aria-pressed', 'false');
+
+		// Close search input and press Alt+R globally -> activates Rectangle tool
+		await userEvent.keyboard('{Escape}');
+		window.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'r', code: 'KeyR', altKey: true, bubbles: true })
+		);
+		await expect.element(rectBtn).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(pointerBtn).toHaveAttribute('aria-pressed', 'false');
+
+		// Click-click on canvas to create a Rectangle
+		const canvas = host.querySelector('canvas')!;
+		const rect = canvas.getBoundingClientRect();
+		canvas.dispatchEvent(
+			new PointerEvent('pointerdown', {
+				pointerId: 10,
+				button: 0,
+				clientX: rect.left + 200,
+				clientY: rect.top + 120,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointerup', {
+				pointerId: 10,
+				button: 0,
+				clientX: rect.left + 200,
+				clientY: rect.top + 120,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointermove', {
+				pointerId: 10,
+				clientX: rect.left + 380,
+				clientY: rect.top + 260,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointerdown', {
+				pointerId: 11,
+				button: 0,
+				clientX: rect.left + 380,
+				clientY: rect.top + 260,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointerup', {
+				pointerId: 11,
+				button: 0,
+				clientX: rect.left + 380,
+				clientY: rect.top + 260,
+				bubbles: true
+			})
+		);
+
+		// Auto-returns to Pointer tool and persists via POST /api/drawings
+		await expect.element(pointerBtn).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(rectBtn).toHaveAttribute('aria-pressed', 'false');
+		await expect.poll(() => postBodies.length).toBe(1);
+		expect(postBodies[0].pair).toBe('BTC/USD');
+		expect(postBodies[0].type).toBe('rectangle');
+		expect(Array.isArray(postBodies[0].points)).toBe(true);
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
+			.toBe('1');
+	});
+
+	it('hydrates Pair Drawings on load, keeps them across Timeframes, and isolates them on Pair switch', async () => {
+		window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');
+
+		const btcRect: RectangleDrawing = {
+			id: 'btc-rect-1',
+			pair: 'BTC/USD',
+			type: 'rectangle',
+			points: [
+				{ time: 1704067200, price: 42000 },
+				{ time: 1704240000, price: 43000 }
+			],
+			style: {
+				borderColor: '#2962ff',
+				borderOpacity: 1,
+				borderWidth: 1,
+				fillColor: '#2962ff',
+				fillOpacity: 0.2
+			},
+			createdAt: 1,
+			updatedAt: 1
+		};
+		const dogeRects: Drawing[] = [
+			{
+				id: 'doge-rect-1',
+				pair: 'DOGE/USD',
+				type: 'rectangle',
+				points: [
+					{ time: 1704067200, price: 0.14 },
+					{ time: 1704240000, price: 0.15 }
+				],
+				style: {
+					borderColor: '#ff9800',
+					borderOpacity: 1,
+					borderWidth: 2,
+					fillColor: '#ff9800',
+					fillOpacity: 0.25
+				},
+				createdAt: 2,
+				updatedAt: 2
+			},
+			{
+				id: 'doge-rect-2',
+				pair: 'DOGE/USD',
+				type: 'rectangle',
+				points: [
+					{ time: 1704067200, price: 0.135 },
+					{ time: 1704153600, price: 0.142 }
+				],
+				style: {
+					borderColor: '#26a69a',
+					borderOpacity: 1,
+					borderWidth: 1,
+					fillColor: '#26a69a',
+					fillOpacity: 0.2
+				},
+				createdAt: 3,
+				updatedAt: 3
+			}
+		];
+
+		const drawingsFetches: string[] = [];
+		vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+			const urlStr =
+				typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			const parsed = new URL(urlStr, window.location.origin);
+			if (parsed.pathname === '/api/drawings') {
+				drawingsFetches.push(urlStr);
+				const payload: DrawingsResponse = { pair: 'DOGE/USD', drawings: dogeRects };
+				return Promise.resolve(
+					new Response(JSON.stringify(payload), {
+						status: 200,
+						headers: { 'content-type': 'application/json' }
+					})
+				);
+			}
+			const pairParam = parsed.searchParams.get('pair');
+			const tf = (parsed.searchParams.get('tf') ?? '1D') as Timeframe;
+			const isDoge = pairParam === 'DOGE-USD';
+			return Promise.resolve(
+				new Response(
+					JSON.stringify({
+						pair: isDoge ? 'DOGE/USD' : 'BTC/USD',
+						timeframe: tf,
+						candles: isDoge ? DOGE_CANDLES : makeCandles(14400, 30),
+						stale: false
+					} satisfies CandlesResponse),
+					{ status: 200, headers: { 'content-type': 'application/json' } }
+				)
+			);
+		});
+
+		const host = document.createElement('div');
+		host.style.width = '1000px';
+		host.style.height = '600px';
+		document.body.appendChild(host);
+		hosts.push(host);
+
+		const { webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
+
+		await render(Page, {
+			target: host,
+			props: {
+				data: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles: makeCandles(86400, 30),
+					drawings: [btcRect],
+					stale: false,
+					error: null,
+					pairs: SAMPLE_PAIRS,
+					pairsStale: false,
+					priceDecimals: 1
+				},
+				params: {},
+				form: undefined
+			}
+		});
+
+		// Hydrated BTC/USD drawing immediately available
+		expect(host.querySelector('.chart-container')?.getAttribute('data-drawing-count')).toBe('1');
+
+		// Switch Timeframe 1D -> 4H: keeps BTC/USD drawing without re-fetching /api/drawings
+		await page.getByTestId('timeframe-btn-4H').click();
+		await expect
+			.poll(() => host.querySelector('[data-timeframe]')?.getAttribute('data-timeframe'))
+			.toBe('4H');
+		expect(drawingsFetches).toHaveLength(0);
+		expect(host.querySelector('.chart-container')?.getAttribute('data-drawing-count')).toBe('1');
+
+		// Switch Pair BTC/USD -> DOGE/USD: fetches DOGE/USD drawings and isolates them
+		await userEvent.keyboard('/');
+		const searchInput = page.getByTestId('pair-search-input');
+		await userEvent.fill(searchInput, 'doge');
+		await userEvent.keyboard('{Enter}');
+
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-pair'))
+			.toBe('DOGE/USD');
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
+			.toBe('2');
+		expect(drawingsFetches).toHaveLength(1);
+		expect(drawingsFetches[0]).toContain('/api/drawings?pair=DOGE-USD');
+	});
+
+	it('persists Rectangle move via PATCH /api/drawings/:id and deletion via Delete/Backspace to DELETE /api/drawings/:id', async () => {
+		const candles = makeCandles(86400, 40);
+		const rectId = 'rect-manip-1';
+		const initialRect: Drawing = {
+			id: rectId,
+			pair: 'BTC/USD',
+			type: 'rectangle',
+			points: [
+				{ time: candles[20].openTime, price: candles[25].high + 200 },
+				{ time: candles[30].openTime, price: candles[25].low - 200 }
+			],
+			style: {
+				borderColor: '#2962ff',
+				borderOpacity: 1,
+				borderWidth: 2,
+				fillColor: '#2962ff',
+				fillOpacity: 0.2
+			},
+			createdAt: 1000,
+			updatedAt: 1000
+		};
+
+		const patchCalls: Array<{
+			url: string;
+			body: { points?: Array<{ time: number; price: number }> };
+		}> = [];
+		const deleteCalls: string[] = [];
+
+		vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+			const urlStr =
+				typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			const method = init?.method ?? 'GET';
+
+			if (urlStr.includes(`/api/drawings/${rectId}`) && method === 'PATCH') {
+				const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+				const body = JSON.parse(rawBody) as {
+					points?: Array<{ time: number; price: number }>;
+				};
+				patchCalls.push({ url: urlStr, body });
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							...initialRect,
+							points: body.points ?? initialRect.points,
+							updatedAt: 2000
+						}),
+						{ status: 200, headers: { 'content-type': 'application/json' } }
+					)
+				);
+			}
+
+			if (urlStr.includes(`/api/drawings/${rectId}`) && method === 'DELETE') {
+				deleteCalls.push(urlStr);
+				return Promise.resolve(new Response(null, { status: 204 }));
+			}
+
+			return Promise.resolve(
+				new Response(JSON.stringify({ error: 'unexpected' }), { status: 404 })
+			);
+		});
+
+		const host = document.createElement('div');
+		host.style.width = '1000px';
+		host.style.height = '600px';
+		document.body.appendChild(host);
+		hosts.push(host);
+
+		const { webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
+
+		await render(Page, {
+			target: host,
+			props: {
+				data: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles,
+					drawings: [initialRect],
+					stale: false,
+					error: null,
+					pairs: SAMPLE_PAIRS,
+					pairsStale: false,
+					priceDecimals: 1
+				},
+				params: {},
+				form: undefined
+			}
+		});
+
+		await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+		const canvas = host.querySelector('[data-testid="candlestick-canvas"]') as HTMLCanvasElement;
+		const rect = canvas.getBoundingClientRect();
+
+		// Compute the left border X of initialRect: default candleStep=10, rightIndex=(39+8)=47, plotWidth=rect.width-76
+		const plotWidth = rect.width - 76;
+		const leftBorderX = plotWidth - (47 - 20 + 0.5) * 10;
+		const midY = (rect.height - 28) / 2;
+
+		// Click & drag left border right by 30px (3 candle slots) to select and move
+		canvas.dispatchEvent(
+			new PointerEvent('pointerdown', {
+				pointerId: 50,
+				button: 0,
+				clientX: rect.left + leftBorderX,
+				clientY: rect.top + midY,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointermove', {
+				pointerId: 50,
+				clientX: rect.left + leftBorderX + 30,
+				clientY: rect.top + midY,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointerup', {
+				pointerId: 50,
+				clientX: rect.left + leftBorderX + 30,
+				clientY: rect.top + midY,
+				bubbles: true
+			})
+		);
+
+		await expect.poll(() => patchCalls.length).toBe(1);
+		expect(patchCalls[0].url).toContain(`/api/drawings/${rectId}`);
+		expect(patchCalls[0].body.points).toHaveLength(2);
+		expect(patchCalls[0].body.points![0].time).toBe(candles[23].openTime);
+		expect(patchCalls[0].body.points![1].time).toBe(candles[33].openTime);
+
+		// Press Backspace while selected -> deletes Rectangle and calls DELETE /api/drawings/:id
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
+
+		await expect.poll(() => deleteCalls.length).toBe(1);
+		expect(deleteCalls[0]).toContain(`/api/drawings/${rectId}`);
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
+			.toBe('0');
+	});
+
+	it('persists floating toolbar style edits via PATCH, deletes via toolbar button, and inherits sticky default style across page remounts', async () => {
+		window.localStorage.removeItem('tradingeye:rectangle-style');
+		const candles = makeCandles(86400, 40);
+		const rectId = 'rect-style-page-1';
+		const initialRect: Drawing = {
+			id: rectId,
+			pair: 'BTC/USD',
+			type: 'rectangle',
+			points: [
+				{ time: candles[20].openTime, price: candles[25].high + 200 },
+				{ time: candles[30].openTime, price: candles[25].low - 200 }
+			],
+			style: {
+				borderColor: '#2962ff',
+				borderOpacity: 1,
+				borderWidth: 2,
+				fillColor: '#2962ff',
+				fillOpacity: 0.2
+			},
+			createdAt: 1000,
+			updatedAt: 1000
+		};
+
+		const patchCalls: Array<{
+			url: string;
+			body: { style?: RectangleDrawing['style'] };
+		}> = [];
+		const deleteCalls: string[] = [];
+		const postBodies: Array<Record<string, unknown>> = [];
+
+		vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+			const urlStr =
+				typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			const method = init?.method ?? 'GET';
+
+			if (urlStr.includes(`/api/drawings/${rectId}`) && method === 'PATCH') {
+				const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+				const body = JSON.parse(rawBody) as { style?: RectangleDrawing['style'] };
+				patchCalls.push({ url: urlStr, body });
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							...initialRect,
+							style: body.style ?? initialRect.style,
+							updatedAt: 2000
+						}),
+						{ status: 200, headers: { 'content-type': 'application/json' } }
+					)
+				);
+			}
+
+			if (urlStr.includes(`/api/drawings/${rectId}`) && method === 'DELETE') {
+				deleteCalls.push(urlStr);
+				return Promise.resolve(new Response(null, { status: 204 }));
+			}
+
+			if (urlStr.includes('/api/drawings') && method === 'POST') {
+				const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+				const body = JSON.parse(rawBody) as Record<string, unknown>;
+				postBodies.push(body);
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							id: 'rect-created-sticky',
+							...body,
+							createdAt: 3000,
+							updatedAt: 3000
+						}),
+						{ status: 201, headers: { 'content-type': 'application/json' } }
+					)
+				);
+			}
+
+			return Promise.resolve(
+				new Response(JSON.stringify({ error: 'unexpected' }), { status: 404 })
+			);
+		});
+
+		const host1 = document.createElement('div');
+		host1.style.width = '1000px';
+		host1.style.height = '600px';
+		document.body.appendChild(host1);
+		hosts.push(host1);
+
+		const { webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
+
+		try {
+			const mounted1 = await render(Page, {
+				target: host1,
+				props: {
+					data: {
+						pair: 'BTC/USD',
+						timeframe: '1D',
+						candles,
+						drawings: [initialRect],
+						stale: false,
+						error: null,
+						pairs: SAMPLE_PAIRS,
+						pairsStale: false,
+						priceDecimals: 1
+					},
+					params: {},
+					form: undefined
+				}
+			});
+
+			await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+			const canvas1 = host1.querySelector(
+				'[data-testid="candlestick-canvas"]'
+			) as HTMLCanvasElement;
+			const rect1 = canvas1.getBoundingClientRect();
+			const plotWidth = rect1.width - 76;
+			const leftBorderX = plotWidth - (47 - 20 + 0.5) * 10;
+			const midY = (rect1.height - 28) / 2;
+
+			// Click left border to select Rectangle -> floating toolbar appears
+			canvas1.dispatchEvent(
+				new PointerEvent('pointerdown', {
+					pointerId: 60,
+					button: 0,
+					clientX: rect1.left + leftBorderX,
+					clientY: rect1.top + midY,
+					bubbles: true
+				})
+			);
+			canvas1.dispatchEvent(
+				new PointerEvent('pointerup', {
+					pointerId: 60,
+					button: 0,
+					clientX: rect1.left + leftBorderX,
+					clientY: rect1.top + midY,
+					bubbles: true
+				})
+			);
+
+			await expect
+				.poll(() => host1.querySelector('[data-testid="rectangle-floating-toolbar"]'))
+				.not.toBeNull();
+
+			const borderColor = host1.querySelector(
+				'[data-testid="toolbar-border-color"]'
+			) as HTMLInputElement;
+			const borderOpacity = host1.querySelector(
+				'[data-testid="toolbar-border-opacity"]'
+			) as HTMLInputElement;
+			const fillColor = host1.querySelector(
+				'[data-testid="toolbar-fill-color"]'
+			) as HTMLInputElement;
+			const fillOpacity = host1.querySelector(
+				'[data-testid="toolbar-fill-opacity"]'
+			) as HTMLInputElement;
+
+			borderColor.value = '#e91e63';
+			borderColor.dispatchEvent(new Event('input', { bubbles: true }));
+			borderColor.dispatchEvent(new Event('change', { bubbles: true }));
+
+			borderOpacity.value = '60';
+			borderOpacity.dispatchEvent(new Event('input', { bubbles: true }));
+			borderOpacity.dispatchEvent(new Event('change', { bubbles: true }));
+
+			fillColor.value = '#ffeb3b';
+			fillColor.dispatchEvent(new Event('input', { bubbles: true }));
+			fillColor.dispatchEvent(new Event('change', { bubbles: true }));
+
+			fillOpacity.value = '35';
+			fillOpacity.dispatchEvent(new Event('input', { bubbles: true }));
+			fillOpacity.dispatchEvent(new Event('change', { bubbles: true }));
+
+			const expectedStyle = {
+				borderColor: '#e91e63',
+				borderOpacity: 0.6,
+				borderWidth: 2,
+				fillColor: '#ffeb3b',
+				fillOpacity: 0.35
+			};
+
+			await expect.poll(() => patchCalls[patchCalls.length - 1]?.body.style).toEqual(expectedStyle);
+
+			// Delete via floating toolbar button -> DELETE /api/drawings/:id
+			const deleteBtn = host1.querySelector(
+				'[data-testid="toolbar-delete-btn"]'
+			) as HTMLButtonElement;
+			deleteBtn.click();
+
+			await expect.poll(() => deleteCalls.length).toBe(1);
+			expect(deleteCalls[0]).toContain(`/api/drawings/${rectId}`);
+			await expect
+				.poll(() => host1.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
+				.toBe('0');
+			expect(host1.querySelector('[data-testid="rectangle-floating-toolbar"]')).toBeNull();
+
+			await mounted1.unmount();
+			host1.remove();
+
+			// Remount Page -> draw new Rectangle -> inherits sticky default style from localStorage
+			const host2 = document.createElement('div');
+			host2.style.width = '1000px';
+			host2.style.height = '600px';
+			document.body.appendChild(host2);
+			hosts.push(host2);
+
+			await render(Page, {
+				target: host2,
+				props: {
+					data: {
+						pair: 'BTC/USD',
+						timeframe: '1D',
+						candles,
+						drawings: [],
+						stale: false,
+						error: null,
+						pairs: SAMPLE_PAIRS,
+						pairsStale: false,
+						priceDecimals: 1
+					},
+					params: {},
+					form: undefined
+				}
+			});
+
+			await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+			(host2.querySelector('[data-testid="tool-rectangle"]') as HTMLButtonElement).click();
+			await new Promise((r) => requestAnimationFrame(r));
+			const canvas2 = host2.querySelector(
+				'[data-testid="candlestick-canvas"]'
+			) as HTMLCanvasElement;
+			const rect2 = canvas2.getBoundingClientRect();
+
+			canvas2.dispatchEvent(
+				new PointerEvent('pointerdown', {
+					pointerId: 61,
+					button: 0,
+					clientX: rect2.left + 220,
+					clientY: rect2.top + 140,
+					bubbles: true
+				})
+			);
+			canvas2.dispatchEvent(
+				new PointerEvent('pointerup', {
+					pointerId: 61,
+					button: 0,
+					clientX: rect2.left + 220,
+					clientY: rect2.top + 140,
+					bubbles: true
+				})
+			);
+			canvas2.dispatchEvent(
+				new PointerEvent('pointermove', {
+					pointerId: 61,
+					clientX: rect2.left + 360,
+					clientY: rect2.top + 250,
+					bubbles: true
+				})
+			);
+			canvas2.dispatchEvent(
+				new PointerEvent('pointerdown', {
+					pointerId: 62,
+					button: 0,
+					clientX: rect2.left + 360,
+					clientY: rect2.top + 250,
+					bubbles: true
+				})
+			);
+			canvas2.dispatchEvent(
+				new PointerEvent('pointerup', {
+					pointerId: 62,
+					button: 0,
+					clientX: rect2.left + 360,
+					clientY: rect2.top + 250,
+					bubbles: true
+				})
+			);
+
+			await expect.poll(() => postBodies.length).toBe(1);
+			expect(postBodies[0].style).toEqual(expectedStyle);
+		} finally {
+			window.localStorage.removeItem('tradingeye:rectangle-style');
+		}
+	});
+
+	it('opens Rectangle Settings modal via double-click and gear button, persists Style and Local/UTC Coordinates via PATCH, rejects invalid inputs, and suppresses shortcuts', async () => {
+		window.localStorage.removeItem('tradingeye:rectangle-style');
+		window.localStorage.removeItem('ai-tradingeye:timezone');
+		const candles = makeCandles(86400, 40);
+		const rectId = 'rect-settings-page-1';
+		let serverRect: Drawing = {
+			id: rectId,
+			pair: 'BTC/USD',
+			type: 'rectangle',
+			points: [
+				{ time: candles[20].openTime, price: candles[25].high + 200 },
+				{ time: candles[30].openTime, price: candles[25].low - 200 }
+			],
+			style: {
+				borderColor: '#2962ff',
+				borderOpacity: 1,
+				borderWidth: 1,
+				fillColor: '#2962ff',
+				fillOpacity: 0.2
+			},
+			createdAt: 1000,
+			updatedAt: 1000
+		};
+
+		const patchCalls: Array<{
+			url: string;
+			body: {
+				style?: RectangleDrawing['style'];
+				points?: RectangleDrawing['points'];
+			};
+		}> = [];
+		const deleteCalls: string[] = [];
+
+		vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+			const urlStr =
+				typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			const method = init?.method ?? 'GET';
+
+			if (urlStr.includes(`/api/drawings/${rectId}`) && method === 'PATCH') {
+				const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+				const body = JSON.parse(rawBody) as {
+					style?: RectangleDrawing['style'];
+					points?: RectangleDrawing['points'];
+				};
+				patchCalls.push({ url: urlStr, body });
+				serverRect = {
+					...serverRect,
+					style: body.style ?? serverRect.style,
+					points: body.points ?? serverRect.points,
+					updatedAt: Date.now()
+				};
+				return Promise.resolve(
+					new Response(JSON.stringify(serverRect), {
+						status: 200,
+						headers: { 'content-type': 'application/json' }
+					})
+				);
+			}
+
+			if (urlStr.includes(`/api/drawings/${rectId}`) && method === 'DELETE') {
+				deleteCalls.push(urlStr);
+				return Promise.resolve(new Response(null, { status: 204 }));
+			}
+
+			return Promise.resolve(
+				new Response(JSON.stringify({ error: 'unexpected' }), { status: 404 })
+			);
+		});
+
+		const host = document.createElement('div');
+		host.style.width = '1000px';
+		host.style.height = '600px';
+		document.body.appendChild(host);
+		hosts.push(host);
+
+		const { webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
+
+		try {
+			await render(Page, {
+				target: host,
+				props: {
+					data: {
+						pair: 'BTC/USD',
+						timeframe: '1D',
+						candles,
+						drawings: [serverRect],
+						stale: false,
+						error: null,
+						pairs: SAMPLE_PAIRS,
+						pairsStale: false,
+						priceDecimals: 1
+					},
+					params: {},
+					form: undefined
+				}
+			});
+
+			await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+			const canvas = host.querySelector('[data-testid="candlestick-canvas"]') as HTMLCanvasElement;
+			const rect = canvas.getBoundingClientRect();
+			const plotWidth = rect.width - 76;
+			const leftBorderX = plotWidth - (47 - 20 + 0.5) * 10;
+			const midY = (rect.height - 28) / 2;
+
+			// 1. Double-click Rectangle border -> selects it and opens Settings modal
+			canvas.dispatchEvent(
+				new MouseEvent('dblclick', {
+					clientX: rect.left + leftBorderX,
+					clientY: rect.top + midY,
+					bubbles: true
+				})
+			);
+
+			await expect
+				.poll(() => host.querySelector('[data-testid="rectangle-settings-modal"]'))
+				.not.toBeNull();
+			expect(host.querySelector('[data-testid="rectangle-floating-toolbar"]')).not.toBeNull();
+
+			// 2. Shortcuts (Delete, Alt+R, 1) are suppressed while modal is open
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+			window.dispatchEvent(
+				new KeyboardEvent('keydown', { key: 'r', code: 'KeyR', altKey: true, bubbles: true })
+			);
+			await new Promise((r) => requestAnimationFrame(r));
+			expect(deleteCalls).toHaveLength(0);
+			expect(
+				host.querySelector('[data-testid="tool-rectangle"]')?.getAttribute('aria-pressed')
+			).toBe('false');
+
+			// 3. Escape closes modal WITHOUT deselecting the Rectangle
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+			await expect
+				.poll(() => host.querySelector('[data-testid="rectangle-settings-modal"]'))
+				.toBeNull();
+			expect(host.querySelector('[data-testid="rectangle-floating-toolbar"]')).not.toBeNull();
+
+			// 4. Re-open via floating toolbar gear button
+			(host.querySelector('[data-testid="toolbar-settings-btn"]') as HTMLButtonElement).click();
+			await expect
+				.poll(() => host.querySelector('[data-testid="rectangle-settings-modal"]'))
+				.not.toBeNull();
+
+			// 5. Edit Style (including border width 3px) -> persists via PATCH and syncs localStorage
+			const borderColor = host.querySelector(
+				'[data-testid="settings-border-color"]'
+			) as HTMLInputElement;
+			const borderOpacity = host.querySelector(
+				'[data-testid="settings-border-opacity"]'
+			) as HTMLInputElement;
+			const borderWidth3 = host.querySelector(
+				'[data-testid="settings-border-width-3"]'
+			) as HTMLButtonElement;
+			const fillColor = host.querySelector(
+				'[data-testid="settings-fill-color"]'
+			) as HTMLInputElement;
+			const fillOpacity = host.querySelector(
+				'[data-testid="settings-fill-opacity"]'
+			) as HTMLInputElement;
+
+			borderColor.value = '#ab47bc';
+			borderColor.dispatchEvent(new Event('input', { bubbles: true }));
+			borderColor.dispatchEvent(new Event('change', { bubbles: true }));
+
+			borderOpacity.value = '85';
+			borderOpacity.dispatchEvent(new Event('input', { bubbles: true }));
+			borderOpacity.dispatchEvent(new Event('change', { bubbles: true }));
+
+			fillColor.value = '#26c6da';
+			fillColor.dispatchEvent(new Event('input', { bubbles: true }));
+			fillColor.dispatchEvent(new Event('change', { bubbles: true }));
+
+			fillOpacity.value = '40';
+			fillOpacity.dispatchEvent(new Event('input', { bubbles: true }));
+			fillOpacity.dispatchEvent(new Event('change', { bubbles: true }));
+
+			borderWidth3.click();
+
+			const expectedStyle = {
+				borderColor: '#ab47bc',
+				borderOpacity: 0.85,
+				borderWidth: 3,
+				fillColor: '#26c6da',
+				fillOpacity: 0.4
+			};
+			await expect.poll(() => patchCalls[patchCalls.length - 1]?.body.style).toEqual(expectedStyle);
+			expect(JSON.parse(window.localStorage.getItem('tradingeye:rectangle-style') ?? '{}')).toEqual(
+				expectedStyle
+			);
+
+			// 6. Edit Coordinates in Local timezone -> persists UTC Unix seconds via PATCH
+			const price1Input = host.querySelector(
+				'[data-testid="settings-price-1"]'
+			) as HTMLInputElement;
+			const price2Input = host.querySelector(
+				'[data-testid="settings-price-2"]'
+			) as HTMLInputElement;
+			const time1Input = host.querySelector('[data-testid="settings-time-1"]') as HTMLInputElement;
+			const time2Input = host.querySelector('[data-testid="settings-time-2"]') as HTMLInputElement;
+			const applyBtn = host.querySelector(
+				'[data-testid="settings-apply-coordinates"]'
+			) as HTMLButtonElement;
+
+			expect(
+				host.querySelector('[data-testid="settings-timezone-badge"]')?.textContent?.trim()
+			).toBe('Local');
+
+			const setInput = (el: HTMLInputElement, val: string) => {
+				el.value = val;
+				el.dispatchEvent(new Event('input', { bubbles: true }));
+			};
+
+			setInput(price1Input, '44123.5');
+			setInput(price2Input, '40250.5');
+			setInput(time1Input, '2024-01-16 09:30');
+			setInput(time2Input, '2024-01-24 15:45');
+			applyBtn.click();
+
+			const expectedLocalTime1Utc = Math.floor(new Date(2024, 0, 16, 9, 30, 0).getTime() / 1000);
+			const expectedLocalTime2Utc = Math.floor(new Date(2024, 0, 24, 15, 45, 0).getTime() / 1000);
+			await expect
+				.poll(() => patchCalls[patchCalls.length - 1]?.body.points)
+				.toEqual([
+					{ time: expectedLocalTime1Utc, price: 44123.5 },
+					{ time: expectedLocalTime2Utc, price: 40250.5 }
+				]);
+
+			// 7. Invalid coordinates show validation error and send NO PATCH request
+			const patchCountBeforeInvalid = patchCalls.length;
+			setInput(price1Input, '-10');
+			applyBtn.click();
+			await expect
+				.poll(() => host.querySelector('[data-testid="settings-coordinates-error"]'))
+				.not.toBeNull();
+			expect(patchCalls).toHaveLength(patchCountBeforeInvalid);
+
+			setInput(price1Input, '44123.5');
+			setInput(time1Input, 'bad-date');
+			applyBtn.click();
+			await expect
+				.poll(() => host.querySelector('[data-testid="settings-coordinates-error"]'))
+				.not.toBeNull();
+			expect(patchCalls).toHaveLength(patchCountBeforeInvalid);
+
+			// 8. Switch chart TimezoneToggle to UTC -> modal switches to UTC and persists UTC timestamps
+			(host.querySelector('[data-testid="tz-utc"]') as HTMLButtonElement).click();
+			await expect
+				.poll(() =>
+					host.querySelector('[data-testid="settings-timezone-badge"]')?.textContent?.trim()
+				)
+				.toBe('UTC');
+
+			setInput(price1Input, '45000');
+			setInput(price2Input, '41000');
+			setInput(time1Input, '2024-01-18 12:00');
+			setInput(time2Input, '2024-01-26 00:00');
+			applyBtn.click();
+
+			await expect
+				.poll(() => patchCalls[patchCalls.length - 1]?.body.points)
+				.toEqual([
+					{ time: Date.UTC(2024, 0, 18, 12, 0, 0) / 1000, price: 45000 },
+					{ time: Date.UTC(2024, 0, 26, 0, 0, 0) / 1000, price: 41000 }
+				]);
+
+			// 9. Close via button dismisses modal without deselecting
+			(host.querySelector('[data-testid="settings-close-btn"]') as HTMLButtonElement).click();
+			await expect
+				.poll(() => host.querySelector('[data-testid="rectangle-settings-modal"]'))
+				.toBeNull();
+			expect(host.querySelector('[data-testid="rectangle-floating-toolbar"]')).not.toBeNull();
+		} finally {
+			window.localStorage.removeItem('tradingeye:rectangle-style');
+			window.localStorage.removeItem('ai-tradingeye:timezone');
+		}
 	});
 });

@@ -2,9 +2,11 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { saveDefaultRectangleStyle } from '#lib/chart/preferences.ts';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import CandlestickChart from '#lib/components/CandlestickChart.svelte';
 	import ConnectionStatusBadge from '#lib/components/ConnectionStatusBadge.svelte';
+	import DrawingToolbar from '#lib/components/DrawingToolbar.svelte';
 	import PairSwitcher from '#lib/components/PairSwitcher.svelte';
 	import TimeframeSelector from '#lib/components/TimeframeSelector.svelte';
 	import TimezoneToggle from '#lib/components/TimezoneToggle.svelte';
@@ -15,6 +17,14 @@
 		type MonthlyRollupTracker
 	} from '#lib/live/formingCandle.ts';
 	import { createKrakenLiveClient, type KrakenLiveClient } from '#lib/live/krakenWs.ts';
+	import type {
+		Drawing,
+		DrawingsResponse,
+		DrawingTool,
+		RectangleDraft,
+		RectanglePoints,
+		RectangleStyle
+	} from '#lib/types/drawings.ts';
 	import type {
 		Candle,
 		CandlesResponse,
@@ -43,6 +53,9 @@
 
 	let clientState = $state<ClientChartState | null>(null);
 	let clientPairs = $state<{ pairs: Pair[]; stale: boolean } | null>(null);
+	let clientDrawings = $state<{ pair: string; drawings: Drawing[] } | null>(null);
+	let selectedDrawingId = $state<string | null>(null);
+	let activeTool = $state<DrawingTool>('pointer');
 	let loadingPairs = $state(false);
 	let loadingTimeframe = $state<Timeframe | null>(null);
 	let loadingPair = $state(false);
@@ -59,6 +72,13 @@
 	);
 	const activePairs = $derived(clientPairs?.pairs ?? data.pairs);
 	const activePairsStale = $derived(clientPairs?.stale ?? data.pairsStale);
+	const activeDrawings = $derived(
+		clientDrawings && clientDrawings.pair === loadedPair
+			? clientDrawings.drawings
+			: loadedPair === data.pair
+				? (data.drawings ?? [])
+				: []
+	);
 	const loadedWsPair = $derived(
 		activePairs.find((p) => p.displayName === loadedPair)?.wsSymbol ?? loadedPair
 	);
@@ -209,9 +229,18 @@
 				pair: formatPairForUrl(pair),
 				tf: timeframe
 			});
-			const response = await fetch(`/api/candles?${query.toString()}`, {
+			const candlesPromise = fetch(`/api/candles?${query.toString()}`, {
 				signal: controller.signal
 			});
+			const drawingsPromise =
+				mode === 'pair'
+					? fetch(
+							`/api/drawings?${new URLSearchParams({ pair: formatPairForUrl(pair) }).toString()}`,
+							{ signal: controller.signal }
+						).catch(() => null)
+					: Promise.resolve(null);
+
+			const [response, drawingsResponse] = await Promise.all([candlesPromise, drawingsPromise]);
 
 			if (requestId !== activeRequestId) return;
 
@@ -220,8 +249,25 @@
 				throw new Error(payload.error ?? `Unable to load ${pair} (${timeframe})`);
 			}
 
-			monthlyTracker = null;
 			const resolvedPair = payload.pair ?? pair;
+			if (mode === 'pair') {
+				let nextDrawings: Drawing[] = [];
+				if (drawingsResponse && drawingsResponse.ok) {
+					try {
+						const drawingsPayload = (await drawingsResponse.json()) as Partial<DrawingsResponse>;
+						if (Array.isArray(drawingsPayload.drawings)) {
+							nextDrawings = drawingsPayload.drawings;
+						}
+					} catch {
+						nextDrawings = [];
+					}
+				}
+				clientDrawings = { pair: resolvedPair, drawings: nextDrawings };
+				selectedDrawingId = null;
+				activeTool = 'pointer';
+			}
+
+			monthlyTracker = null;
 			clientState = {
 				selectedPair: resolvedPair,
 				loadedPair: resolvedPair,
@@ -291,6 +337,157 @@
 			mode: 'pair'
 		});
 	}
+
+	async function handleCreateDrawing(draft: RectangleDraft): Promise<void> {
+		const targetPair = loadedPair;
+		const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+		const now = Date.now();
+		const optimistic: Drawing = {
+			id: tempId,
+			pair: targetPair,
+			type: draft.type,
+			points: draft.points,
+			style: draft.style,
+			createdAt: now,
+			updatedAt: now
+		};
+
+		clientDrawings = {
+			pair: targetPair,
+			drawings: [...activeDrawings, optimistic]
+		};
+
+		try {
+			const response = await fetch('/api/drawings', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					pair: targetPair,
+					type: draft.type,
+					points: draft.points,
+					style: draft.style
+				})
+			});
+			if (!response.ok) {
+				throw new Error(`Failed to persist drawing (${response.status})`);
+			}
+			const created = (await response.json()) as Drawing;
+			if (clientDrawings?.pair === targetPair) {
+				clientDrawings = {
+					pair: targetPair,
+					drawings: clientDrawings.drawings.map((d) => (d.id === tempId ? created : d))
+				};
+				if (selectedDrawingId === tempId) {
+					selectedDrawingId = created.id;
+				}
+			}
+		} catch {
+			if (clientDrawings?.pair === targetPair) {
+				clientDrawings = {
+					pair: targetPair,
+					drawings: clientDrawings.drawings.filter((d) => d.id !== tempId)
+				};
+				if (selectedDrawingId === tempId) {
+					selectedDrawingId = null;
+				}
+			}
+		}
+	}
+
+	async function patchDrawing(
+		drawingId: string,
+		patch: { points?: RectanglePoints; style?: RectangleStyle }
+	): Promise<void> {
+		const targetPair = loadedPair;
+		const currentList = activeDrawings;
+		const previous = currentList.find((d) => d.id === drawingId);
+		if (!previous) return;
+
+		clientDrawings = {
+			pair: targetPair,
+			drawings: currentList.map((d) =>
+				d.id === drawingId
+					? {
+							...d,
+							...(patch.points ? { points: patch.points } : {}),
+							...(patch.style ? { style: { ...patch.style } } : {}),
+							updatedAt: Date.now()
+						}
+					: d
+			)
+		};
+
+		try {
+			const response = await fetch(`/api/drawings/${encodeURIComponent(drawingId)}`, {
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(patch)
+			});
+			if (!response.ok) {
+				throw new Error(`Failed to update drawing (${response.status})`);
+			}
+			const updated = (await response.json()) as Drawing;
+			if (clientDrawings?.pair === targetPair) {
+				clientDrawings = {
+					pair: targetPair,
+					drawings: clientDrawings.drawings.map((d) => (d.id === drawingId ? updated : d))
+				};
+			}
+		} catch {
+			if (clientDrawings?.pair === targetPair) {
+				clientDrawings = {
+					pair: targetPair,
+					drawings: clientDrawings.drawings.map((d) => (d.id === drawingId ? previous : d))
+				};
+			}
+		}
+	}
+
+	async function handleUpdateDrawingPoints(
+		drawingId: string,
+		points: RectanglePoints
+	): Promise<void> {
+		await patchDrawing(drawingId, { points });
+	}
+
+	async function handleUpdateDrawingStyle(drawingId: string, style: RectangleStyle): Promise<void> {
+		saveDefaultRectangleStyle(style);
+		await patchDrawing(drawingId, { style });
+	}
+
+	async function handleDeleteDrawing(drawingId: string): Promise<void> {
+		const targetPair = loadedPair;
+		const currentList = activeDrawings;
+		const previousIndex = currentList.findIndex((d) => d.id === drawingId);
+		if (previousIndex < 0) return;
+		const previous = currentList[previousIndex];
+
+		clientDrawings = {
+			pair: targetPair,
+			drawings: currentList.filter((d) => d.id !== drawingId)
+		};
+		if (selectedDrawingId === drawingId) {
+			selectedDrawingId = null;
+		}
+
+		try {
+			const response = await fetch(`/api/drawings/${encodeURIComponent(drawingId)}`, {
+				method: 'DELETE'
+			});
+			if (!response.ok && response.status !== 404) {
+				throw new Error(`Failed to delete drawing (${response.status})`);
+			}
+		} catch {
+			if (clientDrawings?.pair === targetPair) {
+				const restored = clientDrawings.drawings.slice();
+				restored.splice(Math.min(previousIndex, restored.length), 0, previous);
+				clientDrawings = {
+					pair: targetPair,
+					drawings: restored
+				};
+			}
+		}
+	}
 </script>
 
 <div class="flex h-full w-full flex-col bg-[#131722] text-[#d1d4dc]">
@@ -319,26 +516,50 @@
 		</div>
 	</header>
 
-	<main class="relative min-h-0 flex-1">
-		{#if activeCandles.length === 0 && activeError}
-			<div class="flex h-full w-full items-center justify-center p-6 text-center">
-				<div class="max-w-md rounded border border-[#2a2e39] bg-[#1e222d] p-4">
-					<p class="font-medium text-white">
-						Unable to load {selectedPair} ({selectedTimeframe})
-					</p>
-					<p class="mt-1 text-xs text-[#787b86]">{activeError}</p>
+	<main class="relative flex min-h-0 flex-1">
+		<DrawingToolbar
+			{activeTool}
+			onSelect={(tool: DrawingTool) => {
+				activeTool = tool;
+				if (tool !== 'pointer') {
+					selectedDrawingId = null;
+				}
+			}}
+		/>
+		<div class="relative min-h-0 min-w-0 flex-1">
+			{#if activeCandles.length === 0 && activeError}
+				<div class="flex h-full w-full items-center justify-center p-6 text-center">
+					<div class="max-w-md rounded border border-[#2a2e39] bg-[#1e222d] p-4">
+						<p class="font-medium text-white">
+							Unable to load {selectedPair} ({selectedTimeframe})
+						</p>
+						<p class="mt-1 text-xs text-[#787b86]">{activeError}</p>
+					</div>
 				</div>
-			</div>
-		{:else}
-			<CandlestickChart
-				candles={activeCandles}
-				pair={loadedPair}
-				timeframe={loadedTimeframe}
-				priceDecimals={activePriceDecimals}
-				stale={activeStale}
-				{timezone}
-			/>
-		{/if}
+			{:else}
+				<CandlestickChart
+					candles={activeCandles}
+					pair={loadedPair}
+					timeframe={loadedTimeframe}
+					priceDecimals={activePriceDecimals}
+					stale={activeStale}
+					{timezone}
+					drawings={activeDrawings}
+					{selectedDrawingId}
+					{activeTool}
+					onActiveToolChange={(tool: DrawingTool) => {
+						activeTool = tool;
+					}}
+					onSelectedDrawingChange={(id: string | null) => {
+						selectedDrawingId = id;
+					}}
+					onCreateDrawing={handleCreateDrawing}
+					onUpdateDrawingPoints={handleUpdateDrawingPoints}
+					onUpdateDrawingStyle={handleUpdateDrawingStyle}
+					onDeleteDrawing={handleDeleteDrawing}
+				/>
+			{/if}
+		</div>
 	</main>
 
 	<footer

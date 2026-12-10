@@ -85,4 +85,48 @@ describe('+page.server.ts loadChartPage', () => {
 		expect(result.pair).toBe('ETH/USD');
 		expect(result.priceDecimals).toBe(2);
 	});
+
+	it('hydrates Drawings for the resolved Pair on initial page load', async () => {
+		const getCandles = vi.fn<CandleService['getCandles']>().mockResolvedValue({
+			pair: 'ETH/USD',
+			timeframe: '1D',
+			candles: SAMPLE_CANDLES,
+			stale: false
+		});
+		const getPairs = vi.fn<PairService['getPairs']>().mockResolvedValue({
+			pairs: SAMPLE_PAIRS,
+			stale: false,
+			syncedAt: 1704067200
+		});
+		const sampleDrawings = [
+			{
+				id: 'rect-1',
+				pair: 'ETH/USD',
+				type: 'rectangle' as const,
+				points: [
+					{ time: 1704067200, price: 2200 },
+					{ time: 1704153600, price: 2400 }
+				] as [{ time: number; price: number }, { time: number; price: number }],
+				style: {
+					borderColor: '#2962ff',
+					borderOpacity: 1,
+					borderWidth: 1,
+					fillColor: '#2962ff',
+					fillOpacity: 0.2
+				},
+				createdAt: 1704067200000,
+				updatedAt: 1704067200000
+			}
+		];
+		const listByPair = vi.fn().mockReturnValue(sampleDrawings);
+
+		const result = await loadChartPage(new URL('http://localhost/?pair=ETH-USD&tf=1D'), {
+			candleService: { getCandles },
+			pairService: { getPairs },
+			drawingService: { listByPair }
+		});
+
+		expect(listByPair).toHaveBeenCalledWith('ETH/USD');
+		expect(result.drawings).toEqual(sampleDrawings);
+	});
 });
