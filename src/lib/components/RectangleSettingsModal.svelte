@@ -1,4 +1,6 @@
 <script lang="ts">
+	import DrawingTemplateControls from './DrawingTemplateControls.svelte';
+	import type { DrawingTemplate } from '#lib/types/drawingTemplates.ts';
 	import {
 		createRectangleStyleHandlers,
 		opacityToPercent
@@ -17,6 +19,7 @@
 		identityReplacement?: { temporaryId: string; savedId: string } | null;
 		onPreviewStyle: (style: RectangleStyle) => void;
 		onCommitStyle: (style: RectangleStyle) => void;
+		onApplyTemplate: (template: DrawingTemplate<'rectangle'>) => void;
 		onCommitPoints: (points: RectanglePoints) => void;
 		onClose: () => void;
 	}
@@ -28,6 +31,7 @@
 		identityReplacement = null,
 		onPreviewStyle,
 		onCommitStyle,
+		onApplyTemplate,
 		onCommitPoints,
 		onClose
 	}: Props = $props();
@@ -227,6 +231,7 @@
 		</header>
 
 		<div class="space-y-4 p-4">
+			<DrawingTemplateControls type="rectangle" style={drawing.style} onApply={onApplyTemplate} />
 			<section aria-labelledby="settings-style-heading" class="space-y-3">
 				<h3
 					id="settings-style-heading"
@@ -424,5 +429,7 @@
 	.rectangle-settings-modal {
 		width: 100%;
 		max-width: 380px;
+		max-height: 100%;
+		overflow-y: auto;
 	}
 </style>

@@ -13,6 +13,7 @@
 	} from '#lib/chart/rsiPaneHeight.ts';
 	import { ChartController } from '#lib/chart/controller.ts';
 	import type { DrawingGeometry } from '#lib/chart/drawings.ts';
+	import type { DrawingTemplate } from '#lib/types/drawingTemplates.ts';
 	import { attachChartInteractions } from '#lib/chart/interactions.ts';
 	import { formatCandleCountdown } from '#lib/chart/lastPrice.ts';
 	import {
@@ -721,6 +722,9 @@
 	{#if settingsFibonacci}
 		<FibonacciSettingsModal
 			drawing={settingsFibonacci}
+			onApplyTemplate={(template: DrawingTemplate<'fibonacci_retracement'>) => {
+				if (settingsFibonacci) void editing.applyTemplate(settingsFibonacci.id, template);
+			}}
 			{timezone}
 			onPreviewStyle={(style: FibonacciRetracementStyle) => {
 				if (settingsFibonacci) handlePreviewDrawingStyle(settingsFibonacci.id, style);
@@ -735,6 +739,9 @@
 	{#if settingsRectangle}
 		<RectangleSettingsModal
 			drawing={settingsRectangle}
+			onApplyTemplate={(template: DrawingTemplate<'rectangle'>) => {
+				if (settingsRectangle) void editing.applyTemplate(settingsRectangle.id, template);
+			}}
 			identityReplacement={$editing.identityReplacement}
 			{timezone}
 			{priceDecimals}

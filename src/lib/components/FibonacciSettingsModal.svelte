@@ -1,4 +1,6 @@
 <script lang="ts">
+	import DrawingTemplateControls from './DrawingTemplateControls.svelte';
+	import type { DrawingTemplate } from '#lib/types/drawingTemplates.ts';
 	import { DEFAULT_FIBONACCI_RETRACEMENT_STYLE } from '#lib/types/drawings.ts';
 	import type {
 		FibonacciRetracementDrawing,
@@ -9,12 +11,14 @@
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	let {
 		drawing,
+		onApplyTemplate,
 		timezone,
 		onPreviewStyle,
 		onCommitPoints,
 		onClose
 	}: {
 		drawing: FibonacciRetracementDrawing;
+		onApplyTemplate: (template: DrawingTemplate<'fibonacci_retracement'>) => void;
 		timezone: TimezoneMode;
 		onPreviewStyle: (style: FibonacciRetracementStyle) => void;
 		onCommitPoints: (points: Drawing['points']) => void;
@@ -134,6 +138,11 @@
 			<h2>Fibonacci Retracement Settings</h2>
 			<button aria-label="Close settings" onclick={onClose}>×</button>
 		</header>
+		<DrawingTemplateControls
+			type="fibonacci_retracement"
+			style={drawing.style}
+			onApply={onApplyTemplate}
+		/>
 		<section aria-label="Style" class="grid grid-cols-2 gap-3">
 			{#each toggles as [key, label] (key)}
 				<label class="flex items-center gap-2">
