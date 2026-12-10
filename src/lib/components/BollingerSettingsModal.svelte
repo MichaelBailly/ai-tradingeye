@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { trapDialogFocus } from './dialogFocus';
 	import { isValidBollingerLength, isValidBollingerMultiplier } from '#lib/chart/bollinger.ts';
 
 	interface Props {
@@ -42,26 +43,7 @@
 	}
 
 	function focusDialog(element: HTMLDivElement) {
-		const previousFocus = document.activeElement;
-		const input = element.querySelector('input');
-		const controls = Array.from(element.querySelectorAll<HTMLElement>('button, input'));
-		input?.focus();
-		function handleKeydown(event: KeyboardEvent): void {
-			if (event.key === 'Escape') {
-				event.preventDefault();
-				event.stopImmediatePropagation();
-				onClose();
-			} else if (event.key === 'Tab') {
-				event.preventDefault();
-				const index = controls.indexOf(document.activeElement as HTMLElement);
-				controls[(index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length]?.focus();
-			}
-		}
-		window.addEventListener('keydown', handleKeydown, { capture: true });
-		return () => {
-			window.removeEventListener('keydown', handleKeydown, { capture: true });
-			if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
-		};
+		return trapDialogFocus(element, () => onClose());
 	}
 </script>
 

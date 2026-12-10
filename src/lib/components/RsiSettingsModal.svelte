@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { trapDialogFocus } from './dialogFocus';
 	import { isValidRsiLength } from '#lib/chart/rsi.ts';
 
 	interface Props {
@@ -28,25 +29,7 @@
 	}
 
 	function focusDialog(element: HTMLDivElement) {
-		const previousFocus = document.activeElement;
-		const input = element.querySelector('input');
-		const close = element.querySelector('button');
-		input?.focus();
-		function handleKeydown(event: KeyboardEvent): void {
-			if (event.key === 'Escape') {
-				event.preventDefault();
-				event.stopImmediatePropagation();
-				onClose();
-			} else if (event.key === 'Tab') {
-				event.preventDefault();
-				(document.activeElement === input ? close : input)?.focus();
-			}
-		}
-		window.addEventListener('keydown', handleKeydown, { capture: true });
-		return () => {
-			window.removeEventListener('keydown', handleKeydown, { capture: true });
-			if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
-		};
+		return trapDialogFocus(element, () => onClose());
 	}
 </script>
 
