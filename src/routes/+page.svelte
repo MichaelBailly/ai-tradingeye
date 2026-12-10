@@ -2,7 +2,12 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { saveDefaultDrawingStyle } from '#lib/chart/preferences.ts';
+	import {
+		saveDefaultDrawingStyle,
+		loadRsiPreferences,
+		saveRsiPreferences
+	} from '#lib/chart/preferences.ts';
+	import { isValidRsiLength } from '#lib/chart/rsi.ts';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import CandlestickChart from '#lib/components/CandlestickChart.svelte';
 	import ConnectionStatusBadge from '#lib/components/ConnectionStatusBadge.svelte';
@@ -39,6 +44,35 @@
 	let { data }: PageProps = $props();
 
 	let timezone: TimezoneMode = $state('local');
+	let rsiEnabled = $state(false);
+	let rsiLength = $state(14);
+	let rsiLengthInput = $state('14');
+	let rsiLengthError = $state('');
+	let indicatorsOpen = $state(false);
+
+	onMount(() => {
+		const saved = loadRsiPreferences();
+		rsiEnabled = saved.enabled;
+		rsiLength = saved.length;
+		rsiLengthInput = String(saved.length);
+	});
+
+	function toggleRsi(): void {
+		rsiEnabled = !rsiEnabled;
+		saveRsiPreferences({ enabled: rsiEnabled, length: rsiLength });
+	}
+
+	function applyRsiLength(event: SubmitEvent): void {
+		event.preventDefault();
+		const length = Number(rsiLengthInput);
+		if (!rsiLengthInput.trim() || !isValidRsiLength(length)) {
+			rsiLengthError = 'Enter a whole number from 1 to 500.';
+			return;
+		}
+		rsiLengthError = '';
+		rsiLength = length;
+		saveRsiPreferences({ enabled: rsiEnabled, length });
+	}
 
 	interface ClientChartState {
 		selectedPair: string;
@@ -501,6 +535,50 @@
 				onOpen={ensurePairsLoaded}
 			/>
 			<TimeframeSelector timeframe={selectedTimeframe} onSelect={handleTimeframeSelect} />
+			<div class="relative">
+				<button
+					type="button"
+					aria-expanded={indicatorsOpen}
+					aria-controls="indicator-settings"
+					class="rounded px-2 py-1 text-xs hover:bg-[#2a2e39]"
+					onclick={() => {
+						indicatorsOpen = !indicatorsOpen;
+					}}
+				>
+					Indicators
+				</button>
+				{#if indicatorsOpen}
+					<div
+						id="indicator-settings"
+						class="absolute top-full left-0 z-30 mt-2 w-64 rounded border border-[#2a2e39] bg-[#1e222d] p-3 shadow-lg"
+					>
+						<label class="flex items-center gap-2">
+							<input type="checkbox" checked={rsiEnabled} onchange={toggleRsi} /> RSI
+						</label>
+						<form onsubmit={applyRsiLength} class="mt-3 space-y-2">
+							<label for="rsi-length" class="block text-xs">RSI length</label>
+							<div class="flex gap-2">
+								<input
+									id="rsi-length"
+									type="text"
+									inputmode="numeric"
+									bind:value={rsiLengthInput}
+									aria-invalid={rsiLengthError ? 'true' : undefined}
+									aria-describedby="rsi-length-help"
+									class="min-w-0 flex-1 rounded border border-[#2a2e39] bg-[#131722] px-2 py-1 text-sm"
+								/>
+								<button type="submit" class="rounded bg-[#2962ff] px-2 py-1 text-xs text-white">
+									Apply
+								</button>
+							</div>
+							<p id="rsi-length-help" class="text-xs text-[#b2b5be]">
+								{#if rsiLengthError}<span role="alert">{rsiLengthError}</span>{:else}Whole numbers
+									from 1 to 500.{/if}
+							</p>
+						</form>
+					</div>
+				{/if}
+			</div>
 			{#if loadingTimeframe !== null}
 				<span class="text-xs text-[#787b86]" data-testid="timeframe-loading">Loading…</span>
 			{:else if loadingPair}
@@ -536,6 +614,8 @@
 			{:else}
 				<CandlestickChart
 					candles={activeCandles}
+					{rsiEnabled}
+					{rsiLength}
 					pair={loadedPair}
 					timeframe={loadedTimeframe}
 					priceDecimals={activePriceDecimals}

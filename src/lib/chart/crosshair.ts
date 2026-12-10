@@ -47,7 +47,7 @@ export function resolveCrosshair(params: {
 		pointer.x < 0 ||
 		pointer.x > layout.plotWidth ||
 		pointer.y < 0 ||
-		pointer.y > layout.plotHeight
+		pointer.y > layout.plotHeight + (layout.rsiHeight ?? 0)
 	) {
 		return null;
 	}
@@ -88,6 +88,9 @@ export function drawCrosshairLines(
 	if (!crosshair) return;
 
 	ctx.save();
+	ctx.beginPath();
+	ctx.rect(0, 0, layout.plotWidth, layout.plotHeight + (layout.rsiHeight ?? 0));
+	ctx.clip();
 	ctx.strokeStyle = theme.crosshairLine;
 	ctx.lineWidth = 1;
 	ctx.setLineDash([4, 4]);
@@ -97,9 +100,11 @@ export function drawCrosshairLines(
 
 	ctx.beginPath();
 	ctx.moveTo(x, 0);
-	ctx.lineTo(x, layout.plotHeight);
-	ctx.moveTo(0, y);
-	ctx.lineTo(layout.plotWidth, y);
+	ctx.lineTo(x, layout.plotHeight + (layout.rsiHeight ?? 0));
+	if (crosshair.y < layout.plotHeight) {
+		ctx.moveTo(0, y);
+		ctx.lineTo(layout.plotWidth, y);
+	}
 	ctx.stroke();
 
 	ctx.restore();
@@ -116,24 +121,26 @@ export function drawCrosshairAxisPills(
 	ctx.save();
 	ctx.font = `${theme.fontSize}px ${theme.fontFamily}`;
 
-	// Price Scale pill (right gutter)
-	const pricePillHeight = 20;
-	const pricePillY = Math.max(
-		0,
-		Math.min(layout.plotHeight - pricePillHeight, Math.round(crosshair.y - pricePillHeight / 2))
-	);
-	ctx.fillStyle = theme.crosshairPillBg;
-	ctx.fillRect(
-		layout.plotWidth + 1,
-		pricePillY,
-		Math.max(0, layout.priceScaleWidth - 1),
-		pricePillHeight
-	);
+	// Price Scale pill is only meaningful for a pointer in price.
+	if (crosshair.y < layout.plotHeight) {
+		const pricePillHeight = 20;
+		const pricePillY = Math.max(
+			0,
+			Math.min(layout.plotHeight - pricePillHeight, Math.round(crosshair.y - pricePillHeight / 2))
+		);
+		ctx.fillStyle = theme.crosshairPillBg;
+		ctx.fillRect(
+			layout.plotWidth + 1,
+			pricePillY,
+			Math.max(0, layout.priceScaleWidth - 1),
+			pricePillHeight
+		);
 
-	ctx.fillStyle = theme.crosshairPillText;
-	ctx.textAlign = 'left';
-	ctx.textBaseline = 'middle';
-	ctx.fillText(crosshair.priceLabel, layout.plotWidth + 8, pricePillY + pricePillHeight / 2);
+		ctx.fillStyle = theme.crosshairPillText;
+		ctx.textAlign = 'left';
+		ctx.textBaseline = 'middle';
+		ctx.fillText(crosshair.priceLabel, layout.plotWidth + 8, pricePillY + pricePillHeight / 2);
+	}
 
 	// Time Scale pill (bottom gutter)
 	const timeTextWidth = ctx.measureText(crosshair.timeLabel).width;
@@ -143,7 +150,10 @@ export function drawCrosshairAxisPills(
 		0,
 		Math.min(layout.plotWidth - timePillWidth, Math.round(crosshair.x - timePillWidth / 2))
 	);
-	const timePillY = layout.plotHeight + Math.floor((layout.timeScaleHeight - timePillHeight) / 2);
+	const timePillY =
+		layout.plotHeight +
+		(layout.rsiHeight ?? 0) +
+		Math.floor((layout.timeScaleHeight - timePillHeight) / 2);
 
 	ctx.fillStyle = theme.crosshairPillBg;
 	ctx.fillRect(timePillX, timePillY, timePillWidth, timePillHeight);

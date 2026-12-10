@@ -1,4 +1,10 @@
 <script lang="ts">
+	import {
+		MIN_RSI_PANE_HEIGHT,
+		MAX_RSI_PANE_HEIGHT,
+		DEFAULT_RSI_PANE_HEIGHT,
+		clampRsiPaneHeight
+	} from '#lib/chart/rsiPaneHeight.ts';
 	import { ChartController } from '#lib/chart/controller.ts';
 	import type { DrawingGeometry } from '#lib/chart/drawings.ts';
 	import { attachChartInteractions } from '#lib/chart/interactions.ts';
@@ -8,6 +14,8 @@
 		loadDefaultFibonacciStyle,
 		saveDefaultFibonacciStyle,
 		loadPriceScalePreferences,
+		loadRsiPaneHeight,
+		saveRsiPaneHeight,
 		saveDefaultRectangleStyle,
 		savePriceScalePreferences
 	} from '#lib/chart/preferences.ts';
@@ -36,6 +44,8 @@
 		timeframe: Timeframe;
 		priceDecimals?: number;
 		stale?: boolean;
+		rsiEnabled?: boolean;
+		rsiLength?: number;
 		timezone?: TimezoneMode;
 		drawings?: Drawing[];
 		selectedDrawingId?: string | null;
@@ -57,6 +67,8 @@
 		timeframe,
 		priceDecimals = undefined,
 		stale = false,
+		rsiEnabled = false,
+		rsiLength = 14,
 		timezone = 'local',
 		drawings = [],
 		selectedDrawingId = undefined,
@@ -75,6 +87,14 @@
 	let containerEl: HTMLDivElement | undefined = $state();
 	let canvasEl: HTMLCanvasElement | undefined = $state();
 	let autoFit = $state(true);
+	let rsiReadout = $state('—');
+	let rsiInsufficient = $state(true);
+	let rsiTop = $state(0);
+	const minRsiHeightPercent = MIN_RSI_PANE_HEIGHT * 100;
+	const maxRsiHeightPercent = MAX_RSI_PANE_HEIGHT * 100;
+	let rsiHeightPercent = $state(DEFAULT_RSI_PANE_HEIGHT * 100);
+	$effect(() => controller.setRsiEnabled(rsiEnabled));
+	$effect(() => controller.setRsiLength(rsiLength));
 	let priceScaleMode: PriceScaleMode = $state('linear');
 	let hoveredCandleIndex: number | null = $state(null);
 	let nowMs = $state(Date.now());
@@ -184,6 +204,12 @@
 	let previousPair: string | undefined;
 	let previousTimeframe: Timeframe | undefined;
 	let hasInitializedCandles = false;
+
+	$effect(() => {
+		const fraction = loadRsiPaneHeight();
+		rsiHeightPercent = fraction * 100;
+		controller.setRsiHeightFraction(fraction);
+	});
 
 	$effect(initializePriceScalePreferences);
 	function initializePriceScalePreferences() {
@@ -369,6 +395,12 @@
 			const state = controller.getRenderState();
 			syncPriceScaleControls(state);
 			syncDrawingOverlays(state);
+			rsiTop = state.layout.plotHeight;
+			hoveredCandleIndex = state.crosshair?.candleIndex ?? null;
+			const selectedIndex = hoveredCandleIndex ?? state.candles.length - 1;
+			const selectedValue = state.rsi?.values[selectedIndex];
+			rsiReadout = selectedValue == null ? '—' : selectedValue.toFixed(2);
+			rsiInsufficient = !state.rsi?.values.some((value) => value !== null);
 		};
 
 		const syncCanvasSize = (width: number, height: number) => {
@@ -452,6 +484,74 @@
 		};
 	}
 
+	function resizeRsi(percent: number): void {
+		rsiHeightPercent = Math.round(clampRsiPaneHeight(Math.round(percent) / 100) * 100);
+		controller.setRsiHeightFraction(rsiHeightPercent / 100);
+		saveRsiPaneHeight(rsiHeightPercent / 100);
+	}
+
+	let dividerDrag: { pointerId: number; y: number; percent: number } | null = null;
+	$effect(() => {
+		if (!rsiEnabled) dividerDrag = null;
+	});
+
+	function handleDividerPointerdown(event: PointerEvent): void {
+		if (event.button !== 0 || dividerDrag) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const divider = event.currentTarget as HTMLElement;
+		divider.focus();
+		dividerDrag = { pointerId: event.pointerId, y: event.clientY, percent: rsiHeightPercent };
+		// Synthetic events and cancelled pointers may no longer be active.
+		try {
+			divider.setPointerCapture(event.pointerId);
+		} catch {
+			/* No active pointer. */
+		}
+	}
+
+	function handleDividerPointermove(event: PointerEvent): void {
+		if (!dividerDrag || dividerDrag.pointerId !== event.pointerId) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const height = controller.getRenderState().layout.height;
+		if (height > 0)
+			resizeRsi(dividerDrag.percent + ((dividerDrag.y - event.clientY) / height) * 100);
+	}
+
+	function handleDividerPointerend(event: PointerEvent): void {
+		if (dividerDrag?.pointerId !== event.pointerId) return;
+		event.stopPropagation();
+		dividerDrag = null;
+		const divider = event.currentTarget as HTMLElement;
+		if (divider.hasPointerCapture(event.pointerId)) divider.releasePointerCapture(event.pointerId);
+	}
+
+	function handleDividerKeydown(event: KeyboardEvent): void {
+		// Keep all chart shortcuts local while this control has focus.
+		event.stopPropagation();
+		if (event.metaKey || event.ctrlKey || event.altKey) return;
+		let next: number;
+		switch (event.key) {
+			case 'ArrowUp':
+				next = rsiHeightPercent + 1;
+				break;
+			case 'ArrowDown':
+				next = rsiHeightPercent - 1;
+				break;
+			case 'Home':
+				next = minRsiHeightPercent;
+				break;
+			case 'End':
+				next = maxRsiHeightPercent;
+				break;
+			default:
+				return;
+		}
+		event.preventDefault();
+		resizeRsi(next);
+	}
+
 	function handleToggleAuto() {
 		controller.toggleAutoFit();
 	}
@@ -481,6 +581,35 @@
 		onpointermove={handlePointerMove}
 		onpointerleave={handlePointerLeave}
 	></canvas>
+
+	{#if rsiEnabled}
+		<!-- A focusable separator is the ARIA window splitter pattern. -->
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+		<div
+			role="separator"
+			tabindex="0"
+			aria-label="RSI Pane height"
+			aria-orientation="horizontal"
+			aria-valuemin={minRsiHeightPercent}
+			aria-valuemax={maxRsiHeightPercent}
+			aria-valuenow={rsiHeightPercent}
+			aria-valuetext="{rsiHeightPercent}% of chart height"
+			data-suppress-chart-shortcuts="true"
+			class="rsi-divider"
+			style:top="{rsiTop - 4}px"
+			onkeydown={handleDividerKeydown}
+			onpointerdown={handleDividerPointerdown}
+			onpointermove={handleDividerPointermove}
+			onpointerup={handleDividerPointerend}
+			onpointercancel={handleDividerPointerend}
+			onlostpointercapture={handleDividerPointerend}
+		></div>
+		<div data-testid="rsi-readout" class="rsi-readout" style:top="{rsiTop + 6}px">
+			RSI ({rsiLength}) {rsiReadout}
+			{#if legendCandle && !legendCandle.isClosed}<span>Forming</span>{/if}
+			{#if rsiInsufficient}<span>Insufficient history</span>{/if}
+		</div>
+	{/if}
 
 	{#if selectedRectangle && selectedGeometry && plotBounds.width > 0 && plotBounds.height > 0}
 		<RectangleFloatingToolbar
@@ -617,6 +746,45 @@
 </div>
 
 <style>
+	.rsi-divider {
+		position: absolute;
+		left: 0;
+		right: 0;
+		height: 8px;
+		z-index: 2;
+		cursor: ns-resize;
+		touch-action: none;
+	}
+	.rsi-divider::after {
+		content: '';
+		position: absolute;
+		top: 4px;
+		left: 0;
+		right: 0;
+		height: 1px;
+		background: #2a2e39;
+	}
+	.rsi-divider:hover,
+	.rsi-divider:focus-visible {
+		background: #b39ddb55;
+		outline: 1px solid #b39ddb;
+	}
+
+	.rsi-readout {
+		position: absolute;
+		left: 8px;
+		z-index: 1;
+		pointer-events: none;
+		color: #b39ddb;
+		font:
+			11px ui-monospace,
+			monospace;
+	}
+	.rsi-readout span {
+		margin-left: 8px;
+		color: #787b86;
+	}
+
 	.chart-container {
 		position: relative;
 		width: 100%;

@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import type { Candle } from '#lib/types/market.ts';
+import { ChartController } from './controller';
+
+// Wilder's published worksheet closes (rounded prices, full-precision RSI expected).
+const closes = [
+	44.34, 44.09, 44.15, 43.61, 44.33, 44.83, 45.1, 45.42, 45.84, 46.08, 45.89, 46.03, 45.61, 46.28,
+	46.28, 46.0, 46.03, 46.41, 46.22, 45.64, 46.21
+];
+function candles(prices = closes): Candle[] {
+	return prices.map((close, i) => ({
+		openTime: 1704067200 + i * 86400,
+		open: close,
+		high: close + 1,
+		low: close - 1,
+		close,
+		volume: 100,
+		isClosed: i < prices.length - 1
+	}));
+}
+function chart(prices = closes) {
+	const controller = new ChartController();
+	controller.resize(900, 500);
+	controller.setCandles(candles(prices));
+	controller.setRsiEnabled(true);
+	return controller;
+}
+describe('ChartController RSI', () => {
+	it('exposes Wilder seed and recursive readings from all history', () => {
+		const controller = chart();
+		const values = controller.getRenderState().rsi!.values;
+		expect(values.slice(0, 14)).toEqual(Array(14).fill(null));
+		expect(values[14]).toBeCloseTo(70.4641350211, 8);
+		expect(values[15]).toBeCloseTo(66.2496185536, 8);
+		expect(values[20]).toBeCloseTo(62.88071831, 7);
+		controller.panBySlots(-10);
+		controller.zoomAt(3, 250);
+		expect(controller.getRenderState().rsi!.values).toEqual(values);
+	});
+});
+
+// These fixtures have independently known outcomes: no changes, gains only, losses only.
+describe('RSI history and live updates', () => {
+	it.each([[], [10], Array<number>(14).fill(10)].map((prices) => ({ prices })))(
+		'keeps unavailable history valid ($prices)',
+		({ prices }) => {
+			expect(chart(prices).getRenderState().rsi!.values).toEqual(prices.map(() => null));
+		}
+	);
+	it.each([
+		[Array<number>(15).fill(10), 50],
+		[Array.from({ length: 15 }, (_, i) => i + 1), 100],
+		[Array.from({ length: 15 }, (_, i) => 20 - i), 0]
+	])('handles a one-directional or flat series', (prices, expected) => {
+		expect(chart(prices).getRenderState().rsi!.values[14]).toBe(expected);
+	});
+	it('replaces provisional readings without extra smoothing and follows rollover', () => {
+		const controller = chart(closes.slice(0, 15));
+		const initialViewport = controller.getRenderState().viewport;
+		controller.updateCandlesLive(candles(closes.slice(0, 16)));
+		const rolledViewport = controller.getRenderState().viewport;
+		expect(rolledViewport.rightIndex).toBe(initialViewport.rightIndex + 1);
+		for (let i = 0; i < 5; i++) controller.updateCandlesLive(candles(closes.slice(0, 16)));
+		expect(controller.getRenderState().rsi!.values[15]).toBeCloseTo(66.2496185536, 8);
+		expect(controller.getRenderState().viewport).toEqual(rolledViewport);
+		controller.updateCandlesLive(candles(closes.slice(0, 17)));
+		expect(controller.getRenderState().rsi!.values[16]).toBeCloseTo(66.4809418347, 8);
+	});
+	it('recalculates when older history or a different Pair or Timeframe replaces the series', () => {
+		const controller = chart(closes.slice(5));
+		const truncatedValue = controller.getRenderState().rsi!.values.at(-1);
+		controller.setCandles(candles());
+		expect(controller.getRenderState().rsi!.values.at(-1)).not.toBe(truncatedValue);
+		expect(controller.getRenderState().rsi!.values.at(-1)).toBeCloseTo(62.88071831, 7);
+		controller.switchCandlesForTimeframe(candles(Array<number>(15).fill(10)), '1M');
+		expect(controller.getRenderState().rsi!.values.at(-1)).toBe(50);
+		controller.setCandles([]);
+		expect(controller.getRenderState().rsi!.values).toEqual([]);
+	});
+	it('reserves one quarter of chart height and restores the original price pane', () => {
+		const controller = new ChartController();
+		controller.resize(900, 500);
+		controller.setCandles(candles());
+		const original = controller.getRenderState();
+		expect(original.rsi).toBeNull();
+		controller.setRsiEnabled(true);
+		const enabled = controller.getRenderState();
+		expect(enabled.layout.rsiHeight).toBe(125);
+		expect(enabled.layout.plotHeight).toBe(347);
+		expect(enabled.viewport).toEqual(original.viewport);
+		expect(enabled.priceScale).toEqual(original.priceScale);
+		controller.resize(800, 600);
+		expect(controller.getRenderState().layout.rsiHeight).toBe(150);
+		controller.setRsiEnabled(false);
+		expect(controller.getRenderState().layout.plotHeight).toBe(572);
+	});
+});
+
+describe('configurable RSI length', () => {
+	it('recalculates the seed and recurrence when length changes', () => {
+		const controller = chart([10, 12, 11, 14, 12]);
+		controller.setRsiLength(2);
+		const state = controller.getRenderState().rsi!;
+		expect(state.length).toBe(2);
+		expect(state.values.slice(0, 2)).toEqual([null, null]);
+		expect(state.values[2]).toBeCloseTo(66.6666666667, 8);
+		expect(state.values[3]).toBeCloseTo(88.8888888889, 8);
+		expect(state.values[4]).toBeCloseTo(47.0588235294, 8);
+	});
+});
+
+it.each([1, 500])(
+	'requires N+1 Candles at length %i and retains length across series replacements',
+	(length) => {
+		const controller = chart(Array<number>(length).fill(10));
+		controller.setRsiLength(length);
+		expect(controller.getRenderState().rsi!.values).toEqual(Array(length).fill(null));
+		controller.updateCandlesLive(candles(Array<number>(length + 1).fill(10)));
+		expect(controller.getRenderState().rsi!.values.at(-1)).toBe(50);
+		controller.switchCandlesForTimeframe(candles([10]), '1M');
+		expect(controller.getRenderState().rsi).toEqual({ length, values: [null] });
+		controller.setCandles([]);
+		expect(controller.getRenderState().rsi).toEqual({ length, values: [] });
+	}
+);
+
+it('keeps the applied length and series when callers supply invalid lengths or toggle visibility', () => {
+	const controller = chart([10, 12, 11]);
+	controller.setRsiLength(1);
+	const applied = controller.getRenderState().rsi;
+	for (const length of [0, -1, 501, 1.5, NaN, Infinity]) {
+		controller.setRsiLength(length);
+		expect(controller.getRenderState().rsi).toEqual(applied);
+	}
+	controller.setRsiEnabled(false);
+	controller.setRsiEnabled(true);
+	expect(controller.getRenderState().rsi).toEqual({ length: 1, values: [null, 100, 0] });
+});

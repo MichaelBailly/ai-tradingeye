@@ -18,6 +18,7 @@ import type {
 } from '#lib/types/drawings.ts';
 import type { Candle, CandlesResponse, Pair, Timeframe } from '#lib/types/market.ts';
 import Page from './+page.svelte';
+const RSI_STORAGE_KEY = 'tradingeye:rsi';
 
 class FakeBrowserWebSocket implements WebSocketLike {
 	readyState = 0;
@@ -159,11 +160,228 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 
 	afterEach(() => {
 		resetKrakenWsDefaults();
+		localStorage.removeItem(RSI_STORAGE_KEY);
 		vi.restoreAllMocks();
 		window.history.replaceState(window.history.state, '', originalUrl);
 		while (hosts.length > 0) {
 			hosts.pop()?.remove();
 		}
+	});
+
+	it.each([
+		['missing', null, false, 14],
+		['malformed', '{broken', false, 14],
+		['invalid', JSON.stringify({ enabled: 'yes', length: 501 }), false, 14],
+		['valid', JSON.stringify({ enabled: true, length: 2 }), true, 2],
+		['independent fields', JSON.stringify({ enabled: true, length: 1.5 }), true, 14]
+	] as const)(
+		'restores safe global RSI settings from %s preferences',
+		async (_, stored, enabled, length) => {
+			if (stored === null) localStorage.removeItem(RSI_STORAGE_KEY);
+			else localStorage.setItem(RSI_STORAGE_KEY, stored);
+			const { webSocketFactory } = createFakeWsHarness();
+			configureKrakenWsDefaults({ webSocketFactory });
+			const host = document.createElement('div');
+			document.body.appendChild(host);
+			hosts.push(host);
+			const mounted = await render(Page, {
+				target: host,
+				props: {
+					data: {
+						pair: 'BTC/USD',
+						timeframe: '1D',
+						candles: makeCandles(86400),
+						drawings: [],
+						stale: false,
+						error: null,
+						pairs: SAMPLE_PAIRS,
+						pairsStale: false,
+						priceDecimals: 1
+					},
+					params: {},
+					form: undefined
+				}
+			});
+			await page.getByRole('button', { name: 'Indicators' }).click();
+			await expect
+				.element(page.getByRole('textbox', { name: 'RSI length' }))
+				.toHaveValue(String(length));
+			if (enabled) await expect.element(page.getByRole('checkbox', { name: 'RSI' })).toBeChecked();
+			else await expect.element(page.getByRole('checkbox', { name: 'RSI' })).not.toBeChecked();
+			if (enabled) {
+				await expect
+					.element(page.getByTestId('rsi-readout'))
+					.toHaveTextContent(`RSI (${length}) 100.00 Forming`);
+				await mounted.rerender({
+					data: {
+						pair: 'ETH/USD',
+						timeframe: '1M',
+						candles: [],
+						drawings: [],
+						stale: false,
+						error: null,
+						pairs: SAMPLE_PAIRS,
+						pairsStale: false,
+						priceDecimals: 1
+					}
+				});
+				await expect
+					.element(page.getByTestId('rsi-readout'))
+					.toHaveTextContent(`RSI (${length}) — Insufficient history`);
+			}
+		}
+	);
+
+	it('remembers applied RSI settings across toggles and a remount on another Pair and Timeframe', async () => {
+		localStorage.removeItem(RSI_STORAGE_KEY);
+		const { webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
+		const host = document.createElement('div');
+		document.body.appendChild(host);
+		hosts.push(host);
+		const props = {
+			data: {
+				pair: 'BTC/USD',
+				timeframe: '1D' as const,
+				candles: makeCandles(86400),
+				drawings: [],
+				stale: false,
+				error: null,
+				pairs: SAMPLE_PAIRS,
+				pairsStale: false,
+				priceDecimals: 1
+			},
+			params: {},
+			form: undefined
+		};
+		const mounted = await render(Page, { target: host, props });
+		await page.getByRole('button', { name: 'Indicators' }).click();
+		await page.getByRole('checkbox', { name: 'RSI' }).click();
+		await page.getByRole('textbox', { name: 'RSI length' }).fill('2');
+		await page.getByRole('button', { name: 'Apply' }).click();
+		await expect
+			.element(page.getByTestId('rsi-readout'))
+			.toHaveTextContent('RSI (2) 100.00 Forming');
+		await page.getByRole('textbox', { name: 'RSI length' }).fill('invalid draft');
+		await page.getByRole('checkbox', { name: 'RSI' }).click();
+		expect(host.querySelector('[data-testid="rsi-readout"]')).toBeNull();
+		expect(JSON.parse(localStorage.getItem(RSI_STORAGE_KEY)!)).toMatchObject({
+			enabled: false,
+			length: 2
+		});
+		await page.getByRole('checkbox', { name: 'RSI' }).click();
+		await expect
+			.element(page.getByTestId('rsi-readout'))
+			.toHaveTextContent('RSI (2) 100.00 Forming');
+		await mounted.unmount();
+		await render(Page, {
+			target: host,
+			props: {
+				...props,
+				data: {
+					...props.data,
+					pair: 'ETH/USD',
+					timeframe: '1M',
+					candles: []
+				}
+			}
+		});
+		await expect
+			.element(page.getByTestId('rsi-readout'))
+			.toHaveTextContent('RSI (2) — Insufficient history');
+		await page.getByRole('button', { name: 'Indicators' }).click();
+		await expect.element(page.getByRole('textbox', { name: 'RSI length' })).toHaveValue('2');
+		await expect.element(page.getByRole('checkbox', { name: 'RSI' })).toBeChecked();
+	});
+
+	it('applies valid RSI lengths and preserves the last applied setting for invalid edits', async () => {
+		window.history.replaceState(window.history.state, '', '/');
+
+		const requestedUrls: string[] = [];
+		vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+			const urlStr =
+				typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			requestedUrls.push(urlStr);
+			const parsed = new URL(urlStr, window.location.origin);
+			const tf = (parsed.searchParams.get('tf') ?? '1D') as Timeframe;
+			const step = tf === '1H' ? 3600 : tf === '4H' ? 14400 : tf === '1W' ? 604800 : 86400;
+
+			return Promise.resolve(
+				new Response(
+					JSON.stringify({
+						pair: 'BTC/USD',
+						timeframe: tf,
+						candles: makeCandles(step),
+						stale: false
+					}),
+					{ status: 200, headers: { 'content-type': 'application/json' } }
+				)
+			);
+		});
+
+		const host = document.createElement('div');
+		host.style.width = '1000px';
+		host.style.height = '600px';
+		document.body.appendChild(host);
+		hosts.push(host);
+
+		const { webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
+
+		await render(Page, {
+			target: host,
+			props: {
+				data: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles: makeCandles(86400),
+					drawings: [],
+					stale: false,
+					error: null,
+					pairs: SAMPLE_PAIRS,
+					pairsStale: false,
+					priceDecimals: 1
+				},
+				params: {},
+				form: undefined
+			}
+		});
+
+		await expect
+			.element(page.getByRole('button', { name: 'Indicators' }))
+			.toHaveAttribute('aria-expanded', 'false');
+		await page.getByRole('button', { name: 'Indicators' }).click();
+		await page.getByRole('checkbox', { name: 'RSI' }).click();
+		await expect
+			.element(page.getByTestId('rsi-readout'))
+			.toHaveTextContent('RSI (14) 100.00 Forming');
+		const length = page.getByRole('textbox', { name: 'RSI length' });
+		await length.fill('1');
+		await page.getByRole('button', { name: 'Apply' }).click();
+		await expect
+			.element(page.getByTestId('rsi-readout'))
+			.toHaveTextContent('RSI (1) 100.00 Forming');
+		for (const invalid of ['', '1.5', 'abc', '0', '501']) {
+			await length.fill(invalid);
+			await page.getByRole('button', { name: 'Apply' }).click();
+			await expect
+				.element(page.getByRole('alert'))
+				.toHaveTextContent('Enter a whole number from 1 to 500.');
+			await expect
+				.element(page.getByTestId('rsi-readout'))
+				.toHaveTextContent('RSI (1) 100.00 Forming');
+			expect(JSON.parse(localStorage.getItem(RSI_STORAGE_KEY)!)).toMatchObject({
+				enabled: true,
+				length: 1
+			});
+		}
+		await length.fill('500');
+		await page.getByRole('button', { name: 'Apply' }).click();
+		await expect
+			.element(page.getByTestId('rsi-readout'))
+			.toHaveTextContent('RSI (500) — Forming Insufficient history');
+		await page.getByRole('checkbox', { name: 'RSI' }).click();
+		expect(host.querySelector('[data-testid="rsi-readout"]')).toBeNull();
 	});
 
 	it('syncs canonical pair & tf to URL on mount and switches Timeframes via toolbar click and keyboard 1-5', async () => {

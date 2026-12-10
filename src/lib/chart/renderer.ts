@@ -129,10 +129,12 @@ export function renderChart(
 	// 2d-2. Selected Drawing handles rendered on top of Candles
 	drawSelectedDrawingOverlay(ctx, state);
 
-	// 2e. Dashed crosshair inside plot area
-	drawCrosshairLines(ctx, crosshair, layout, theme);
-
 	ctx.restore();
+
+	drawRsiPane(ctx, state, theme);
+
+	// The vertical guide spans both panes on their shared Time Scale.
+	drawCrosshairLines(ctx, crosshair, layout, theme);
 
 	// 3. Axis borders
 	ctx.strokeStyle = theme.axisBorder;
@@ -156,7 +158,7 @@ export function renderChart(
 	// 5. Time Scale labels (bottom gutter)
 	ctx.textAlign = 'center';
 	ctx.textBaseline = 'middle';
-	const timeLabelY = plotHeight + layout.timeScaleHeight / 2;
+	const timeLabelY = plotHeight + (layout.rsiHeight ?? 0) + layout.timeScaleHeight / 2;
 	for (const tick of timeTicks) {
 		ctx.fillText(tick.label, tick.x, timeLabelY);
 	}
@@ -166,4 +168,65 @@ export function renderChart(
 
 	// 7. Crosshair axis pills (Price Scale & Time Scale)
 	drawCrosshairAxisPills(ctx, crosshair, layout, theme);
+}
+
+function drawRsiPane(
+	ctx: CanvasRenderingContext2D,
+	state: ChartRenderState,
+	theme: ChartTheme
+): void {
+	const { rsi, layout, viewport, viewportRange } = state;
+	const height = layout.rsiHeight ?? 0;
+	if (!rsi || height <= 0) return;
+	const top = layout.plotHeight;
+	const yFor = (value: number) => top + (1 - value / 100) * height;
+	ctx.save();
+	ctx.fillStyle = 'rgba(126, 87, 194, 0.10)';
+	ctx.fillRect(0, yFor(70), layout.plotWidth, height * 0.4);
+	ctx.font = `${theme.fontSize}px ${theme.fontFamily}`;
+	ctx.textAlign = 'left';
+	ctx.textBaseline = 'middle';
+	for (const value of [30, 50, 70]) {
+		const y = snapPixel(yFor(value));
+		ctx.strokeStyle = theme.gridLine;
+		ctx.setLineDash([4, 4]);
+		ctx.beginPath();
+		ctx.moveTo(0, y);
+		ctx.lineTo(layout.plotWidth, y);
+		ctx.stroke();
+		ctx.fillStyle = theme.axisText;
+		ctx.fillText(String(value), layout.plotWidth + 8, y);
+	}
+	ctx.setLineDash([]);
+	ctx.strokeStyle = theme.axisBorder;
+	ctx.beginPath();
+	ctx.moveTo(0, snapPixel(top + height));
+	ctx.lineTo(layout.width, snapPixel(top + height));
+	ctx.stroke();
+	ctx.beginPath();
+	ctx.rect(0, top, layout.plotWidth, height);
+	ctx.clip();
+	ctx.strokeStyle = '#b39ddb';
+	ctx.lineWidth = 1.5;
+	ctx.beginPath();
+	let started = false;
+	// Include adjacent points for continuous strokes at the Viewport boundaries.
+	for (
+		let i = Math.max(0, viewportRange.startIndex - 1);
+		i <= Math.min(rsi.values.length - 1, viewportRange.endIndex + 1);
+		i++
+	) {
+		const value = rsi.values[i];
+		if (value === null) {
+			started = false;
+			continue;
+		}
+		const x = indexToX(i, viewport, layout.plotWidth);
+		const y = Math.max(top + 1, Math.min(top + height - 1, yFor(value)));
+		if (started) ctx.lineTo(x, y);
+		else ctx.moveTo(x, y);
+		started = true;
+	}
+	ctx.stroke();
+	ctx.restore();
 }
