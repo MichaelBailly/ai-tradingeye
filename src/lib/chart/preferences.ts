@@ -1,4 +1,9 @@
 import {
+	isValidBollingerLength,
+	isValidBollingerMultiplier,
+	type BollingerSettings
+} from './bollinger';
+import {
 	DEFAULT_RECTANGLE_STYLE,
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	validateFibonacciRetracementStyle,
@@ -210,6 +215,42 @@ export function saveRsiPreferences(
 	if (!isValidRsiLength(prefs.length)) return;
 	try {
 		storage?.setItem(RSI_STORAGE_KEY, JSON.stringify(prefs));
+	} catch {
+		// Ignore quota or privacy-mode storage errors.
+	}
+}
+
+export const BOLLINGER_STORAGE_KEY = 'tradingeye:bollinger';
+export interface BollingerPreferences extends BollingerSettings {
+	enabled: boolean;
+}
+export function loadBollingerPreferences(
+	storage: StorageLike | null = getDefaultStorage()
+): BollingerPreferences {
+	const defaults = { enabled: false, length: 20, multiplier: 2 };
+	try {
+		const parsed: unknown = JSON.parse(storage?.getItem(BOLLINGER_STORAGE_KEY) ?? 'null');
+		if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return defaults;
+		const record = parsed as Record<string, unknown>;
+		return {
+			enabled: typeof record.enabled === 'boolean' ? record.enabled : defaults.enabled,
+			length: isValidBollingerLength(record.length) ? record.length : defaults.length,
+			multiplier: isValidBollingerMultiplier(record.multiplier)
+				? record.multiplier
+				: defaults.multiplier
+		};
+	} catch {
+		return defaults;
+	}
+}
+export function saveBollingerPreferences(
+	prefs: BollingerPreferences,
+	storage: StorageLike | null = getDefaultStorage()
+): void {
+	if (!isValidBollingerLength(prefs.length) || !isValidBollingerMultiplier(prefs.multiplier))
+		return;
+	try {
+		storage?.setItem(BOLLINGER_STORAGE_KEY, JSON.stringify(prefs));
 	} catch {
 		// Ignore quota or privacy-mode storage errors.
 	}

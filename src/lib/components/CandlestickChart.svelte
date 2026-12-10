@@ -36,6 +36,8 @@
 	import FibonacciFloatingToolbar from './FibonacciFloatingToolbar.svelte';
 	import RectangleFloatingToolbar from './RectangleFloatingToolbar.svelte';
 	import RectangleSettingsModal from './RectangleSettingsModal.svelte';
+	import BollingerSettingsModal from './BollingerSettingsModal.svelte';
+	import type { BollingerValue } from '#lib/chart/bollinger.ts';
 	import RsiSettingsModal from './RsiSettingsModal.svelte';
 	import type { Candle, Timeframe } from '#lib/types/market.ts';
 
@@ -45,6 +47,11 @@
 		timeframe: Timeframe;
 		priceDecimals?: number;
 		stale?: boolean;
+		bollingerEnabled?: boolean;
+		bollingerLength?: number;
+		bollingerMultiplier?: number;
+		onBollingerLengthChange?: (length: number) => void;
+		onBollingerMultiplierChange?: (multiplier: number) => void;
 		rsiEnabled?: boolean;
 		rsiLength?: number;
 		onRsiLengthChange?: (length: number) => void;
@@ -69,6 +76,11 @@
 		timeframe,
 		priceDecimals = undefined,
 		stale = false,
+		bollingerEnabled = false,
+		bollingerLength = 20,
+		bollingerMultiplier = 2,
+		onBollingerLengthChange = undefined,
+		onBollingerMultiplierChange = undefined,
 		rsiEnabled = false,
 		rsiLength = 14,
 		onRsiLengthChange = undefined,
@@ -90,6 +102,12 @@
 	let containerEl: HTMLDivElement | undefined = $state();
 	let canvasEl: HTMLCanvasElement | undefined = $state();
 	let autoFit = $state(true);
+	let bollingerSettingsOpen = $state(false);
+	let bollingerValue = $state<BollingerValue | null>(null);
+	$effect(() => controller.setBollingerEnabled(bollingerEnabled));
+	$effect(() =>
+		controller.setBollingerSettings({ length: bollingerLength, multiplier: bollingerMultiplier })
+	);
 	let rsiSettingsOpen = $state(false);
 	let rsiReadout = $state('—');
 	let rsiInsufficient = $state(true);
@@ -177,6 +195,7 @@
 	}
 
 	function handleOpenSettings(drawingId: string): void {
+		bollingerSettingsOpen = false;
 		rsiSettingsOpen = false;
 		const found = controller.getRenderState().drawings.find((d) => d.id === drawingId);
 		if (found) {
@@ -403,6 +422,7 @@
 			rsiTop = state.layout.plotHeight;
 			hoveredCandleIndex = state.crosshair?.candleIndex ?? null;
 			const selectedIndex = hoveredCandleIndex ?? state.candles.length - 1;
+			bollingerValue = state.bollinger?.values[selectedIndex] ?? null;
 			const selectedValue = state.rsi?.values[selectedIndex];
 			rsiReadout = selectedValue == null ? '—' : selectedValue.toFixed(2);
 			rsiInsufficient = !state.rsi?.values.some((value) => value !== null);
@@ -590,6 +610,49 @@
 		onpointerleave={handlePointerLeave}
 	></canvas>
 
+	{#if bollingerEnabled}
+		<div
+			data-testid="bollinger-readout"
+			class="pointer-events-none absolute top-9 left-3 z-10 flex flex-wrap items-center gap-2 text-xs text-[#b2b5be]"
+			data-suppress-chart-shortcuts="true"
+		>
+			<span>Bollinger Bands ({bollingerLength}, {bollingerMultiplier})</span>
+			<span class="text-[#4285f4]">
+				Upper {bollingerValue ? formatPrice(bollingerValue.upper, priceDecimals) : '—'}
+			</span>
+			<span class="text-[#f5b942]">
+				Middle {bollingerValue ? formatPrice(bollingerValue.middle, priceDecimals) : '—'}
+			</span>
+			<span class="text-[#4285f4]">
+				Lower {bollingerValue ? formatPrice(bollingerValue.lower, priceDecimals) : '—'}
+			</span>
+			{#if legendCandle && !legendCandle.isClosed}<span>Forming</span>{/if}
+			{#if !bollingerValue}<span>Insufficient history</span>{/if}
+			<button
+				type="button"
+				aria-label="Bollinger Bands settings"
+				class="pointer-events-auto rounded px-1 hover:bg-[#2a2e39]"
+				onclick={() => {
+					handleCloseSettings();
+					rsiSettingsOpen = false;
+					bollingerSettingsOpen = true;
+				}}
+			>
+				⚙
+			</button>
+		</div>
+	{/if}
+	{#if bollingerEnabled && bollingerSettingsOpen}
+		<BollingerSettingsModal
+			length={bollingerLength}
+			multiplier={bollingerMultiplier}
+			onLengthChange={(length: number) => onBollingerLengthChange?.(length)}
+			onMultiplierChange={(multiplier: number) => onBollingerMultiplierChange?.(multiplier)}
+			onClose={() => {
+				bollingerSettingsOpen = false;
+			}}
+		/>
+	{/if}
 	{#if rsiEnabled}
 		<!-- A focusable separator is the ARIA window splitter pattern. -->
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -623,6 +686,7 @@
 				class="pointer-events-auto ml-1 inline-flex h-6 w-6 items-center justify-center rounded text-[#787b86] hover:bg-[#2a2e39] hover:text-[#d1d4dc]"
 				onclick={() => {
 					handleCloseSettings();
+					bollingerSettingsOpen = false;
 					rsiSettingsOpen = true;
 				}}
 			>

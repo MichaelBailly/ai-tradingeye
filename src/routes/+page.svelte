@@ -4,6 +4,8 @@
 	import { resolve } from '$app/paths';
 	import {
 		saveDefaultDrawingStyle,
+		loadBollingerPreferences,
+		saveBollingerPreferences,
 		loadRsiPreferences,
 		saveRsiPreferences
 	} from '#lib/chart/preferences.ts';
@@ -43,11 +45,25 @@
 	let { data }: PageProps = $props();
 
 	let timezone: TimezoneMode = $state('local');
+	let bollingerEnabled = $state(false);
+	let bollingerLength = $state(20);
+	let bollingerMultiplier = $state(2);
+	function saveBollinger(): void {
+		saveBollingerPreferences({
+			enabled: bollingerEnabled,
+			length: bollingerLength,
+			multiplier: bollingerMultiplier
+		});
+	}
 	let rsiEnabled = $state(false);
 	let rsiLength = $state(14);
 	let indicatorsOpen = $state(false);
 
 	onMount(() => {
+		const bands = loadBollingerPreferences();
+		bollingerEnabled = bands.enabled;
+		bollingerLength = bands.length;
+		bollingerMultiplier = bands.multiplier;
 		const saved = loadRsiPreferences();
 		rsiEnabled = saved.enabled;
 		rsiLength = saved.length;
@@ -544,6 +560,16 @@
 						<label class="flex items-center gap-2">
 							<input type="checkbox" checked={rsiEnabled} onchange={toggleRsi} /> RSI
 						</label>
+						<label class="mt-2 flex items-center gap-2">
+							<input
+								type="checkbox"
+								checked={bollingerEnabled}
+								onchange={() => {
+									bollingerEnabled = !bollingerEnabled;
+									saveBollinger();
+								}}
+							/> Bollinger Bands
+						</label>
 					</div>
 				{/if}
 			</div>
@@ -582,6 +608,17 @@
 			{:else}
 				<CandlestickChart
 					candles={activeCandles}
+					{bollingerEnabled}
+					{bollingerLength}
+					{bollingerMultiplier}
+					onBollingerLengthChange={(length: number) => {
+						bollingerLength = length;
+						saveBollinger();
+					}}
+					onBollingerMultiplierChange={(multiplier: number) => {
+						bollingerMultiplier = multiplier;
+						saveBollinger();
+					}}
 					{rsiEnabled}
 					{rsiLength}
 					onRsiLengthChange={updateRsiLength}

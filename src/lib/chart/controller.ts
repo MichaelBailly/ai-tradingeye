@@ -1,4 +1,11 @@
 import {
+	calculateBollinger,
+	isValidBollingerLength,
+	isValidBollingerMultiplier,
+	type BollingerSettings,
+	type BollingerValue
+} from './bollinger';
+import {
 	DEFAULT_RECTANGLE_STYLE,
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	applyDrawingUpdate,
@@ -105,6 +112,31 @@ type DrawingDragState = DrawingMoveDragState | DrawingResizeDragState;
 
 export class ChartController {
 	private candles: Candle[] = [];
+	private bollingerEnabled = false;
+	private bollingerSettings: BollingerSettings = { length: 20, multiplier: 2 };
+	private bollingerValues: (BollingerValue | null)[] = [];
+
+	setBollingerEnabled(enabled: boolean): void {
+		if (this.bollingerEnabled === enabled) return;
+		this.bollingerEnabled = enabled;
+		this.markDirty();
+	}
+	setBollingerSettings(settings: BollingerSettings): void {
+		if (
+			!isValidBollingerLength(settings.length) ||
+			!isValidBollingerMultiplier(settings.multiplier)
+		)
+			return;
+		if (
+			settings.length === this.bollingerSettings.length &&
+			settings.multiplier === this.bollingerSettings.multiplier
+		)
+			return;
+		this.bollingerSettings = { ...settings };
+		this.bollingerValues = calculateBollinger(this.candles, this.bollingerSettings);
+		this.markDirty();
+	}
+
 	private rsiEnabled = false;
 	private rsiHeightFraction = DEFAULT_RSI_PANE_HEIGHT;
 	private rsiLength = 14;
@@ -193,6 +225,7 @@ export class ChartController {
 	setCandles(candles: Candle[]): void {
 		this.candles = candles;
 		this.rsiValues = calculateRsi(candles, this.rsiLength);
+		this.bollingerValues = calculateBollinger(candles, this.bollingerSettings);
 		this.zoomAnimation = null;
 		this.centerPriceOnLastCandle = true;
 		const lastIndex = Math.max(0, this.candles.length - 1);
@@ -234,6 +267,7 @@ export class ChartController {
 
 		this.candles = candles;
 		this.rsiValues = calculateRsi(candles, this.rsiLength);
+		this.bollingerValues = calculateBollinger(candles, this.bollingerSettings);
 		this.zoomAnimation = null;
 		this.clearInitialFraming();
 
@@ -271,6 +305,7 @@ export class ChartController {
 
 		this.candles = candles;
 		this.rsiValues = calculateRsi(candles, this.rsiLength);
+		this.bollingerValues = calculateBollinger(candles, this.bollingerSettings);
 		if (addedSlots > 0 && isViewingRightEdge) {
 			this.viewport = {
 				...this.viewport,
@@ -969,6 +1004,9 @@ export class ChartController {
 
 		return {
 			candles: this.candles,
+			bollinger: this.bollingerEnabled
+				? { ...this.bollingerSettings, values: this.bollingerValues }
+				: null,
 			rsi: this.rsiEnabled ? { length: this.rsiLength, values: this.rsiValues } : null,
 			timeframe: this.timeframe,
 			drawings: this.drawings,
@@ -994,17 +1032,29 @@ export class ChartController {
 	}
 
 	private fitCurrentPriceRange(viewportRange: ViewportIndexSlice): { min: number; max: number } {
+		const fitCandles = this.bollingerEnabled
+			? this.candles.map((candle, index) => {
+					if (index < viewportRange.startIndex || index > viewportRange.endIndex) return candle;
+					const bands = this.bollingerValues[index];
+					if (!bands) return candle;
+					const prices = [candle.low, candle.high, bands.lower, bands.middle, bands.upper].filter(
+						(price) => this.priceScale.mode !== 'log' || price > 0
+					);
+					return { ...candle, low: Math.min(...prices), high: Math.max(...prices) };
+				})
+			: this.candles;
+
 		if (this.centerPriceOnLastCandle && this.candles.length > 0) {
 			const lastCandle = this.candles[this.candles.length - 1];
 			return fitPriceRangeCenteredOnPrice(
-				this.candles,
+				fitCandles,
 				viewportRange,
 				lastCandle.close,
 				0.08,
 				this.priceScale.mode
 			);
 		}
-		return fitPriceRange(this.candles, viewportRange, 0.08, this.priceScale.mode);
+		return fitPriceRange(fitCandles, viewportRange, 0.08, this.priceScale.mode);
 	}
 
 	private applyFittedPriceRange(): void {

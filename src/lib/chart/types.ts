@@ -1,3 +1,4 @@
+import type { BollingerSettings, BollingerValue } from './bollinger';
 import type { Drawing, DrawingDraft, DrawingTool } from '#lib/types/drawings.ts';
 import type { Candle, Timeframe } from '#lib/types/market.ts';
 import type { TimezoneMode } from './timezone';
@@ -72,6 +73,7 @@ export interface RsiState {
 }
 
 export interface ChartRenderState {
+	bollinger?: (BollingerSettings & { values: readonly (BollingerValue | null)[] }) | null;
 	rsi?: RsiState | null;
 	priceDecimals?: number;
 	candles: readonly Candle[];

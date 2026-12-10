@@ -161,11 +161,71 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 	afterEach(() => {
 		resetKrakenWsDefaults();
 		localStorage.removeItem(RSI_STORAGE_KEY);
+		localStorage.removeItem('tradingeye:bollinger');
 		vi.restoreAllMocks();
 		window.history.replaceState(window.history.state, '', originalUrl);
 		while (hosts.length > 0) {
 			hosts.pop()?.remove();
 		}
+	});
+
+	it('toggles Bollinger Bands independently of RSI and restores applied settings globally', async () => {
+		const { webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
+		const host = document.createElement('div');
+		host.style.cssText = 'width:1000px;height:700px';
+		document.body.appendChild(host);
+		hosts.push(host);
+		const props = {
+			data: {
+				pair: 'BTC/USD',
+				timeframe: '1D' as const,
+				candles: makeCandles(86400),
+				drawings: [],
+				stale: false,
+				error: null,
+				pairs: SAMPLE_PAIRS,
+				pairsStale: false,
+				priceDecimals: 1
+			},
+			params: {},
+			form: undefined
+		};
+		const mounted = await render(Page, { target: host, props });
+		await page.getByRole('button', { name: 'Indicators' }).click();
+		const bands = page.getByRole('checkbox', { name: 'Bollinger Bands' });
+		const rsi = page.getByRole('checkbox', { name: 'RSI', exact: true });
+		await expect.element(bands).not.toBeChecked();
+		await bands.click();
+		await rsi.click();
+		await expect.element(page.getByTestId('bollinger-readout')).toBeVisible();
+		await expect.element(page.getByTestId('rsi-readout')).toBeVisible();
+		await page.getByRole('button', { name: 'Indicators' }).click();
+		await page.getByRole('button', { name: 'Bollinger Bands settings' }).click();
+		await page.getByRole('textbox', { name: 'Bollinger Bands length' }).fill('2');
+		await page.getByRole('textbox', { name: 'Bollinger Bands multiplier' }).fill('1.5');
+		await page.getByRole('button', { name: 'Close Bollinger Bands Settings' }).click();
+		await page.getByRole('button', { name: 'Indicators' }).click();
+		await rsi.click();
+		await expect.element(bands).toBeChecked();
+		await bands.click();
+		expect(JSON.parse(localStorage.getItem('tradingeye:bollinger')!)).toEqual({
+			enabled: false,
+			length: 2,
+			multiplier: 1.5
+		});
+		await bands.click();
+		await mounted.unmount();
+		await render(Page, {
+			target: host,
+			props: {
+				...props,
+				data: { ...props.data, pair: 'ETH/USD', timeframe: '1M', candles: makeCandles(2592000) }
+			}
+		});
+		await page.getByRole('button', { name: 'Indicators' }).click();
+		await expect.element(page.getByRole('checkbox', { name: 'Bollinger Bands' })).toBeChecked();
+		await expect.element(page.getByTestId('bollinger-readout')).toMatchTextContent('(2, 1.5)');
 	});
 
 	it.each([

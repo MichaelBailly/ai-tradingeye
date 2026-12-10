@@ -1,3 +1,4 @@
+import { drawBollinger } from './bollingerRenderer';
 import { snapPixel } from './canvas';
 import { drawCrosshairAxisPills, drawCrosshairLines } from './crosshair';
 import { drawDrawings, drawSelectedDrawingOverlay } from './drawings';
@@ -55,6 +56,8 @@ export function renderChart(
 
 	// 2b. Semi-transparent volume histogram in the bottom ~18% of the plot area
 	drawVolumeOverlay(ctx, candles, viewportRange, viewport, layout, theme);
+
+	drawBollinger(ctx, state);
 
 	// 2b-2. Drawings and active draft preview rendered behind Candles
 	drawDrawings(ctx, state);
