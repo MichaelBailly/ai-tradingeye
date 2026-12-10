@@ -8,7 +8,12 @@ import {
 	type WebSocketFactory,
 	type WebSocketLike
 } from '#lib/live/krakenWs.ts';
-import type { Drawing, DrawingsResponse, RectangleDrawing } from '#lib/types/drawings.ts';
+import type {
+	Drawing,
+	DrawingsResponse,
+	RectangleDrawing,
+	FibonacciRetracementDrawing
+} from '#lib/types/drawings.ts';
 import type { Candle, CandlesResponse, Pair, Timeframe } from '#lib/types/market.ts';
 import Page from './+page.svelte';
 
@@ -1835,4 +1840,207 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			window.localStorage.removeItem('ai-tradingeye:timezone');
 		}
 	});
+
+	it.each(['toolbar', 'Delete', 'Backspace'])(
+		'selects, drags, cancels and extends Fibonacci Retracement, with optimistic %s deletion and rollback',
+		async (deleteMethod) => {
+			window.localStorage.removeItem('tradingeye:fibonacci-retracement-style');
+			window.localStorage.removeItem('tradingeye:price-scale');
+			const patches: Array<{ points?: Drawing['points']; style?: Drawing['style'] }> = [];
+			let saved: Drawing | undefined;
+			let deleteCount = 0;
+			let finishDelete: ((response: Response) => void) | undefined;
+			const circles = vi.spyOn(CanvasRenderingContext2D.prototype, 'arc');
+			const labels = vi.spyOn(CanvasRenderingContext2D.prototype, 'fillText');
+			vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+				const body = JSON.parse(
+					typeof init?.body === 'string' ? init.body : '{}'
+				) as FibonacciRetracementDrawing;
+				if (init?.method === 'POST')
+					saved = {
+						...body,
+						style: { ...body.style, labelAlign: 'right' },
+						id: 'fib-controls',
+						createdAt: 1,
+						updatedAt: 1
+					};
+				if (init?.method === 'PATCH') {
+					expect(
+						typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+					).toBe('/api/drawings/fib-controls');
+					patches.push(body);
+					saved = { ...saved, ...body };
+				}
+				if (init?.method === 'DELETE') {
+					expect(
+						typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+					).toBe('/api/drawings/fib-controls');
+					deleteCount++;
+					return new Promise<Response>((resolve) => {
+						finishDelete = resolve;
+					});
+				}
+				return Promise.resolve(new Response(JSON.stringify(saved ?? {}), { status: 200 }));
+			});
+			const host = document.createElement('div');
+			host.style.width = '1000px';
+			host.style.height = '600px';
+			document.body.appendChild(host);
+			hosts.push(host);
+			configureKrakenWsDefaults({ webSocketFactory: createFakeWsHarness().webSocketFactory });
+			await render(Page, {
+				target: host,
+				props: {
+					data: {
+						pair: 'BTC/USD',
+						timeframe: '1D',
+						candles: makeCandles(86400, 40),
+						drawings: [],
+						stale: false,
+						error: null,
+						pairs: SAMPLE_PAIRS,
+						pairsStale: false,
+						priceDecimals: 1
+					},
+					params: {},
+					form: undefined
+				}
+			});
+			await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+			const canvas = host.querySelector('canvas')!;
+			const rect = canvas.getBoundingClientRect();
+			// Place at known plot coordinates; horizontal placement snaps by at most 5px.
+			const pointer = (type: string, x: number, y: number, pointerId = 90) =>
+				canvas.dispatchEvent(
+					new PointerEvent(type, {
+						pointerId,
+						button: 0,
+						clientX: rect.left + x,
+						clientY: rect.top + y,
+						bubbles: true
+					})
+				);
+			const click = (x: number, y: number) => {
+				pointer('pointerdown', x, y);
+				pointer('pointerup', x, y);
+			};
+			(
+				host.querySelector('[data-testid="tool-fibonacci-retracement"]') as HTMLButtonElement
+			).click();
+			await new Promise((r) => requestAnimationFrame(r));
+			click(230, 160);
+			pointer('pointermove', 430, 360);
+			click(430, 360);
+			await expect.poll(() => saved?.type).toBe('fibonacci_retracement');
+			const original = saved!.points;
+			click(290, 160);
+			await expect
+				.poll(() => host.querySelector('[data-testid="fibonacci-floating-toolbar"]'))
+				.not.toBeNull();
+
+			await expect
+				.poll(() => circles.mock.calls.slice(-2).map((args) => args[1]))
+				.toEqual([expect.closeTo(160), expect.closeTo(360)]);
+			expect(circles.mock.calls.slice(-2).map((args) => args[2])).toEqual([4, 4]);
+			// Every cancellation path restores both anchors and sends no PATCH, for both body and handle drags.
+			for (const [x, y] of [
+				[230, 160],
+				[320, 220]
+			]) {
+				for (const cancel of ['Escape', 'pointercancel', 'pinch']) {
+					pointer('pointerdown', x, y);
+					pointer('pointermove', x + 20, y + 20);
+					if (cancel === 'Escape')
+						window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+					if (cancel === 'pointercancel') pointer('pointercancel', x + 20, y + 20);
+					if (cancel === 'pinch') {
+						pointer('pointerdown', 500, 300, 91);
+						pointer('pointerup', 500, 300, 91);
+					}
+					pointer('pointerup', x + 20, y + 20);
+					await expect
+						.poll(() => circles.mock.calls.slice(-2).map((args) => args[1]))
+						.toEqual([expect.closeTo(160), expect.closeTo(360)]);
+					expect(patches).toHaveLength(0);
+				}
+			}
+			// Independent anchor drags: preserve the other anchor and snap three Candle slots right.
+			pointer('pointerdown', 230, 160);
+			pointer('pointermove', 260, 140);
+			pointer('pointerup', 260, 140);
+			await expect.poll(() => patches.length).toBe(1);
+			expect(patches[0].points?.[0].time).toBe(original[0].time + 3 * 86400);
+			expect(patches[0].points?.[1]).toEqual(original[1]);
+			pointer('pointerdown', 430, 360);
+			pointer('pointermove', 450, 340);
+			pointer('pointerup', 450, 340);
+			await expect.poll(() => patches.length).toBe(2);
+			expect(patches[1].points?.[1].time).toBe(original[1].time + 2 * 86400);
+			const beforeMove = saved!.points;
+			pointer('pointerdown', 320, 220);
+			pointer('pointermove', 340, 230);
+			pointer('pointerup', 340, 230);
+			await expect.poll(() => patches.length).toBe(3);
+			expect(patches[2].points?.[0].time).toBe(beforeMove[0].time + 2 * 86400);
+			expect(patches[2].points?.[1].time).toBe(beforeMove[1].time + 2 * 86400);
+			expect(patches[2].points![0].price - beforeMove[0].price).toBeCloseTo(
+				patches[2].points![1].price - beforeMove[1].price
+			);
+			const extend = host.querySelector('[aria-label="Extend Right"]') as HTMLButtonElement;
+			extend.click();
+			await expect.poll(() => patches[3]?.style).toMatchObject({ extendRight: true });
+			await expect
+				.element(page.getByRole('button', { name: 'Extend Right', exact: true }))
+				.toHaveAttribute('aria-pressed', 'true');
+			await expect
+				.poll(() => labels.mock.calls.filter(([text]) => text.startsWith('0.618 (')).at(-1)?.[1])
+				.toBeCloseTo(rect.width - 80);
+			const toolbar = host
+				.querySelector('[data-testid="fibonacci-floating-toolbar"]')!
+				.getBoundingClientRect();
+			expect(toolbar.left).toBeGreaterThanOrEqual(rect.left);
+			expect(toolbar.right).toBeLessThanOrEqual(rect.right - 76);
+			expect(toolbar.top).toBeGreaterThanOrEqual(rect.top);
+			expect(toolbar.bottom).toBeLessThanOrEqual(rect.bottom - 28);
+			// Even when the selected Drawing is dragged beyond the visible plot, the full toolbar stays inside it.
+			pointer('pointerdown', 340, 230);
+			pointer('pointermove', 1340, 230);
+			await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+			expect(
+				host.querySelector('[data-testid="fibonacci-floating-toolbar"]')!.getBoundingClientRect()
+					.right
+			).toBeLessThanOrEqual(rect.right - 76);
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+			pointer('pointerup', 1340, 230);
+			expect(patches).toHaveLength(4);
+			const remove = () => {
+				if (deleteMethod === 'toolbar')
+					(
+						host.querySelector('[aria-label="Delete Fibonacci Retracement"]') as HTMLButtonElement
+					).click();
+				else
+					window.dispatchEvent(new KeyboardEvent('keydown', { key: deleteMethod, bubbles: true }));
+			};
+			remove();
+			await expect.poll(() => deleteCount).toBe(1);
+			await expect
+				.poll(() => host.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
+				.toBe('0');
+			finishDelete!(new Response(null, { status: 500 }));
+			await expect
+				.poll(() => host.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
+				.toBe('1');
+			click(350, 150);
+			await expect
+				.poll(() => host.querySelector('[data-testid="fibonacci-floating-toolbar"]'))
+				.not.toBeNull();
+			remove();
+			await expect.poll(() => deleteCount).toBe(2);
+			finishDelete!(new Response(null, { status: 204 }));
+			await expect
+				.poll(() => host.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
+				.toBe('0');
+			expect(host.querySelector('[data-testid="fibonacci-floating-toolbar"]')).toBeNull();
+		}
+	);
 });

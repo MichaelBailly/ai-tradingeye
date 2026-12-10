@@ -17,10 +17,12 @@
 		Drawing,
 		DrawingTool,
 		DrawingDraft,
+		FibonacciRetracementStyle,
 		RectangleDrawing,
 		RectangleStyle
 	} from '#lib/types/drawings.ts';
 	import OhlcvLegend from './OhlcvLegend.svelte';
+	import FibonacciFloatingToolbar from './FibonacciFloatingToolbar.svelte';
 	import RectangleFloatingToolbar from './RectangleFloatingToolbar.svelte';
 	import RectangleSettingsModal from './RectangleSettingsModal.svelte';
 	import type { Candle, Timeframe } from '#lib/types/market.ts';
@@ -73,7 +75,13 @@
 	let priceScaleMode: PriceScaleMode = $state('linear');
 	let hoveredCandleIndex: number | null = $state(null);
 	let nowMs = $state(Date.now());
-	let selectedRectangle = $state<RectangleDrawing | null>(null);
+	let selectedDrawing = $state<Drawing | null>(null);
+	const selectedRectangle = $derived(
+		selectedDrawing?.type === 'rectangle' ? selectedDrawing : null
+	);
+	const selectedFibonacci = $derived(
+		selectedDrawing?.type === 'fibonacci_retracement' ? selectedDrawing : null
+	);
 	let selectedGeometry = $state<DrawingGeometry | null>(null);
 	let settingsDrawingId = $state<string | null>(null);
 	let settingsRectangle = $state<RectangleDrawing | null>(null);
@@ -300,22 +308,9 @@
 				}
 			}
 
-			if (selectedId === null) {
-				if (selectedRectangle !== null) selectedRectangle = null;
-				if (selectedGeometry !== null) selectedGeometry = null;
-				return;
-			}
-
-			const found = state.drawings.find((d) => d.id === selectedId);
-			if (!found || found.type !== 'rectangle') {
-				if (selectedRectangle !== null) selectedRectangle = null;
-				if (selectedGeometry !== null) selectedGeometry = null;
-				return;
-			}
-
-			const geom = controller.getDrawingGeometry(found.id);
-			selectedRectangle = found;
-			selectedGeometry = geom;
+			const found = state.drawings.find((drawing) => drawing.id === selectedId);
+			selectedDrawing = found ?? null;
+			selectedGeometry = found ? controller.getDrawingGeometry(found.id) : null;
 		};
 
 		const syncUiFromController = () => {
@@ -467,6 +462,30 @@
 			onOpenSettings={() => {
 				if (selectedRectangle) {
 					handleOpenSettings(selectedRectangle.id);
+				}
+			}}
+		/>
+	{/if}
+
+	{#if selectedFibonacci && selectedGeometry && plotBounds.width > 0 && plotBounds.height > 0}
+		<FibonacciFloatingToolbar
+			drawing={selectedFibonacci}
+			geometry={selectedGeometry}
+			plotWidth={plotBounds.width}
+			plotHeight={plotBounds.height}
+			onCommitStyle={(style: FibonacciRetracementStyle) => {
+				if (selectedFibonacci) {
+					const id = selectedFibonacci.id;
+					controller.updateDrawingStyle(id, style);
+					onUpdateDrawingStyle?.(id, style);
+				}
+			}}
+			onDelete={() => {
+				if (selectedFibonacci) {
+					const id = selectedFibonacci.id;
+					controller.setSelectedDrawingId(null);
+					onSelectedDrawingChange?.(null);
+					onDeleteDrawing?.(id);
 				}
 			}}
 		/>

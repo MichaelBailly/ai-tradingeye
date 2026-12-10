@@ -56,8 +56,12 @@ export interface DrawingProjectionContext {
 }
 
 export type RectangleGeometry = DrawingGeometry;
-export type DrawingHandleId = RectangleHandleId;
-export type DrawingHandle = RectangleHandle;
+export type DrawingHandleId = RectangleHandleId | 'p1' | 'p2';
+export interface DrawingHandle {
+	id: DrawingHandleId;
+	x: number;
+	y: number;
+}
 
 export function resolveDrawingGeometry(
 	drawing: Drawing,
@@ -141,8 +145,15 @@ export function getDrawingHandles(
 	context: DrawingProjectionContext
 ): DrawingHandle[] {
 	switch (drawing.type) {
-		case 'fibonacci_retracement':
-			return [];
+		case 'fibonacci_retracement': {
+			const geometry = resolveFibonacciGeometry(drawing.points, drawing.style, context);
+			return geometry
+				? [
+						{ id: 'p1', ...geometry.anchors[0] },
+						{ id: 'p2', ...geometry.anchors[1] }
+					]
+				: [];
+		}
 		case 'rectangle': {
 			const geometry = resolveRectangleGeometry(drawing.points, context);
 			return geometry ? getRectangleHandles(geometry) : [];
@@ -157,8 +168,28 @@ function isPointOnDrawingBorder(
 	context: DrawingProjectionContext
 ): boolean {
 	switch (drawing.type) {
-		case 'fibonacci_retracement':
-			return false;
+		case 'fibonacci_retracement': {
+			const geometry = resolveFibonacciGeometry(drawing.points, drawing.style, context);
+			if (!geometry) return false;
+			if (
+				geometry.levels.some(
+					(level) =>
+						Math.hypot(Math.max(geometry.left - x, 0, x - geometry.right), y - level.y) <=
+						BORDER_HIT_TOLERANCE_PX
+				)
+			)
+				return true;
+			if (!drawing.style.showTrendline) return false;
+			const [a, b] = geometry.anchors;
+			const dx = b.x - a.x;
+			const dy = b.y - a.y;
+			const lengthSquared = dx * dx + dy * dy;
+			const t =
+				lengthSquared === 0
+					? 0
+					: Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / lengthSquared));
+			return Math.hypot(x - (a.x + t * dx), y - (a.y + t * dy)) <= BORDER_HIT_TOLERANCE_PX;
+		}
 		case 'rectangle': {
 			const geometry = resolveRectangleGeometry(drawing.points, context);
 			return (
@@ -181,8 +212,10 @@ function isPointInDrawing(
 	context: DrawingProjectionContext
 ): boolean {
 	switch (drawing.type) {
-		case 'fibonacci_retracement':
-			return false;
+		case 'fibonacci_retracement': {
+			const geometry = resolveFibonacciGeometry(drawing.points, drawing.style, context);
+			return geometry !== null && isPointInInterior(x, y, geometry);
+		}
 		case 'rectangle': {
 			const geometry = resolveRectangleGeometry(drawing.points, context);
 			return geometry !== null && isPointInInterior(x, y, geometry);
@@ -236,7 +269,6 @@ export function moveDrawingPoints(
 ): Drawing['points'] {
 	switch (drawing.type) {
 		case 'fibonacci_retracement':
-			return drawing.points;
 		case 'rectangle': {
 			const { points } = drawing;
 			const { candles, timeframe, priceScale } = context;
@@ -280,7 +312,9 @@ export function resizeDrawingPoints(
 ): Drawing['points'] {
 	switch (drawing.type) {
 		case 'fibonacci_retracement':
-			return drawing.points;
+			return handle === 'p1'
+				? [{ ...point }, { ...drawing.points[1] }]
+				: [{ ...drawing.points[0] }, { ...point }];
 		case 'rectangle': {
 			const [p0, p1] = drawing.points;
 			const movesWest = handle === 'nw' || handle === 'w' || handle === 'sw';
@@ -525,6 +559,9 @@ export function getRectangleHandles(geom: RectangleGeometry): RectangleHandle[] 
 
 export function getHandleCursor(handle: DrawingHandleId): string {
 	switch (handle) {
+		case 'p1':
+		case 'p2':
+			return 'move';
 		case 'nw':
 		case 'se':
 			return 'nwse-resize';
@@ -568,8 +605,8 @@ function isPointInInterior(x: number, y: number, geom: RectangleGeometry): boole
 /**
  * Hit-tests Drawings in reverse z-order (topmost first):
  * 1. Active resize handles on the selected Drawing
- * 2. Rectangle borders (with comfortable pixel tolerance)
- * 3. Selected Rectangle's interior — or any Rectangle's interior in reverse z-order
+ * 2. Drawing borders or enabled Fibonacci level lines and visible trendlines
+ * 3. Selected Drawing's interior — or any Drawing's interior in reverse z-order
  *    when `options.includeUnselectedInterior` is enabled (e.g. double-click to open Settings).
  */
 export function hitTestDrawings(
@@ -717,6 +754,20 @@ export function drawSelectedDrawingOverlay(
 	const selected = drawings.find((d) => d.id === selectedDrawingId);
 	if (!selected) return;
 	switch (selected.type) {
+		case 'fibonacci_retracement':
+			ctx.save();
+			ctx.fillStyle = '#ffffff';
+			ctx.strokeStyle = '#2962ff';
+			ctx.lineWidth = 1.5;
+			ctx.setLineDash([]);
+			for (const handle of getDrawingHandles(selected, state)) {
+				ctx.beginPath();
+				ctx.arc(handle.x, handle.y, HANDLE_RADIUS_PX, 0, Math.PI * 2);
+				ctx.fill();
+				ctx.stroke();
+			}
+			ctx.restore();
+			return;
 		case 'rectangle':
 			drawRectangleSelectionOverlay(ctx, selected, state);
 			return;

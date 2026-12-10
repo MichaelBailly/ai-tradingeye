@@ -126,7 +126,7 @@ export function renderChart(
 	// 2d. Horizontal dashed last-price line across the plot area
 	drawLastPriceLine(ctx, lastPrice, layout, theme);
 
-	// 2d-2. Selection highlight and 8 resize handles rendered on top of Candles
+	// 2d-2. Selected Drawing handles rendered on top of Candles
 	drawSelectedDrawingOverlay(ctx, state);
 
 	// 2e. Dashed crosshair inside plot area

@@ -116,3 +116,116 @@ describe('Fibonacci Retracement controller projection', () => {
 		expect(controller.hasDraftDrawing()).toBe(false);
 	});
 });
+
+describe('Fibonacci Retracement selection', () => {
+	it('selects enabled levels within 6px and visible trendline, passes interiors through, and exposes exactly two selected anchors', () => {
+		const { controller, drawing } = setup();
+		controller.setDrawings([drawing]);
+		const x = controller.indexToX(2);
+		const middleY = controller.priceToY(250);
+		expect(controller.hitTestDrawing(controller.indexToX(0), middleY + 6)).toEqual({
+			kind: 'border',
+			drawingId: 'fib'
+		});
+		expect(controller.hitTestDrawing(controller.indexToX(0), middleY + 7)).toBeNull();
+		expect(controller.hitTestDrawing(controller.indexToX(0) - 4, middleY + 4)).toEqual({
+			kind: 'border',
+			drawingId: 'fib'
+		});
+		expect(controller.hitTestDrawing(controller.indexToX(1), controller.priceToY(160))).toEqual({
+			kind: 'border',
+			drawingId: 'fib'
+		});
+		expect(controller.hitTestDrawing(x, controller.priceToY(330))).toBeNull();
+		expect(
+			controller.hitTestDrawing(x, controller.priceToY(330), { includeUnselectedInterior: true })
+		).toEqual({ kind: 'interior', drawingId: 'fib' });
+		controller.setSelectedDrawingId('fib');
+		expect(controller.hitTestDrawing(controller.indexToX(0), controller.priceToY(100))).toEqual({
+			kind: 'handle',
+			drawingId: 'fib',
+			handle: 'p1'
+		});
+		expect(controller.hitTestDrawing(controller.indexToX(5), controller.priceToY(400))).toEqual({
+			kind: 'handle',
+			drawingId: 'fib',
+			handle: 'p2'
+		});
+		expect(controller.hitTestDrawing(x, controller.priceToY(330))).toEqual({
+			kind: 'interior',
+			drawingId: 'fib'
+		});
+		controller.setSelectedDrawingId(null);
+		controller.updateDrawingStyle('fib', {
+			...drawing.style,
+			showTrendline: false,
+			levels: drawing.style.levels.map((level) => ({ ...level, enabled: level.ratio === 0 }))
+		});
+		expect(controller.hitTestDrawing(x, middleY)).toBeNull();
+		expect(controller.hitTestDrawing(controller.indexToX(1), controller.priceToY(160))).toBeNull();
+	});
+});
+
+describe('Fibonacci Retracement direct manipulation', () => {
+	it.each(['linear', 'log'] as const)(
+		'moves by Candle slots and %s prices, restores cancelled moves, and commits only changed points',
+		(mode) => {
+			const { controller, drawing } = setup();
+			controller.setPriceScaleMode(mode);
+			controller.setDrawings([drawing]);
+			controller.startDrawingMove('fib', controller.indexToX(2), controller.priceToY(200));
+			controller.updateDrawingDrag(controller.indexToX(4), controller.priceToY(300));
+			expect(controller.getRenderState().drawings[0].points).toEqual([
+				{ time: 1704240000, price: expect.closeTo(mode === 'linear' ? 200 : 150) as unknown },
+				{ time: 1704672000, price: expect.closeTo(mode === 'linear' ? 500 : 600) as unknown }
+			]);
+			expect(controller.cancelDrawingDrag()).toBe(true);
+			expect(controller.getRenderState().drawings[0].points).toEqual(drawing.points);
+			expect(controller.commitDrawingDrag()).toBeNull();
+			controller.startDrawingMove('fib', controller.indexToX(2), controller.priceToY(200));
+			controller.updateDrawingDrag(controller.indexToX(4), controller.priceToY(300));
+			expect(controller.commitDrawingDrag()).toMatchObject({
+				id: 'fib',
+				points: [{ time: 1704240000 }, { time: 1704672000 }]
+			});
+		}
+	);
+});
+
+describe('Fibonacci Retracement anchor dragging', () => {
+	it.each(['p1', 'p2'] as const)(
+		'independently snaps %s to future Candle slots, restores cancellation, and preserves free price on commit',
+		(handle) => {
+			const { controller, drawing } = setup();
+			controller.setDrawings([drawing]);
+			controller.startDrawingResize('fib', handle);
+			controller.updateDrawingDrag(controller.indexToX(12) + 1, controller.priceToY(321.987));
+			const expected =
+				handle === 'p1'
+					? [{ time: 1705104000, price: expect.closeTo(321.987) as unknown }, drawing.points[1]]
+					: [drawing.points[0], { time: 1705104000, price: expect.closeTo(321.987) as unknown }];
+			expect(controller.getRenderState().drawings[0].points).toEqual(expected);
+			expect(controller.cancelDrawingDrag()).toBe(true);
+			expect(controller.getRenderState().drawings[0].points).toEqual(drawing.points);
+			expect(controller.commitDrawingDrag()).toBeNull();
+			controller.startDrawingResize('fib', handle);
+			controller.updateDrawingDrag(controller.indexToX(12), controller.priceToY(321.987));
+			expect(controller.commitDrawingDrag()).toEqual({ id: 'fib', points: expected });
+		}
+	);
+});
+
+describe('Fibonacci Retracement Extend Right', () => {
+	it('extends the level-line selection span to the plot edge and restores the bounded span when disabled', () => {
+		const { controller, drawing } = setup();
+		controller.setDrawings([drawing]);
+		const right = controller.getRenderState().layout.plotWidth - 10;
+		const y = controller.priceToY(250);
+		expect(controller.hitTestDrawing(right, y)).toBeNull();
+		controller.updateDrawingStyle('fib', { ...drawing.style, extendRight: true });
+		expect(controller.getDrawingGeometry('fib')?.right).toBe(924);
+		expect(controller.hitTestDrawing(right, y)).toEqual({ kind: 'border', drawingId: 'fib' });
+		controller.updateDrawingStyle('fib', drawing.style);
+		expect(controller.hitTestDrawing(right, y)).toBeNull();
+	});
+});
