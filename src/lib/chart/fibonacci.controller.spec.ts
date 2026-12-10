@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { renderChart } from './renderer';
 import { ChartController } from './controller';
 import {
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
@@ -229,3 +230,53 @@ describe('Fibonacci Retracement Extend Right', () => {
 		expect(controller.hitTestDrawing(right, y)).toBeNull();
 	});
 });
+
+describe('Fibonacci Retracement settings', () => {
+	it('reverses level prices without changing anchors and extends left to the plot edge', () => {
+		const { controller, drawing } = setup();
+		controller.setDrawings([drawing]);
+		controller.updateDrawingStyle('fib', { ...drawing.style, reverse: true, extendLeft: true });
+		expect(controller.getDrawingGeometry('fib')).toMatchObject({
+			left: 0,
+			levels: [
+				{ ratio: 0, price: 100 },
+				{ ratio: 0.5, price: 250 },
+				{ ratio: 1, price: 400 },
+				{ ratio: 2, price: 700 }
+			]
+		});
+		expect(controller.getRenderState().drawings[0].points).toEqual(drawing.points);
+		expect(controller.hitTestDrawing(0, controller.priceToY(250))).toEqual({
+			kind: 'border',
+			drawingId: 'fib'
+		});
+	});
+});
+
+// Canvas is the platform boundary: record visible label positions from real controller render state.
+it.each(['left', 'right'] as const)(
+	'clamps %s-aligned extended Fibonacci labels inside the visible plot',
+	(labelAlign) => {
+		const { controller, drawing } = setup();
+		controller.setDrawings([
+			{ ...drawing, style: { ...drawing.style, extendLeft: true, extendRight: true, labelAlign } }
+		]);
+		const labels: Array<{ text: string; x: number }> = [];
+		const context = new Proxy(
+			{
+				measureText: () => ({ width: 100 }),
+				fillText: (text: string, x: number) => labels.push({ text, x })
+			},
+			{
+				get: (target, key) => {
+					const value: unknown = Reflect.get(target, key);
+					return value ?? (() => {});
+				}
+			}
+		) as unknown as CanvasRenderingContext2D;
+		renderChart(context, controller.getRenderState());
+		expect(labels.filter(({ text }) => text.startsWith('0.5 ('))).toEqual([
+			{ text: '0.5 (250.00)', x: labelAlign === 'left' ? 4 : 920 }
+		]);
+	}
+);

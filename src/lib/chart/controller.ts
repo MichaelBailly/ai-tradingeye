@@ -8,7 +8,8 @@ import {
 	type DrawingTool,
 	type DrawingType,
 	type UpdateDrawingInput,
-	type RectangleStyle
+	type RectangleStyle,
+	type FibonacciRetracementStyle
 } from '#lib/types/drawings.ts';
 import type { Candle, Timeframe } from '#lib/types/market.ts';
 import { resolveCrosshair, type CrosshairPointer } from './crosshair';
@@ -126,6 +127,9 @@ export class ChartController {
 	private nowMs: number | null = null;
 	private crosshairPointer: CrosshairPointer | null = null;
 	private drawings: Drawing[] = [];
+	private defaultFibonacciStyle: FibonacciRetracementStyle = structuredClone(
+		DEFAULT_FIBONACCI_RETRACEMENT_STYLE
+	);
 	private defaultRectangleStyle: RectangleStyle = { ...DEFAULT_RECTANGLE_STYLE };
 	private selectedDrawingId: string | null = null;
 	private activeDrawingDrag: DrawingDragState | null = null;
@@ -495,6 +499,10 @@ export class ChartController {
 		return { time, price };
 	}
 
+	setDefaultFibonacciStyle(style: FibonacciRetracementStyle): void {
+		this.defaultFibonacciStyle = { ...style, levels: style.levels.map((level) => ({ ...level })) };
+	}
+
 	setDefaultRectangleStyle(style: RectangleStyle): void {
 		this.defaultRectangleStyle = { ...style };
 	}
@@ -506,7 +514,7 @@ export class ChartController {
 	private getDefaultDrawingStyle(type: DrawingType): DrawingDraft['style'] {
 		switch (type) {
 			case 'fibonacci_retracement':
-				return structuredClone(DEFAULT_FIBONACCI_RETRACEMENT_STYLE);
+				return structuredClone(this.defaultFibonacciStyle);
 			case 'rectangle':
 				return this.getDefaultRectangleStyle();
 		}

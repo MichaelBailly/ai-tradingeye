@@ -12,8 +12,10 @@
 		plotHeight: number;
 		onCommitStyle: (style: FibonacciRetracementStyle) => void;
 		onDelete: () => void;
+		onOpenSettings: () => void;
 	}
-	let { drawing, geometry, plotWidth, plotHeight, onCommitStyle, onDelete }: Props = $props();
+	let { drawing, geometry, plotWidth, plotHeight, onCommitStyle, onDelete, onOpenSettings }: Props =
+		$props();
 	let toolbarWidth = $state(180);
 	let toolbarHeight = $state(34);
 	const position = $derived.by(() => {
@@ -58,6 +60,15 @@
 		onclick={() => onCommitStyle({ ...drawing.style, extendRight: !drawing.style.extendRight })}
 	>
 		Extend Right
+	</button>
+	<button
+		type="button"
+		aria-label="Fibonacci Retracement Settings"
+		title="Settings"
+		onclick={onOpenSettings}
+		class="shrink-0 rounded px-2 py-1 hover:bg-[#2a2e39]"
+	>
+		⚙
 	</button>
 	<button
 		type="button"
