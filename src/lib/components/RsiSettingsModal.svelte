@@ -13,7 +13,10 @@
 	} from '#lib/indicators/appearance.ts';
 	import { isValidSwingStrength, isValidRsiPatternSpan } from '#lib/chart/rsiPatterns.ts';
 	import { isValidRsiLength } from '#lib/indicators/settings.ts';
-	import { DEFAULT_RSI_PATTERN_SETTINGS } from '#lib/indicators/appliedSettings.ts';
+	import {
+		DEFAULT_APPLIED_INDICATOR_SETTINGS,
+		DEFAULT_RSI_PATTERN_SETTINGS
+	} from '#lib/indicators/appliedSettings.ts';
 	import SettingsDialog from './SettingsDialog.svelte';
 	import SettingsField from './SettingsField.svelte';
 	import ColorSliderRow from './ColorSliderRow.svelte';
@@ -88,6 +91,19 @@
 		['upperGuide', 'Upper guide']
 	] as const;
 
+	function handleReset(): void {
+		onReset?.();
+		lengthInput = String(DEFAULT_APPLIED_INDICATOR_SETTINGS.rsi.length);
+		strengthInput = String(DEFAULT_RSI_PATTERN_SETTINGS.swingStrength);
+		spanInput = String(DEFAULT_RSI_PATTERN_SETTINGS.maxPatternSpan);
+		lowerInput = String(DEFAULT_RSI_THRESHOLDS.lower);
+		upperInput = String(DEFAULT_RSI_THRESHOLDS.upper);
+		error = '';
+		strengthError = '';
+		spanError = '';
+		thresholdsError = '';
+	}
+
 	function handleInput(event: Event): void {
 		lengthInput = (event.currentTarget as HTMLInputElement).value;
 		const value = Number(lengthInput);
@@ -149,7 +165,7 @@
 	onTabChange={(tabId) => {
 		activeTab = tabId as 'inputs' | 'style';
 	}}
-	{onReset}
+	onReset={onReset ? handleReset : undefined}
 	{onClose}
 >
 	<div

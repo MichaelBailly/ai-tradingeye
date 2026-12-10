@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
 	import { isValidBollingerLength, isValidBollingerMultiplier } from '#lib/indicators/settings.ts';
 	import SettingsDialog from './SettingsDialog.svelte';
 	import SettingsField from './SettingsField.svelte';
@@ -19,6 +20,14 @@
 	let error = $derived((void length, ''));
 	let multiplierInput = $derived(String(multiplier));
 	let multiplierError = $derived((void multiplier, ''));
+
+	function handleReset(): void {
+		onReset?.();
+		lengthInput = String(DEFAULT_APPLIED_INDICATOR_SETTINGS.bollinger.length);
+		multiplierInput = String(DEFAULT_APPLIED_INDICATOR_SETTINGS.bollinger.multiplier);
+		error = '';
+		multiplierError = '';
+	}
 
 	function handleMultiplierInput(event: Event): void {
 		multiplierInput = (event.currentTarget as HTMLInputElement).value;
@@ -50,7 +59,7 @@
 	backdropTestId="bollinger-settings-backdrop"
 	modalTestId="bollinger-settings-modal"
 	size="sm"
-	{onReset}
+	onReset={onReset ? handleReset : undefined}
 	{onClose}
 >
 	<div class="space-y-3">

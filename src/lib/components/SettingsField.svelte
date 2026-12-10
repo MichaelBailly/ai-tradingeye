@@ -10,7 +10,6 @@
 		hint?: string;
 		helpId?: string;
 		showHelp?: boolean;
-		placeholder?: string;
 	}
 
 	let {
@@ -23,8 +22,7 @@
 		invalid = undefined,
 		hint = '',
 		helpId = undefined,
-		showHelp = true,
-		placeholder = undefined
+		showHelp = true
 	}: Props = $props();
 
 	const resolvedHelpId = $derived(helpId ?? `${id}-help`);
@@ -38,7 +36,6 @@
 		type="text"
 		{inputmode}
 		{value}
-		{placeholder}
 		{oninput}
 		aria-invalid={isInvalid ? 'true' : undefined}
 		aria-describedby={showHelp || helpId ? resolvedHelpId : undefined}

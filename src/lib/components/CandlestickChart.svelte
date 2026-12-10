@@ -4,11 +4,8 @@
 	import { get } from 'svelte/store';
 	import {
 		DEFAULT_APPLIED_INDICATOR_SETTINGS,
-		DEFAULT_RSI_PATTERN_SETTINGS,
 		type AppliedIndicatorSettings
 	} from '#lib/indicators/appliedSettings.ts';
-	import { DEFAULT_RSI_THRESHOLDS } from '#lib/chart/rsi.ts';
-	import { DEFAULT_RSI_APPEARANCE, RSI_APPEARANCE_ELEMENTS } from '#lib/indicators/appearance.ts';
 	import { createDrawingEditing, type DrawingEditing } from '#lib/drawings/editing.ts';
 	import {
 		MIN_RSI_PANE_HEIGHT,
@@ -551,41 +548,6 @@
 		resizeRsi(next);
 	}
 
-	function handleResetBollinger(): void {
-		if (onBollingerReset) {
-			onBollingerReset();
-			return;
-		}
-		onBollingerLengthChange?.(DEFAULT_APPLIED_INDICATOR_SETTINGS.bollinger.length);
-		onBollingerMultiplierChange?.(DEFAULT_APPLIED_INDICATOR_SETTINGS.bollinger.multiplier);
-	}
-
-	function handleResetRsi(): void {
-		if (onRsiReset) {
-			onRsiReset();
-			return;
-		}
-		onRsiLengthChange?.(DEFAULT_APPLIED_INDICATOR_SETTINGS.rsi.length);
-		onRsiSwingStrengthChange?.(DEFAULT_RSI_PATTERN_SETTINGS.swingStrength);
-		onRsiMaxPatternSpanChange?.(DEFAULT_RSI_PATTERN_SETTINGS.maxPatternSpan);
-		if (
-			(rsi.divergenceEnabled ?? DEFAULT_RSI_PATTERN_SETTINGS.divergenceEnabled) !==
-			DEFAULT_RSI_PATTERN_SETTINGS.divergenceEnabled
-		) {
-			onRsiDivergenceToggle?.();
-		}
-		if (
-			(rsi.failureSwingsEnabled ?? DEFAULT_RSI_PATTERN_SETTINGS.failureSwingsEnabled) !==
-			DEFAULT_RSI_PATTERN_SETTINGS.failureSwingsEnabled
-		) {
-			onRsiFailureSwingsToggle?.();
-		}
-		onRsiThresholdsChange?.({ ...DEFAULT_RSI_THRESHOLDS });
-		for (const key of RSI_APPEARANCE_ELEMENTS) {
-			onRsiAppearanceChange?.(key, { ...DEFAULT_RSI_APPEARANCE[key] });
-		}
-	}
-
 	function handleToggleAuto() {
 		controller.toggleAutoFit();
 	}
@@ -655,7 +617,7 @@
 			multiplier={bollinger.multiplier}
 			onLengthChange={(length: number) => onBollingerLengthChange?.(length)}
 			onMultiplierChange={(multiplier: number) => onBollingerMultiplierChange?.(multiplier)}
-			onReset={handleResetBollinger}
+			onReset={onBollingerReset}
 			onClose={() => {
 				bollingerSettingsOpen = false;
 			}}
@@ -774,7 +736,7 @@
 			appearance={rsi.appearance}
 			onAppearanceChange={onRsiAppearanceChange}
 			onLengthChange={(length: number) => onRsiLengthChange?.(length)}
-			onReset={handleResetRsi}
+			onReset={onRsiReset}
 			onClose={() => {
 				rsiSettingsOpen = false;
 			}}

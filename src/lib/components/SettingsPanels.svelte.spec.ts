@@ -213,9 +213,18 @@ describe('Chart settings panels normalization', () => {
 		// Dynamically adding a level keeps Tab focus trapped and reachable
 		await page.getByRole('button', { name: 'Add level', exact: true }).click();
 		await nextPaint();
-		await expect
-			.element(page.getByRole('spinbutton', { name: 'Level 3 ratio', exact: true }))
-			.toBeVisible();
+		const level3Ratio = host.querySelector<HTMLInputElement>('[aria-label="Level 3 ratio"]')!;
+		expect(level3Ratio).not.toBeNull();
+		let reachedAddedLevel = false;
+		for (let i = 0; i < 30; i++) {
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', cancelable: true }));
+			expect(modal.contains(document.activeElement)).toBe(true);
+			if (document.activeElement === level3Ratio) {
+				reachedAddedLevel = true;
+				break;
+			}
+		}
+		expect(reachedAddedLevel).toBe(true);
 
 		// Switch to Coordinates tab, type an unsaved draft, switch back to Style, edit a style, and verify draft survives
 		await page.getByRole('tab', { name: 'Coordinates', exact: true }).click();
@@ -414,6 +423,14 @@ describe('Chart settings panels normalization', () => {
 		await expect.element(lengthInput).toHaveValue('20');
 		await expect.element(multInput).toHaveValue('2');
 		await expect.element(page.getByTestId('bollinger-readout')).toMatchTextContent('(20, 2)');
+
+		// Reset defaults clears invalid draft even when applied prop is already at default
+		await lengthInput.fill('0');
+		await expect.element(lengthInput).toHaveAttribute('aria-invalid', 'true');
+		await page.getByRole('button', { name: 'Reset defaults', exact: true }).click();
+		await nextPaint();
+		await expect.element(lengthInput).toHaveValue('20');
+		expect(host.querySelector('[role="alert"]')).toBeNull();
 
 		await page.getByRole('button', { name: 'Done', exact: true }).click();
 		await expect.element(gear).toHaveFocus();

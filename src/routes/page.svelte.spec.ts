@@ -5077,4 +5077,42 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.element(page.getByTestId('bollinger-readout')).toMatchTextContent('(20, 2)');
 		await expect.element(page.getByTestId('rsi-readout')).toMatchTextContent('RSI (14)');
 	});
+
+	it.each(['rectangle', 'fibonacci_retracement'] as const)(
+		'persists Reset defaults for %s style without altering anchor coordinates',
+		async (type) => {
+			const storageKey =
+				type === 'rectangle'
+					? 'tradingeye:rectangle-style'
+					: 'tradingeye:fibonacci-retracement-style';
+			localStorage.removeItem(storageKey);
+			const { installation, mount } = drawingTemplateInstallation(type);
+			const customStyle =
+				type === 'rectangle'
+					? {
+							borderColor: '#ff5722',
+							borderOpacity: 0.5,
+							borderWidth: 4,
+							fillColor: '#00e676',
+							fillOpacity: 0.7
+						}
+					: {
+							...DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
+							reverse: true,
+							lineWidth: 4,
+							levels: [{ ratio: 0.5, enabled: true, color: '#ff0000' }]
+						};
+			const mounted = await mount('reset-target', 'BTC/USD', '1D', customStyle);
+			const originalPoints = structuredClone(mounted.drawing.points);
+
+			await page.getByRole('button', { name: 'Reset defaults', exact: true }).click();
+			const expectedStyle =
+				type === 'rectangle' ? DEFAULT_RECTANGLE_STYLE : DEFAULT_FIBONACCI_RETRACEMENT_STYLE;
+			await expect
+				.poll(() => installation.drawings.get('reset-target')?.style)
+				.toEqual(expectedStyle);
+			expect(installation.drawings.get('reset-target')?.points).toEqual(originalPoints);
+			expect(JSON.parse(localStorage.getItem(storageKey) ?? '{}')).toEqual(expectedStyle);
+		}
+	);
 });

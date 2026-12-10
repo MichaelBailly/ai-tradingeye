@@ -21,7 +21,7 @@
 		identityReplacement?: { temporaryId: string; savedId: string } | null;
 		onApplyTemplate: (template: DrawingTemplate<'fibonacci_retracement'>) => void;
 		onPreviewStyle: (style: FibonacciRetracementStyle) => void;
-		onCommitStyle?: (style: FibonacciRetracementStyle) => void;
+		onCommitStyle: (style: FibonacciRetracementStyle) => void;
 		onCommitPoints: (points: Drawing['points']) => void;
 		onClose: () => void;
 	}
@@ -33,7 +33,7 @@
 		identityReplacement = null,
 		onApplyTemplate,
 		onPreviewStyle,
-		onCommitStyle = undefined,
+		onCommitStyle,
 		onCommitPoints,
 		onClose
 	}: Props = $props();
@@ -98,15 +98,10 @@
 	}
 
 	function handleResetAll(): void {
-		const defaults: FibonacciRetracementStyle = {
+		onCommitStyle({
 			...DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 			levels: DEFAULT_FIBONACCI_RETRACEMENT_STYLE.levels.map((level) => ({ ...level }))
-		};
-		if (onCommitStyle) {
-			onCommitStyle(defaults);
-		} else {
-			onPreviewStyle(defaults);
-		}
+		});
 	}
 
 	function handleResetLevels(): void {

@@ -16,7 +16,6 @@
 		valueTestId?: string;
 		onValueInput: (value: number) => void;
 		onValueChange?: (value: number) => void;
-		disabled?: boolean;
 	}
 
 	let {
@@ -35,8 +34,7 @@
 		sliderTestId = undefined,
 		valueTestId = undefined,
 		onValueInput,
-		onValueChange = undefined,
-		disabled = false
+		onValueChange = undefined
 	}: Props = $props();
 
 	const roundedValue = $derived(Math.round(value));
@@ -57,10 +55,9 @@
 				data-testid={colorTestId}
 				aria-label={resolvedColorLabel}
 				value={color}
-				{disabled}
 				oninput={(event) => onColorInput?.(event.currentTarget.value)}
 				onchange={(event) => onColorChange?.(event.currentTarget.value)}
-				class="h-6 w-6 shrink-0 cursor-pointer rounded border border-[#363a45] bg-transparent p-0 disabled:cursor-not-allowed disabled:opacity-40"
+				class="h-6 w-6 shrink-0 cursor-pointer rounded border border-[#363a45] bg-transparent p-0"
 			/>
 		{/if}
 		<input
@@ -72,10 +69,9 @@
 			data-testid={sliderTestId}
 			aria-label={sliderLabel}
 			value={roundedValue}
-			{disabled}
 			oninput={(event) => onValueInput(Number(event.currentTarget.value))}
 			onchange={(event) => onValueChange?.(Number(event.currentTarget.value))}
-			class="h-1.5 min-w-0 flex-1 cursor-pointer accent-[#2962ff] disabled:cursor-not-allowed disabled:opacity-40"
+			class="h-1.5 min-w-0 flex-1 cursor-pointer accent-[#2962ff]"
 		/>
 		<span
 			data-testid={valueTestId}
