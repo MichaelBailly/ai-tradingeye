@@ -282,8 +282,14 @@ export function moveDrawingPoints(
 					? points[1].time
 					: (indexToTimestamp(move.initialSlots[1] + move.deltaSlots, candles, timeframe) ??
 						points[1].time);
-			const ratio = Math.max(MIN_DRAWING_PRICE, move.currentPrice) / move.startPrice;
-			const deltaPrice = move.currentPrice - move.startPrice;
+			const lowestPrice = Math.min(points[0].price, points[1].price);
+			// Constrain the shared transform so reaching the floor preserves the Drawing's shape.
+			const ratio = Math.max(move.currentPrice / move.startPrice, MIN_DRAWING_PRICE / lowestPrice);
+			const deltaPrice = Math.max(
+				move.currentPrice - move.startPrice,
+				MIN_DRAWING_PRICE - lowestPrice
+			);
+			// Per-point guards only correct floating-point rounding at the shared boundary.
 			return [
 				{
 					time: time0,

@@ -13,7 +13,9 @@ export interface DrawingPoint {
 	price: number;
 }
 
-export type RectanglePoints = [DrawingPoint, DrawingPoint];
+export type DrawingPoints = [DrawingPoint, DrawingPoint];
+
+export type RectanglePoints = DrawingPoints;
 
 export interface RectangleStyle {
 	borderColor: string;
@@ -95,7 +97,7 @@ export interface FibonacciRetracementDrawing {
 	id: string;
 	pair: string;
 	type: 'fibonacci_retracement';
-	points: [DrawingPoint, DrawingPoint];
+	points: DrawingPoints;
 	style: FibonacciRetracementStyle;
 	createdAt: number;
 	updatedAt: number;
@@ -169,9 +171,9 @@ export function validateDrawingPoint(raw: unknown): ValidationResult<DrawingPoin
 	return { ok: true, value: { time: Math.round(time), price } };
 }
 
-export function validateRectanglePoints(raw: unknown): ValidationResult<RectanglePoints> {
+export function validateDrawingPoints(raw: unknown): ValidationResult<DrawingPoints> {
 	if (!Array.isArray(raw) || raw.length !== 2) {
-		return { ok: false, error: 'Rectangle points must be a 2-element array.' };
+		return { ok: false, error: 'Drawing points must be a 2-element array.' };
 	}
 	const p1 = validateDrawingPoint(raw[0]);
 	if (!p1.ok) return p1;
@@ -179,6 +181,9 @@ export function validateRectanglePoints(raw: unknown): ValidationResult<Rectangl
 	if (!p2.ok) return p2;
 	return { ok: true, value: [p1.value, p2.value] };
 }
+
+/** @deprecated Use validateDrawingPoints for the shared two-anchor contract. */
+export const validateRectanglePoints = validateDrawingPoints;
 
 export function validateRectangleStyle(
 	raw: unknown,
@@ -306,7 +311,7 @@ export function validateCreateDrawingInput(raw: unknown): ValidationResult<Creat
 
 	switch (raw.type) {
 		case 'fibonacci_retracement': {
-			const points = validateRectanglePoints(raw.points);
+			const points = validateDrawingPoints(raw.points);
 			if (!points.ok) return points;
 			const style = validateFibonacciRetracementStyle(raw.style);
 			if (!style.ok) return style;
@@ -316,7 +321,7 @@ export function validateCreateDrawingInput(raw: unknown): ValidationResult<Creat
 			};
 		}
 		case 'rectangle': {
-			const points = validateRectanglePoints(raw.points);
+			const points = validateDrawingPoints(raw.points);
 			if (!points.ok) return points;
 			const style = validateRectangleStyle(raw.style);
 			if (!style.ok) return style;
@@ -357,7 +362,7 @@ export function validateUpdateDrawingInput(
 			const points =
 				raw.points === undefined
 					? { ok: true as const, value: existing.points }
-					: validateRectanglePoints(raw.points);
+					: validateDrawingPoints(raw.points);
 			if (!points.ok) return points;
 			const style = validateFibonacciRetracementStyle(raw.style, existing.style);
 			if (!style.ok) return style;
@@ -375,7 +380,7 @@ function validateUpdateRectangleInput(
 	const update: UpdateRectangleInput = {};
 
 	if (raw.points !== undefined) {
-		const points = validateRectanglePoints(raw.points);
+		const points = validateDrawingPoints(raw.points);
 		if (!points.ok) return points;
 		update.points = points.value;
 	}

@@ -112,7 +112,7 @@
 		}
 	}
 
-	function handlePreviewDrawingStyle(drawingId: string, style: Drawing['style']): void {
+	function applyDrawingStyle(drawingId: string, style: Drawing['style']): void {
 		controller.updateDrawingStyle(drawingId, style);
 		if ('borderColor' in style) {
 			controller.setDefaultRectangleStyle(style);
@@ -121,6 +121,10 @@
 			controller.setDefaultFibonacciStyle(style);
 			saveDefaultFibonacciStyle(style);
 		}
+	}
+
+	function handlePreviewDrawingStyle(drawingId: string, style: Drawing['style']): void {
+		applyDrawingStyle(drawingId, style);
 		if (pendingStyleCommit && pendingStyleCommit.id !== drawingId) {
 			flushPendingStyleCommit();
 		}
@@ -134,14 +138,7 @@
 	}
 
 	function handleCommitDrawingStyle(drawingId: string, style: Drawing['style']): void {
-		controller.updateDrawingStyle(drawingId, style);
-		if ('borderColor' in style) {
-			controller.setDefaultRectangleStyle(style);
-			saveDefaultRectangleStyle(style);
-		} else {
-			controller.setDefaultFibonacciStyle(style);
-			saveDefaultFibonacciStyle(style);
-		}
+		applyDrawingStyle(drawingId, style);
 		if (pendingStyleTimer !== null) {
 			clearTimeout(pendingStyleTimer);
 			pendingStyleTimer = null;

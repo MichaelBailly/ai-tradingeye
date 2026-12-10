@@ -168,6 +168,35 @@ describe('Fibonacci Retracement selection', () => {
 });
 
 describe('Fibonacci Retracement direct manipulation', () => {
+	it('preserves the linear price range when a move reaches the positive price floor', () => {
+		const { controller, drawing } = setup();
+		controller.setDrawings([drawing]);
+		controller.startDrawingMove('fib', controller.indexToX(2), controller.priceToY(200));
+		controller.updateDrawingDrag(controller.indexToX(4), controller.priceToY(50));
+
+		const moved = controller.commitDrawingDrag();
+		expect(moved?.points.map((point) => point.time)).toEqual([1704240000, 1704672000]);
+		expect(moved?.points[0].price).toBeGreaterThanOrEqual(1e-12);
+		expect(moved?.points[0].price).toBeCloseTo(1e-12, 14);
+		expect(moved?.points[1].price).toBeCloseTo(300, 10);
+		expect(moved!.points[1].price - moved!.points[0].price).toBeCloseTo(300, 10);
+	});
+
+	it('preserves the logarithmic anchor ratio when a move reaches the positive price floor', () => {
+		const { controller, drawing } = setup();
+		controller.setPriceScaleMode('log');
+		controller.setDrawings([drawing]);
+		controller.startDrawingMove('fib', controller.indexToX(2), controller.priceToY(200));
+		controller.updateDrawingDrag(controller.indexToX(4), controller.priceToY(1e-13));
+
+		const moved = controller.commitDrawingDrag();
+		expect(moved?.points.map((point) => point.time)).toEqual([1704240000, 1704672000]);
+		expect(moved?.points[0].price).toBeGreaterThanOrEqual(1e-12);
+		expect(moved?.points[0].price).toBeCloseTo(1e-12, 24);
+		expect(moved?.points[1].price).toBeCloseTo(4e-12, 24);
+		expect(moved!.points[1].price / moved!.points[0].price).toBeCloseTo(4, 10);
+	});
+
 	it.each(['linear', 'log'] as const)(
 		'moves by Candle slots and %s prices, restores cancelled moves, and commits only changed points',
 		(mode) => {
