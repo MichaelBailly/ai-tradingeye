@@ -43,7 +43,12 @@ import {
 	type DrawingHandleId
 } from './drawings';
 import { DEFAULT_RSI_PANE_HEIGHT, clampRsiPaneHeight } from './rsiPaneHeight';
-import { calculateRsi, isValidRsiLength } from './rsi';
+import {
+	calculateRsi,
+	isValidRsiLength,
+	isValidRsiThresholds,
+	DEFAULT_RSI_THRESHOLDS
+} from './rsi';
 import { resolveLastPrice } from './lastPrice';
 import {
 	computePriceTicks,
@@ -125,18 +130,24 @@ export class ChartController {
 	private rsiEnabled = false;
 	private rsiHeightFraction = DEFAULT_RSI_PANE_HEIGHT;
 	private rsiLength = 14;
+	private rsiThresholds = DEFAULT_RSI_THRESHOLDS;
 	private rsiAppearance = normalizeRsiAppearance(undefined);
 	private rsiValues: (number | null)[] = [];
 
 	applyIndicatorSettings({ rsi, bollinger }: AppliedIndicatorSettings): void {
 		if (
 			!isValidRsiLength(rsi.length) ||
+			(rsi.thresholds !== undefined && !isValidRsiThresholds(rsi.thresholds)) ||
 			(rsi.appearance !== undefined && !isValidRsiAppearance(rsi.appearance)) ||
 			!isValidBollingerLength(bollinger.length) ||
 			!isValidBollingerMultiplier(bollinger.multiplier)
 		)
 			return;
 
+		const thresholds = rsi.thresholds ?? DEFAULT_RSI_THRESHOLDS;
+		const thresholdsChanged =
+			thresholds.lower !== this.rsiThresholds.lower ||
+			thresholds.upper !== this.rsiThresholds.upper;
 		const appearance = normalizeRsiAppearance(rsi.appearance);
 		const appearanceChanged = RSI_APPEARANCE_ELEMENTS.some(
 			(key) =>
@@ -149,6 +160,7 @@ export class ChartController {
 			bollinger.multiplier !== this.bollingerSettings.multiplier;
 		const rsiVisibilityChanged = rsi.enabled !== this.rsiEnabled;
 		if (
+			!thresholdsChanged &&
 			!appearanceChanged &&
 			!rsiLengthChanged &&
 			!bandsChanged &&
@@ -157,6 +169,7 @@ export class ChartController {
 		)
 			return;
 
+		this.rsiThresholds = { ...thresholds };
 		this.rsiAppearance = appearance;
 		this.rsiEnabled = rsi.enabled;
 		this.rsiLength = rsi.length;
@@ -1041,7 +1054,12 @@ export class ChartController {
 				? { ...this.bollingerSettings, values: this.bollingerValues }
 				: null,
 			rsi: this.rsiEnabled
-				? { length: this.rsiLength, values: this.rsiValues, appearance: this.rsiAppearance }
+				? {
+						thresholds: this.rsiThresholds,
+						length: this.rsiLength,
+						values: this.rsiValues,
+						appearance: this.rsiAppearance
+					}
 				: null,
 			timeframe: this.timeframe,
 			drawings: this.drawings,

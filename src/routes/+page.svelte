@@ -395,6 +395,7 @@
 					onBollingerLengthChange={settings.setBollingerLength}
 					onBollingerMultiplierChange={settings.setBollingerMultiplier}
 					onRsiLengthChange={settings.setRsiLength}
+					onRsiThresholdsChange={settings.setRsiThresholds}
 					onRsiAppearanceChange={settings.setRsiAppearance}
 					pair={loadedPair}
 					timeframe={loadedTimeframe}

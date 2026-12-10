@@ -18,7 +18,12 @@ import {
 	type RectangleStyle
 } from '#lib/types/drawings.ts';
 import type { PriceScaleMode } from './types';
-import { isValidRsiLength } from './rsi';
+import {
+	isValidRsiLength,
+	isValidRsiThresholds,
+	DEFAULT_RSI_THRESHOLDS,
+	type RsiThresholds
+} from './rsi';
 import { DEFAULT_RSI_PANE_HEIGHT, isValidRsiPaneHeight } from './rsiPaneHeight';
 
 export const PRICE_SCALE_STORAGE_KEY = 'tradingeye:price-scale';
@@ -192,6 +197,7 @@ export function saveRsiPaneHeight(
 export const RSI_STORAGE_KEY = 'tradingeye:rsi';
 
 export interface RsiPreferences {
+	thresholds?: RsiThresholds;
 	appearance?: RsiAppearance;
 	enabled: boolean;
 	length: number;
@@ -203,6 +209,7 @@ export function loadRsiPreferences(
 	const defaults: RsiPreferences = {
 		enabled: false,
 		length: 14,
+		thresholds: { ...DEFAULT_RSI_THRESHOLDS },
 		appearance: normalizeRsiAppearance(undefined)
 	};
 	try {
@@ -212,6 +219,9 @@ export function loadRsiPreferences(
 		return {
 			enabled: typeof record.enabled === 'boolean' ? record.enabled : defaults.enabled,
 			length: isValidRsiLength(record.length) ? record.length : defaults.length,
+			thresholds: isValidRsiThresholds(record.thresholds)
+				? { ...record.thresholds }
+				: { ...DEFAULT_RSI_THRESHOLDS },
 			appearance: normalizeRsiAppearance(record.appearance)
 		};
 	} catch {
@@ -225,6 +235,7 @@ export function saveRsiPreferences(
 ): void {
 	if (
 		!isValidRsiLength(prefs.length) ||
+		(prefs.thresholds !== undefined && !isValidRsiThresholds(prefs.thresholds)) ||
 		(prefs.appearance !== undefined && !isValidRsiAppearance(prefs.appearance))
 	)
 		return;

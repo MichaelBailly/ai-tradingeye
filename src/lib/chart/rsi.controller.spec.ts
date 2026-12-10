@@ -185,3 +185,28 @@ it('retains the applied chart settings when callers bypass appearance validation
 		expect(controller.getRenderState().viewport).toEqual(before.viewport);
 	}
 });
+
+it('applies ordered RSI thresholds without changing readings and rejects invalid replacements', () => {
+	const controller = chart();
+	const before = controller.getRenderState();
+	expect(before.rsi).toMatchObject({ thresholds: { lower: 30, upper: 70 } });
+	const settings = {
+		...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+		rsi: { enabled: true, length: 14, thresholds: { lower: 20.5, upper: 80 } }
+	};
+	controller.applyIndicatorSettings(settings);
+	expect(controller.getRenderState().rsi).toMatchObject({ thresholds: { lower: 20.5, upper: 80 } });
+	for (const thresholds of [
+		{ lower: 80, upper: 80 },
+		{ lower: 90, upper: 20 },
+		{ lower: -1, upper: 70 },
+		{ lower: 30, upper: 101 },
+		{ lower: NaN, upper: 70 },
+		{ lower: 30, upper: Infinity }
+	]) {
+		controller.applyIndicatorSettings({ ...settings, rsi: { ...settings.rsi, thresholds } });
+		expect(controller.getRenderState().rsi!.thresholds).toEqual({ lower: 20.5, upper: 80 });
+	}
+	expect(controller.getRenderState().rsi!.values).toEqual(before.rsi!.values);
+	expect(controller.getRenderState().viewport).toEqual(before.viewport);
+});

@@ -1,4 +1,9 @@
 <script lang="ts">
+	import {
+		DEFAULT_RSI_THRESHOLDS,
+		isValidRsiThresholds,
+		type RsiThresholds
+	} from '#lib/chart/rsi.ts';
 	import { untrack } from 'svelte';
 	import IndicatorAppearanceControls from './IndicatorAppearanceControls.svelte';
 	import {
@@ -11,6 +16,8 @@
 
 	interface Props {
 		length: number;
+		thresholds?: RsiThresholds;
+		onThresholdsChange?: (thresholds: RsiThresholds) => void;
 		appearance?: RsiAppearance;
 		onAppearanceChange?: (
 			element: keyof RsiAppearance,
@@ -22,6 +29,8 @@
 
 	let {
 		length,
+		thresholds = DEFAULT_RSI_THRESHOLDS,
+		onThresholdsChange,
 		appearance = DEFAULT_RSI_APPEARANCE,
 		onAppearanceChange,
 		onLengthChange,
@@ -29,8 +38,13 @@
 	}: Props = $props();
 	let lengthInput = $state(untrack(() => String(length)));
 	let error = $state('');
+	let lowerInput = $state(untrack(() => String(thresholds.lower)));
+	let upperInput = $state(untrack(() => String(thresholds.upper)));
+	let thresholdsError = $state('');
 	const elements = [
 		['line', 'Normal RSI line'],
+		['belowThreshold', 'Below-threshold RSI line'],
+		['aboveThreshold', 'Above-threshold RSI line'],
 		['shade', 'Shaded area'],
 		['lowerGuide', 'Lower guide'],
 		['centerGuide', 'Center guide'],
@@ -46,6 +60,19 @@
 		}
 		error = '';
 		onLengthChange(value);
+	}
+
+	function changeThreshold(boundary: 'lower' | 'upper', event: Event): void {
+		const input = (event.currentTarget as HTMLInputElement).value;
+		if (boundary === 'lower') lowerInput = input;
+		else upperInput = input;
+		const next = { lower: Number(lowerInput), upper: Number(upperInput) };
+		if (!lowerInput.trim() || !upperInput.trim() || !isValidRsiThresholds(next)) {
+			thresholdsError = 'Enter thresholds from 0 to 100 with lower strictly below upper.';
+			return;
+		}
+		thresholdsError = '';
+		onThresholdsChange?.(next);
 	}
 
 	function stopPropagation(event: Event): void {
@@ -111,6 +138,32 @@
 			/>
 			<p id="rsi-length-help" class="text-[#b2b5be]">
 				{#if error}<span role="alert">{error}</span>{:else}Whole numbers from 1 to 500.{/if}
+			</p>
+			<label for="rsi-lower" class="block">Lower RSI threshold</label>
+			<input
+				id="rsi-lower"
+				type="text"
+				inputmode="decimal"
+				value={lowerInput}
+				oninput={(event) => changeThreshold('lower', event)}
+				aria-invalid={thresholdsError ? 'true' : undefined}
+				aria-describedby="rsi-thresholds-help"
+				class="w-full rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-sm"
+			/>
+			<label for="rsi-upper" class="block">Upper RSI threshold</label>
+			<input
+				id="rsi-upper"
+				type="text"
+				inputmode="decimal"
+				value={upperInput}
+				oninput={(event) => changeThreshold('upper', event)}
+				aria-invalid={thresholdsError ? 'true' : undefined}
+				aria-describedby="rsi-thresholds-help"
+				class="w-full rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-sm"
+			/>
+			<p id="rsi-thresholds-help" class="text-[#b2b5be]">
+				{#if thresholdsError}<span role="alert">{thresholdsError}</span>{:else}0–100; lower must be
+					below upper.{/if}
 			</p>
 			{#each elements as [key, label] (key)}
 				<IndicatorAppearanceControls

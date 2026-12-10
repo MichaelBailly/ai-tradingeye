@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { RsiThresholds } from '#lib/chart/rsi.ts';
 	import type { RsiAppearance, IndicatorElementAppearance } from '#lib/indicators/appearance.ts';
 	import { get } from 'svelte/store';
 	import {
@@ -54,6 +55,7 @@
 		indicatorSettings?: AppliedIndicatorSettings;
 		onBollingerLengthChange?: (length: number) => void;
 		onBollingerMultiplierChange?: (multiplier: number) => void;
+		onRsiThresholdsChange?: (thresholds: RsiThresholds) => void;
 		onRsiLengthChange?: (length: number) => void;
 		onRsiAppearanceChange?: (
 			element: keyof RsiAppearance,
@@ -84,6 +86,7 @@
 		indicatorSettings = DEFAULT_APPLIED_INDICATOR_SETTINGS,
 		onBollingerLengthChange = undefined,
 		onBollingerMultiplierChange = undefined,
+		onRsiThresholdsChange = undefined,
 		onRsiLengthChange = undefined,
 		onRsiAppearanceChange = undefined,
 		timezone = 'local',
@@ -718,6 +721,8 @@
 	{#if rsi.enabled && rsiSettingsOpen}
 		<RsiSettingsModal
 			length={rsi.length}
+			thresholds={rsi.thresholds}
+			onThresholdsChange={onRsiThresholdsChange}
 			appearance={rsi.appearance}
 			onAppearanceChange={onRsiAppearanceChange}
 			onLengthChange={(length: number) => onRsiLengthChange?.(length)}

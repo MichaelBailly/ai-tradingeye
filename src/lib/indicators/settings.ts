@@ -5,7 +5,7 @@ import {
 	type RsiAppearance
 } from './appearance';
 import { isValidBollingerLength, isValidBollingerMultiplier } from '#lib/chart/bollinger.ts';
-import { isValidRsiLength } from '#lib/chart/rsi.ts';
+import { isValidRsiLength, isValidRsiThresholds } from '#lib/chart/rsi.ts';
 import { get, writable } from 'svelte/store';
 import {
 	loadRsiPreferences,
@@ -44,6 +44,13 @@ export function createIndicatorSettings(storage?: StorageLike | null) {
 		setRsiLength(this: void, length: unknown): boolean {
 			if (!isValidRsiLength(length)) return false;
 			const rsi = { ...get(state).rsi, length };
+			state.update((previous) => ({ ...previous, rsi }));
+			saveRsiPreferences(rsi, storage);
+			return true;
+		},
+		setRsiThresholds(this: void, value: unknown): boolean {
+			if (!isValidRsiThresholds(value)) return false;
+			const rsi = { ...get(state).rsi, thresholds: { ...value } };
 			state.update((previous) => ({ ...previous, rsi }));
 			saveRsiPreferences(rsi, storage);
 			return true;

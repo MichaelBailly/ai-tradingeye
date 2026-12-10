@@ -1722,12 +1722,32 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		['invalid', JSON.stringify({ enabled: 'yes', length: 501 }), false, 14],
 		['valid', JSON.stringify({ enabled: true, length: 2 }), true, 2],
 		[
+			'thresholds',
+			JSON.stringify({ enabled: true, length: 2, thresholds: { lower: 10.5, upper: 90 } }),
+			true,
+			2
+		],
+		[
+			'unordered thresholds',
+			JSON.stringify({ enabled: true, length: 2, thresholds: { lower: 90, upper: 10 } }),
+			true,
+			2
+		],
+		[
+			'malformed thresholds',
+			JSON.stringify({ enabled: true, length: 2, thresholds: { lower: '20', upper: null } }),
+			true,
+			2
+		],
+		[
 			'appearance fields',
 			JSON.stringify({
 				enabled: true,
 				length: 2,
 				appearance: {
 					line: { color: '#ABCDEF', transparency: 101 },
+					belowThreshold: { color: 'bad', transparency: 25 },
+					aboveThreshold: { color: '#abcdef', transparency: 101 },
 					shade: { color: 'bad', transparency: 50 },
 					lowerGuide: null,
 					centerGuide: { color: '#ff0000', transparency: 100 },
@@ -1784,6 +1804,20 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 						page.getByRole('textbox', { name: 'Normal RSI line transparency (%)', exact: true })
 					)
 					.toHaveValue('0');
+				await expect
+					.element(page.getByRole('textbox', { name: 'Lower RSI threshold', exact: true }))
+					.toHaveValue(_ === 'thresholds' ? '10.5' : '30');
+				await expect
+					.element(page.getByRole('textbox', { name: 'Upper RSI threshold', exact: true }))
+					.toHaveValue(_ === 'thresholds' ? '90' : '70');
+				for (const label of ['Below-threshold RSI line', 'Above-threshold RSI line']) {
+					expect(
+						host.querySelector<HTMLInputElement>(`input[aria-label="${label} color"]`)!.value
+					).toBe(_ === 'appearance fields' && label.startsWith('Above') ? '#abcdef' : '#00b0ff');
+					await expect
+						.element(page.getByRole('textbox', { name: `${label} transparency (%)`, exact: true }))
+						.toHaveValue(_ === 'appearance fields' && label.startsWith('Below') ? '25' : '0');
+				}
 				if (_ === 'appearance fields') {
 					expect(
 						host.querySelector<HTMLInputElement>('input[aria-label="Shaded area color"]')!.value
@@ -1860,6 +1894,26 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await page.getByRole('checkbox', { name: 'RSI' }).click();
 		await page.getByRole('button', { name: 'RSI Settings', exact: true }).click();
 		await page.getByRole('textbox', { name: 'RSI length' }).fill('2');
+		const lower = page.getByRole('textbox', { name: 'Lower RSI threshold', exact: true });
+		const upper = page.getByRole('textbox', { name: 'Upper RSI threshold', exact: true });
+		await expect.element(lower).toHaveValue('30');
+		await expect.element(upper).toHaveValue('70');
+		await lower.fill('20.5');
+		await upper.fill('100');
+		const validThresholds = localStorage.getItem(RSI_STORAGE_KEY);
+		for (const invalid of ['', '-1', '100', '101', 'NaN', 'Infinity']) {
+			await lower.fill(invalid);
+			await expect.element(lower).toHaveAttribute('aria-invalid', 'true');
+			await expect
+				.element(page.getByRole('alert'))
+				.toHaveTextContent('Enter thresholds from 0 to 100 with lower strictly below upper.');
+			expect(localStorage.getItem(RSI_STORAGE_KEY)).toBe(validThresholds);
+		}
+		await lower.fill('20.5');
+		await upper.fill('20.5');
+		await expect.element(upper).toHaveAttribute('aria-invalid', 'true');
+		expect(localStorage.getItem(RSI_STORAGE_KEY)).toBe(validThresholds);
+		await upper.fill('100');
 		const slider = host.querySelector<HTMLInputElement>(
 			'input[aria-label="Normal RSI line transparency"]'
 		)!;
@@ -1874,6 +1928,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			.toHaveValue('0');
 		const styles = [
 			['Normal RSI line', '#ff0000', '25'],
+			['Below-threshold RSI line', '#aabbcc', '0'],
+			['Above-threshold RSI line', '#123456', '100'],
 			['Shaded area', '#00ff00', '80'],
 			['Lower guide', '#0000ff', '10'],
 			['Center guide', '#ffff00', '50'],
@@ -1909,6 +1965,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				tracePixels().some((red, i, data) => i % 4 === 0 && red > 100 && red > data[i + 2] * 2)
 			)
 			.toBe(true);
+		await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 		const appliedTrace = tracePixels();
 		const remembered = localStorage.getItem(RSI_STORAGE_KEY);
 		const lineTransparency = page.getByRole('textbox', {
@@ -1965,16 +2022,21 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				.element(page.getByRole('textbox', { name: `${label} transparency (%)`, exact: true }))
 				.toHaveValue(transparency);
 		}
+		await expect.element(lower).toHaveValue('20.5');
+		await expect.element(upper).toHaveValue('100');
 		expect(JSON.parse(localStorage.getItem(RSI_STORAGE_KEY)!)).toMatchObject({
+			thresholds: { lower: 20.5, upper: 100 },
 			appearance: {
 				line: { color: '#ff0000', transparency: 25 },
+				belowThreshold: { color: '#aabbcc', transparency: 0 },
+				aboveThreshold: { color: '#123456', transparency: 100 },
 				shade: { color: '#00ff00', transparency: 80 },
 				lowerGuide: { color: '#0000ff', transparency: 10 },
 				centerGuide: { color: '#ffff00', transparency: 50 },
 				upperGuide: { color: '#00ffff', transparency: 100 }
 			}
 		});
-	});
+	}, 60000);
 
 	it('applies valid RSI lengths and preserves the last applied setting for invalid edits', async () => {
 		window.history.replaceState(window.history.state, '', '/');
@@ -2128,6 +2190,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (14) 100.00');
 		await page.getByRole('button', { name: 'RSI Settings', exact: true }).click();
 		await page.getByRole('textbox', { name: 'RSI length' }).fill('2');
+		await page.getByRole('textbox', { name: 'Lower RSI threshold', exact: true }).fill('22.5');
+		await page.getByRole('textbox', { name: 'Upper RSI threshold', exact: true }).fill('85');
+		await page
+			.getByRole('textbox', { name: 'Below-threshold RSI line transparency (%)', exact: true })
+			.fill('35');
+		await page
+			.getByRole('textbox', { name: 'Above-threshold RSI line transparency (%)', exact: true })
+			.fill('100');
 		await page
 			.getByRole('textbox', { name: 'Shaded area transparency (%)', exact: true })
 			.fill('12.5');
@@ -2161,6 +2231,28 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect
 			.element(page.getByRole('textbox', { name: 'Shaded area transparency (%)', exact: true }))
 			.toHaveValue('12.5');
+		await expect
+			.element(page.getByRole('textbox', { name: 'Lower RSI threshold', exact: true }))
+			.toHaveValue('22.5');
+		await expect
+			.element(page.getByRole('textbox', { name: 'Upper RSI threshold', exact: true }))
+			.toHaveValue('85');
+		await expect
+			.element(
+				page.getByRole('textbox', {
+					name: 'Below-threshold RSI line transparency (%)',
+					exact: true
+				})
+			)
+			.toHaveValue('35');
+		await expect
+			.element(
+				page.getByRole('textbox', {
+					name: 'Above-threshold RSI line transparency (%)',
+					exact: true
+				})
+			)
+			.toHaveValue('100');
 		await userEvent.keyboard('{Escape}');
 		await expect
 			.element(page.getByRole('button', { name: 'RSI Settings', exact: true }))
