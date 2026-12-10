@@ -1,3 +1,4 @@
+import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
 import '../../routes/layout.css';
 import { expect, it, beforeEach, afterEach } from 'vitest';
 import { page } from 'vitest/browser';
@@ -19,9 +20,10 @@ it('shows configured prices and insufficient history for the selected Candle', a
 			pair: 'BTC/USD',
 			timeframe: '1D',
 			priceDecimals: 3,
-			bollingerEnabled: true,
-			bollingerLength: 2,
-			bollingerMultiplier: 2,
+			indicatorSettings: {
+				...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+				bollinger: { enabled: true, length: 2, multiplier: 2 }
+			},
 			candles: [1, 3].map((close, i) => ({
 				openTime: 1704067200 + i * 86400,
 				open: close,
@@ -62,9 +64,10 @@ it('follows shared hover, refreshes a stationary selection, and returns to lates
 				pair: 'BTC/USD',
 				timeframe: '1D',
 				priceDecimals: 2,
-				bollingerEnabled: true,
-				bollingerLength: 2,
-				rsiEnabled: true,
+				indicatorSettings: {
+					rsi: { enabled: true, length: 14 },
+					bollinger: { enabled: true, length: 2, multiplier: 2 }
+				},
 				controller
 			}
 		});
@@ -97,18 +100,30 @@ it('follows shared hover, refreshes a stationary selection, and returns to lates
 });
 
 it('applies valid settings immediately, retains last valid values and traps/restores keyboard focus', async () => {
+	let indicatorSettings = {
+		...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+		bollinger: { enabled: true, length: 20, multiplier: 2 }
+	};
 	const mounted = await render(CandlestickChart, {
 		target: testHost,
 		props: {
 			candles: [],
 			pair: 'BTC/USD',
 			timeframe: '1D',
-			bollingerEnabled: true,
+			indicatorSettings,
 			onBollingerLengthChange: (bollingerLength: number) => {
-				void mounted.rerender({ bollingerLength });
+				indicatorSettings = {
+					...indicatorSettings,
+					bollinger: { ...indicatorSettings.bollinger, length: bollingerLength }
+				};
+				void mounted.rerender({ indicatorSettings });
 			},
 			onBollingerMultiplierChange: (bollingerMultiplier: number) => {
-				void mounted.rerender({ bollingerMultiplier });
+				indicatorSettings = {
+					...indicatorSettings,
+					bollinger: { ...indicatorSettings.bollinger, multiplier: bollingerMultiplier }
+				};
+				void mounted.rerender({ indicatorSettings });
 			}
 		}
 	});
@@ -186,4 +201,48 @@ it('leaves log line and fill gaps for nonpositive lower bands while drawing posi
 	expect(alphaAt(15)).toBe(0);
 	expect(alphaAt(20)).toBeGreaterThan(0);
 	expect(alphaAt(40)).toBeGreaterThan(0);
+});
+
+it('propagates one replacement snapshot to both readouts, calculations and visibility', async () => {
+	const controller = new ChartController();
+	const mounted = await render(CandlestickChart, {
+		target: testHost,
+		props: {
+			pair: 'BTC/USD',
+			timeframe: '1D',
+			controller,
+			candles: [1, 3, 5].map((close, i) => ({
+				openTime: 1704067200 + i * 86400,
+				open: close,
+				high: close,
+				low: close,
+				close,
+				volume: 1,
+				isClosed: true
+			})),
+			indicatorSettings: {
+				rsi: { enabled: true, length: 1 },
+				bollinger: { enabled: true, length: 2, multiplier: 2 }
+			}
+		}
+	});
+	await expect.element(page.getByTestId('rsi-readout')).toMatchTextContent('RSI (1) 100.00');
+	await expect.element(page.getByTestId('bollinger-readout')).toMatchTextContent('Upper 6.00');
+	await mounted.rerender({
+		indicatorSettings: {
+			rsi: { enabled: true, length: 500 },
+			bollinger: { enabled: true, length: 2, multiplier: 1 }
+		}
+	});
+	await expect.element(page.getByTestId('rsi-readout')).toMatchTextContent('RSI (500) —');
+	await expect.element(page.getByTestId('bollinger-readout')).toMatchTextContent('Upper 5.00');
+	expect(controller.getRenderState().rsi!.values).toEqual([null, null, null]);
+	await mounted.rerender({
+		indicatorSettings: {
+			rsi: { enabled: false, length: 500 },
+			bollinger: { enabled: true, length: 2, multiplier: 1 }
+		}
+	});
+	await expect.element(page.getByTestId('rsi-readout')).not.toBeInTheDocument();
+	await expect.element(page.getByTestId('bollinger-readout')).toMatchTextContent('(2, 1)');
 });

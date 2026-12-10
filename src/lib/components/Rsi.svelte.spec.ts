@@ -1,3 +1,4 @@
+import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
 import { page } from 'vitest/browser';
 import { expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -5,6 +6,11 @@ import { ChartController } from '#lib/chart/controller.ts';
 import { DEFAULT_RECTANGLE_STYLE, type Drawing } from '#lib/types/drawings.ts';
 import type { Candle } from '#lib/types/market.ts';
 import CandlestickChart from './CandlestickChart.svelte';
+
+const visibleRsiSettings = {
+	...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+	rsi: { enabled: true, length: 14 }
+};
 
 const candles: Candle[] = Array.from({ length: 20 }, (_, i) => ({
 	openTime: 1704067200 + i * 86400,
@@ -31,7 +37,9 @@ it('renders an optional RSI pane with latest provisional readout and restores fu
 			props: { candles, pair: 'BTC/USD', timeframe: '1D', controller }
 		});
 		expect(host.querySelector('[data-testid="rsi-readout"]')).toBeNull();
-		await mounted.rerender({ rsiEnabled: true });
+		await mounted.rerender({
+			indicatorSettings: visibleRsiSettings
+		});
 		await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (14) 100.00');
 		await paint();
 		expect(controller.getRenderState().layout.plotHeight).toBe(347);
@@ -54,7 +62,7 @@ it('renders an optional RSI pane with latest provisional readout and restores fu
 		}
 		const shade = ctx.getImageData(20 * dpr, 410 * dpr, 1, 1).data;
 		expect(shade[2]).toBeGreaterThan(shade[0]);
-		await mounted.rerender({ rsiEnabled: false });
+		await mounted.rerender({ indicatorSettings: DEFAULT_APPLIED_INDICATOR_SETTINGS });
 		await paint();
 		expect(host.querySelector('[data-testid="rsi-readout"]')).toBeNull();
 		expect(controller.getRenderState().layout.plotHeight).toBe(472);
@@ -71,7 +79,13 @@ it('pans horizontally from RSI without changing the Price Scale', async () => {
 		const controller = new ChartController();
 		await render(CandlestickChart, {
 			target: host,
-			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+			props: {
+				candles,
+				pair: 'BTC/USD',
+				timeframe: '1D',
+				indicatorSettings: visibleRsiSettings,
+				controller
+			}
 		});
 		await paint();
 		const canvas = host.querySelector('canvas')!;
@@ -122,7 +136,13 @@ it('zooms horizontally from RSI around the pointed Candle without changing the P
 		const controller = new ChartController();
 		await render(CandlestickChart, {
 			target: host,
-			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+			props: {
+				candles,
+				pair: 'BTC/USD',
+				timeframe: '1D',
+				indicatorSettings: visibleRsiSettings,
+				controller
+			}
 		});
 		await paint();
 		const canvas = host.querySelector('canvas')!;
@@ -158,7 +178,13 @@ it('adjusts the Price Scale without resizing the RSI Pane', async () => {
 		const controller = new ChartController();
 		await render(CandlestickChart, {
 			target: host,
-			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+			props: {
+				candles,
+				pair: 'BTC/USD',
+				timeframe: '1D',
+				indicatorSettings: visibleRsiSettings,
+				controller
+			}
 		});
 		await paint();
 		const canvas = host.querySelector('canvas')!;
@@ -211,7 +237,13 @@ it('rejects Drawing placement in the RSI Pane', async () => {
 		const controller = new ChartController();
 		await render(CandlestickChart, {
 			target: host,
-			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+			props: {
+				candles,
+				pair: 'BTC/USD',
+				timeframe: '1D',
+				indicatorSettings: visibleRsiSettings,
+				controller
+			}
 		});
 		await paint();
 		const canvas = host.querySelector('canvas')!;
@@ -270,7 +302,7 @@ it.each([false, true])(
 					candles,
 					pair: 'BTC/USD',
 					timeframe: '1D',
-					rsiEnabled: true,
+					indicatorSettings: visibleRsiSettings,
 					controller,
 					drawings: [drawing],
 					selectedDrawingId: drawing.id,
@@ -316,7 +348,12 @@ it('updates latest RSI through live replacement, rollover and Pair/Timeframe cha
 	try {
 		const mounted = await render(CandlestickChart, {
 			target: host,
-			props: { candles: candles.slice(0, 14), pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true }
+			props: {
+				candles: candles.slice(0, 14),
+				pair: 'BTC/USD',
+				timeframe: '1D',
+				indicatorSettings: visibleRsiSettings
+			}
 		});
 		const readout = page.getByTestId('rsi-readout');
 		await expect.element(readout).toHaveTextContent('RSI (14) — Insufficient history');
@@ -357,7 +394,13 @@ it('resizes RSI by keyboard within 15–50% without changing navigation or the P
 		const controller = new ChartController();
 		await render(CandlestickChart, {
 			target: host,
-			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+			props: {
+				candles,
+				pair: 'BTC/USD',
+				timeframe: '1D',
+				indicatorSettings: visibleRsiSettings,
+				controller
+			}
 		});
 		await paint();
 		const divider = page.getByRole('separator', { name: 'RSI Pane height' });
@@ -404,7 +447,7 @@ it('drags the divider to both limits while preserving Drawings, volume and share
 				candles,
 				pair: 'BTC/USD',
 				timeframe: '1D',
-				rsiEnabled: true,
+				indicatorSettings: visibleRsiSettings,
 				controller,
 				activeTool: 'rectangle',
 				drawings: [
@@ -499,7 +542,13 @@ it('restores global RSI height across remount, container resize, Pair/Timeframe 
 		const controller = new ChartController();
 		const mounted = await render(CandlestickChart, {
 			target: host,
-			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+			props: {
+				candles,
+				pair: 'BTC/USD',
+				timeframe: '1D',
+				indicatorSettings: visibleRsiSettings,
+				controller
+			}
 		});
 		await paint();
 		expect(controller.getRenderState().layout.rsiHeight).toBe(200);
@@ -516,19 +565,27 @@ it('restores global RSI height across remount, container resize, Pair/Timeframe 
 		await mounted.rerender({ pair: 'ETH/USD', timeframe: '4H' });
 		await paint();
 		expect(controller.getRenderState().layout.rsiHeight).toBe(234);
-		await mounted.rerender({ rsiEnabled: false });
+		await mounted.rerender({ indicatorSettings: DEFAULT_APPLIED_INDICATOR_SETTINGS });
 		await paint();
 		expect(host.querySelector('[role="separator"]')).toBeNull();
 		expect(controller.getRenderState().layout.plotHeight).toBe(572);
 		expect(localStorage.getItem('tradingeye:rsi-pane-height')).toBe('0.39');
-		await mounted.rerender({ rsiEnabled: true });
+		await mounted.rerender({
+			indicatorSettings: visibleRsiSettings
+		});
 		await paint();
 		expect(controller.getRenderState().layout.rsiHeight).toBe(234);
 		await mounted.unmount();
 		const restored = new ChartController();
 		await render(CandlestickChart, {
 			target: host,
-			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller: restored }
+			props: {
+				candles,
+				pair: 'BTC/USD',
+				timeframe: '1D',
+				indicatorSettings: visibleRsiSettings,
+				controller: restored
+			}
 		});
 		await paint();
 		expect(restored.getRenderState().layout.rsiHeight).toBe(234);
@@ -551,7 +608,13 @@ it.each(['broken', 'null', '"0.4"', '{}', '[]', '0.14', '0.51', '1e999'])(
 			const controller = new ChartController();
 			await render(CandlestickChart, {
 				target: host,
-				props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+				props: {
+					candles,
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					indicatorSettings: visibleRsiSettings,
+					controller
+				}
 			});
 			await paint();
 			expect(controller.getRenderState().layout.rsiHeight).toBe(125);
@@ -577,7 +640,13 @@ it('keeps RSI resizing usable when browser preference storage throws', async () 
 		const controller = new ChartController();
 		await render(CandlestickChart, {
 			target: host,
-			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+			props: {
+				candles,
+				pair: 'BTC/USD',
+				timeframe: '1D',
+				indicatorSettings: visibleRsiSettings,
+				controller
+			}
 		});
 		await paint();
 		expect(controller.getRenderState().layout.rsiHeight).toBe(125);
@@ -605,7 +674,7 @@ it('selects the same Candle in either pane, shows warmup gaps, and restores late
 				candles: candles.map((c, i) => (i === 19 ? { ...c, close: 117 } : c)),
 				pair: 'BTC/USD',
 				timeframe: '1D',
-				rsiEnabled: true,
+				indicatorSettings: visibleRsiSettings,
 				controller
 			}
 		});
@@ -655,7 +724,13 @@ it('paints a shared vertical crosshair after pan and zoom without a price guide 
 		const controller = new ChartController();
 		await render(CandlestickChart, {
 			target: host,
-			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+			props: {
+				candles,
+				pair: 'BTC/USD',
+				timeframe: '1D',
+				indicatorSettings: visibleRsiSettings,
+				controller
+			}
 		});
 		await paint();
 		controller.panBySlots(-3);
@@ -709,7 +784,13 @@ it('refreshes both readouts under a fixed pointer through live changes, rollover
 		const controller = new ChartController();
 		const mounted = await render(CandlestickChart, {
 			target: host,
-			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+			props: {
+				candles,
+				pair: 'BTC/USD',
+				timeframe: '1D',
+				indicatorSettings: visibleRsiSettings,
+				controller
+			}
 		});
 		await paint();
 		const canvas = host.querySelector('canvas')!;
@@ -760,13 +841,25 @@ it('refreshes both readouts under a fixed pointer through live changes, rollover
 
 it('updates the visible label, warmup and latest readout when length changes', async () => {
 	const mounted = await render(CandlestickChart, {
-		props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true }
+		props: {
+			candles,
+			pair: 'BTC/USD',
+			timeframe: '1D',
+			indicatorSettings: visibleRsiSettings
+		}
 	});
-	await mounted.rerender({ rsiLength: 500 });
+	await mounted.rerender({
+		indicatorSettings: {
+			...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+			rsi: { enabled: true, length: 500 }
+		}
+	});
 	await expect
 		.element(page.getByTestId('rsi-readout'))
 		.toHaveTextContent('RSI (500) — Insufficient history');
-	await mounted.rerender({ rsiLength: 1 });
+	await mounted.rerender({
+		indicatorSettings: { ...DEFAULT_APPLIED_INDICATOR_SETTINGS, rsi: { enabled: true, length: 1 } }
+	});
 	await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (1) 100.00');
 });
 
@@ -778,7 +871,13 @@ it('allows a new divider drag after RSI is disabled during an unfinished drag', 
 		const controller = new ChartController();
 		const mounted = await render(CandlestickChart, {
 			target: host,
-			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+			props: {
+				candles,
+				pair: 'BTC/USD',
+				timeframe: '1D',
+				indicatorSettings: visibleRsiSettings,
+				controller
+			}
 		});
 		await paint();
 		const pointer = (type: string, pointerId: number, y: number) =>
@@ -792,8 +891,10 @@ it('allows a new divider drag after RSI is disabled during an unfinished drag', 
 				})
 			);
 		pointer('pointerdown', 1, 347);
-		await mounted.rerender({ rsiEnabled: false });
-		await mounted.rerender({ rsiEnabled: true });
+		await mounted.rerender({ indicatorSettings: DEFAULT_APPLIED_INDICATOR_SETTINGS });
+		await mounted.rerender({
+			indicatorSettings: visibleRsiSettings
+		});
 		pointer('pointerdown', 2, 347);
 		pointer('pointermove', 2, 297);
 		pointer('pointerup', 2, 297);
