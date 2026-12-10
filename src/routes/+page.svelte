@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { AppliedIndicatorSettings } from '#lib/indicators/appliedSettings.ts';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -61,6 +62,15 @@
 		const saved = loadRsiPreferences();
 		rsiEnabled = saved.enabled;
 		rsiLength = saved.length;
+	});
+
+	const indicatorSettings: AppliedIndicatorSettings = $derived({
+		rsi: { enabled: rsiEnabled, length: rsiLength },
+		bollinger: {
+			enabled: bollingerEnabled,
+			length: bollingerLength,
+			multiplier: bollingerMultiplier
+		}
 	});
 
 	function toggleRsi(): void {
@@ -428,9 +438,7 @@
 			{:else}
 				<CandlestickChart
 					candles={activeCandles}
-					{bollingerEnabled}
-					{bollingerLength}
-					{bollingerMultiplier}
+					{indicatorSettings}
 					onBollingerLengthChange={(length: number) => {
 						bollingerLength = length;
 						saveBollinger();
@@ -439,8 +447,6 @@
 						bollingerMultiplier = multiplier;
 						saveBollinger();
 					}}
-					{rsiEnabled}
-					{rsiLength}
 					onRsiLengthChange={updateRsiLength}
 					pair={loadedPair}
 					timeframe={loadedTimeframe}

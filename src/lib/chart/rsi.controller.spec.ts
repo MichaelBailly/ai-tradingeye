@@ -1,3 +1,4 @@
+import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
 import { describe, expect, it } from 'vitest';
 import type { Candle } from '#lib/types/market.ts';
 import { ChartController } from './controller';
@@ -22,7 +23,10 @@ function chart(prices = closes) {
 	const controller = new ChartController();
 	controller.resize(900, 500);
 	controller.setCandles(candles(prices));
-	controller.setRsiEnabled(true);
+	controller.applyIndicatorSettings({
+		...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+		rsi: { enabled: true, length: 14 }
+	});
 	return controller;
 }
 describe('ChartController RSI', () => {
@@ -83,7 +87,10 @@ describe('RSI history and live updates', () => {
 		controller.setCandles(candles());
 		const original = controller.getRenderState();
 		expect(original.rsi).toBeNull();
-		controller.setRsiEnabled(true);
+		controller.applyIndicatorSettings({
+			...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+			rsi: { enabled: true, length: 14 }
+		});
 		const enabled = controller.getRenderState();
 		expect(enabled.layout.rsiHeight).toBe(125);
 		expect(enabled.layout.plotHeight).toBe(347);
@@ -91,7 +98,10 @@ describe('RSI history and live updates', () => {
 		expect(enabled.priceScale).toEqual(original.priceScale);
 		controller.resize(800, 600);
 		expect(controller.getRenderState().layout.rsiHeight).toBe(150);
-		controller.setRsiEnabled(false);
+		controller.applyIndicatorSettings({
+			...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+			rsi: { enabled: false, length: 14 }
+		});
 		expect(controller.getRenderState().layout.plotHeight).toBe(572);
 	});
 });
@@ -99,7 +109,10 @@ describe('RSI history and live updates', () => {
 describe('configurable RSI length', () => {
 	it('recalculates the seed and recurrence when length changes', () => {
 		const controller = chart([10, 12, 11, 14, 12]);
-		controller.setRsiLength(2);
+		controller.applyIndicatorSettings({
+			...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+			rsi: { enabled: true, length: 2 }
+		});
 		const state = controller.getRenderState().rsi!;
 		expect(state.length).toBe(2);
 		expect(state.values.slice(0, 2)).toEqual([null, null]);
@@ -113,7 +126,10 @@ it.each([1, 500])(
 	'requires N+1 Candles at length %i and retains length across series replacements',
 	(length) => {
 		const controller = chart(Array<number>(length).fill(10));
-		controller.setRsiLength(length);
+		controller.applyIndicatorSettings({
+			...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+			rsi: { enabled: true, length }
+		});
 		expect(controller.getRenderState().rsi!.values).toEqual(Array(length).fill(null));
 		controller.updateCandlesLive(candles(Array<number>(length + 1).fill(10)));
 		expect(controller.getRenderState().rsi!.values.at(-1)).toBe(50);
@@ -126,13 +142,25 @@ it.each([1, 500])(
 
 it('keeps the applied length and series when callers supply invalid lengths or toggle visibility', () => {
 	const controller = chart([10, 12, 11]);
-	controller.setRsiLength(1);
+	controller.applyIndicatorSettings({
+		...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+		rsi: { enabled: true, length: 1 }
+	});
 	const applied = controller.getRenderState().rsi;
 	for (const length of [0, -1, 501, 1.5, NaN, Infinity]) {
-		controller.setRsiLength(length);
+		controller.applyIndicatorSettings({
+			...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+			rsi: { enabled: true, length }
+		});
 		expect(controller.getRenderState().rsi).toEqual(applied);
 	}
-	controller.setRsiEnabled(false);
-	controller.setRsiEnabled(true);
+	controller.applyIndicatorSettings({
+		...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+		rsi: { enabled: false, length: 1 }
+	});
+	controller.applyIndicatorSettings({
+		...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+		rsi: { enabled: true, length: 1 }
+	});
 	expect(controller.getRenderState().rsi).toEqual({ length: 1, values: [null, 100, 0] });
 });

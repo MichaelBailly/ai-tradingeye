@@ -1,5 +1,9 @@
 <script lang="ts">
 	import { get } from 'svelte/store';
+	import {
+		DEFAULT_APPLIED_INDICATOR_SETTINGS,
+		type AppliedIndicatorSettings
+	} from '#lib/indicators/appliedSettings.ts';
 	import { createDrawingEditing, type DrawingEditing } from '#lib/drawings/editing.ts';
 	import {
 		MIN_RSI_PANE_HEIGHT,
@@ -45,13 +49,9 @@
 		timeframe: Timeframe;
 		priceDecimals?: number;
 		stale?: boolean;
-		bollingerEnabled?: boolean;
-		bollingerLength?: number;
-		bollingerMultiplier?: number;
+		indicatorSettings?: AppliedIndicatorSettings;
 		onBollingerLengthChange?: (length: number) => void;
 		onBollingerMultiplierChange?: (multiplier: number) => void;
-		rsiEnabled?: boolean;
-		rsiLength?: number;
 		onRsiLengthChange?: (length: number) => void;
 		timezone?: TimezoneMode;
 		drawings?: Drawing[];
@@ -75,13 +75,9 @@
 		timeframe,
 		priceDecimals = undefined,
 		stale = false,
-		bollingerEnabled = false,
-		bollingerLength = 20,
-		bollingerMultiplier = 2,
+		indicatorSettings = DEFAULT_APPLIED_INDICATOR_SETTINGS,
 		onBollingerLengthChange = undefined,
 		onBollingerMultiplierChange = undefined,
-		rsiEnabled = false,
-		rsiLength = 14,
 		onRsiLengthChange = undefined,
 		timezone = 'local',
 		drawings = [],
@@ -103,10 +99,8 @@
 	let autoFit = $state(true);
 	let bollingerSettingsOpen = $state(false);
 	let bollingerValue = $state<BollingerValue | null>(null);
-	$effect(() => controller.setBollingerEnabled(bollingerEnabled));
-	$effect(() =>
-		controller.setBollingerSettings({ length: bollingerLength, multiplier: bollingerMultiplier })
-	);
+	const { rsi, bollinger } = $derived(indicatorSettings);
+	$effect(() => controller.applyIndicatorSettings(indicatorSettings));
 	let rsiSettingsOpen = $state(false);
 	let rsiReadout = $state('—');
 	let rsiInsufficient = $state(true);
@@ -114,8 +108,6 @@
 	const minRsiHeightPercent = MIN_RSI_PANE_HEIGHT * 100;
 	const maxRsiHeightPercent = MAX_RSI_PANE_HEIGHT * 100;
 	let rsiHeightPercent = $state(DEFAULT_RSI_PANE_HEIGHT * 100);
-	$effect(() => controller.setRsiEnabled(rsiEnabled));
-	$effect(() => controller.setRsiLength(rsiLength));
 	let priceScaleMode: PriceScaleMode = $state('linear');
 	let hoveredCandleIndex: number | null = $state(null);
 	let nowMs = $state(Date.now());
@@ -470,7 +462,7 @@
 
 	let dividerDrag: { pointerId: number; y: number; percent: number } | null = null;
 	$effect(() => {
-		if (!rsiEnabled) {
+		if (!rsi.enabled) {
 			dividerDrag = null;
 			rsiSettingsOpen = false;
 		}
@@ -563,13 +555,13 @@
 		onpointerleave={handlePointerLeave}
 	></canvas>
 
-	{#if bollingerEnabled}
+	{#if bollinger.enabled}
 		<div
 			data-testid="bollinger-readout"
 			class="pointer-events-none absolute top-9 left-3 z-10 flex flex-wrap items-center gap-2 text-xs text-[#b2b5be]"
 			data-suppress-chart-shortcuts="true"
 		>
-			<span>Bollinger Bands ({bollingerLength}, {bollingerMultiplier})</span>
+			<span>Bollinger Bands ({bollinger.length}, {bollinger.multiplier})</span>
 			<span class="text-[#4285f4]">
 				Upper {bollingerValue ? formatPrice(bollingerValue.upper, priceDecimals) : '—'}
 			</span>
@@ -594,10 +586,10 @@
 			</button>
 		</div>
 	{/if}
-	{#if bollingerEnabled && bollingerSettingsOpen}
+	{#if bollinger.enabled && bollingerSettingsOpen}
 		<BollingerSettingsModal
-			length={bollingerLength}
-			multiplier={bollingerMultiplier}
+			length={bollinger.length}
+			multiplier={bollinger.multiplier}
 			onLengthChange={(length: number) => onBollingerLengthChange?.(length)}
 			onMultiplierChange={(multiplier: number) => onBollingerMultiplierChange?.(multiplier)}
 			onClose={() => {
@@ -605,7 +597,7 @@
 			}}
 		/>
 	{/if}
-	{#if rsiEnabled}
+	{#if rsi.enabled}
 		<!-- A focusable separator is the ARIA window splitter pattern. -->
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 		<div
@@ -628,7 +620,7 @@
 			onlostpointercapture={handleDividerPointerend}
 		></div>
 		<div data-testid="rsi-readout" class="rsi-readout" style:top="{rsiTop + 6}px">
-			RSI ({rsiLength}) {rsiReadout}
+			RSI ({rsi.length}) {rsiReadout}
 			<button
 				type="button"
 				aria-label="RSI Settings"
@@ -716,9 +708,9 @@
 		/>
 	{/if}
 
-	{#if rsiEnabled && rsiSettingsOpen}
+	{#if rsi.enabled && rsiSettingsOpen}
 		<RsiSettingsModal
-			length={rsiLength}
+			length={rsi.length}
 			onLengthChange={(length: number) => onRsiLengthChange?.(length)}
 			onClose={() => {
 				rsiSettingsOpen = false;
