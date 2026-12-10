@@ -40,6 +40,18 @@ _Avoid_: Annotation, overlay, shape, object
 A chart study derived from **Candle** price or volume data for a **Pair** and **Timeframe**, displayed alongside price or in a separate pane.
 _Avoid_: Signal, Drawing
 
+**Indicator Parameters**:
+The valid calculation inputs currently applied to an **Indicator**, shared across all **Pairs** and **Timeframes**, independently of **Indicator Visibility** or whether preferences can be remembered. These are the latest valid values, excluding invalid input still being edited.
+_Avoid_: Draft settings, Indicator Preferences
+
+**Indicator Visibility**:
+Whether an **Indicator** is displayed on the chart, independently of its retained **Indicator Parameters** and the visibility of other **Indicators**.
+_Avoid_: Indicator activation
+
+**Indicator Preferences**:
+The remembered **Indicator Parameters** and **Indicator Visibility** for each **Indicator**, shared across all **Pairs** and **Timeframes**.
+_Avoid_: Pair settings, Timeframe settings
+
 **Relative Strength Index (RSI)**:
 A momentum **Indicator** ranging from 0 to 100 that compares smoothed gains and losses in **Candle** closing prices using Wilder’s method.
 _Avoid_: Relative strength, Stochastic RSI
@@ -51,6 +63,10 @@ _Avoid_: Bollinger signal, Bollinger Drawing
 **RSI Pane**:
 A chart region below the price chart that displays the **Relative Strength Index (RSI)** on a 0–100 scale and shares the chart’s **Time Scale**.
 _Avoid_: RSI overlay, RSI window
+
+**RSI Pane Height**:
+The remembered share of chart height allocated to the **RSI Pane**, shared across all **Pairs** and **Timeframes**. It is a chart layout preference independent of **Indicator Parameters** and **Indicator Visibility**.
+_Avoid_: RSI size, RSI length
 
 **Rectangle**:
 A two-point **Drawing** defined by opposite price-and-time corners, rendered with configurable border and fill styling.
