@@ -13,6 +13,11 @@
 		if (event.defaultPrevented || event.ctrlKey || event.metaKey) return;
 		if (shouldSuppressChartShortcuts(event.target)) return;
 
+		if (event.altKey && (event.code === 'KeyF' || event.key === 'f' || event.key === 'F')) {
+			event.preventDefault();
+			onSelect('fibonacci_retracement');
+		}
+
 		if (event.altKey && (event.code === 'KeyR' || event.key === 'r' || event.key === 'R')) {
 			event.preventDefault();
 			onSelect('rectangle');
@@ -80,6 +85,32 @@
 			aria-hidden="true"
 		>
 			<rect x="2.5" y="3.5" width="11" height="9" rx="1" />
+		</svg>
+	</button>
+
+	<button
+		type="button"
+		data-testid="tool-fibonacci-retracement"
+		aria-label="Fibonacci Retracement tool (Alt+F)"
+		aria-pressed={activeTool === 'fibonacci_retracement'}
+		title="Fibonacci Retracement (Alt+F)"
+		onclick={() => onSelect('fibonacci_retracement')}
+		class="flex h-8 w-8 items-center justify-center rounded transition-colors {activeTool ===
+		'fibonacci_retracement'
+			? 'bg-[#2962ff]/25 text-[#5b9cf6]'
+			: 'text-[#787b86] hover:bg-[#1e222d] hover:text-[#d1d4dc]'}"
+	>
+		<svg
+			width="16"
+			height="16"
+			viewBox="0 0 16 16"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="1.5"
+			aria-hidden="true"
+		>
+			<path d="M2 3h12M2 7h12M2 10h12M2 13h12" />
+			<path d="m2 13 12-10" stroke-dasharray="2 2" stroke-width="1" />
 		</svg>
 	</button>
 </div>

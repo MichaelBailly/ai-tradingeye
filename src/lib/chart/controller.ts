@@ -1,5 +1,6 @@
 import {
 	DEFAULT_RECTANGLE_STYLE,
+	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	applyDrawingUpdate,
 	type Drawing,
 	type DrawingDraft,
@@ -504,6 +505,8 @@ export class ChartController {
 
 	private getDefaultDrawingStyle(type: DrawingType): DrawingDraft['style'] {
 		switch (type) {
+			case 'fibonacci_retracement':
+				return structuredClone(DEFAULT_FIBONACCI_RETRACEMENT_STYLE);
 			case 'rectangle':
 				return this.getDefaultRectangleStyle();
 		}
@@ -916,6 +919,7 @@ export class ChartController {
 			candles: this.candles,
 			timeframe: this.timeframe,
 			drawings: this.drawings,
+			priceDecimals: this.priceDecimals,
 			draftDrawing: this.draftDrawing,
 			selectedDrawingId: this.selectedDrawingId,
 			activeTool: this.activeTool,
