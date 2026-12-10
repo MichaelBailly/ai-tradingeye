@@ -722,6 +722,9 @@
 	{#if settingsFibonacci}
 		<FibonacciSettingsModal
 			drawing={settingsFibonacci}
+			onApplyTemplate={(template: DrawingTemplate<'fibonacci_retracement'>) => {
+				if (settingsFibonacci) void editing.applyTemplate(settingsFibonacci.id, template);
+			}}
 			{timezone}
 			onPreviewStyle={(style: FibonacciRetracementStyle) => {
 				if (settingsFibonacci) handlePreviewDrawingStyle(settingsFibonacci.id, style);
