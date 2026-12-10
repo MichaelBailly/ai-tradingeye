@@ -2,6 +2,7 @@ import type { Candle } from '#lib/types/market.ts';
 import type { PriceScaleMode, PriceTick, ViewportIndexSlice } from './types';
 
 const MIN_LOG_PRICE = 1e-12;
+const DEFAULT_LOG_FALLBACK_PAD = 0.02;
 
 export function fitPriceRange(
 	candles: readonly Candle[],
@@ -40,10 +41,9 @@ export function fitPriceRange(
 		const logSpan = logHigh - logLow;
 
 		if (logSpan <= 0) {
-			const fallbackPad = 0.02;
 			return {
-				min: Math.exp(logLow - fallbackPad),
-				max: Math.exp(logHigh + fallbackPad)
+				min: Math.exp(logLow - DEFAULT_LOG_FALLBACK_PAD),
+				max: Math.exp(logHigh + DEFAULT_LOG_FALLBACK_PAD)
 			};
 		}
 
@@ -85,7 +85,7 @@ export function fitPriceRangeCenteredOnPrice(
 		const logAnchor = Math.log(safeAnchor);
 		const logMin = Math.log(Math.max(fitted.min, MIN_LOG_PRICE));
 		const logMax = Math.log(Math.max(fitted.max, MIN_LOG_PRICE));
-		const halfLogSpan = Math.max(logMax - logAnchor, logAnchor - logMin, 0.02);
+		const halfLogSpan = Math.max(logMax - logAnchor, logAnchor - logMin, DEFAULT_LOG_FALLBACK_PAD);
 		return {
 			min: Math.exp(logAnchor - halfLogSpan),
 			max: Math.exp(logAnchor + halfLogSpan)

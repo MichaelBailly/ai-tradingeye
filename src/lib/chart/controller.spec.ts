@@ -561,7 +561,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 	it('positions the last Candle at the middle right on initial load and Viewport reset in linear and log modes', () => {
 		const controller = new ChartController();
 		controller.resize(1000, 600);
-		// Strong uptrend so the last Candle sits near the top of the visible range without centering
+		// Strong uptrend so the last Candle sits near the top of the Price Scale range without centering
 		const candles = makeCandles(200);
 		const lastIndex = candles.length - 1;
 		const lastClose = candles[lastIndex].close;

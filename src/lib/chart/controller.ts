@@ -38,7 +38,8 @@ import type {
 	ChartRenderState,
 	PriceScaleMode,
 	PriceScaleState,
-	Viewport
+	Viewport,
+	ViewportIndexSlice
 } from './types';
 
 function findAnchorIndexForTimestamp(candles: readonly Candle[], targetTimestamp: number): number {
@@ -168,23 +169,13 @@ export class ChartController {
 			this.pendingInitialPriceFit = true;
 		} else {
 			this.pendingInitialPriceFit = false;
-			const viewportRange = getVisibleIndexRange(
-				this.viewport,
-				this.layout.plotWidth,
-				this.candles.length
-			);
-			const fitted = this.fitCurrentPriceRange(viewportRange);
-			this.priceScale = {
-				...this.priceScale,
-				min: fitted.min,
-				max: fitted.max
-			};
+			this.applyFittedPriceRange();
 		}
 		this.markDirty();
 	}
 
 	setViewport(partial: Partial<Viewport>): void {
-		this.centerPriceOnLastCandle = false;
+		this.clearInitialFraming();
 		this.viewport = {
 			...this.viewport,
 			...partial
@@ -208,7 +199,7 @@ export class ChartController {
 
 		this.candles = candles;
 		this.zoomAnimation = null;
-		this.centerPriceOnLastCandle = false;
+		this.clearInitialFraming();
 
 		if (isViewingRecent) {
 			const rightOffset = Math.max(0, this.viewport.rightIndex - oldLastIndex);
@@ -651,17 +642,7 @@ export class ChartController {
 		};
 		if (this.pendingInitialPriceFit && this.layout.plotWidth > 0 && this.candles.length > 0) {
 			this.pendingInitialPriceFit = false;
-			const viewportRange = getVisibleIndexRange(
-				this.viewport,
-				this.layout.plotWidth,
-				this.candles.length
-			);
-			const fitted = this.fitCurrentPriceRange(viewportRange);
-			this.priceScale = {
-				...this.priceScale,
-				min: fitted.min,
-				max: fitted.max
-			};
+			this.applyFittedPriceRange();
 		} else {
 			this.updateAutoPriceScale();
 		}
@@ -699,7 +680,7 @@ export class ChartController {
 		if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return;
 
 		this.zoomAnimation = null;
-		this.centerPriceOnLastCandle = false;
+		this.clearInitialFraming();
 
 		if (mode === 'log' && min > 0) {
 			const logMin = Math.log(min);
@@ -744,7 +725,7 @@ export class ChartController {
 	panBySlots(deltaSlots: number): void {
 		if (!Number.isFinite(deltaSlots) || deltaSlots === 0) return;
 		this.zoomAnimation = null;
-		this.centerPriceOnLastCandle = false;
+		this.clearInitialFraming();
 
 		const nextRightIndex = this.clampRightIndex(this.viewport.rightIndex + deltaSlots);
 		if (nextRightIndex === this.viewport.rightIndex) return;
@@ -792,7 +773,7 @@ export class ChartController {
 
 	scalePriceByFactor(factor: number): void {
 		if (!Number.isFinite(factor) || factor <= 0 || factor === 1) return;
-		this.centerPriceOnLastCandle = false;
+		this.clearInitialFraming();
 
 		const safeFactor = clamp(factor, Math.exp(-2), Math.exp(2));
 		const { min, max, mode } = this.priceScale;
@@ -829,6 +810,7 @@ export class ChartController {
 			autoFit
 		};
 		if (autoFit) {
+			this.clearInitialFraming();
 			this.updateAutoPriceScale();
 		}
 		this.markDirty();
@@ -841,7 +823,7 @@ export class ChartController {
 	}
 
 	resetPriceScale(): void {
-		this.centerPriceOnLastCandle = false;
+		this.clearInitialFraming();
 		this.priceScale = {
 			...this.priceScale,
 			autoFit: true
@@ -859,17 +841,7 @@ export class ChartController {
 		if (this.priceScale.autoFit) {
 			this.updateAutoPriceScale();
 		} else if (mode === 'log' && (this.priceScale.min <= 0 || this.priceScale.max <= 0)) {
-			const viewportRange = getVisibleIndexRange(
-				this.viewport,
-				this.layout.plotWidth,
-				this.candles.length
-			);
-			const fitted = fitPriceRange(this.candles, viewportRange, 0.08, 'log');
-			this.priceScale = {
-				...this.priceScale,
-				min: fitted.min,
-				max: fitted.max
-			};
+			this.applyFittedPriceRange();
 		}
 		this.markDirty();
 	}
@@ -921,7 +893,7 @@ export class ChartController {
 
 		if (nextCandleStep === this.viewport.candleStep) return;
 
-		this.centerPriceOnLastCandle = false;
+		this.clearInitialFraming();
 		const nextRightIndex =
 			anchorIndex + (this.layout.plotWidth - clampedAnchorX) / nextCandleStep - 0.5;
 
@@ -1033,10 +1005,12 @@ export class ChartController {
 		};
 	}
 
-	private fitCurrentPriceRange(viewportRange: { startIndex: number; endIndex: number }): {
-		min: number;
-		max: number;
-	} {
+	private clearInitialFraming(): void {
+		this.centerPriceOnLastCandle = false;
+		this.pendingInitialPriceFit = false;
+	}
+
+	private fitCurrentPriceRange(viewportRange: ViewportIndexSlice): { min: number; max: number } {
 		if (this.centerPriceOnLastCandle && this.candles.length > 0) {
 			const lastCandle = this.candles[this.candles.length - 1];
 			return fitPriceRangeCenteredOnPrice(
@@ -1050,8 +1024,7 @@ export class ChartController {
 		return fitPriceRange(this.candles, viewportRange, 0.08, this.priceScale.mode);
 	}
 
-	private updateAutoPriceScale(): void {
-		if (!this.priceScale.autoFit) return;
+	private applyFittedPriceRange(): void {
 		const viewportRange = getVisibleIndexRange(
 			this.viewport,
 			this.layout.plotWidth,
@@ -1063,6 +1036,11 @@ export class ChartController {
 			min: fitted.min,
 			max: fitted.max
 		};
+	}
+
+	private updateAutoPriceScale(): void {
+		if (!this.priceScale.autoFit) return;
+		this.applyFittedPriceRange();
 	}
 
 	private clampRightIndex(rightIndex: number): number {
