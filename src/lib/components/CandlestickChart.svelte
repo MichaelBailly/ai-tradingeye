@@ -36,6 +36,7 @@
 	import FibonacciFloatingToolbar from './FibonacciFloatingToolbar.svelte';
 	import RectangleFloatingToolbar from './RectangleFloatingToolbar.svelte';
 	import RectangleSettingsModal from './RectangleSettingsModal.svelte';
+	import RsiSettingsModal from './RsiSettingsModal.svelte';
 	import type { Candle, Timeframe } from '#lib/types/market.ts';
 
 	interface Props {
@@ -46,6 +47,7 @@
 		stale?: boolean;
 		rsiEnabled?: boolean;
 		rsiLength?: number;
+		onRsiLengthChange?: (length: number) => void;
 		timezone?: TimezoneMode;
 		drawings?: Drawing[];
 		selectedDrawingId?: string | null;
@@ -69,6 +71,7 @@
 		stale = false,
 		rsiEnabled = false,
 		rsiLength = 14,
+		onRsiLengthChange = undefined,
 		timezone = 'local',
 		drawings = [],
 		selectedDrawingId = undefined,
@@ -87,6 +90,7 @@
 	let containerEl: HTMLDivElement | undefined = $state();
 	let canvasEl: HTMLCanvasElement | undefined = $state();
 	let autoFit = $state(true);
+	let rsiSettingsOpen = $state(false);
 	let rsiReadout = $state('—');
 	let rsiInsufficient = $state(true);
 	let rsiTop = $state(0);
@@ -173,6 +177,7 @@
 	}
 
 	function handleOpenSettings(drawingId: string): void {
+		rsiSettingsOpen = false;
 		const found = controller.getRenderState().drawings.find((d) => d.id === drawingId);
 		if (found) {
 			settingsDrawingId = drawingId;
@@ -492,7 +497,10 @@
 
 	let dividerDrag: { pointerId: number; y: number; percent: number } | null = null;
 	$effect(() => {
-		if (!rsiEnabled) dividerDrag = null;
+		if (!rsiEnabled) {
+			dividerDrag = null;
+			rsiSettingsOpen = false;
+		}
 	});
 
 	function handleDividerPointerdown(event: PointerEvent): void {
@@ -606,6 +614,34 @@
 		></div>
 		<div data-testid="rsi-readout" class="rsi-readout" style:top="{rsiTop + 6}px">
 			RSI ({rsiLength}) {rsiReadout}
+			<button
+				type="button"
+				aria-label="RSI Settings"
+				title="RSI Settings"
+				aria-haspopup="dialog"
+				data-suppress-chart-shortcuts="true"
+				class="pointer-events-auto ml-1 inline-flex h-6 w-6 items-center justify-center rounded text-[#787b86] hover:bg-[#2a2e39] hover:text-[#d1d4dc]"
+				onclick={() => {
+					handleCloseSettings();
+					rsiSettingsOpen = true;
+				}}
+			>
+				<svg
+					width="14"
+					height="14"
+					viewBox="0 0 16 16"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="1.4"
+					stroke-linecap="round"
+					aria-hidden="true"
+				>
+					<circle cx="8" cy="8" r="2.2" />
+					<path
+						d="M8 2.2v1.3M8 12.5v1.3M3.9 3.9l.9.9M11.2 11.2l.9.9M2.2 8h1.3M12.5 8h1.3M3.9 12.1l.9-.9M11.2 4.8l.9-.9"
+					/>
+				</svg>
+			</button>
 			{#if legendCandle && !legendCandle.isClosed}<span>Forming</span>{/if}
 			{#if rsiInsufficient}<span>Insufficient history</span>{/if}
 		</div>
@@ -670,6 +706,16 @@
 					onSelectedDrawingChange?.(null);
 					onDeleteDrawing?.(id);
 				}
+			}}
+		/>
+	{/if}
+
+	{#if rsiEnabled && rsiSettingsOpen}
+		<RsiSettingsModal
+			length={rsiLength}
+			onLengthChange={(length: number) => onRsiLengthChange?.(length)}
+			onClose={() => {
+				rsiSettingsOpen = false;
 			}}
 		/>
 	{/if}

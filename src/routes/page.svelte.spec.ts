@@ -203,12 +203,15 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				}
 			});
 			await page.getByRole('button', { name: 'Indicators' }).click();
-			await expect
-				.element(page.getByRole('textbox', { name: 'RSI length' }))
-				.toHaveValue(String(length));
+			expect(host.querySelector('#rsi-length')).toBeNull();
 			if (enabled) await expect.element(page.getByRole('checkbox', { name: 'RSI' })).toBeChecked();
 			else await expect.element(page.getByRole('checkbox', { name: 'RSI' })).not.toBeChecked();
 			if (enabled) {
+				await page.getByRole('button', { name: 'RSI Settings', exact: true }).click();
+				await expect
+					.element(page.getByRole('textbox', { name: 'RSI length' }))
+					.toHaveValue(String(length));
+				await page.getByRole('button', { name: 'Close RSI Settings' }).click();
 				await expect
 					.element(page.getByTestId('rsi-readout'))
 					.toHaveTextContent(`RSI (${length}) 100.00 Forming`);
@@ -257,12 +260,13 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		const mounted = await render(Page, { target: host, props });
 		await page.getByRole('button', { name: 'Indicators' }).click();
 		await page.getByRole('checkbox', { name: 'RSI' }).click();
+		await page.getByRole('button', { name: 'RSI Settings', exact: true }).click();
 		await page.getByRole('textbox', { name: 'RSI length' }).fill('2');
-		await page.getByRole('button', { name: 'Apply' }).click();
 		await expect
 			.element(page.getByTestId('rsi-readout'))
 			.toHaveTextContent('RSI (2) 100.00 Forming');
 		await page.getByRole('textbox', { name: 'RSI length' }).fill('invalid draft');
+		await page.getByRole('button', { name: 'Close RSI Settings' }).click();
 		await page.getByRole('checkbox', { name: 'RSI' }).click();
 		expect(host.querySelector('[data-testid="rsi-readout"]')).toBeNull();
 		expect(JSON.parse(localStorage.getItem(RSI_STORAGE_KEY)!)).toMatchObject({
@@ -290,8 +294,9 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			.element(page.getByTestId('rsi-readout'))
 			.toHaveTextContent('RSI (2) — Insufficient history');
 		await page.getByRole('button', { name: 'Indicators' }).click();
-		await expect.element(page.getByRole('textbox', { name: 'RSI length' })).toHaveValue('2');
 		await expect.element(page.getByRole('checkbox', { name: 'RSI' })).toBeChecked();
+		await page.getByRole('button', { name: 'RSI Settings', exact: true }).click();
+		await expect.element(page.getByRole('textbox', { name: 'RSI length' })).toHaveValue('2');
 	});
 
 	it('applies valid RSI lengths and preserves the last applied setting for invalid edits', async () => {
@@ -355,15 +360,15 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect
 			.element(page.getByTestId('rsi-readout'))
 			.toHaveTextContent('RSI (14) 100.00 Forming');
+		await page.getByRole('button', { name: 'RSI Settings', exact: true }).click();
 		const length = page.getByRole('textbox', { name: 'RSI length' });
+		await expect.element(length).toHaveFocus();
 		await length.fill('1');
-		await page.getByRole('button', { name: 'Apply' }).click();
 		await expect
 			.element(page.getByTestId('rsi-readout'))
 			.toHaveTextContent('RSI (1) 100.00 Forming');
 		for (const invalid of ['', '1.5', 'abc', '0', '501']) {
 			await length.fill(invalid);
-			await page.getByRole('button', { name: 'Apply' }).click();
 			await expect
 				.element(page.getByRole('alert'))
 				.toHaveTextContent('Enter a whole number from 1 to 500.');
@@ -376,10 +381,16 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			});
 		}
 		await length.fill('500');
-		await page.getByRole('button', { name: 'Apply' }).click();
 		await expect
 			.element(page.getByTestId('rsi-readout'))
 			.toHaveTextContent('RSI (500) — Forming Insufficient history');
+		length.element().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		await expect
+			.element(page.getByRole('dialog', { name: 'RSI Settings' }))
+			.not.toBeInTheDocument();
+		await expect
+			.element(page.getByRole('button', { name: 'RSI Settings', exact: true }))
+			.toHaveFocus();
 		await page.getByRole('checkbox', { name: 'RSI' }).click();
 		expect(host.querySelector('[data-testid="rsi-readout"]')).toBeNull();
 	});

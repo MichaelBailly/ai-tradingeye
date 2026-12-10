@@ -7,7 +7,6 @@
 		loadRsiPreferences,
 		saveRsiPreferences
 	} from '#lib/chart/preferences.ts';
-	import { isValidRsiLength } from '#lib/chart/rsi.ts';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import CandlestickChart from '#lib/components/CandlestickChart.svelte';
 	import ConnectionStatusBadge from '#lib/components/ConnectionStatusBadge.svelte';
@@ -46,15 +45,12 @@
 	let timezone: TimezoneMode = $state('local');
 	let rsiEnabled = $state(false);
 	let rsiLength = $state(14);
-	let rsiLengthInput = $state('14');
-	let rsiLengthError = $state('');
 	let indicatorsOpen = $state(false);
 
 	onMount(() => {
 		const saved = loadRsiPreferences();
 		rsiEnabled = saved.enabled;
 		rsiLength = saved.length;
-		rsiLengthInput = String(saved.length);
 	});
 
 	function toggleRsi(): void {
@@ -62,14 +58,7 @@
 		saveRsiPreferences({ enabled: rsiEnabled, length: rsiLength });
 	}
 
-	function applyRsiLength(event: SubmitEvent): void {
-		event.preventDefault();
-		const length = Number(rsiLengthInput);
-		if (!rsiLengthInput.trim() || !isValidRsiLength(length)) {
-			rsiLengthError = 'Enter a whole number from 1 to 500.';
-			return;
-		}
-		rsiLengthError = '';
+	function updateRsiLength(length: number): void {
 		rsiLength = length;
 		saveRsiPreferences({ enabled: rsiEnabled, length });
 	}
@@ -555,27 +544,6 @@
 						<label class="flex items-center gap-2">
 							<input type="checkbox" checked={rsiEnabled} onchange={toggleRsi} /> RSI
 						</label>
-						<form onsubmit={applyRsiLength} class="mt-3 space-y-2">
-							<label for="rsi-length" class="block text-xs">RSI length</label>
-							<div class="flex gap-2">
-								<input
-									id="rsi-length"
-									type="text"
-									inputmode="numeric"
-									bind:value={rsiLengthInput}
-									aria-invalid={rsiLengthError ? 'true' : undefined}
-									aria-describedby="rsi-length-help"
-									class="min-w-0 flex-1 rounded border border-[#2a2e39] bg-[#131722] px-2 py-1 text-sm"
-								/>
-								<button type="submit" class="rounded bg-[#2962ff] px-2 py-1 text-xs text-white">
-									Apply
-								</button>
-							</div>
-							<p id="rsi-length-help" class="text-xs text-[#b2b5be]">
-								{#if rsiLengthError}<span role="alert">{rsiLengthError}</span>{:else}Whole numbers
-									from 1 to 500.{/if}
-							</p>
-						</form>
 					</div>
 				{/if}
 			</div>
@@ -616,6 +584,7 @@
 					candles={activeCandles}
 					{rsiEnabled}
 					{rsiLength}
+					onRsiLengthChange={updateRsiLength}
 					pair={loadedPair}
 					timeframe={loadedTimeframe}
 					priceDecimals={activePriceDecimals}
