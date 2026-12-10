@@ -44,6 +44,10 @@ _Avoid_: Signal, Drawing
 A momentum **Indicator** ranging from 0 to 100 that compares smoothed gains and losses in **Candle** closing prices using Wilder’s method.
 _Avoid_: Relative strength, Stochastic RSI
 
+**Bollinger Bands**:
+A volatility **Indicator** whose middle band is a simple moving average of **Candle** closing prices, with upper and lower bands offset by a multiple of their population standard deviation over the same lookback.
+_Avoid_: Bollinger signal, Bollinger Drawing
+
 **RSI Pane**:
 A chart region below the price chart that displays the **Relative Strength Index (RSI)** on a 0–100 scale and shares the chart’s **Time Scale**.
 _Avoid_: RSI overlay, RSI window
