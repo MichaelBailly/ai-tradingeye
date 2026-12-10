@@ -12,7 +12,11 @@ import {
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	DEFAULT_RECTANGLE_STYLE
 } from '#lib/types/drawings.ts';
-import type { CreateDrawingTemplateInput, DrawingTemplate } from '#lib/types/drawingTemplates.ts';
+import type {
+	CreateDrawingTemplateInput,
+	DrawingTemplate,
+	DrawingStyleByType
+} from '#lib/types/drawingTemplates.ts';
 import type {
 	FibonacciRetracementStyle,
 	Drawing,
@@ -176,12 +180,16 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 	});
 
 	function rectangleTemplateInstallation() {
+		return drawingTemplateInstallation('rectangle');
+	}
+
+	function drawingTemplateInstallation<T extends Drawing['type']>(type: T) {
 		const candles = makeCandles(86400, 40);
 		const installation = {
 			templates: [] as DrawingTemplate[],
 			saves: [] as CreateDrawingTemplateInput[],
 			placements: [] as Drawing[],
-			drawings: new Map<string, RectangleDrawing>(),
+			drawings: new Map<string, Extract<Drawing, { type: T }>>(),
 			loadFailure: false,
 			saveFailure: 0,
 			loadGate: null as Promise<void> | null,
@@ -247,7 +255,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 					...installation.drawings.get(id)!,
 					...body,
 					updatedAt: 2000
-				} as RectangleDrawing;
+				} as Extract<Drawing, { type: T }>;
 				installation.drawings.set(id, drawing);
 				return Response.json(drawing);
 			}
@@ -259,19 +267,26 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			return Response.json({ error: 'Unexpected request' }, { status: 404 });
 		});
 		configureKrakenWsDefaults({ webSocketFactory: createFakeWsHarness().webSocketFactory });
-		async function mount(id = 'source', pair = 'BTC/USD', timeframe: Timeframe = '1D') {
-			const drawing: RectangleDrawing = {
+		async function mount(
+			id = 'source',
+			pair = 'BTC/USD',
+			timeframe: Timeframe = '1D',
+			style: DrawingStyleByType[T] = structuredClone(
+				type === 'rectangle' ? DEFAULT_RECTANGLE_STYLE : DEFAULT_FIBONACCI_RETRACEMENT_STYLE
+			) as DrawingStyleByType[T]
+		) {
+			const drawing = {
 				id,
 				pair,
-				type: 'rectangle',
+				type,
 				points: [
 					{ time: candles[20].openTime, price: candles[39].high + 200 },
 					{ time: candles[30].openTime, price: candles[39].low - 200 }
 				],
-				style: { ...DEFAULT_RECTANGLE_STYLE },
+				style,
 				createdAt: 1000,
 				updatedAt: 1000
-			};
+			} as Extract<Drawing, { type: T }>;
 			installation.drawings.set(id, drawing);
 			const host = document.createElement('div');
 			host.style.cssText = 'width:1000px;height:800px';
@@ -305,11 +320,226 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 					bubbles: true
 				})
 			);
-			await expect.element(page.getByRole('dialog', { name: 'Rectangle Settings' })).toBeVisible();
+			await expect
+				.element(
+					page.getByRole('dialog', {
+						name: type === 'rectangle' ? 'Rectangle Settings' : 'Fibonacci Retracement Settings'
+					})
+				)
+				.toBeVisible();
 			return { host, canvas, bounds, mounted, drawing };
 		}
 		return { installation, mount };
 	}
+
+	const completeFibonacciTemplateStyle: FibonacciRetracementStyle = {
+		levels: [
+			{ ratio: 0.123, enabled: false, color: '#123456' },
+			{ ratio: 2.5, enabled: true, color: '#abcdef' }
+		],
+		useSingleColor: true,
+		singleColor: '#ab47bc',
+		lineWidth: 3,
+		backgroundOpacity: 0.37,
+		showTrendline: false,
+		showLabels: false,
+		showPrices: false,
+		labelFormat: 'percent',
+		labelAlign: 'right',
+		extendLeft: true,
+		extendRight: true,
+		reverse: true
+	};
+
+	it('saves displayed Fibonacci Drawing Template settings before autosave and completely applies them across Pairs and Timeframes', async () => {
+		const rectangleDefaults = JSON.stringify({ ...DEFAULT_RECTANGLE_STYLE, borderWidth: 4 });
+		localStorage.setItem('tradingeye:rectangle-style', rectangleDefaults);
+		const { installation, mount } = drawingTemplateInstallation('fibonacci_retracement');
+		installation.templates = [
+			{
+				id: 'rectangle-only',
+				type: 'rectangle',
+				name: 'Rectangle only',
+				style: DEFAULT_RECTANGLE_STYLE,
+				createdAt: 1000,
+				updatedAt: 1000,
+				revision: 1
+			}
+		];
+		let finishDrawingSave!: () => void;
+		installation.drawingGate = new Promise((resolve) => {
+			finishDrawingSave = resolve;
+		});
+		const source = await mount('source', 'BTC/USD', '1D', completeFibonacciTemplateStyle);
+		await expect
+			.element(page.getByText('No Drawing Templates yet. Save the current settings to create one.'))
+			.toBeVisible();
+		expect(source.host.querySelector('option[value="rectangle-only"]')).toBeNull();
+		await page
+			.getByRole('textbox', { name: 'Drawing Template name', exact: true })
+			.fill('  Extensions  ');
+		await page
+			.getByRole('textbox', { name: 'Point 1 price', exact: true })
+			.fill('invalid staged coordinate');
+		await page.getByRole('spinbutton', { name: 'Level 1 ratio', exact: true }).fill('0.321');
+		// Blur commits the valid level edit; the Drawing request remains blocked.
+		await page.getByRole('textbox', { name: 'Drawing Template name', exact: true }).click();
+		await expect
+			.element(page.getByRole('spinbutton', { name: 'Level 1 ratio', exact: true }))
+			.toHaveValue(0.321);
+		await page.getByRole('button', { name: 'Save as template', exact: true }).click();
+		await expect
+			.element(page.getByRole('option', { name: 'Extensions', exact: true }))
+			.toBeInTheDocument();
+		const expected = {
+			...completeFibonacciTemplateStyle,
+			levels: [
+				{ ratio: 0.321, enabled: false, color: '#123456' },
+				{ ratio: 2.5, enabled: true, color: '#abcdef' }
+			]
+		};
+		expect(installation.saves).toEqual([
+			{ type: 'fibonacci_retracement', name: 'Extensions', style: expected }
+		]);
+		expect(installation.drawings.get('source')).toEqual(source.drawing);
+		finishDrawingSave();
+		await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+		await expect.poll(() => installation.drawings.get('source')?.style).toEqual(expected);
+		expect(installation.drawings.get('source')?.points).toEqual(source.drawing.points);
+		await source.mounted.unmount();
+		// Independent browser preferences do not carry the named collection.
+		localStorage.removeItem('tradingeye:fibonacci-retracement-style');
+		const target = await mount('target', 'ETH/USD', '4H');
+		let finishTemplateSave!: () => void;
+		installation.drawingGate = new Promise((resolve) => {
+			finishTemplateSave = resolve;
+		});
+		await page
+			.getByRole('combobox', { name: 'Drawing Template', exact: true })
+			.selectOptions('template-1');
+		expect(installation.drawings.get('target')).toEqual(target.drawing);
+		await page.getByRole('button', { name: 'Apply template', exact: true }).click();
+		await expect
+			.element(page.getByRole('spinbutton', { name: 'Level 1 ratio', exact: true }))
+			.toHaveValue(0.321);
+		expect(target.host.querySelector('[aria-label="Level 3 ratio"]')).toBeNull();
+		await expect
+			.element(page.getByRole('checkbox', { name: 'Level 1 enabled', exact: true }))
+			.not.toBeChecked();
+		await expect
+			.element(page.getByRole('checkbox', { name: 'Reverse', exact: true }))
+			.toBeChecked();
+		expect(installation.drawings.get('target')).toEqual(target.drawing);
+		expect(
+			JSON.parse(localStorage.getItem('tradingeye:fibonacci-retracement-style') ?? '{}')
+		).toEqual(expected);
+		await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+		finishTemplateSave();
+		await expect
+			.poll(() => installation.drawings.get('target'))
+			.toEqual({ ...target.drawing, style: expected, updatedAt: 2000 });
+		expect(
+			JSON.parse(localStorage.getItem('tradingeye:fibonacci-retracement-style') ?? '{}')
+		).toEqual(expected);
+		expect(localStorage.getItem('tradingeye:rectangle-style')).toBe(rectangleDefaults);
+		await page.getByRole('button', { name: 'Fibonacci Retracement Settings', exact: true }).click();
+		await expect
+			.element(page.getByRole('spinbutton', { name: 'Level 2 ratio', exact: true }))
+			.toHaveValue(2.5);
+	});
+
+	it('keeps Fibonacci Drawing Template levels independent, refreshes snapshots on reopen and restores defaults for future Drawings', async () => {
+		const { installation, mount } = drawingTemplateInstallation('fibonacci_retracement');
+		installation.templates = [
+			{
+				id: 'extensions',
+				name: 'Extensions',
+				type: 'fibonacci_retracement',
+				style: structuredClone(completeFibonacciTemplateStyle),
+				createdAt: 1000,
+				updatedAt: 1000,
+				revision: 1
+			}
+		];
+		const source = await mount();
+		await page
+			.getByRole('combobox', { name: 'Drawing Template', exact: true })
+			.selectOptions('extensions');
+		await page.getByRole('button', { name: 'Apply template', exact: true }).click();
+		await expect
+			.poll(() => installation.drawings.get('source')?.style)
+			.toEqual(completeFibonacciTemplateStyle);
+		await page.getByRole('spinbutton', { name: 'Level 1 ratio', exact: true }).fill('0.9');
+		await page.getByRole('checkbox', { name: 'Level 1 enabled', exact: true }).click();
+		await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+		await expect
+			.poll(() => installation.drawings.get('source')?.style.levels[0])
+			.toEqual({ ratio: 0.9, enabled: true, color: '#123456' });
+		expect(installation.templates[0].style).toEqual(completeFibonacciTemplateStyle);
+		await source.mounted.unmount();
+		const target = await mount('target', 'ETH/USD');
+		await page
+			.getByRole('combobox', { name: 'Drawing Template', exact: true })
+			.selectOptions('extensions');
+		await page.getByRole('button', { name: 'Apply template', exact: true }).click();
+		await expect
+			.poll(() => installation.drawings.get('target')?.style)
+			.toEqual(completeFibonacciTemplateStyle);
+		// An already-open dialog keeps its loaded snapshot until refreshed.
+		installation.templates[0] = {
+			...installation.templates[0],
+			type: 'fibonacci_retracement',
+			style: { ...completeFibonacciTemplateStyle, lineWidth: 4 },
+			revision: 2
+		};
+		await page.getByRole('button', { name: 'Apply template', exact: true }).click();
+		await expect
+			.poll(() => installation.drawings.get('target')?.style)
+			.toEqual(completeFibonacciTemplateStyle);
+		await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+		await page.getByRole('button', { name: 'Fibonacci Retracement Settings', exact: true }).click();
+		await page
+			.getByRole('combobox', { name: 'Drawing Template', exact: true })
+			.selectOptions('extensions');
+		expect(installation.drawings.get('target')?.style).toEqual(completeFibonacciTemplateStyle);
+		await page.getByRole('button', { name: 'Apply template', exact: true }).click();
+		await expect.poll(() => installation.drawings.get('target')?.style.lineWidth).toBe(4);
+		await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+		await target.mounted.unmount();
+		const restored = await mount('restored', 'ETH/USD', '1H');
+		await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+		await page
+			.getByRole('button', { name: 'Fibonacci Retracement tool (Alt+F)', exact: true })
+			.click();
+		await new Promise((resolve) => requestAnimationFrame(resolve));
+		const bounds = restored.canvas.getBoundingClientRect();
+		for (const [pointerId, x, y] of [
+			[71, 220, 140],
+			[72, 360, 250]
+		]) {
+			for (const type of ['pointerdown', 'pointerup']) {
+				restored.canvas.dispatchEvent(
+					new PointerEvent(type, {
+						pointerId,
+						button: 0,
+						clientX: bounds.left + x,
+						clientY: bounds.top + y,
+						bubbles: true
+					})
+				);
+			}
+		}
+		await expect.poll(() => installation.placements.length).toBe(1);
+		expect(installation.placements[0].style).toEqual({
+			...completeFibonacciTemplateStyle,
+			lineWidth: 4
+		});
+		expect(installation.drawings.get('source')?.style.levels[0]).toEqual({
+			ratio: 0.9,
+			enabled: true,
+			color: '#123456'
+		});
+	}, 30_000);
 
 	it('saves current Rectangle settings as a Drawing Template and applies its complete independent snapshot on another Pair after remount', async () => {
 		localStorage.removeItem('tradingeye:rectangle-style');
@@ -494,68 +724,79 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		expect(installation.drawings.get(drawing.id)?.points).toEqual(drawing.points);
 	});
 
-	it('makes Drawing Template loading, validation, duplicate names and request failures retryable and prevents duplicate in-flight saves', async () => {
-		const { installation, mount } = rectangleTemplateInstallation();
-		let finishLoad!: () => void;
-		installation.loadGate = new Promise((resolve) => {
-			finishLoad = resolve;
-		});
-		installation.loadFailure = true;
-		await mount();
-		await expect.element(page.getByText('Loading Drawing Templates…')).toBeVisible();
-		await expect
-			.element(page.getByRole('button', { name: 'Save as template', exact: true }))
-			.toBeDisabled();
-		finishLoad();
-		await expect
-			.element(page.getByText('Unable to load Drawing Templates. Refresh to retry.'))
-			.toBeVisible();
-		installation.loadFailure = false;
-		await page.getByRole('button', { name: 'Refresh templates', exact: true }).click();
-		await expect
-			.element(page.getByText('No Drawing Templates yet. Save the current settings to create one.'))
-			.toBeVisible();
-		await page.getByRole('textbox', { name: 'Drawing Template name', exact: true }).fill('   ');
-		await page.getByRole('button', { name: 'Save as template', exact: true }).click();
-		await expect.element(page.getByText('Drawing Template name must not be empty.')).toBeVisible();
-		expect(installation.saves).toHaveLength(0);
-		await page.getByRole('textbox', { name: 'Drawing Template name', exact: true }).fill('Support');
-		installation.saveFailure = 409;
-		await page.getByRole('button', { name: 'Save as template', exact: true }).click();
-		await expect
-			.element(
-				page.getByText('A Drawing Template with this name already exists. Choose another name.')
-			)
-			.toBeVisible();
-		await expect
-			.element(page.getByRole('textbox', { name: 'Drawing Template name', exact: true }))
-			.toHaveValue('Support');
-		expect(installation.templates).toHaveLength(0);
-		installation.saveFailure = 500;
-		await page.getByRole('button', { name: 'Save as template', exact: true }).click();
-		await expect
-			.element(page.getByText('Unable to save Drawing Template. Please retry.'))
-			.toBeVisible();
-		installation.saveFailure = 0;
-		let finishSave!: () => void;
-		installation.saveGate = new Promise((resolve) => {
-			finishSave = resolve;
-		});
-		const form = page
-			.getByRole('textbox', { name: 'Drawing Template name', exact: true })
-			.element()
-			.closest('form')!;
-		form.requestSubmit();
-		form.requestSubmit();
-		await expect.element(page.getByRole('button', { name: 'Saving…', exact: true })).toBeDisabled();
-		expect(installation.saves).toHaveLength(3);
-		finishSave();
-		await expect.element(page.getByText('Drawing Template “Support” saved.')).toBeVisible();
-		await expect
-			.element(page.getByRole('option', { name: 'Support', exact: true }))
-			.toBeInTheDocument();
-		expect(installation.templates).toHaveLength(1);
-	});
+	it.each(['rectangle', 'fibonacci_retracement'] as const)(
+		'makes %s Drawing Template loading, validation, duplicate names and request failures retryable and prevents duplicate in-flight saves',
+		async (type) => {
+			const { installation, mount } = drawingTemplateInstallation(type);
+			let finishLoad!: () => void;
+			installation.loadGate = new Promise((resolve) => {
+				finishLoad = resolve;
+			});
+			installation.loadFailure = true;
+			await mount();
+			await expect.element(page.getByText('Loading Drawing Templates…')).toBeVisible();
+			await expect
+				.element(page.getByRole('button', { name: 'Save as template', exact: true }))
+				.toBeDisabled();
+			finishLoad();
+			await expect
+				.element(page.getByText('Unable to load Drawing Templates. Refresh to retry.'))
+				.toBeVisible();
+			installation.loadFailure = false;
+			await page.getByRole('button', { name: 'Refresh templates', exact: true }).click();
+			await expect
+				.element(
+					page.getByText('No Drawing Templates yet. Save the current settings to create one.')
+				)
+				.toBeVisible();
+			await page.getByRole('textbox', { name: 'Drawing Template name', exact: true }).fill('   ');
+			await page.getByRole('button', { name: 'Save as template', exact: true }).click();
+			await expect
+				.element(page.getByText('Drawing Template name must not be empty.'))
+				.toBeVisible();
+			expect(installation.saves).toHaveLength(0);
+			await page
+				.getByRole('textbox', { name: 'Drawing Template name', exact: true })
+				.fill('Support');
+			installation.saveFailure = 409;
+			await page.getByRole('button', { name: 'Save as template', exact: true }).click();
+			await expect
+				.element(
+					page.getByText('A Drawing Template with this name already exists. Choose another name.')
+				)
+				.toBeVisible();
+			await expect
+				.element(page.getByRole('textbox', { name: 'Drawing Template name', exact: true }))
+				.toHaveValue('Support');
+			expect(installation.templates).toHaveLength(0);
+			installation.saveFailure = 500;
+			await page.getByRole('button', { name: 'Save as template', exact: true }).click();
+			await expect
+				.element(page.getByText('Unable to save Drawing Template. Please retry.'))
+				.toBeVisible();
+			installation.saveFailure = 0;
+			let finishSave!: () => void;
+			installation.saveGate = new Promise((resolve) => {
+				finishSave = resolve;
+			});
+			const form = page
+				.getByRole('textbox', { name: 'Drawing Template name', exact: true })
+				.element()
+				.closest('form')!;
+			form.requestSubmit();
+			form.requestSubmit();
+			await expect
+				.element(page.getByRole('button', { name: 'Saving…', exact: true }))
+				.toBeDisabled();
+			expect(installation.saves).toHaveLength(3);
+			finishSave();
+			await expect.element(page.getByText('Drawing Template “Support” saved.')).toBeVisible();
+			await expect
+				.element(page.getByRole('option', { name: 'Support', exact: true }))
+				.toBeInTheDocument();
+			expect(installation.templates).toHaveLength(1);
+		}
+	);
 
 	it('distinguishes a saved Drawing Template from a failed collection refresh and retries loading without resaving', async () => {
 		const { installation, mount } = rectangleTemplateInstallation();
@@ -617,37 +858,49 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		expect(installation.drawings.get(drawing.id)?.points).toEqual(drawing.points);
 	});
 
-	it('retains existing Drawing persistence-error behavior when applying a Drawing Template fails', async () => {
-		const { installation, mount } = rectangleTemplateInstallation();
-		const style = { ...DEFAULT_RECTANGLE_STYLE, borderWidth: 4, fillOpacity: 0.4 };
-		installation.templates = [
-			{
-				id: 'support',
-				name: 'Support',
-				type: 'rectangle',
-				style,
-				createdAt: 1000,
-				updatedAt: 1000,
-				revision: 1
+	it.each(['rectangle', 'fibonacci_retracement'] as const)(
+		'retains existing %s persistence-error behavior when applying a Drawing Template fails',
+		async (type) => {
+			const { installation, mount } = drawingTemplateInstallation(type);
+			const style =
+				type === 'rectangle'
+					? { ...DEFAULT_RECTANGLE_STYLE, borderWidth: 4, fillOpacity: 0.4 }
+					: structuredClone(completeFibonacciTemplateStyle);
+			installation.templates = [
+				{
+					id: 'support',
+					name: 'Support',
+					type,
+					style,
+					createdAt: 1000,
+					updatedAt: 1000,
+					revision: 1
+				} as DrawingTemplate
+			];
+			installation.drawingFailures = 1;
+			const { drawing } = await mount();
+			await page
+				.getByRole('combobox', { name: 'Drawing Template', exact: true })
+				.selectOptions('support');
+			await page.getByRole('button', { name: 'Apply template', exact: true }).click();
+			await expect
+				.element(page.getByTestId('drawing-update-error'))
+				.toHaveTextContent('Unable to save Drawing changes.');
+			if (type === 'rectangle') {
+				await expect
+					.element(page.getByRole('button', { name: '1px', exact: true }))
+					.toHaveAttribute('aria-pressed', 'true');
+			} else {
+				await expect
+					.element(page.getByRole('combobox', { name: 'Line width', exact: true }))
+					.toHaveValue('1');
 			}
-		];
-		installation.drawingFailures = 1;
-		const { drawing } = await mount();
-		await page
-			.getByRole('combobox', { name: 'Drawing Template', exact: true })
-			.selectOptions('support');
-		await page.getByRole('button', { name: 'Apply template', exact: true }).click();
-		await expect
-			.element(page.getByTestId('drawing-update-error'))
-			.toHaveTextContent('Unable to save Drawing changes.');
-		await expect
-			.element(page.getByRole('button', { name: '1px', exact: true }))
-			.toHaveAttribute('aria-pressed', 'true');
-		expect(installation.drawings.get(drawing.id)).toEqual(drawing);
-		expect(installation.templates[0].style).toEqual(style);
-		await page.getByRole('button', { name: 'Apply template', exact: true }).click();
-		await expect.poll(() => installation.drawings.get(drawing.id)?.style).toEqual(style);
-	});
+			expect(installation.drawings.get(drawing.id)).toEqual(drawing);
+			expect(installation.templates[0].style).toEqual(style);
+			await page.getByRole('button', { name: 'Apply template', exact: true }).click();
+			await expect.poll(() => installation.drawings.get(drawing.id)?.style).toEqual(style);
+		}
+	);
 
 	it('toggles Bollinger Bands independently of RSI and restores applied settings globally', async () => {
 		const { webSocketFactory } = createFakeWsHarness();
