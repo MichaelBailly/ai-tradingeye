@@ -15,6 +15,7 @@ import type {
 	UpdateDrawingInput
 } from '#lib/types/drawings.ts';
 import type { StorageLike } from '#lib/chart/preferences.ts';
+import type { DrawingTemplate } from '#lib/types/drawingTemplates.ts';
 
 /** A void result supports controlled-list hosts using the chart callback adapter. */
 export interface DrawingPersistence {
@@ -51,8 +52,17 @@ function pointIntent(previous: Drawing['points'], next: Drawing['points']): Draw
 function styleIntent(
 	previous: Drawing['style'],
 	next: Drawing['style'],
-	confirmed: Drawing['style']
+	confirmed: Drawing['style'],
+	replaceAll = false
 ): DrawingIntent[] {
+	if (replaceAll) {
+		if ('borderColor' in next) return [{ kind: 'rectangleStyle', fields: { ...next } }];
+		const { levels, ...fields } = next;
+		return [
+			{ kind: 'fibonacciStyle', fields },
+			{ kind: 'levels', levels: levels.map((level) => ({ ...level })) }
+		];
+	}
 	if ('borderColor' in previous && 'borderColor' in next) {
 		const fields = changedFields(previous, next, [
 			'borderColor',
@@ -252,7 +262,7 @@ export function createDrawingEditing(options: {
 		cancelTimer = scheduler.schedule(flush, 150);
 		publish();
 	}
-	function commitStyle(id: string, style: Drawing['style']) {
+	function commitStyle(id: string, style: Drawing['style'], replaceAll = false) {
 		rememberStyle(id, style);
 		if (pending && pending.id !== id) flush();
 		const drawing = state.drawings.find((d) => d.id === id);
@@ -262,13 +272,20 @@ export function createDrawingEditing(options: {
 			...styleIntent(
 				visible(drawing).style,
 				style,
-				updates.get(id)?.confirmed.style ?? drawing.style
+				updates.get(id)?.confirmed.style ?? drawing.style,
+				replaceAll
 			)
 		];
 		cancelTimer?.();
 		cancelTimer = null;
 		pending = null;
 		return enqueue(id, intent);
+	}
+	/** Apply a compatible independent snapshot through the usual style save/default lifecycle. */
+	function applyTemplate(id: string, template: DrawingTemplate) {
+		const drawing = state.drawings.find((drawing) => drawing.id === id);
+		if (!drawing || drawing.type !== template.type) return Promise.resolve();
+		return commitStyle(id, structuredClone(template.style), true);
 	}
 	function commitPoints(id: string, points: Drawing['points']) {
 		flush();
@@ -486,6 +503,7 @@ export function createDrawingEditing(options: {
 		closeSettings,
 		previewStyle,
 		commitStyle,
+		applyTemplate,
 		commitPoints,
 		delete: remove,
 		flush

@@ -38,6 +38,20 @@ CREATE TABLE IF NOT EXISTS drawings (
 );
 
 CREATE INDEX IF NOT EXISTS idx_drawings_pair_created ON drawings (pair, created_at);
+
+CREATE TABLE IF NOT EXISTS drawing_templates (
+	id TEXT PRIMARY KEY,
+	type TEXT NOT NULL,
+	name TEXT NOT NULL,
+	normalized_name TEXT NOT NULL,
+	style TEXT NOT NULL,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL,
+	revision INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_drawing_templates_type_name
+	ON drawing_templates (type, normalized_name);
 `;
 
 export function createDb(pathOrMemory = ':memory:') {
