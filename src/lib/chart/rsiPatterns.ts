@@ -126,6 +126,14 @@ export function rsiFailureSwings(
 		)
 			continue;
 		if (candles.slice(from.index, pullback.index + 1).some((candle) => !candle.isClosed)) continue;
+		// Strength can filter out a threshold violation as a turning point. Every
+		// reading during the pullback must hold through its closed-Candle confirmation.
+		if (
+			values
+				.slice(rebound.index + 1, pullback.confirmedIndex + 1)
+				.some((value) => value === null || signed(value) <= threshold)
+		)
+			continue;
 		for (let i = pullback.index + 1; i < candles.length && i - from.index <= maxSpan; i++) {
 			// A new turn or a broken pullback loses this consecutive structure.
 			if (turns[t + 1] && turns[t + 1].index < i) break;

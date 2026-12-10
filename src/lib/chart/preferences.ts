@@ -1,9 +1,9 @@
 import { isValidSwingStrength, isValidRsiPatternSpan } from './rsiPatterns';
+import { normalizeRsiAppearance, type RsiAppearance } from '#lib/indicators/appearance.ts';
 import {
-	normalizeRsiAppearance,
-	isValidRsiAppearance,
-	type RsiAppearance
-} from '#lib/indicators/appearance.ts';
+	DEFAULT_RSI_PATTERN_SETTINGS,
+	isValidAppliedRsiSettings
+} from '#lib/indicators/appliedSettings.ts';
 import {
 	isValidBollingerLength,
 	isValidBollingerMultiplier,
@@ -212,10 +212,7 @@ export function loadRsiPreferences(
 	storage: StorageLike | null = getDefaultStorage()
 ): RsiPreferences {
 	const defaults: RsiPreferences = {
-		swingStrength: 1,
-		maxPatternSpan: 60,
-		divergenceEnabled: true,
-		failureSwingsEnabled: true,
+		...DEFAULT_RSI_PATTERN_SETTINGS,
 		enabled: false,
 		length: 14,
 		thresholds: { ...DEFAULT_RSI_THRESHOLDS },
@@ -256,16 +253,7 @@ export function saveRsiPreferences(
 	prefs: RsiPreferences,
 	storage: StorageLike | null = getDefaultStorage()
 ): void {
-	if (
-		!isValidRsiLength(prefs.length) ||
-		(prefs.swingStrength !== undefined && !isValidSwingStrength(prefs.swingStrength)) ||
-		(prefs.maxPatternSpan !== undefined && !isValidRsiPatternSpan(prefs.maxPatternSpan)) ||
-		(prefs.divergenceEnabled !== undefined && typeof prefs.divergenceEnabled !== 'boolean') ||
-		(prefs.failureSwingsEnabled !== undefined && typeof prefs.failureSwingsEnabled !== 'boolean') ||
-		(prefs.thresholds !== undefined && !isValidRsiThresholds(prefs.thresholds)) ||
-		(prefs.appearance !== undefined && !isValidRsiAppearance(prefs.appearance))
-	)
-		return;
+	if (!isValidAppliedRsiSettings(prefs)) return;
 	try {
 		storage?.setItem(RSI_STORAGE_KEY, JSON.stringify(prefs));
 	} catch {

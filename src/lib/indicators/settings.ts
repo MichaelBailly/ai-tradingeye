@@ -17,6 +17,7 @@ import {
 } from '#lib/chart/preferences.ts';
 import {
 	DEFAULT_APPLIED_INDICATOR_SETTINGS,
+	DEFAULT_RSI_PATTERN_SETTINGS,
 	type AppliedIndicatorSettings
 } from './appliedSettings';
 
@@ -72,13 +73,23 @@ export function createIndicatorSettings(storage?: StorageLike | null) {
 		},
 		toggleRsiDivergence(this: void): void {
 			const previous = get(state).rsi;
-			const rsi = { ...previous, divergenceEnabled: !(previous.divergenceEnabled ?? true) };
+			const rsi = {
+				...previous,
+				divergenceEnabled: !(
+					previous.divergenceEnabled ?? DEFAULT_RSI_PATTERN_SETTINGS.divergenceEnabled
+				)
+			};
 			state.update((previous) => ({ ...previous, rsi }));
 			saveRsiPreferences(rsi, storage);
 		},
 		toggleRsiFailureSwings(this: void): void {
 			const previous = get(state).rsi;
-			const rsi = { ...previous, failureSwingsEnabled: !(previous.failureSwingsEnabled ?? true) };
+			const rsi = {
+				...previous,
+				failureSwingsEnabled: !(
+					previous.failureSwingsEnabled ?? DEFAULT_RSI_PATTERN_SETTINGS.failureSwingsEnabled
+				)
+			};
 			state.update((previous) => ({ ...previous, rsi }));
 			saveRsiPreferences(rsi, storage);
 		},

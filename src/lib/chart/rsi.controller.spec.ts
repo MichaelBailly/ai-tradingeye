@@ -543,6 +543,94 @@ function mirrorCandles(data: Candle[]): Candle[] {
 	}));
 }
 
+it('cancels a failure swing when a pullback crosses the threshold between strength-3 turning points', () => {
+	// Independently established length-2 RSI slots 2–16:
+	// 50, 35, 36, 37, 25, 35, 40, 29, 35, 36, 37, 33, 35, 41, 42.
+	// Slot 9 crosses 30 but cannot be a strength-3 low because slot 6 is lower.
+	const data = candles([
+		100, 102, 100, 99.14285714285714, 99.16517857142857, 99.17669359410431, 98.99982284580499,
+		99.04177295918367, 99.05488236961452, 99.02256089217296, 99.02798547579951, 99.02848696725457,
+		99.02874567316393, 99.02774220781855, 99.02788500865616, 99.02812825415073, 99.02815097104319
+	]).map((c) => ({ ...c, isClosed: true }));
+	for (const fixture of [data, mirrorCandles(data)]) {
+		const controller = patternChart(fixture, { swingStrength: 3 });
+		expect(controller.getRenderState().rsi!.values[9]).toBeCloseTo(fixture === data ? 29 : 71, 8);
+		expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
+	}
+});
+
+// Dyadic closes keep the slot-9 touch exactly at RSI 50 (smoothed gain = loss = 21/512).
+// Strength-3 anchors: 6 (500/17), 8 (700/11), 13 (1650/31), breakout 15 (3650/51).
+const thresholdTouchCloses = [
+	100, 102, 100, 99.5, 99.5625, 99.59375, 99.40625, 99.53125, 99.59375, 99.55859375, 99.56640625,
+	99.5703125, 99.572265625, 99.5703125, 99.5712890625, 99.5732421875, 99.57421875
+];
+
+it.each([49, 50, 51])(
+	'holds or cancels an unconfirmed strength-3 pullback at threshold %s in both directions',
+	(boundary) => {
+		const data = candles(thresholdTouchCloses).map((c) => ({ ...c, isClosed: true }));
+		for (const bearish of [false, true]) {
+			const controller = patternChart(bearish ? mirrorCandles(data) : data, {
+				swingStrength: 3,
+				thresholds: bearish ? { lower: 0, upper: 100 - boundary } : { lower: boundary, upper: 100 }
+			});
+			expect(controller.getRenderState().rsi!.values[9]).toBe(50);
+			if (boundary === 49) {
+				expect(controller.getRenderState().rsi!.failureSwings).toMatchObject([
+					{
+						direction: bearish ? 'bearish' : 'bullish',
+						from: { index: 6 },
+						rebound: { index: 8 },
+						pullback: { index: 13, confirmedIndex: 16 },
+						breakout: { index: 15 }
+					}
+				]);
+			} else {
+				expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
+			}
+		}
+	}
+);
+
+it('allows a fresh excursion after a strength-3 threshold touch cancels the previous attempt', () => {
+	// Fresh low 20 (< 1), rebound 23 (~85.71), pullback 26 (~70.59), breakout 27 (~89.80).
+	const data = candles([
+		...thresholdTouchCloses,
+		97.57421875,
+		96.57421875,
+		96.07421875,
+		95.82421875,
+		96.82421875,
+		97.32421875,
+		97.57421875,
+		97.54296875,
+		97.52734375,
+		97.51953125,
+		97.64453125,
+		97.70703125,
+		97.73828125
+	]).map((c) => ({ ...c, isClosed: true }));
+	for (const bearish of [false, true]) {
+		const fixture = bearish ? mirrorCandles(data) : data;
+		const controller = patternChart(fixture.slice(0, 17), {
+			swingStrength: 3,
+			thresholds: bearish ? { lower: 0, upper: 50 } : { lower: 50, upper: 100 }
+		});
+		expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
+		for (let update = 0; update < 3; update++) controller.updateCandlesLive(fixture);
+		expect(controller.getRenderState().rsi!.failureSwings).toMatchObject([
+			{
+				direction: bearish ? 'bearish' : 'bullish',
+				from: { index: 20 },
+				rebound: { index: 23 },
+				pullback: { index: 26, confirmedIndex: 29 },
+				breakout: { index: 27 }
+			}
+		]);
+	}
+});
+
 it('mirrors the complete bearish sequence, excludes a Forming breakout, and follows custom thresholds', () => {
 	for (const bearish of [false, true]) {
 		const data = bearish ? mirrorCandles(failureCandles()) : failureCandles();

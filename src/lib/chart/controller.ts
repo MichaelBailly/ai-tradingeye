@@ -1,9 +1,9 @@
+import { normalizeRsiAppearance, RSI_APPEARANCE_ELEMENTS } from '#lib/indicators/appearance.ts';
 import {
-	normalizeRsiAppearance,
-	isValidRsiAppearance,
-	RSI_APPEARANCE_ELEMENTS
-} from '#lib/indicators/appearance.ts';
-import type { AppliedIndicatorSettings } from '#lib/indicators/appliedSettings.ts';
+	DEFAULT_RSI_PATTERN_SETTINGS,
+	isValidAppliedRsiSettings,
+	type AppliedIndicatorSettings
+} from '#lib/indicators/appliedSettings.ts';
 import {
 	calculateBollinger,
 	isValidBollingerLength,
@@ -43,18 +43,11 @@ import {
 	type DrawingHandleId
 } from './drawings';
 import { DEFAULT_RSI_PANE_HEIGHT, clampRsiPaneHeight } from './rsiPaneHeight';
-import {
-	calculateRsi,
-	isValidRsiLength,
-	isValidRsiThresholds,
-	DEFAULT_RSI_THRESHOLDS
-} from './rsi';
+import { calculateRsi, DEFAULT_RSI_THRESHOLDS } from './rsi';
 import {
 	confirmedRsiTurningPoints,
 	regularRsiDivergences,
 	rsiFailureSwings,
-	isValidSwingStrength,
-	isValidRsiPatternSpan,
 	type RsiDivergence,
 	type RsiFailureSwing
 } from './rsiPatterns';
@@ -141,23 +134,17 @@ export class ChartController {
 	private rsiLength = 14;
 	private rsiThresholds = DEFAULT_RSI_THRESHOLDS;
 	private rsiAppearance = normalizeRsiAppearance(undefined);
-	private rsiSwingStrength = 1;
-	private rsiMaxPatternSpan = 60;
-	private divergenceEnabled = true;
-	private failureSwingsEnabled = true;
+	private rsiSwingStrength = DEFAULT_RSI_PATTERN_SETTINGS.swingStrength;
+	private rsiMaxPatternSpan = DEFAULT_RSI_PATTERN_SETTINGS.maxPatternSpan;
+	private divergenceEnabled = DEFAULT_RSI_PATTERN_SETTINGS.divergenceEnabled;
+	private failureSwingsEnabled = DEFAULT_RSI_PATTERN_SETTINGS.failureSwingsEnabled;
 	private rsiFailureSwings: RsiFailureSwing[] = [];
 	private rsiDivergences: RsiDivergence[] = [];
 	private rsiValues: (number | null)[] = [];
 
 	applyIndicatorSettings({ rsi, bollinger }: AppliedIndicatorSettings): void {
 		if (
-			!isValidRsiLength(rsi.length) ||
-			(rsi.swingStrength !== undefined && !isValidSwingStrength(rsi.swingStrength)) ||
-			(rsi.maxPatternSpan !== undefined && !isValidRsiPatternSpan(rsi.maxPatternSpan)) ||
-			(rsi.divergenceEnabled !== undefined && typeof rsi.divergenceEnabled !== 'boolean') ||
-			(rsi.failureSwingsEnabled !== undefined && typeof rsi.failureSwingsEnabled !== 'boolean') ||
-			(rsi.thresholds !== undefined && !isValidRsiThresholds(rsi.thresholds)) ||
-			(rsi.appearance !== undefined && !isValidRsiAppearance(rsi.appearance)) ||
+			!isValidAppliedRsiSettings(rsi) ||
 			!isValidBollingerLength(bollinger.length) ||
 			!isValidBollingerMultiplier(bollinger.multiplier)
 		)
@@ -173,10 +160,12 @@ export class ChartController {
 				appearance[key].color !== this.rsiAppearance[key].color ||
 				appearance[key].transparency !== this.rsiAppearance[key].transparency
 		);
-		const swingStrength = rsi.swingStrength ?? 1;
-		const maxPatternSpan = rsi.maxPatternSpan ?? 60;
-		const divergenceEnabled = rsi.divergenceEnabled ?? true;
-		const failureSwingsEnabled = rsi.failureSwingsEnabled ?? true;
+		const swingStrength = rsi.swingStrength ?? DEFAULT_RSI_PATTERN_SETTINGS.swingStrength;
+		const maxPatternSpan = rsi.maxPatternSpan ?? DEFAULT_RSI_PATTERN_SETTINGS.maxPatternSpan;
+		const divergenceEnabled =
+			rsi.divergenceEnabled ?? DEFAULT_RSI_PATTERN_SETTINGS.divergenceEnabled;
+		const failureSwingsEnabled =
+			rsi.failureSwingsEnabled ?? DEFAULT_RSI_PATTERN_SETTINGS.failureSwingsEnabled;
 		const patternsChanged =
 			swingStrength !== this.rsiSwingStrength || maxPatternSpan !== this.rsiMaxPatternSpan;
 		const rsiLengthChanged = rsi.length !== this.rsiLength;

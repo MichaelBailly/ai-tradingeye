@@ -14,6 +14,7 @@
 	import { trapDialogFocus } from './dialogFocus';
 	import { isValidSwingStrength, isValidRsiPatternSpan } from '#lib/chart/rsiPatterns.ts';
 	import { isValidRsiLength } from '#lib/indicators/settings.ts';
+	import { DEFAULT_RSI_PATTERN_SETTINGS } from '#lib/indicators/appliedSettings.ts';
 
 	interface Props {
 		length: number;
@@ -38,10 +39,10 @@
 
 	let {
 		length,
-		swingStrength = 1,
-		maxPatternSpan = 60,
-		divergenceEnabled = true,
-		failureSwingsEnabled = true,
+		swingStrength = DEFAULT_RSI_PATTERN_SETTINGS.swingStrength,
+		maxPatternSpan = DEFAULT_RSI_PATTERN_SETTINGS.maxPatternSpan,
+		divergenceEnabled = DEFAULT_RSI_PATTERN_SETTINGS.divergenceEnabled,
+		failureSwingsEnabled = DEFAULT_RSI_PATTERN_SETTINGS.failureSwingsEnabled,
 		onSwingStrengthChange,
 		onMaxPatternSpanChange,
 		onDivergenceToggle,
