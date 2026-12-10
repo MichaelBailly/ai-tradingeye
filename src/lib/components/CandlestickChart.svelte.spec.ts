@@ -5,6 +5,7 @@ import { ChartController, DEFAULT_RIGHT_OFFSET_SLOTS } from '#lib/chart/controll
 import { PRICE_SCALE_STORAGE_KEY, RECTANGLE_STYLE_STORAGE_KEY } from '#lib/chart/preferences.ts';
 import type {
 	Drawing,
+	DrawingDraft,
 	DrawingTool,
 	RectangleDraft,
 	RectangleDrawing
@@ -1211,7 +1212,9 @@ describe('CandlestickChart.svelte', () => {
 					drawings: [] as Drawing[],
 					activeTool: 'rectangle',
 					onActiveToolChange: (tool: DrawingTool) => toolChanges.push(tool),
-					onCreateDrawing: (draft: RectangleDraft) => created.push(draft),
+					onCreateDrawing: (draft: DrawingDraft) => {
+						if (draft.type === 'rectangle') created.push(draft);
+					},
 					controller
 				}
 			});
@@ -1917,8 +1920,9 @@ describe('CandlestickChart.svelte', () => {
 					candles,
 					drawings: [rectDrawing],
 					controller,
-					onUpdateDrawingStyle: (id: string, style: RectangleDrawing['style']) =>
-						styleCommits.push({ id, style }),
+					onUpdateDrawingStyle: (id: string, style: Drawing['style']) => {
+						if ('borderColor' in style) styleCommits.push({ id, style });
+					},
 					onOpenSettings: (id: string) => settingsClicks.push(id),
 					onDeleteDrawing: (id: string) => deletes.push(id)
 				}
@@ -2123,7 +2127,9 @@ describe('CandlestickChart.svelte', () => {
 					drawings: [],
 					activeTool: 'rectangle',
 					controller: controller2,
-					onCreateDrawing: (draft: RectangleDraft) => created.push(draft)
+					onCreateDrawing: (draft: DrawingDraft) => {
+						if (draft.type === 'rectangle') created.push(draft);
+					}
 				}
 			});
 			await nextPaint();
@@ -2361,8 +2367,9 @@ describe('CandlestickChart.svelte', () => {
 					candles,
 					drawings: [rectDrawing],
 					controller,
-					onUpdateDrawingStyle: (id: string, style: RectangleDrawing['style']) =>
-						styleCommits.push({ id, style })
+					onUpdateDrawingStyle: (id: string, style: Drawing['style']) => {
+						if ('borderColor' in style) styleCommits.push({ id, style });
+					}
 				}
 			});
 			await nextPaint();

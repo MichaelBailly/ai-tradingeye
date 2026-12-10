@@ -107,7 +107,7 @@ export function saveDefaultDrawingStyle(
 ): void {
 	switch (drawing.type) {
 		case 'rectangle':
-			saveDefaultRectangleStyle(style, storage);
+			if ('borderColor' in style) saveDefaultRectangleStyle(style, storage);
 			return;
 	}
 }
