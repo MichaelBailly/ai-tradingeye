@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { trapDialogFocus } from './dialogFocus';
-	import { isValidBollingerLength, isValidBollingerMultiplier } from '#lib/chart/bollinger.ts';
+	import { isValidBollingerLength, isValidBollingerMultiplier } from '#lib/indicators/settings.ts';
 
 	interface Props {
 		length: number;
