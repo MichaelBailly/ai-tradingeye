@@ -1,4 +1,4 @@
-import type { RsiDivergence } from './rsiPatterns';
+import type { RsiDivergence, RsiFailureSwing } from './rsiPatterns';
 import type { RsiThresholds } from './rsi';
 import type { RsiAppearance } from '#lib/indicators/appearance.ts';
 import type { BollingerSettings, BollingerValue } from './bollinger';
@@ -71,6 +71,8 @@ export interface LastPriceState {
 }
 
 export interface RsiState {
+	failureSwings: readonly RsiFailureSwing[];
+	failureSwingsEnabled: boolean;
 	divergences: readonly RsiDivergence[];
 	divergenceEnabled: boolean;
 	thresholds: RsiThresholds;

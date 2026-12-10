@@ -52,9 +52,11 @@ import {
 import {
 	confirmedRsiTurningPoints,
 	regularRsiDivergences,
+	rsiFailureSwings,
 	isValidSwingStrength,
 	isValidRsiPatternSpan,
-	type RsiDivergence
+	type RsiDivergence,
+	type RsiFailureSwing
 } from './rsiPatterns';
 import { resolveLastPrice } from './lastPrice';
 import {
@@ -142,6 +144,8 @@ export class ChartController {
 	private rsiSwingStrength = 1;
 	private rsiMaxPatternSpan = 60;
 	private divergenceEnabled = true;
+	private failureSwingsEnabled = true;
+	private rsiFailureSwings: RsiFailureSwing[] = [];
 	private rsiDivergences: RsiDivergence[] = [];
 	private rsiValues: (number | null)[] = [];
 
@@ -151,6 +155,7 @@ export class ChartController {
 			(rsi.swingStrength !== undefined && !isValidSwingStrength(rsi.swingStrength)) ||
 			(rsi.maxPatternSpan !== undefined && !isValidRsiPatternSpan(rsi.maxPatternSpan)) ||
 			(rsi.divergenceEnabled !== undefined && typeof rsi.divergenceEnabled !== 'boolean') ||
+			(rsi.failureSwingsEnabled !== undefined && typeof rsi.failureSwingsEnabled !== 'boolean') ||
 			(rsi.thresholds !== undefined && !isValidRsiThresholds(rsi.thresholds)) ||
 			(rsi.appearance !== undefined && !isValidRsiAppearance(rsi.appearance)) ||
 			!isValidBollingerLength(bollinger.length) ||
@@ -171,6 +176,7 @@ export class ChartController {
 		const swingStrength = rsi.swingStrength ?? 1;
 		const maxPatternSpan = rsi.maxPatternSpan ?? 60;
 		const divergenceEnabled = rsi.divergenceEnabled ?? true;
+		const failureSwingsEnabled = rsi.failureSwingsEnabled ?? true;
 		const patternsChanged =
 			swingStrength !== this.rsiSwingStrength || maxPatternSpan !== this.rsiMaxPatternSpan;
 		const rsiLengthChanged = rsi.length !== this.rsiLength;
@@ -183,6 +189,7 @@ export class ChartController {
 			!appearanceChanged &&
 			!patternsChanged &&
 			divergenceEnabled === this.divergenceEnabled &&
+			failureSwingsEnabled === this.failureSwingsEnabled &&
 			!rsiLengthChanged &&
 			!bandsChanged &&
 			!rsiVisibilityChanged &&
@@ -197,10 +204,11 @@ export class ChartController {
 		this.rsiSwingStrength = swingStrength;
 		this.rsiMaxPatternSpan = maxPatternSpan;
 		this.divergenceEnabled = divergenceEnabled;
+		this.failureSwingsEnabled = failureSwingsEnabled;
 		this.bollingerEnabled = bollinger.enabled;
 		this.bollingerSettings = { length: bollinger.length, multiplier: bollinger.multiplier };
 		if (rsiLengthChanged) this.rsiValues = calculateRsi(this.candles, this.rsiLength);
-		if (rsiLengthChanged || patternsChanged) this.recalculateRsiPatterns();
+		if (rsiLengthChanged || patternsChanged || thresholdsChanged) this.recalculateRsiPatterns();
 		if (bandsChanged)
 			this.bollingerValues = calculateBollinger(this.candles, this.bollingerSettings);
 		if (rsiVisibilityChanged) this.updatePaneLayout();
@@ -208,11 +216,15 @@ export class ChartController {
 	}
 
 	private recalculateRsiPatterns(): void {
-		this.rsiDivergences = regularRsiDivergences(
+		const turns = confirmedRsiTurningPoints(this.candles, this.rsiValues, this.rsiSwingStrength);
+		this.rsiFailureSwings = rsiFailureSwings(
 			this.candles,
-			confirmedRsiTurningPoints(this.candles, this.rsiValues, this.rsiSwingStrength),
+			this.rsiValues,
+			turns,
+			this.rsiThresholds,
 			this.rsiMaxPatternSpan
 		);
+		this.rsiDivergences = regularRsiDivergences(this.candles, turns, this.rsiMaxPatternSpan);
 	}
 
 	setRsiHeightFraction(fraction: number): void {
@@ -1095,6 +1107,8 @@ export class ChartController {
 						length: this.rsiLength,
 						values: this.rsiValues,
 						appearance: this.rsiAppearance,
+						failureSwings: this.rsiFailureSwings,
+						failureSwingsEnabled: this.failureSwingsEnabled,
 						divergences: this.rsiDivergences,
 						divergenceEnabled: this.divergenceEnabled
 					}

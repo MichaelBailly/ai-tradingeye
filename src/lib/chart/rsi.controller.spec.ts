@@ -1,5 +1,8 @@
 import { DEFAULT_RSI_APPEARANCE } from '#lib/indicators/appearance.ts';
-import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
+import {
+	DEFAULT_APPLIED_INDICATOR_SETTINGS,
+	type AppliedIndicatorSettings
+} from '#lib/indicators/appliedSettings.ts';
 import { describe, expect, it } from 'vitest';
 import type { Candle } from '#lib/types/market.ts';
 import { ChartController } from './controller';
@@ -239,10 +242,7 @@ it('applies maximum RSI Pattern Span to endpoint slots and retains older qualify
 	expect(controller.getRenderState().rsi!.divergences).toHaveLength(1);
 });
 
-function patternChart(
-	data: Candle[],
-	options: { swingStrength?: number; maxPatternSpan?: number; divergenceEnabled?: boolean } = {}
-) {
+function patternChart(data: Candle[], options: Partial<AppliedIndicatorSettings['rsi']> = {}) {
 	const controller = new ChartController();
 	controller.resize(900, 500);
 	controller.setCandles(data);
@@ -468,4 +468,276 @@ it('applies ordered RSI thresholds without changing readings and rejects invalid
 	}
 	expect(controller.getRenderState().rsi!.values).toEqual(before.rsi!.values);
 	expect(controller.getRenderState().viewport).toEqual(before.viewport);
+});
+
+// Hand-worked Wilder length-2 worksheet: seeded gain/loss = 1/1 (RSI 50).
+// Changes -2, +0.5, -0.265151..., +0.75 give RSI 25 → 40 → 33 → 66.3316... .
+// These are real OHLC Candles; no RSI values are injected into the controller.
+function failureCandles(): Candle[] {
+	return candles([100, 102, 100, 98, 98.5, 98.5 - 35 / 132, 98.5 - 35 / 132 + 0.75, 99]);
+}
+
+it('shows the closed bullish 25 → 40 → 33 → above-40 failure swing independently of price and divergence', () => {
+	const controller = patternChart(failureCandles(), { divergenceEnabled: false });
+	const rsi = controller.getRenderState().rsi!;
+	expect(rsi.values[3]).toBe(25);
+	expect(rsi.values[4]).toBeCloseTo(40, 10);
+	expect(rsi.values[5]).toBeCloseTo(33, 10);
+	expect(rsi.failureSwings).toMatchObject([
+		{
+			direction: 'bullish',
+			label: 'Bullish failure swing',
+			from: { index: 3, value: 25 },
+			rebound: { index: 4 },
+			pullback: { index: 5 },
+			breakout: { index: 6, openTime: 1704585600 }
+		}
+	]);
+	expect(rsi.failureSwings[0].rebound.value).toBeCloseTo(40, 10);
+	expect(rsi.failureSwings[0].pullback.value).toBeCloseTo(33, 10);
+	expect(rsi.failureSwings[0].breakout.value).toBeCloseTo(13200 / 199, 10);
+	expect(rsi.divergences).toEqual([]);
+});
+
+// Strength 2: RSI slots 2–10 = 50, 40, 25, 33⅓, 40, 36.36..., 33⅓, 71.4286..., 81.818... .
+// Turns at slots 4/6/8 each have two neighbors; breakout 9 precedes confirmation 10.
+const delayedFailureCloses = [
+	100, 102, 100, 99.5, 98.75, 98.875, 98.9375, 98.90625, 98.890625, 99.015625, 99.078125, 99.07
+];
+
+it('waits for closed-Candle confirmation after an early breakout while preserving its actual anchors', () => {
+	const data = candles(delayedFailureCloses);
+	const controller = patternChart(data.slice(0, 10), { swingStrength: 2, maxPatternSpan: 5 });
+	expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
+	controller.updateCandlesLive(data.slice(0, 11));
+	// Slot 10 is closed in the source data, and confirms the low at 8.
+	expect(controller.getRenderState().rsi!.failureSwings).toMatchObject([
+		{
+			from: { index: 4 },
+			rebound: { index: 6 },
+			pullback: { index: 8, confirmedIndex: 10 },
+			breakout: { index: 9 }
+		}
+	]);
+	controller.updateCandlesLive(data);
+	expect(controller.getRenderState().rsi!.failureSwings).toHaveLength(1);
+	const invalid = data.map((c) => ({ ...c }));
+	invalid[10] = { ...invalid[10], open: 98, close: 98, high: 99, low: 97 };
+	controller.setCandles(invalid);
+	expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
+});
+
+it('cancels lost consecutive structure rather than skipping intervening turns to a later breakout', () => {
+	// RSI 25, 50, 40, 43.75, 41.469..., 76.829...: the extra high/low loses the attempt.
+	const data = candles([100, 102, 100, 98, 99, 98.625, 98.6875, 98.66, 99.0625, 99]);
+	expect(patternChart(data).getRenderState().rsi!.failureSwings).toEqual([]);
+});
+
+function mirrorCandles(data: Candle[]): Candle[] {
+	return data.map((c) => ({
+		...c,
+		open: 300 - c.open,
+		close: 300 - c.close,
+		high: 300 - c.low,
+		low: 300 - c.high
+	}));
+}
+
+it('mirrors the complete bearish sequence, excludes a Forming breakout, and follows custom thresholds', () => {
+	for (const bearish of [false, true]) {
+		const data = bearish ? mirrorCandles(failureCandles()) : failureCandles();
+		const controller = patternChart(data, { divergenceEnabled: false });
+		expect(controller.getRenderState().rsi!.failureSwings).toMatchObject([
+			{
+				direction: bearish ? 'bearish' : 'bullish',
+				label: bearish ? 'Bearish failure swing' : 'Bullish failure swing',
+				from: { index: 3 },
+				rebound: { index: 4 },
+				pullback: { index: 5 },
+				breakout: { index: 6 }
+			}
+		]);
+		const forming = data.slice(0, 7).map((c, i) => ({ ...c, isClosed: i < 6 }));
+		controller.setCandles(forming);
+		expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
+		controller.updateCandlesLive(data);
+		expect(controller.getRenderState().rsi!.failureSwings).toHaveLength(1);
+		const apply = (lower: number, upper: number) =>
+			controller.applyIndicatorSettings({
+				...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+				rsi: { enabled: true, length: 2, thresholds: { lower, upper } }
+			});
+		apply(20, 80); // The initial 25/75 no longer qualifies.
+		expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
+		apply(28, 72);
+		expect(controller.getRenderState().rsi!.failureSwings).toHaveLength(1);
+	}
+});
+
+it('requires strict excursion, pullback hold and breakout, including exact threshold touches in both directions', () => {
+	// Dyadic closes give exact RSI 25 → 75 → 50 → 75 → above 75.
+	const data = candles([100, 102, 100, 98, 102, 100.5, 102.75, 104.75, 105]);
+	for (const bearish of [false, true]) {
+		const fixture = bearish ? mirrorCandles(data) : data;
+		const controller = patternChart(fixture.slice(0, 7));
+		expect(controller.getRenderState().rsi!.values.slice(3, 7)).toEqual(
+			bearish ? [75, 25, 50, 25] : [25, 75, 50, 75]
+		);
+		expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
+		controller.setCandles(fixture);
+		expect(controller.getRenderState().rsi!.failureSwings).toMatchObject([
+			{ breakout: { index: 7 } }
+		]);
+		for (const boundary of [25, 50, 75]) {
+			const thresholds = bearish
+				? { lower: 0, upper: 100 - boundary }
+				: { lower: boundary, upper: 100 };
+			controller.applyIndicatorSettings({
+				...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+				rsi: { enabled: true, length: 2, thresholds }
+			});
+			expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
+		}
+	}
+});
+
+it('bounds initial-to-breakout Candle slots, excludes confirmation delay, and searches all loaded history', () => {
+	const prices = [...delayedFailureCloses, ...Array<number>(100).fill(99.07)];
+	// A time gap does not add Candle slots to the pattern span.
+	const history = candles(prices).map((c, i) => ({
+		...c,
+		openTime: c.openTime + (i >= 6 ? 10 * 86400 : 0)
+	}));
+	const controller = patternChart(history, { swingStrength: 2, maxPatternSpan: 5 });
+	const patterns = controller.getRenderState().rsi!.failureSwings;
+	expect(patterns).toMatchObject([{ from: { index: 4 }, breakout: { index: 9 } }]);
+	const apply = (maxPatternSpan: number) =>
+		controller.applyIndicatorSettings({
+			...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+			rsi: { enabled: true, length: 2, swingStrength: 2, maxPatternSpan }
+		});
+	apply(4);
+	expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
+	apply(5);
+	controller.panBySlots(-80);
+	controller.zoomAt(2, 200);
+	expect(controller.getRenderState().rsi!.failureSwings).toEqual(patterns);
+	controller.switchCandlesForTimeframe([], '1M');
+	expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
+	controller.setCandles(history);
+	expect(controller.getRenderState().rsi!.failureSwings).toEqual(patterns);
+	controller.applyIndicatorSettings({
+		...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+		rsi: { enabled: true, length: 14, swingStrength: 2, maxPatternSpan: 5 }
+	});
+	expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
+});
+
+it('completes once per excursion despite repeated crossings and live updates, and re-arms only after a fresh excursion', () => {
+	// First breakout 7, repeated crossing 9; fresh oversold low 11, second breakout 14.
+	const data = candles([
+		100, 102, 100, 98, 99, 98.625, 98.8125, 99.0625, 98.8, 99.1, 97, 96, 97, 96.8, 98, 98
+	]);
+	for (const fixture of [data, mirrorCandles(data)]) {
+		const controller = patternChart(fixture.slice(0, 10));
+		expect(controller.getRenderState().rsi!.failureSwings).toMatchObject([
+			{ breakout: { index: 7 } }
+		]);
+		for (let update = 0; update < 5; update++) controller.updateCandlesLive(fixture);
+		expect(controller.getRenderState().rsi!.failureSwings).toMatchObject([
+			{ from: { index: 3 }, breakout: { index: 7 } },
+			{ from: { index: 11 }, breakout: { index: 14 } }
+		]);
+		const patterns = controller.getRenderState().rsi!.failureSwings;
+		controller.setCandles(fixture.map((c) => ({ ...c, low: c.low - 50, high: c.high + 50 })));
+		expect(controller.getRenderState().rsi!.failureSwings).toEqual(patterns);
+		controller.setCandles(fixture);
+		expect(controller.getRenderState().rsi!.failureSwings).toEqual(patterns);
+	}
+});
+
+it('retains independently hidden failure swings through appearance, navigation, RSI toggles and restoration', () => {
+	const controller = patternChart(failureCandles());
+	const qualified = controller.getRenderState().rsi!.failureSwings;
+	expect(controller.getRenderState().rsi!.failureSwingsEnabled).toBe(true);
+	const rsi = {
+		enabled: true,
+		length: 2,
+		divergenceEnabled: false,
+		failureSwingsEnabled: false,
+		appearance: { ...DEFAULT_RSI_APPEARANCE, failureSwing: { color: '#ff00aa', transparency: 75 } }
+	};
+	controller.applyIndicatorSettings({ ...DEFAULT_APPLIED_INDICATOR_SETTINGS, rsi });
+	expect(controller.getRenderState().rsi).toMatchObject({
+		failureSwingsEnabled: false,
+		failureSwings: qualified
+	});
+	controller.panBySlots(-1);
+	controller.zoomAt(2, 200);
+	controller.setRsiHeightFraction(0.4);
+	controller.applyIndicatorSettings({
+		...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+		rsi: { ...rsi, enabled: false }
+	});
+	expect(controller.getRenderState().rsi).toBeNull();
+	controller.applyIndicatorSettings({ ...DEFAULT_APPLIED_INDICATOR_SETTINGS, rsi });
+	expect(controller.getRenderState().rsi).toMatchObject({
+		failureSwingsEnabled: false,
+		failureSwings: qualified
+	});
+});
+
+it('cancels a broken pullback before a replacement turning point has enough closed-Candle confirmation', () => {
+	// Low 8 (33⅓) confirms at 10. Slots 9/10 stay below rebound 40, then slot 11
+	// falls below low 8 before breakout 12. Neither replacement turn is confirmed yet.
+	const prices = [
+		...delayedFailureCloses.slice(0, 9),
+		98.89453125,
+		98.896484375,
+		98.89208984375,
+		99.01708984375,
+		99.02
+	];
+	const controller = patternChart(candles(prices), { swingStrength: 2 });
+	expect(controller.getRenderState().rsi!.values[10]).toBeLessThan(40);
+	expect(controller.getRenderState().rsi!.values[11]).toBeLessThan(
+		controller.getRenderState().rsi!.values[8]!
+	);
+	expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
+});
+
+it('uses the last closed Candle of flat rebound/pullback turns without duplicate structures', () => {
+	// RSI 25 → 50 → 50 → 40 → 40 → 60.8695..., so flat anchors are 5 and 7.
+	const data = candles([100, 102, 100, 98, 99, 99, 98.8125, 98.8125, 98.9375, 99]);
+	for (const fixture of [data, mirrorCandles(data)]) {
+		const controller = patternChart(fixture);
+		expect(controller.getRenderState().rsi!.failureSwings).toMatchObject([
+			{
+				from: { index: 3 },
+				rebound: { index: 5 },
+				pullback: { index: 7 },
+				breakout: { index: 8 }
+			}
+		]);
+		controller.setCandles(fixture.slice(0, 8).map((c, i) => ({ ...c, isClosed: i < 7 })));
+		expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
+	}
+});
+
+it('requires closed Candle history throughout a failure swing, not just around its confirmed turns', () => {
+	const data = candles([
+		100, 102, 100, 99.5, 98.75, 98.875, 98.9, 98.95, 99, 98.999, 98.998, 98.997, 98.996, 99.5, 99.6
+	]);
+	const controller = patternChart(data);
+	expect(controller.getRenderState().rsi!.failureSwings).toMatchObject([
+		{
+			from: { index: 4 },
+			rebound: { index: 8 },
+			pullback: { index: 12 },
+			breakout: { index: 13 }
+		}
+	]);
+	data[6].isClosed = false; // Outside each strength-1 turn's local confirmation neighborhood.
+	controller.setCandles(data);
+	expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
 });

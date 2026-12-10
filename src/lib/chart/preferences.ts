@@ -201,6 +201,7 @@ export interface RsiPreferences {
 	swingStrength?: number;
 	maxPatternSpan?: number;
 	divergenceEnabled?: boolean;
+	failureSwingsEnabled?: boolean;
 	thresholds?: RsiThresholds;
 	appearance?: RsiAppearance;
 	enabled: boolean;
@@ -214,6 +215,7 @@ export function loadRsiPreferences(
 		swingStrength: 1,
 		maxPatternSpan: 60,
 		divergenceEnabled: true,
+		failureSwingsEnabled: true,
 		enabled: false,
 		length: 14,
 		thresholds: { ...DEFAULT_RSI_THRESHOLDS },
@@ -236,6 +238,10 @@ export function loadRsiPreferences(
 				typeof record.divergenceEnabled === 'boolean'
 					? record.divergenceEnabled
 					: defaults.divergenceEnabled,
+			failureSwingsEnabled:
+				typeof record.failureSwingsEnabled === 'boolean'
+					? record.failureSwingsEnabled
+					: defaults.failureSwingsEnabled,
 			thresholds: isValidRsiThresholds(record.thresholds)
 				? { ...record.thresholds }
 				: { ...DEFAULT_RSI_THRESHOLDS },
@@ -255,6 +261,7 @@ export function saveRsiPreferences(
 		(prefs.swingStrength !== undefined && !isValidSwingStrength(prefs.swingStrength)) ||
 		(prefs.maxPatternSpan !== undefined && !isValidRsiPatternSpan(prefs.maxPatternSpan)) ||
 		(prefs.divergenceEnabled !== undefined && typeof prefs.divergenceEnabled !== 'boolean') ||
+		(prefs.failureSwingsEnabled !== undefined && typeof prefs.failureSwingsEnabled !== 'boolean') ||
 		(prefs.thresholds !== undefined && !isValidRsiThresholds(prefs.thresholds)) ||
 		(prefs.appearance !== undefined && !isValidRsiAppearance(prefs.appearance))
 	)

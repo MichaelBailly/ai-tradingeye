@@ -58,6 +58,7 @@
 		onRsiSwingStrengthChange?: (value: number) => void;
 		onRsiMaxPatternSpanChange?: (value: number) => void;
 		onRsiDivergenceToggle?: () => void;
+		onRsiFailureSwingsToggle?: () => void;
 		onRsiThresholdsChange?: (thresholds: RsiThresholds) => void;
 		onRsiLengthChange?: (length: number) => void;
 		onRsiAppearanceChange?: (
@@ -92,6 +93,7 @@
 		onRsiSwingStrengthChange = undefined,
 		onRsiMaxPatternSpanChange = undefined,
 		onRsiDivergenceToggle = undefined,
+		onRsiFailureSwingsToggle = undefined,
 		onRsiThresholdsChange = undefined,
 		onRsiLengthChange = undefined,
 		onRsiAppearanceChange = undefined,
@@ -730,9 +732,11 @@
 			swingStrength={rsi.swingStrength}
 			maxPatternSpan={rsi.maxPatternSpan}
 			divergenceEnabled={rsi.divergenceEnabled}
+			failureSwingsEnabled={rsi.failureSwingsEnabled}
 			onSwingStrengthChange={onRsiSwingStrengthChange}
 			onMaxPatternSpanChange={onRsiMaxPatternSpanChange}
 			onDivergenceToggle={onRsiDivergenceToggle}
+			onFailureSwingsToggle={onRsiFailureSwingsToggle}
 			thresholds={rsi.thresholds}
 			onThresholdsChange={onRsiThresholdsChange}
 			appearance={rsi.appearance}

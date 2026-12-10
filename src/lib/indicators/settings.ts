@@ -76,6 +76,12 @@ export function createIndicatorSettings(storage?: StorageLike | null) {
 			state.update((previous) => ({ ...previous, rsi }));
 			saveRsiPreferences(rsi, storage);
 		},
+		toggleRsiFailureSwings(this: void): void {
+			const previous = get(state).rsi;
+			const rsi = { ...previous, failureSwingsEnabled: !(previous.failureSwingsEnabled ?? true) };
+			state.update((previous) => ({ ...previous, rsi }));
+			saveRsiPreferences(rsi, storage);
+		},
 		setRsiAppearance(this: void, element: keyof RsiAppearance, value: unknown): boolean {
 			if (!RSI_APPEARANCE_ELEMENTS.includes(element) || !isValidElementAppearance(value))
 				return false;

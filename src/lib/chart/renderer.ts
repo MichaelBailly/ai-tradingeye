@@ -284,5 +284,36 @@ function drawRsiPane(
 			ctx.fillText(pattern.label, labelX, labelY);
 		}
 	}
+	if (rsi.failureSwingsEnabled) {
+		ctx.strokeStyle = ctx.fillStyle = appearanceColor(rsi.appearance.failureSwing);
+		ctx.lineWidth = 2;
+		ctx.setLineDash([6, 4]);
+		ctx.textAlign = 'center';
+		for (const pattern of rsi.failureSwings) {
+			const anchors = [pattern.from, pattern.rebound, pattern.pullback, pattern.breakout];
+			const x1 = indexToX(pattern.from.index, viewport, layout.plotWidth);
+			const x2 = indexToX(pattern.breakout.index, viewport, layout.plotWidth);
+			if (x2 < 0 || x1 > layout.plotWidth) continue;
+			ctx.beginPath();
+			anchors.forEach((anchor, i) => {
+				const x = indexToX(anchor.index, viewport, layout.plotWidth);
+				const y = yFor(anchor.value);
+				if (i === 0) ctx.moveTo(x, y);
+				else ctx.lineTo(x, y);
+			});
+			ctx.stroke();
+			const halfLabel = ctx.measureText(pattern.label).width / 2 + 4;
+			const labelX = Math.max(halfLabel, Math.min(layout.plotWidth - halfLabel, x2));
+			const labelY = Math.max(
+				top + 10,
+				Math.min(
+					top + height - 10,
+					yFor(pattern.breakout.value) + (pattern.direction === 'bullish' ? -12 : 16)
+				)
+			);
+			ctx.fillText(pattern.label, labelX, labelY);
+		}
+	}
+
 	ctx.restore();
 }

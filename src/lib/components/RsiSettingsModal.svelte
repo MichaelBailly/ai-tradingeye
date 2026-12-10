@@ -20,9 +20,11 @@
 		swingStrength?: number;
 		maxPatternSpan?: number;
 		divergenceEnabled?: boolean;
+		failureSwingsEnabled?: boolean;
 		onSwingStrengthChange?: (value: number) => void;
 		onMaxPatternSpanChange?: (value: number) => void;
 		onDivergenceToggle?: () => void;
+		onFailureSwingsToggle?: () => void;
 		thresholds?: RsiThresholds;
 		onThresholdsChange?: (thresholds: RsiThresholds) => void;
 		appearance?: RsiAppearance;
@@ -39,9 +41,11 @@
 		swingStrength = 1,
 		maxPatternSpan = 60,
 		divergenceEnabled = true,
+		failureSwingsEnabled = true,
 		onSwingStrengthChange,
 		onMaxPatternSpanChange,
 		onDivergenceToggle,
+		onFailureSwingsToggle,
 		thresholds = DEFAULT_RSI_THRESHOLDS,
 		onThresholdsChange,
 		appearance = DEFAULT_RSI_APPEARANCE,
@@ -61,6 +65,7 @@
 	const elements = [
 		['line', 'Normal RSI line'],
 		['divergence', 'Regular RSI Divergence'],
+		['failureSwing', 'RSI Failure Swings'],
 		['belowThreshold', 'Below-threshold RSI line'],
 		['aboveThreshold', 'Above-threshold RSI line'],
 		['shade', 'Shaded area'],
@@ -212,6 +217,13 @@
 					checked={divergenceEnabled}
 					onchange={() => onDivergenceToggle?.()}
 				/>Regular RSI Divergence
+			</label>
+			<label class="flex items-center gap-2">
+				<input
+					type="checkbox"
+					checked={failureSwingsEnabled}
+					onchange={() => onFailureSwingsToggle?.()}
+				/>RSI Failure Swings
 			</label>
 			<label for="rsi-lower" class="block">Lower RSI threshold</label>
 			<input
