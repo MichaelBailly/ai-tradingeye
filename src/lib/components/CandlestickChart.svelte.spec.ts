@@ -2816,4 +2816,67 @@ describe('CandlestickChart.svelte', () => {
 			window.localStorage.removeItem('tradingeye:rectangle-style');
 		}
 	});
+
+	it('positions the last Candle at the middle right on mount and across page refresh even when autoFit was disabled', async () => {
+		const host = document.createElement('div');
+		host.style.width = '900px';
+		host.style.height = '500px';
+		document.body.appendChild(host);
+
+		const candles = makeSampleCandles();
+		const lastIndex = candles.length - 1;
+		const lastClose = candles[lastIndex].close;
+
+		try {
+			const controller1 = new ChartController();
+			const mounted1 = await render(CandlestickChart, {
+				target: host,
+				props: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles,
+					controller: controller1
+				}
+			});
+			await nextPaint();
+
+			const state1 = controller1.getRenderState();
+			expect(controller1.priceToY(lastClose)).toBeCloseTo(state1.layout.plotHeight / 2, 2);
+			expect(state1.lastPrice?.y).toBeCloseTo(state1.layout.plotHeight / 2, 2);
+			expect(
+				(state1.layout.plotWidth - controller1.indexToX(lastIndex)) / state1.viewport.candleStep
+			).toBeCloseTo(DEFAULT_RIGHT_OFFSET_SLOTS + 0.5, 4);
+
+			// Pan vertically so autoFit switches to false and gets persisted in localStorage
+			controller1.panByPixels(80, 120);
+			await nextPaint();
+			expect(controller1.getRenderState().priceScale.autoFit).toBe(false);
+			expect(controller1.priceToY(lastClose)).not.toBeCloseTo(state1.layout.plotHeight / 2, 1);
+
+			// Unmount and remount fresh instance (simulates browser page refresh)
+			await mounted1.unmount();
+
+			const controller2 = new ChartController();
+			await render(CandlestickChart, {
+				target: host,
+				props: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles,
+					controller: controller2
+				}
+			});
+			await nextPaint();
+
+			const state2 = controller2.getRenderState();
+			expect(state2.priceScale.autoFit).toBe(false);
+			expect(controller2.priceToY(lastClose)).toBeCloseTo(state2.layout.plotHeight / 2, 2);
+			expect(state2.lastPrice?.y).toBeCloseTo(state2.layout.plotHeight / 2, 2);
+			expect(
+				(state2.layout.plotWidth - controller2.indexToX(lastIndex)) / state2.viewport.candleStep
+			).toBeCloseTo(DEFAULT_RIGHT_OFFSET_SLOTS + 0.5, 4);
+		} finally {
+			host.remove();
+		}
+	});
 });
