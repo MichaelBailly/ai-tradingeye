@@ -7,10 +7,17 @@
 		type IndicatorElementAppearance
 	} from '#lib/indicators/appearance.ts';
 	import { trapDialogFocus } from './dialogFocus';
+	import { isValidSwingStrength, isValidRsiPatternSpan } from '#lib/chart/rsiPatterns.ts';
 	import { isValidRsiLength } from '#lib/indicators/settings.ts';
 
 	interface Props {
 		length: number;
+		swingStrength?: number;
+		maxPatternSpan?: number;
+		divergenceEnabled?: boolean;
+		onSwingStrengthChange?: (value: number) => void;
+		onMaxPatternSpanChange?: (value: number) => void;
+		onDivergenceToggle?: () => void;
 		appearance?: RsiAppearance;
 		onAppearanceChange?: (
 			element: keyof RsiAppearance,
@@ -22,6 +29,12 @@
 
 	let {
 		length,
+		swingStrength = 1,
+		maxPatternSpan = 60,
+		divergenceEnabled = true,
+		onSwingStrengthChange,
+		onMaxPatternSpanChange,
+		onDivergenceToggle,
 		appearance = DEFAULT_RSI_APPEARANCE,
 		onAppearanceChange,
 		onLengthChange,
@@ -29,8 +42,13 @@
 	}: Props = $props();
 	let lengthInput = $state(untrack(() => String(length)));
 	let error = $state('');
+	let strengthInput = $state(untrack(() => String(swingStrength)));
+	let spanInput = $state(untrack(() => String(maxPatternSpan)));
+	let strengthError = $state('');
+	let spanError = $state('');
 	const elements = [
 		['line', 'Normal RSI line'],
+		['divergence', 'Regular RSI Divergence'],
 		['shade', 'Shaded area'],
 		['lowerGuide', 'Lower guide'],
 		['centerGuide', 'Center guide'],
@@ -46,6 +64,26 @@
 		}
 		error = '';
 		onLengthChange(value);
+	}
+
+	function handleStrength(event: Event): void {
+		strengthInput = (event.currentTarget as HTMLInputElement).value;
+		const value = Number(strengthInput);
+		strengthError =
+			!strengthInput.trim() || !isValidSwingStrength(value)
+				? 'Enter a whole number from 1 to 10.'
+				: '';
+		if (!strengthError) onSwingStrengthChange?.(value);
+	}
+
+	function handleSpan(event: Event): void {
+		spanInput = (event.currentTarget as HTMLInputElement).value;
+		const value = Number(spanInput);
+		spanError =
+			!spanInput.trim() || !isValidRsiPatternSpan(value)
+				? 'Enter a positive whole number of Candles.'
+				: '';
+		if (!spanError) onMaxPatternSpanChange?.(value);
 	}
 
 	function stopPropagation(event: Event): void {
@@ -112,6 +150,42 @@
 			<p id="rsi-length-help" class="text-[#b2b5be]">
 				{#if error}<span role="alert">{error}</span>{:else}Whole numbers from 1 to 500.{/if}
 			</p>
+			<label for="rsi-strength" class="block">Swing Strength</label>
+			<input
+				id="rsi-strength"
+				type="text"
+				inputmode="numeric"
+				value={strengthInput}
+				oninput={handleStrength}
+				aria-invalid={strengthError ? 'true' : undefined}
+				aria-describedby="rsi-strength-help"
+				class="w-full rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-sm"
+			/>
+			<p id="rsi-strength-help" class="text-[#b2b5be]">
+				{#if strengthError}<span role="alert">{strengthError}</span>{:else}1–10 closed Candles on
+					each side.{/if}
+			</p>
+			<label for="rsi-span" class="block">Maximum RSI Pattern Span</label>
+			<input
+				id="rsi-span"
+				type="text"
+				inputmode="numeric"
+				value={spanInput}
+				oninput={handleSpan}
+				aria-invalid={spanError ? 'true' : undefined}
+				aria-describedby="rsi-span-help"
+				class="w-full rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-sm"
+			/>
+			<p id="rsi-span-help" class="text-[#b2b5be]">
+				{#if spanError}<span role="alert">{spanError}</span>{:else}Maximum distance in Candle slots.{/if}
+			</p>
+			<label class="flex items-center gap-2">
+				<input
+					type="checkbox"
+					checked={divergenceEnabled}
+					onchange={() => onDivergenceToggle?.()}
+				/>Regular RSI Divergence
+			</label>
 			{#each elements as [key, label] (key)}
 				<IndicatorAppearanceControls
 					id="rsi-{key}"

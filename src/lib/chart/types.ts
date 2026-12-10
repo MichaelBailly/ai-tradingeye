@@ -1,3 +1,4 @@
+import type { RsiDivergence } from './rsiPatterns';
 import type { RsiAppearance } from '#lib/indicators/appearance.ts';
 import type { BollingerSettings, BollingerValue } from './bollinger';
 import type { Drawing, DrawingDraft, DrawingTool } from '#lib/types/drawings.ts';
@@ -69,6 +70,8 @@ export interface LastPriceState {
 }
 
 export interface RsiState {
+	divergences: readonly RsiDivergence[];
+	divergenceEnabled: boolean;
 	appearance: RsiAppearance;
 	length: number;
 	values: readonly (number | null)[];

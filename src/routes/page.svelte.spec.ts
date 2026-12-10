@@ -1726,6 +1726,9 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			JSON.stringify({
 				enabled: true,
 				length: 2,
+				swingStrength: 0,
+				maxPatternSpan: -1,
+				divergenceEnabled: 'yes',
 				appearance: {
 					line: { color: '#ABCDEF', transparency: 101 },
 					shade: { color: 'bad', transparency: 50 },
@@ -1775,6 +1778,15 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				await expect
 					.element(page.getByRole('textbox', { name: 'RSI length' }))
 					.toHaveValue(String(length));
+				await expect
+					.element(page.getByRole('textbox', { name: 'Swing Strength', exact: true }))
+					.toHaveValue('1');
+				await expect
+					.element(page.getByRole('textbox', { name: 'Maximum RSI Pattern Span', exact: true }))
+					.toHaveValue('60');
+				await expect
+					.element(page.getByRole('checkbox', { name: 'Regular RSI Divergence', exact: true }))
+					.toBeChecked();
 				const color = host.querySelector<HTMLInputElement>(
 					'input[aria-label="Normal RSI line color"]'
 				)!;
@@ -1860,6 +1872,29 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await page.getByRole('checkbox', { name: 'RSI' }).click();
 		await page.getByRole('button', { name: 'RSI Settings', exact: true }).click();
 		await page.getByRole('textbox', { name: 'RSI length' }).fill('2');
+		const strength = page.getByRole('textbox', { name: 'Swing Strength', exact: true });
+		const span = page.getByRole('textbox', { name: 'Maximum RSI Pattern Span', exact: true });
+		await expect.element(strength).toHaveValue('1');
+		await expect.element(span).toHaveValue('60');
+		await expect
+			.element(page.getByRole('checkbox', { name: 'Regular RSI Divergence', exact: true }))
+			.toBeChecked();
+		await strength.fill('3');
+		await span.fill('90');
+		await page.getByRole('checkbox', { name: 'Regular RSI Divergence', exact: true }).click();
+		for (const [control, invalidValues] of [
+			[strength, ['', '0', '11', '1.5', 'NaN']],
+			[span, ['', '0', '-1', '1.5', 'Infinity']]
+		] as const) {
+			const remembered = localStorage.getItem(RSI_STORAGE_KEY);
+			for (const invalid of invalidValues) {
+				await control.fill(invalid);
+				await expect.element(control).toHaveAttribute('aria-invalid', 'true');
+				expect(localStorage.getItem(RSI_STORAGE_KEY)).toBe(remembered);
+			}
+		}
+		await strength.fill('3');
+		await span.fill('90');
 		const slider = host.querySelector<HTMLInputElement>(
 			'input[aria-label="Normal RSI line transparency"]'
 		)!;
@@ -1877,7 +1912,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			['Shaded area', '#00ff00', '80'],
 			['Lower guide', '#0000ff', '10'],
 			['Center guide', '#ffff00', '50'],
-			['Upper guide', '#00ffff', '100']
+			['Upper guide', '#00ffff', '100'],
+			['Regular RSI Divergence', '#ffaa00', '40']
 		] as const;
 		for (const [label, color, transparency] of styles) {
 			const colorInput = host.querySelector<HTMLInputElement>(
@@ -1911,6 +1947,9 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			.toBe(true);
 		const appliedTrace = tracePixels();
 		const remembered = localStorage.getItem(RSI_STORAGE_KEY);
+		const savedPreferences: unknown = JSON.parse(remembered!);
+		expect(savedPreferences).not.toHaveProperty('divergences');
+		expect(savedPreferences).not.toHaveProperty('turningPoints');
 		const lineTransparency = page.getByRole('textbox', {
 			name: 'Normal RSI line transparency (%)',
 			exact: true
@@ -1957,6 +1996,15 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.element(page.getByRole('checkbox', { name: 'RSI' })).toBeChecked();
 		await page.getByRole('button', { name: 'RSI Settings', exact: true }).click();
 		await expect.element(page.getByRole('textbox', { name: 'RSI length' })).toHaveValue('2');
+		await expect
+			.element(page.getByRole('textbox', { name: 'Swing Strength', exact: true }))
+			.toHaveValue('3');
+		await expect
+			.element(page.getByRole('textbox', { name: 'Maximum RSI Pattern Span', exact: true }))
+			.toHaveValue('90');
+		await expect
+			.element(page.getByRole('checkbox', { name: 'Regular RSI Divergence', exact: true }))
+			.not.toBeChecked();
 		for (const [label, color, transparency] of styles) {
 			expect(
 				host.querySelector<HTMLInputElement>(`input[aria-label="${label} color"]`)!.value
@@ -2128,6 +2176,12 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (14) 100.00');
 		await page.getByRole('button', { name: 'RSI Settings', exact: true }).click();
 		await page.getByRole('textbox', { name: 'RSI length' }).fill('2');
+		await page.getByRole('textbox', { name: 'Swing Strength', exact: true }).fill('4');
+		await page.getByRole('textbox', { name: 'Maximum RSI Pattern Span', exact: true }).fill('120');
+		await page.getByRole('checkbox', { name: 'Regular RSI Divergence', exact: true }).click();
+		await page
+			.getByRole('textbox', { name: 'Regular RSI Divergence transparency (%)', exact: true })
+			.fill('35');
 		await page
 			.getByRole('textbox', { name: 'Shaded area transparency (%)', exact: true })
 			.fill('12.5');
@@ -2161,6 +2215,20 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect
 			.element(page.getByRole('textbox', { name: 'Shaded area transparency (%)', exact: true }))
 			.toHaveValue('12.5');
+		await expect
+			.element(page.getByRole('textbox', { name: 'Swing Strength', exact: true }))
+			.toHaveValue('4');
+		await expect
+			.element(page.getByRole('textbox', { name: 'Maximum RSI Pattern Span', exact: true }))
+			.toHaveValue('120');
+		await expect
+			.element(page.getByRole('checkbox', { name: 'Regular RSI Divergence', exact: true }))
+			.not.toBeChecked();
+		await expect
+			.element(
+				page.getByRole('textbox', { name: 'Regular RSI Divergence transparency (%)', exact: true })
+			)
+			.toHaveValue('35');
 		await userEvent.keyboard('{Escape}');
 		await expect
 			.element(page.getByRole('button', { name: 'RSI Settings', exact: true }))

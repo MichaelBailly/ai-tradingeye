@@ -237,5 +237,26 @@ function drawRsiPane(
 		started = true;
 	}
 	ctx.stroke();
+	if (rsi.divergenceEnabled) {
+		ctx.strokeStyle = ctx.fillStyle = appearanceColor(rsi.appearance.divergence);
+		ctx.lineWidth = 2;
+		ctx.setLineDash([]);
+		ctx.textAlign = 'center';
+		for (const pattern of rsi.divergences) {
+			const x1 = indexToX(pattern.from.index, viewport, layout.plotWidth);
+			const x2 = indexToX(pattern.to.index, viewport, layout.plotWidth);
+			if (x2 < 0 || x1 > layout.plotWidth) continue;
+			const y1 = yFor(pattern.from.value);
+			const y2 = yFor(pattern.to.value);
+			ctx.beginPath();
+			ctx.moveTo(x1, y1);
+			ctx.lineTo(x2, y2);
+			ctx.stroke();
+			const halfLabel = ctx.measureText(pattern.label).width / 2 + 4;
+			const labelX = Math.max(halfLabel, Math.min(layout.plotWidth - halfLabel, (x1 + x2) / 2));
+			const labelY = Math.max(top + 10, Math.min(top + height - 10, (y1 + y2) / 2 - 12));
+			ctx.fillText(pattern.label, labelX, labelY);
+		}
+	}
 	ctx.restore();
 }

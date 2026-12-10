@@ -1,3 +1,4 @@
+import { isValidSwingStrength, isValidRsiPatternSpan } from '#lib/chart/rsiPatterns.ts';
 import {
 	isValidElementAppearance,
 	normalizeRsiAppearance,
@@ -47,6 +48,26 @@ export function createIndicatorSettings(storage?: StorageLike | null) {
 			state.update((previous) => ({ ...previous, rsi }));
 			saveRsiPreferences(rsi, storage);
 			return true;
+		},
+		setRsiSwingStrength(this: void, swingStrength: unknown): boolean {
+			if (!isValidSwingStrength(swingStrength)) return false;
+			const rsi = { ...get(state).rsi, swingStrength };
+			state.update((previous) => ({ ...previous, rsi }));
+			saveRsiPreferences(rsi, storage);
+			return true;
+		},
+		setRsiMaxPatternSpan(this: void, maxPatternSpan: unknown): boolean {
+			if (!isValidRsiPatternSpan(maxPatternSpan)) return false;
+			const rsi = { ...get(state).rsi, maxPatternSpan };
+			state.update((previous) => ({ ...previous, rsi }));
+			saveRsiPreferences(rsi, storage);
+			return true;
+		},
+		toggleRsiDivergence(this: void): void {
+			const previous = get(state).rsi;
+			const rsi = { ...previous, divergenceEnabled: !(previous.divergenceEnabled ?? true) };
+			state.update((previous) => ({ ...previous, rsi }));
+			saveRsiPreferences(rsi, storage);
 		},
 		setRsiAppearance(this: void, element: keyof RsiAppearance, value: unknown): boolean {
 			if (!RSI_APPEARANCE_ELEMENTS.includes(element) || !isValidElementAppearance(value))

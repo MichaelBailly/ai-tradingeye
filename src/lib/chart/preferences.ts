@@ -1,3 +1,4 @@
+import { isValidSwingStrength, isValidRsiPatternSpan } from './rsiPatterns';
 import {
 	normalizeRsiAppearance,
 	isValidRsiAppearance,
@@ -192,6 +193,9 @@ export function saveRsiPaneHeight(
 export const RSI_STORAGE_KEY = 'tradingeye:rsi';
 
 export interface RsiPreferences {
+	swingStrength?: number;
+	maxPatternSpan?: number;
+	divergenceEnabled?: boolean;
 	appearance?: RsiAppearance;
 	enabled: boolean;
 	length: number;
@@ -201,6 +205,9 @@ export function loadRsiPreferences(
 	storage: StorageLike | null = getDefaultStorage()
 ): RsiPreferences {
 	const defaults: RsiPreferences = {
+		swingStrength: 1,
+		maxPatternSpan: 60,
+		divergenceEnabled: true,
 		enabled: false,
 		length: 14,
 		appearance: normalizeRsiAppearance(undefined)
@@ -212,6 +219,16 @@ export function loadRsiPreferences(
 		return {
 			enabled: typeof record.enabled === 'boolean' ? record.enabled : defaults.enabled,
 			length: isValidRsiLength(record.length) ? record.length : defaults.length,
+			swingStrength: isValidSwingStrength(record.swingStrength)
+				? record.swingStrength
+				: defaults.swingStrength,
+			maxPatternSpan: isValidRsiPatternSpan(record.maxPatternSpan)
+				? record.maxPatternSpan
+				: defaults.maxPatternSpan,
+			divergenceEnabled:
+				typeof record.divergenceEnabled === 'boolean'
+					? record.divergenceEnabled
+					: defaults.divergenceEnabled,
 			appearance: normalizeRsiAppearance(record.appearance)
 		};
 	} catch {
@@ -225,6 +242,9 @@ export function saveRsiPreferences(
 ): void {
 	if (
 		!isValidRsiLength(prefs.length) ||
+		(prefs.swingStrength !== undefined && !isValidSwingStrength(prefs.swingStrength)) ||
+		(prefs.maxPatternSpan !== undefined && !isValidRsiPatternSpan(prefs.maxPatternSpan)) ||
+		(prefs.divergenceEnabled !== undefined && typeof prefs.divergenceEnabled !== 'boolean') ||
 		(prefs.appearance !== undefined && !isValidRsiAppearance(prefs.appearance))
 	)
 		return;

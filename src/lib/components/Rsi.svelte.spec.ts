@@ -1,3 +1,4 @@
+import { DEFAULT_RSI_APPEARANCE } from '#lib/indicators/appearance.ts';
 import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
 import { page } from 'vitest/browser';
 import { expect, it, vi } from 'vitest';
@@ -929,6 +930,7 @@ it('applies independent RSI appearance to Canvas without changing values or navi
 				rsi: {
 					...visibleRsiSettings.rsi,
 					appearance: {
+						...DEFAULT_RSI_APPEARANCE,
 						line: { color: '#ff0000', transparency: 0 },
 						shade: { color: '#00ff00', transparency: 0 },
 						lowerGuide: { color: '#0000ff', transparency: 0 },
@@ -976,7 +978,11 @@ it('applies independent RSI appearance to Canvas without changing values or navi
 					...visibleRsiSettings,
 					rsi: {
 						...visibleRsiSettings.rsi,
-						appearance: { ...appearance, [hidden]: { ...appearance[hidden], transparency: 100 } }
+						appearance: {
+							...DEFAULT_RSI_APPEARANCE,
+							...appearance,
+							[hidden]: { ...appearance[hidden], transparency: 100 }
+						}
 					}
 				}
 			});
@@ -994,7 +1000,11 @@ it('applies independent RSI appearance to Canvas without changing values or navi
 				...visibleRsiSettings,
 				rsi: {
 					...visibleRsiSettings.rsi,
-					appearance: { ...appearance, shade: { color: '#00ff00', transparency: 50 } }
+					appearance: {
+						...DEFAULT_RSI_APPEARANCE,
+						...appearance,
+						shade: { color: '#00ff00', transparency: 50 }
+					}
 				}
 			}
 		});
@@ -1008,6 +1018,151 @@ it('applies independent RSI appearance to Canvas without changing values or navi
 		expect(after.viewport).toEqual(before.viewport);
 		expect(after.priceScale).toEqual(before.priceScale);
 	} finally {
+		host.remove();
+	}
+});
+
+it('paints divergence connectors and direction labels only inside RSI, retaining anchors during navigation and resizing', async () => {
+	const data: Candle[] = [100, 102, 104, 102, 104, 103.5, 105.5, 106].map((close, i) => ({
+		openTime: 1704067200 + i * 86400,
+		open: close,
+		close,
+		high: close + 1,
+		low: i === 3 ? 90 : i === 5 ? 80 : close - 1,
+		volume: 100,
+		isClosed: i < 7
+	}));
+	const host = document.createElement('div');
+	host.style.cssText = 'width:900px;height:500px';
+	document.body.appendChild(host);
+	try {
+		const controller = new ChartController();
+		const settings = { ...DEFAULT_APPLIED_INDICATOR_SETTINGS, rsi: { enabled: true, length: 2 } };
+		const mounted = await render(CandlestickChart, {
+			target: host,
+			props: {
+				candles: data,
+				pair: 'BTC/USD',
+				timeframe: '1D',
+				controller,
+				indicatorSettings: settings
+			}
+		});
+		await paint();
+		const canvas = host.querySelector('canvas')!;
+		const ctx = canvas.getContext('2d')!;
+		const pixels = (x: number, y: number, width: number, height: number) =>
+			Array.from(
+				ctx.getImageData(
+					Math.round(x * devicePixelRatio),
+					Math.round(y * devicePixelRatio),
+					Math.round(width * devicePixelRatio),
+					Math.round(height * devicePixelRatio)
+				).data
+			);
+		const connectorPixels = () => {
+			const { layout } = controller.getRenderState();
+			return pixels(
+				controller.indexToX(4) - 2,
+				layout.plotHeight + layout.rsiHeight! * 0.45 - 2,
+				5,
+				5
+			);
+		};
+		const blue = (data: number[]) =>
+			data.some((red, i) => i % 4 === 0 && data[i + 2] > 170 && data[i + 1] > 80 && red < 80);
+		expect(blue(connectorPixels())).toBe(true);
+		const { layout } = controller.getRenderState();
+		const priceBefore = pixels(0, 0, layout.width, layout.plotHeight);
+		// The label sits above the connector's middle and contains actual colored glyph pixels.
+		const labelBefore = pixels(
+			controller.indexToX(4) - 55,
+			layout.plotHeight + layout.rsiHeight! * 0.45 - 20,
+			110,
+			14
+		);
+		expect(blue(labelBefore)).toBe(true);
+		const qualified = controller.getRenderState().rsi!.divergences;
+		await mounted.rerender({
+			indicatorSettings: { ...settings, rsi: { ...settings.rsi, divergenceEnabled: false } }
+		});
+		await paint();
+		expect(blue(connectorPixels())).toBe(false);
+		expect(pixels(0, 0, layout.width, layout.plotHeight)).toEqual(priceBefore);
+		expect(
+			pixels(
+				controller.indexToX(4) - 55,
+				layout.plotHeight + layout.rsiHeight! * 0.45 - 20,
+				110,
+				14
+			)
+		).not.toEqual(labelBefore);
+		const hiddenConnector = connectorPixels();
+		const peakRed = (data: number[]) => Math.max(...data.filter((_, i) => i % 4 === 0));
+		for (const transparency of [0, 50, 100]) {
+			await mounted.rerender({
+				indicatorSettings: {
+					...settings,
+					rsi: {
+						...settings.rsi,
+						appearance: {
+							...DEFAULT_RSI_APPEARANCE,
+							divergence: { color: '#ff3300', transparency }
+						}
+					}
+				}
+			});
+			await paint();
+			if (transparency === 0) expect(peakRed(connectorPixels())).toBeGreaterThan(200);
+			else if (transparency === 50) {
+				expect(peakRed(connectorPixels())).toBeGreaterThan(100);
+				expect(peakRed(connectorPixels())).toBeLessThan(180);
+			} else expect(connectorPixels()).toEqual(hiddenConnector);
+			expect(pixels(0, 0, layout.width, layout.plotHeight)).toEqual(priceBefore);
+			expect(controller.getRenderState().rsi!.divergences).toEqual(qualified);
+		}
+		await mounted.rerender({ indicatorSettings: settings });
+		controller.panBySlots(-1);
+		controller.zoomAt(1.7, controller.indexToX(4));
+		host
+			.querySelector('[role="separator"]')!
+			.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+		await paint();
+		expect(blue(connectorPixels())).toBe(true);
+		expect(controller.getRenderState().rsi!.divergences).toEqual(qualified);
+		// Straddle the right plot boundary: the connector must not bleed onto the RSI scale.
+		const edge = controller.getRenderState();
+		controller.panBySlots(
+			(controller.indexToX(4) - edge.layout.plotWidth) / edge.viewport.candleStep
+		);
+		await paint();
+		expect(controller.indexToX(3)).toBeLessThan(edge.layout.plotWidth);
+		expect(controller.indexToX(5)).toBeGreaterThan(edge.layout.plotWidth);
+		const scaleWithPattern = pixels(
+			edge.layout.plotWidth + 2,
+			edge.layout.plotHeight,
+			60,
+			edge.layout.rsiHeight!
+		);
+		await mounted.rerender({
+			indicatorSettings: { ...settings, rsi: { ...settings.rsi, divergenceEnabled: false } }
+		});
+		await paint();
+		expect(controller.getRenderState().layout).toEqual(edge.layout);
+		expect(
+			blue(pixels(edge.layout.plotWidth + 2, edge.layout.plotHeight, 60, edge.layout.rsiHeight!))
+		).toBe(false);
+		expect(blue(scaleWithPattern)).toBe(false);
+		await mounted.rerender({
+			indicatorSettings: { ...settings, rsi: { ...settings.rsi, enabled: false } }
+		});
+		expect(controller.getRenderState().rsi).toBeNull();
+		await mounted.rerender({ indicatorSettings: settings });
+		expect(controller.getRenderState().rsi!.divergences).toEqual(qualified);
+		await mounted.rerender({ pair: 'ETH/USD', timeframe: '1M', candles: [] });
+		expect(controller.getRenderState().rsi!.divergences).toEqual([]);
+	} finally {
+		localStorage.removeItem('tradingeye:rsi-pane-height');
 		host.remove();
 	}
 });

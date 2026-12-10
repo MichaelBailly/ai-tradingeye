@@ -7,6 +7,7 @@ export interface IndicatorElementAppearance {
 /** Each future highlight or pattern style can reuse IndicatorElementAppearance. */
 export interface RsiAppearance {
 	readonly line: IndicatorElementAppearance;
+	readonly divergence: IndicatorElementAppearance;
 	readonly shade: IndicatorElementAppearance;
 	readonly lowerGuide: IndicatorElementAppearance;
 	readonly centerGuide: IndicatorElementAppearance;
@@ -15,6 +16,7 @@ export interface RsiAppearance {
 
 export const DEFAULT_RSI_APPEARANCE: RsiAppearance = {
 	line: { color: '#b39ddb', transparency: 0 },
+	divergence: { color: '#2196ff', transparency: 0 },
 	shade: { color: '#7e57c2', transparency: 90 },
 	lowerGuide: { color: '#2a2e39', transparency: 45 },
 	centerGuide: { color: '#2a2e39', transparency: 45 },
@@ -64,6 +66,7 @@ export function normalizeRsiAppearance(value: unknown): RsiAppearance {
 	};
 	return {
 		line: element('line'),
+		divergence: element('divergence'),
 		shade: element('shade'),
 		lowerGuide: element('lowerGuide'),
 		centerGuide: element('centerGuide'),
