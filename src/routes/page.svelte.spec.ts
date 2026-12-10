@@ -613,6 +613,82 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		});
 	}, 30_000);
 
+	it.each(['rectangle', 'fibonacci_retracement'] as const)(
+		'captures %s settings edited during overwrite confirmation before Drawing autosave completes',
+		async (type) => {
+			const { installation, mount } = drawingTemplateInstallation(type);
+			const metadata = {
+				id: 'support',
+				name: 'Support',
+				revision: 7,
+				createdAt: 1000,
+				updatedAt: 1000
+			};
+			const saved: DrawingTemplate =
+				type === 'rectangle'
+					? { ...metadata, type, style: { ...DEFAULT_RECTANGLE_STYLE } }
+					: {
+							...metadata,
+							type,
+							style: { ...structuredClone(completeFibonacciTemplateStyle), lineWidth: 1 }
+						};
+			installation.templates = [saved];
+			let finishDrawingSave!: () => void;
+			installation.drawingGate = new Promise((resolve) => {
+				finishDrawingSave = resolve;
+			});
+			const { drawing } = await mount('source', 'BTC/USD', '1D', saved.style);
+			await page
+				.getByRole('combobox', { name: 'Drawing Template', exact: true })
+				.selectOptions('support');
+			await page.getByRole('button', { name: 'Overwrite template', exact: true }).click();
+			await expect
+				.element(
+					page.getByRole('alertdialog', {
+						name: 'Overwrite Drawing Template “Support”?',
+						exact: true
+					})
+				)
+				.toBeVisible();
+			if (type === 'rectangle') {
+				await page.getByRole('button', { name: '4px', exact: true }).click();
+			} else {
+				await page.getByRole('spinbutton', { name: 'Level 1 ratio', exact: true }).fill('0.321');
+				await page.getByRole('combobox', { name: 'Line width', exact: true }).selectOptions('4');
+				await expect
+					.element(page.getByRole('spinbutton', { name: 'Level 1 ratio', exact: true }))
+					.toHaveValue(0.321);
+			}
+			const expected =
+				type === 'rectangle'
+					? { ...DEFAULT_RECTANGLE_STYLE, borderWidth: 4 }
+					: {
+							...completeFibonacciTemplateStyle,
+							lineWidth: 4,
+							levels: [
+								{ ratio: 0.321, enabled: false, color: '#123456' },
+								{ ratio: 2.5, enabled: true, color: '#abcdef' }
+							]
+						};
+			await page.getByRole('button', { name: 'Confirm overwrite', exact: true }).click();
+			await expect.element(page.getByText('Drawing Template “Support” overwritten.')).toBeVisible();
+			expect(installation.mutations).toEqual([
+				{ id: 'support', method: 'PUT', body: { revision: 7, style: expected } }
+			]);
+			expect(installation.templates[0]).toEqual({
+				...saved,
+				style: expected,
+				revision: 8,
+				updatedAt: 2000
+			});
+			expect(installation.drawings.get('source')).toEqual(drawing);
+			finishDrawingSave();
+			await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+			await expect.poll(() => installation.drawings.get('source')?.style).toEqual(expected);
+			expect(installation.drawings.get('source')?.points).toEqual(drawing.points);
+		}
+	);
+
 	it('overwrites every current Fibonacci setting including disabled levels and deletes the template without changing applied copies or defaults', async () => {
 		const { installation, mount } = drawingTemplateInstallation('fibonacci_retracement');
 		const saved: DrawingTemplate<'fibonacci_retracement'> = {
