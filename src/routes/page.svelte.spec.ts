@@ -575,6 +575,52 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		});
 	}, 30_000);
 
+	it('renames a Fibonacci Drawing Template through the inherited controls without applying settings or changing either type of defaults', async () => {
+		const rectangleDefaults = JSON.stringify({ ...DEFAULT_RECTANGLE_STYLE, borderWidth: 3 });
+		const fibonacciDefaults = JSON.stringify({
+			...DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
+			lineWidth: 4
+		});
+		localStorage.setItem('tradingeye:rectangle-style', rectangleDefaults);
+		localStorage.setItem('tradingeye:fibonacci-retracement-style', fibonacciDefaults);
+		const { installation, mount } = drawingTemplateInstallation('fibonacci_retracement');
+		installation.templates = [
+			{
+				id: 'extensions',
+				name: 'Extensions',
+				type: 'fibonacci_retracement',
+				style: structuredClone(completeFibonacciTemplateStyle),
+				createdAt: 1000,
+				updatedAt: 1000,
+				revision: 1
+			}
+		];
+		const { drawing } = await mount();
+		await page
+			.getByRole('combobox', { name: 'Drawing Template', exact: true })
+			.selectOptions('extensions');
+		await page.getByRole('button', { name: 'Rename template', exact: true }).click();
+		await page
+			.getByRole('textbox', { name: 'New Drawing Template name', exact: true })
+			.fill('Custom Extensions');
+		await page.getByRole('button', { name: 'Save name', exact: true }).click();
+		await expect
+			.element(page.getByText('Drawing Template renamed to “Custom Extensions”.'))
+			.toBeVisible();
+		await expect
+			.element(page.getByRole('option', { name: 'Custom Extensions', exact: true }))
+			.toBeInTheDocument();
+		expect(installation.drawings.get(drawing.id)).toEqual(drawing);
+		expect(localStorage.getItem('tradingeye:rectangle-style')).toBe(rectangleDefaults);
+		expect(localStorage.getItem('tradingeye:fibonacci-retracement-style')).toBe(fibonacciDefaults);
+		await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+		await page.getByRole('button', { name: 'Fibonacci Retracement Settings', exact: true }).click();
+		await expect
+			.element(page.getByRole('option', { name: 'Custom Extensions', exact: true }))
+			.toBeInTheDocument();
+		expect(installation.drawings.get(drawing.id)).toEqual(drawing);
+	});
+
 	it('renames a selected Drawing Template, refreshes the persisted name and leaves Drawings and both types of defaults untouched', async () => {
 		const rectangleDefaults = JSON.stringify({ ...DEFAULT_RECTANGLE_STYLE, borderWidth: 4 });
 		const fibonacciDefaults = JSON.stringify({
