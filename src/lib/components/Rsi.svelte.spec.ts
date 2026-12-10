@@ -242,8 +242,8 @@ it('resizes RSI by keyboard within 15–50% without changing navigation or the P
 		await expect.element(divider).toHaveAttribute('aria-valuemax', '50');
 		controller.setAutoFit(false);
 		const before = controller.getRenderState();
-		await divider.click();
 		const element = host.querySelector<HTMLElement>('[role="separator"]')!;
+		element.focus();
 		expect(document.activeElement).toBe(element);
 		const press = (key: string) =>
 			element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
