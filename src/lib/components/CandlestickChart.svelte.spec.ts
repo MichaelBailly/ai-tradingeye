@@ -2533,6 +2533,8 @@ describe('CandlestickChart.svelte', () => {
 			expect(time1Input.value).toBe('2024-01-11 00:00');
 			expect(time2Input.value).toBe('2024-01-21 00:00');
 
+			expect(applyBtn.disabled).toBe(true);
+
 			const setInput = (el: HTMLInputElement, val: string) => {
 				el.value = val;
 				el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -2551,6 +2553,7 @@ describe('CandlestickChart.svelte', () => {
 				setInput(price2Input, badCase.p2);
 				setInput(time1Input, badCase.t1);
 				setInput(time2Input, badCase.t2);
+				await nextPaint();
 				applyBtn.click();
 				await nextPaint();
 
@@ -2566,6 +2569,7 @@ describe('CandlestickChart.svelte', () => {
 			setInput(price2Input, '40900');
 			setInput(time1Input, '2024-01-12 06:30');
 			setInput(time2Input, '2024-01-22 18:45');
+			await nextPaint();
 			applyBtn.click();
 			await nextPaint();
 
@@ -2604,6 +2608,7 @@ describe('CandlestickChart.svelte', () => {
 
 			// Edit Time 1 in Local time
 			setInput(time1Input, '2024-01-15 14:15');
+			await nextPaint();
 			applyBtn.click();
 			await nextPaint();
 

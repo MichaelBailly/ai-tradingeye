@@ -394,6 +394,7 @@
 					indicatorSettings={$settings}
 					onBollingerLengthChange={settings.setBollingerLength}
 					onBollingerMultiplierChange={settings.setBollingerMultiplier}
+					onBollingerReset={settings.resetBollinger}
 					onRsiLengthChange={settings.setRsiLength}
 					onRsiSwingStrengthChange={settings.setRsiSwingStrength}
 					onRsiMaxPatternSpanChange={settings.setRsiMaxPatternSpan}
@@ -401,6 +402,7 @@
 					onRsiFailureSwingsToggle={settings.toggleRsiFailureSwings}
 					onRsiThresholdsChange={settings.setRsiThresholds}
 					onRsiAppearanceChange={settings.setRsiAppearance}
+					onRsiReset={settings.resetRsi}
 					pair={loadedPair}
 					timeframe={loadedTimeframe}
 					priceDecimals={activePriceDecimals}

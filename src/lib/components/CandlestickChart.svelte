@@ -4,8 +4,11 @@
 	import { get } from 'svelte/store';
 	import {
 		DEFAULT_APPLIED_INDICATOR_SETTINGS,
+		DEFAULT_RSI_PATTERN_SETTINGS,
 		type AppliedIndicatorSettings
 	} from '#lib/indicators/appliedSettings.ts';
+	import { DEFAULT_RSI_THRESHOLDS } from '#lib/chart/rsi.ts';
+	import { DEFAULT_RSI_APPEARANCE, RSI_APPEARANCE_ELEMENTS } from '#lib/indicators/appearance.ts';
 	import { createDrawingEditing, type DrawingEditing } from '#lib/drawings/editing.ts';
 	import {
 		MIN_RSI_PANE_HEIGHT,
@@ -43,6 +46,7 @@
 	import BollingerSettingsModal from './BollingerSettingsModal.svelte';
 	import type { BollingerValue } from '#lib/chart/bollinger.ts';
 	import RsiSettingsModal from './RsiSettingsModal.svelte';
+	import SettingsGearIcon from './SettingsGearIcon.svelte';
 	import type { Candle, Timeframe } from '#lib/types/market.ts';
 
 	interface Props {
@@ -55,6 +59,7 @@
 		indicatorSettings?: AppliedIndicatorSettings;
 		onBollingerLengthChange?: (length: number) => void;
 		onBollingerMultiplierChange?: (multiplier: number) => void;
+		onBollingerReset?: () => void;
 		onRsiSwingStrengthChange?: (value: number) => void;
 		onRsiMaxPatternSpanChange?: (value: number) => void;
 		onRsiDivergenceToggle?: () => void;
@@ -65,6 +70,7 @@
 			element: keyof RsiAppearance,
 			appearance: IndicatorElementAppearance
 		) => void;
+		onRsiReset?: () => void;
 		timezone?: TimezoneMode;
 		drawings?: Drawing[];
 		selectedDrawingId?: string | null;
@@ -90,6 +96,7 @@
 		indicatorSettings = DEFAULT_APPLIED_INDICATOR_SETTINGS,
 		onBollingerLengthChange = undefined,
 		onBollingerMultiplierChange = undefined,
+		onBollingerReset = undefined,
 		onRsiSwingStrengthChange = undefined,
 		onRsiMaxPatternSpanChange = undefined,
 		onRsiDivergenceToggle = undefined,
@@ -97,6 +104,7 @@
 		onRsiThresholdsChange = undefined,
 		onRsiLengthChange = undefined,
 		onRsiAppearanceChange = undefined,
+		onRsiReset = undefined,
 		timezone = 'local',
 		drawings = [],
 		selectedDrawingId = undefined,
@@ -543,6 +551,41 @@
 		resizeRsi(next);
 	}
 
+	function handleResetBollinger(): void {
+		if (onBollingerReset) {
+			onBollingerReset();
+			return;
+		}
+		onBollingerLengthChange?.(DEFAULT_APPLIED_INDICATOR_SETTINGS.bollinger.length);
+		onBollingerMultiplierChange?.(DEFAULT_APPLIED_INDICATOR_SETTINGS.bollinger.multiplier);
+	}
+
+	function handleResetRsi(): void {
+		if (onRsiReset) {
+			onRsiReset();
+			return;
+		}
+		onRsiLengthChange?.(DEFAULT_APPLIED_INDICATOR_SETTINGS.rsi.length);
+		onRsiSwingStrengthChange?.(DEFAULT_RSI_PATTERN_SETTINGS.swingStrength);
+		onRsiMaxPatternSpanChange?.(DEFAULT_RSI_PATTERN_SETTINGS.maxPatternSpan);
+		if (
+			(rsi.divergenceEnabled ?? DEFAULT_RSI_PATTERN_SETTINGS.divergenceEnabled) !==
+			DEFAULT_RSI_PATTERN_SETTINGS.divergenceEnabled
+		) {
+			onRsiDivergenceToggle?.();
+		}
+		if (
+			(rsi.failureSwingsEnabled ?? DEFAULT_RSI_PATTERN_SETTINGS.failureSwingsEnabled) !==
+			DEFAULT_RSI_PATTERN_SETTINGS.failureSwingsEnabled
+		) {
+			onRsiFailureSwingsToggle?.();
+		}
+		onRsiThresholdsChange?.({ ...DEFAULT_RSI_THRESHOLDS });
+		for (const key of RSI_APPEARANCE_ELEMENTS) {
+			onRsiAppearanceChange?.(key, { ...DEFAULT_RSI_APPEARANCE[key] });
+		}
+	}
+
 	function handleToggleAuto() {
 		controller.toggleAutoFit();
 	}
@@ -593,14 +636,16 @@
 			<button
 				type="button"
 				aria-label="Bollinger Bands settings"
-				class="pointer-events-auto rounded px-1 hover:bg-[#2a2e39]"
+				title="Bollinger Bands settings"
+				aria-haspopup="dialog"
+				class="pointer-events-auto inline-flex h-6 w-6 items-center justify-center rounded text-[#787b86] transition-colors hover:bg-[#2a2e39] hover:text-[#d1d4dc]"
 				onclick={() => {
 					handleCloseSettings();
 					rsiSettingsOpen = false;
 					bollingerSettingsOpen = true;
 				}}
 			>
-				⚙
+				<SettingsGearIcon />
 			</button>
 		</div>
 	{/if}
@@ -610,6 +655,7 @@
 			multiplier={bollinger.multiplier}
 			onLengthChange={(length: number) => onBollingerLengthChange?.(length)}
 			onMultiplierChange={(multiplier: number) => onBollingerMultiplierChange?.(multiplier)}
+			onReset={handleResetBollinger}
 			onClose={() => {
 				bollingerSettingsOpen = false;
 			}}
@@ -652,21 +698,7 @@
 					rsiSettingsOpen = true;
 				}}
 			>
-				<svg
-					width="14"
-					height="14"
-					viewBox="0 0 16 16"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="1.4"
-					stroke-linecap="round"
-					aria-hidden="true"
-				>
-					<circle cx="8" cy="8" r="2.2" />
-					<path
-						d="M8 2.2v1.3M8 12.5v1.3M3.9 3.9l.9.9M11.2 11.2l.9.9M2.2 8h1.3M12.5 8h1.3M3.9 12.1l.9-.9M11.2 4.8l.9-.9"
-					/>
-				</svg>
+				<SettingsGearIcon />
 			</button>
 			{#if rsiInsufficient}<span>Insufficient history</span>{/if}
 		</div>
@@ -742,6 +774,7 @@
 			appearance={rsi.appearance}
 			onAppearanceChange={onRsiAppearanceChange}
 			onLengthChange={(length: number) => onRsiLengthChange?.(length)}
+			onReset={handleResetRsi}
 			onClose={() => {
 				rsiSettingsOpen = false;
 			}}
@@ -754,9 +787,14 @@
 			onApplyTemplate={(template: DrawingTemplate<'fibonacci_retracement'>) => {
 				if (settingsFibonacci) void editing.applyTemplate(settingsFibonacci.id, template);
 			}}
+			identityReplacement={$editing.identityReplacement}
 			{timezone}
+			{priceDecimals}
 			onPreviewStyle={(style: FibonacciRetracementStyle) => {
 				if (settingsFibonacci) handlePreviewDrawingStyle(settingsFibonacci.id, style);
+			}}
+			onCommitStyle={(style: FibonacciRetracementStyle) => {
+				if (settingsFibonacci) handleCommitDrawingStyle(settingsFibonacci.id, style);
 			}}
 			onCommitPoints={(points: Drawing['points']) => {
 				if (settingsFibonacci) handleCommitDrawingPoints(settingsFibonacci.id, points);

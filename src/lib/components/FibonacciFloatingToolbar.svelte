@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SettingsGearIcon from './SettingsGearIcon.svelte';
 	import type { DrawingGeometry } from '#lib/chart/drawings.ts';
 	import type {
 		FibonacciRetracementDrawing,
@@ -66,9 +67,9 @@
 		aria-label="Fibonacci Retracement Settings"
 		title="Settings"
 		onclick={onOpenSettings}
-		class="shrink-0 rounded px-2 py-1 hover:bg-[#2a2e39]"
+		class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#787b86] transition-colors hover:bg-[#2a2e39] hover:text-[#d1d4dc]"
 	>
-		⚙
+		<SettingsGearIcon />
 	</button>
 	<button
 		type="button"

@@ -157,9 +157,16 @@ it.each(['rectangle', 'fibonacci_retracement'] as const)(
 			if (type === 'rectangle') {
 				modal.querySelector<HTMLButtonElement>('[data-testid="settings-border-width-3"]')!.click();
 			} else {
-				const width = modal.querySelector<HTMLSelectElement>('[aria-label="Line width"]')!;
-				width.value = '3';
-				width.dispatchEvent(new Event('change', { bubbles: true }));
+				const widthButtons = Array.from(
+					modal.querySelectorAll<HTMLButtonElement>(
+						'[role="group"][aria-label="Line width"] button'
+					)
+				);
+				widthButtons.find((btn) => btn.textContent?.trim() === '3px')!.click();
+				modal
+					.querySelector<HTMLButtonElement>('#fibonacci-settings-title-tab-coordinates')!
+					.click();
+				await paint();
 			}
 			const price = modal.querySelector<HTMLInputElement>(
 				type === 'rectangle' ? '[data-testid="settings-price-1"]' : '[aria-label="Point 1 price"]'

@@ -4,17 +4,19 @@
 		isValidRsiThresholds,
 		type RsiThresholds
 	} from '#lib/chart/rsi.ts';
-	import { untrack } from 'svelte';
-	import IndicatorAppearanceControls from './IndicatorAppearanceControls.svelte';
 	import {
 		DEFAULT_RSI_APPEARANCE,
+		isValidAppearanceColor,
+		isValidTransparency,
 		type RsiAppearance,
 		type IndicatorElementAppearance
 	} from '#lib/indicators/appearance.ts';
-	import { trapDialogFocus } from './dialogFocus';
 	import { isValidSwingStrength, isValidRsiPatternSpan } from '#lib/chart/rsiPatterns.ts';
 	import { isValidRsiLength } from '#lib/indicators/settings.ts';
 	import { DEFAULT_RSI_PATTERN_SETTINGS } from '#lib/indicators/appliedSettings.ts';
+	import SettingsDialog from './SettingsDialog.svelte';
+	import SettingsField from './SettingsField.svelte';
+	import ColorSliderRow from './ColorSliderRow.svelte';
 
 	interface Props {
 		length: number;
@@ -34,6 +36,7 @@
 			appearance: IndicatorElementAppearance
 		) => void;
 		onLengthChange: (length: number) => void;
+		onReset?: () => void;
 		onClose: () => void;
 	}
 
@@ -52,17 +55,27 @@
 		appearance = DEFAULT_RSI_APPEARANCE,
 		onAppearanceChange,
 		onLengthChange,
+		onReset,
 		onClose
 	}: Props = $props();
-	let lengthInput = $state(untrack(() => String(length)));
-	let error = $state('');
-	let strengthInput = $state(untrack(() => String(swingStrength)));
-	let spanInput = $state(untrack(() => String(maxPatternSpan)));
-	let strengthError = $state('');
-	let spanError = $state('');
-	let lowerInput = $state(untrack(() => String(thresholds.lower)));
-	let upperInput = $state(untrack(() => String(thresholds.upper)));
-	let thresholdsError = $state('');
+
+	const TABS = [
+		{ id: 'inputs', label: 'Inputs' },
+		{ id: 'style', label: 'Style' }
+	] as const;
+
+	let activeTab = $state<'inputs' | 'style'>('inputs');
+
+	let lengthInput = $derived(String(length));
+	let error = $derived((void length, ''));
+	let strengthInput = $derived(String(swingStrength));
+	let strengthError = $derived((void swingStrength, ''));
+	let spanInput = $derived(String(maxPatternSpan));
+	let spanError = $derived((void maxPatternSpan, ''));
+	let lowerInput = $derived(String(thresholds.lower));
+	let upperInput = $derived(String(thresholds.upper));
+	let thresholdsError = $derived((void thresholds.lower, void thresholds.upper, ''));
+
 	const elements = [
 		['line', 'Normal RSI line'],
 		['divergence', 'Regular RSI Divergence'],
@@ -93,7 +106,9 @@
 			!strengthInput.trim() || !isValidSwingStrength(value)
 				? 'Enter a whole number from 1 to 10.'
 				: '';
-		if (!strengthError) onSwingStrengthChange?.(value);
+		if (!strengthError) {
+			onSwingStrengthChange?.(value);
+		}
 	}
 
 	function handleSpan(event: Event): void {
@@ -103,7 +118,9 @@
 			!spanInput.trim() || !isValidRsiPatternSpan(value)
 				? 'Enter a positive whole number of Candles.'
 				: '';
-		if (!spanError) onMaxPatternSpanChange?.(value);
+		if (!spanError) {
+			onMaxPatternSpanChange?.(value);
+		}
 	}
 
 	function changeThreshold(boundary: 'lower' | 'upper', event: Event): void {
@@ -118,148 +135,144 @@
 		thresholdsError = '';
 		onThresholdsChange?.(next);
 	}
-
-	function stopPropagation(event: Event): void {
-		event.stopPropagation();
-	}
-
-	function focusDialog(element: HTMLDivElement) {
-		return trapDialogFocus(element, () => onClose());
-	}
 </script>
 
-<div
-	role="presentation"
-	data-testid="rsi-settings-backdrop"
-	data-suppress-chart-shortcuts="true"
-	class="absolute inset-0 z-30 flex items-center justify-center bg-black/50 p-4"
-	onpointerdown={(event) => {
-		event.stopPropagation();
-		if (event.target === event.currentTarget) onClose();
+<SettingsDialog
+	title="RSI Settings"
+	titleId="rsi-settings-title"
+	closeLabel="Close RSI Settings"
+	backdropTestId="rsi-settings-backdrop"
+	modalTestId="rsi-settings-modal"
+	size="md"
+	tabs={TABS}
+	{activeTab}
+	onTabChange={(tabId) => {
+		activeTab = tabId as 'inputs' | 'style';
 	}}
-	onpointerup={stopPropagation}
-	onmousedown={stopPropagation}
-	ondblclick={stopPropagation}
-	onwheel={stopPropagation}
+	{onReset}
+	{onClose}
 >
 	<div
-		{@attach focusDialog}
-		role="dialog"
-		aria-modal="true"
-		aria-labelledby="rsi-settings-title"
-		tabindex="-1"
-		data-testid="rsi-settings-modal"
-		data-suppress-chart-shortcuts="true"
-		class="max-h-full w-full max-w-[420px] overflow-y-auto rounded-lg border border-[#363a45] bg-[#1e222d] text-xs text-[#d1d4dc] shadow-2xl"
-		onpointerdown={stopPropagation}
-		onpointerup={stopPropagation}
-		onmousedown={stopPropagation}
-		ondblclick={stopPropagation}
-		onwheel={stopPropagation}
+		role="tabpanel"
+		id="rsi-settings-title-panel-inputs"
+		aria-labelledby="rsi-settings-title-tab-inputs"
+		hidden={activeTab !== 'inputs'}
+		class="space-y-3"
 	>
-		<header class="flex items-center justify-between border-b border-[#2a2e39] px-4 py-2.5">
-			<h2 id="rsi-settings-title" class="text-sm font-semibold text-white">RSI Settings</h2>
-			<button
-				type="button"
-				aria-label="Close RSI Settings"
-				class="rounded px-2 py-1 text-[#787b86] hover:bg-[#2a2e39] hover:text-white"
-				onclick={onClose}
+		<SettingsField
+			id="rsi-length"
+			label="RSI length"
+			inputmode="numeric"
+			value={lengthInput}
+			oninput={handleInput}
+			{error}
+			hint="Whole numbers from 1 to 500."
+		/>
+
+		<div class="space-y-1">
+			<div class="grid grid-cols-2 gap-3">
+				<SettingsField
+					id="rsi-lower"
+					label="Lower RSI threshold"
+					inputmode="decimal"
+					value={lowerInput}
+					oninput={(event: Event) => changeThreshold('lower', event)}
+					invalid={Boolean(thresholdsError)}
+					helpId="rsi-thresholds-help"
+					showHelp={false}
+				/>
+				<SettingsField
+					id="rsi-upper"
+					label="Upper RSI threshold"
+					inputmode="decimal"
+					value={upperInput}
+					oninput={(event: Event) => changeThreshold('upper', event)}
+					invalid={Boolean(thresholdsError)}
+					helpId="rsi-thresholds-help"
+					showHelp={false}
+				/>
+			</div>
+			<p
+				id="rsi-thresholds-help"
+				class="text-[11px] {thresholdsError ? 'text-[#ef5350]' : 'text-[#787b86]'}"
 			>
-				✕
-			</button>
-		</header>
-		<div class="space-y-2 p-4">
-			<label for="rsi-length" class="block">RSI length</label>
-			<input
-				id="rsi-length"
-				type="text"
-				inputmode="numeric"
-				value={lengthInput}
-				oninput={handleInput}
-				aria-invalid={error ? 'true' : undefined}
-				aria-describedby="rsi-length-help"
-				class="w-full rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-sm"
-			/>
-			<p id="rsi-length-help" class="text-[#b2b5be]">
-				{#if error}<span role="alert">{error}</span>{:else}Whole numbers from 1 to 500.{/if}
+				{#if thresholdsError}<span role="alert">{thresholdsError}</span>{:else}0–100; lower must be
+					below upper.{/if}
 			</p>
-			<label for="rsi-strength" class="block">Swing Strength</label>
-			<input
-				id="rsi-strength"
-				type="text"
-				inputmode="numeric"
-				value={strengthInput}
-				oninput={handleStrength}
-				aria-invalid={strengthError ? 'true' : undefined}
-				aria-describedby="rsi-strength-help"
-				class="w-full rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-sm"
-			/>
-			<p id="rsi-strength-help" class="text-[#b2b5be]">
-				{#if strengthError}<span role="alert">{strengthError}</span>{:else}1–10 closed Candles on
-					each side.{/if}
-			</p>
-			<label for="rsi-span" class="block">Maximum RSI Pattern Span</label>
-			<input
-				id="rsi-span"
-				type="text"
-				inputmode="numeric"
-				value={spanInput}
-				oninput={handleSpan}
-				aria-invalid={spanError ? 'true' : undefined}
-				aria-describedby="rsi-span-help"
-				class="w-full rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-sm"
-			/>
-			<p id="rsi-span-help" class="text-[#b2b5be]">
-				{#if spanError}<span role="alert">{spanError}</span>{:else}Maximum distance in Candle slots.{/if}
-			</p>
-			<label class="flex items-center gap-2">
+		</div>
+
+		<hr class="border-[#2a2e39]" />
+
+		<SettingsField
+			id="rsi-strength"
+			label="Swing Strength"
+			inputmode="numeric"
+			value={strengthInput}
+			oninput={handleStrength}
+			error={strengthError}
+			hint="1–10 closed Candles on each side."
+		/>
+
+		<SettingsField
+			id="rsi-span"
+			label="Maximum RSI Pattern Span"
+			inputmode="numeric"
+			value={spanInput}
+			oninput={handleSpan}
+			error={spanError}
+			hint="Maximum distance in Candle slots."
+		/>
+
+		<div class="space-y-2 pt-1">
+			<label class="flex cursor-pointer items-center gap-2 text-xs text-[#d1d4dc]">
 				<input
 					type="checkbox"
 					checked={divergenceEnabled}
 					onchange={() => onDivergenceToggle?.()}
-				/>Regular RSI Divergence
+					class="rounded border-[#363a45] bg-[#131722] accent-[#2962ff]"
+				/>
+				Regular RSI Divergence
 			</label>
-			<label class="flex items-center gap-2">
+			<label class="flex cursor-pointer items-center gap-2 text-xs text-[#d1d4dc]">
 				<input
 					type="checkbox"
 					checked={failureSwingsEnabled}
 					onchange={() => onFailureSwingsToggle?.()}
-				/>RSI Failure Swings
-			</label>
-			<label for="rsi-lower" class="block">Lower RSI threshold</label>
-			<input
-				id="rsi-lower"
-				type="text"
-				inputmode="decimal"
-				value={lowerInput}
-				oninput={(event) => changeThreshold('lower', event)}
-				aria-invalid={thresholdsError ? 'true' : undefined}
-				aria-describedby="rsi-thresholds-help"
-				class="w-full rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-sm"
-			/>
-			<label for="rsi-upper" class="block">Upper RSI threshold</label>
-			<input
-				id="rsi-upper"
-				type="text"
-				inputmode="decimal"
-				value={upperInput}
-				oninput={(event) => changeThreshold('upper', event)}
-				aria-invalid={thresholdsError ? 'true' : undefined}
-				aria-describedby="rsi-thresholds-help"
-				class="w-full rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-sm"
-			/>
-			<p id="rsi-thresholds-help" class="text-[#b2b5be]">
-				{#if thresholdsError}<span role="alert">{thresholdsError}</span>{:else}0–100; lower must be
-					below upper.{/if}
-			</p>
-			{#each elements as [key, label] (key)}
-				<IndicatorAppearanceControls
-					id="rsi-{key}"
-					{label}
-					appearance={appearance[key]}
-					onChange={(value: IndicatorElementAppearance) => onAppearanceChange?.(key, value)}
+					class="rounded border-[#363a45] bg-[#131722] accent-[#2962ff]"
 				/>
-			{/each}
+				RSI Failure Swings
+			</label>
 		</div>
 	</div>
-</div>
+
+	<div
+		role="tabpanel"
+		id="rsi-settings-title-panel-style"
+		aria-labelledby="rsi-settings-title-tab-style"
+		hidden={activeTab !== 'style'}
+		class="space-y-2.5"
+	>
+		<p class="text-[11px] text-[#787b86]">Transparency: 0% visible · 100% invisible</p>
+		{#each elements as [key, label] (key)}
+			{@const item = appearance[key]}
+			<ColorSliderRow
+				id="rsi-{key}-color"
+				{label}
+				color={item.color}
+				colorLabel="{label} color"
+				onColorInput={(color) => {
+					if (isValidAppearanceColor(color)) onAppearanceChange?.(key, { ...item, color });
+				}}
+				value={item.transparency}
+				min={0}
+				max={100}
+				sliderLabel="{label} transparency"
+				onValueInput={(transparency) => {
+					if (isValidTransparency(transparency)) {
+						onAppearanceChange?.(key, { ...item, transparency });
+					}
+				}}
+			/>
+		{/each}
+	</div>
+</SettingsDialog>

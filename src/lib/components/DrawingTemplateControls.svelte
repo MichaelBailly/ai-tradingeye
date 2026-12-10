@@ -164,7 +164,7 @@
 	}
 </script>
 
-<section aria-labelledby="{id}-heading" class="space-y-2 border-b border-[#2a2e39] pb-4">
+<section aria-labelledby="{id}-heading" class="space-y-2 border-b border-[#2a2e39] pb-3">
 	<div class="flex items-center justify-between gap-2">
 		<h3 id="{id}-heading" class="text-[11px] font-semibold tracking-wider text-[#787b86] uppercase">
 			Drawing Templates
@@ -173,52 +173,56 @@
 			type="button"
 			onclick={refresh}
 			disabled={loading || busy || confirmation !== null}
-			class="text-[#90b4ff] disabled:opacity-50"
+			class="text-[11px] text-[#90b4ff] transition-colors hover:text-white disabled:opacity-50"
 		>
 			Refresh templates
 		</button>
 	</div>
-	{#if loading}<p role="status">Loading Drawing Templates…</p>
-	{:else if loadError}<p role="alert" class="text-[#ef5350]">{loadError}</p>
-	{:else if templates.length === 0}<p class="text-[#787b86]">
+	{#if loading}
+		<p role="status" class="text-[11px] text-[#787b86]">Loading Drawing Templates…</p>
+	{:else if loadError}
+		<p role="alert" class="text-[11px] text-[#ef5350]">{loadError}</p>
+	{:else if templates.length === 0}
+		<p class="text-[11px] text-[#787b86]">
 			No Drawing Templates yet. Save the current settings to create one.
-		</p>{/if}
+		</p>
+	{/if}
 	{#if templates.length > 0}
-		<div class="flex gap-2">
+		<div class="flex items-center gap-1.5">
 			<select
 				aria-label="Drawing Template"
 				bind:value={selectedId}
 				disabled={blocked}
-				class="min-w-0 flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-xs text-white"
+				class="min-w-0 flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-xs text-white focus:border-[#2962ff] focus:outline-none disabled:opacity-50"
 			>
 				<option value="">Choose a template</option>
-				{#each templates as template (template.id)}<option value={template.id}>
-						{template.name}
-					</option>{/each}
+				{#each templates as template (template.id)}
+					<option value={template.id}>{template.name}</option>
+				{/each}
 			</select>
 			<button
 				type="button"
 				onclick={apply}
 				disabled={!selected || blocked}
-				class="rounded bg-[#2962ff] px-2 py-1 text-white disabled:opacity-50"
+				class="shrink-0 rounded bg-[#2962ff] px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-[#1e53e5] disabled:cursor-not-allowed disabled:opacity-40"
 			>
 				Apply template
 			</button>
 		</div>
-		<button
-			type="button"
-			onclick={beginRename}
-			disabled={!selected || blocked}
-			class="rounded border border-[#363a45] px-2 py-1 disabled:opacity-50"
-		>
-			Rename template
-		</button>
-		<div class="flex gap-2">
+		<div class="flex items-center gap-1.5">
+			<button
+				type="button"
+				onclick={beginRename}
+				disabled={!selected || blocked}
+				class="flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-[11px] text-[#d1d4dc] transition-colors hover:border-[#4b5162] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+			>
+				Rename template
+			</button>
 			<button
 				type="button"
 				onclick={() => requestConfirmation('overwrite')}
 				disabled={!selected || blocked}
-				class="rounded border border-[#363a45] px-2 py-1 disabled:opacity-50"
+				class="flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-[11px] text-[#d1d4dc] transition-colors hover:border-[#4b5162] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
 			>
 				Overwrite template
 			</button>
@@ -226,66 +230,73 @@
 				type="button"
 				onclick={() => requestConfirmation('delete')}
 				disabled={!selected || blocked}
-				class="rounded border border-[#363a45] px-2 py-1 disabled:opacity-50"
+				class="flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-[11px] text-[#d1d4dc] transition-colors hover:border-[#ef5350]/60 hover:text-[#ef5350] disabled:cursor-not-allowed disabled:opacity-40"
 			>
 				Delete template
 			</button>
 		</div>
 	{/if}
 	{#if confirmation}
+		{@const isDelete = confirmation.action === 'delete'}
 		<div
 			role="alertdialog"
-			aria-label="{confirmation.action === 'overwrite'
-				? 'Overwrite'
-				: 'Delete'} Drawing Template “{confirmation.target.name}”?"
-			class="space-y-2 rounded border border-[#787b86] p-3"
+			aria-label="{isDelete ? 'Delete' : 'Overwrite'} Drawing Template “{confirmation.target
+				.name}”?"
+			class="space-y-2 rounded border p-2.5 {isDelete
+				? 'border-[#ef5350]/50 bg-[#ef5350]/10'
+				: 'border-[#363a45] bg-[#131722]'}"
 		>
-			<p>
-				{confirmation.action === 'overwrite' ? 'Overwrite' : 'Delete'} Drawing Template “{confirmation
-					.target.name}”?
+			<p class="font-medium text-white">
+				{isDelete ? 'Delete' : 'Overwrite'} Drawing Template “{confirmation.target.name}”?
 			</p>
-			<p class="text-[#b2b5be]">
-				{confirmation.action === 'overwrite'
-					? 'Replace its saved settings with the current Drawing settings.'
-					: 'Remove this saved template.'}
+			<p class="text-[11px] text-[#b2b5be]">
+				{isDelete
+					? 'Remove this saved template.'
+					: 'Replace its saved settings with the current Drawing settings.'}
 			</p>
 			<div class="flex gap-2">
 				<button
 					type="button"
 					onclick={confirmMutation}
 					disabled={busy}
-					class="rounded bg-[#2962ff] px-2 py-1 text-white disabled:opacity-50"
+					class="rounded px-2.5 py-1 text-[11px] font-medium text-white transition-colors disabled:opacity-50 {isDelete
+						? 'bg-[#ef5350] hover:bg-[#d32f2f]'
+						: 'bg-[#2962ff] hover:bg-[#1e53e5]'}"
 				>
-					{confirmation.action === 'overwrite' ? 'Confirm overwrite' : 'Confirm delete'}
+					{isDelete ? 'Confirm delete' : 'Confirm overwrite'}
 				</button>
 				<button
 					type="button"
 					onclick={() => (confirmation = null)}
 					disabled={busy}
-					class="rounded border border-[#363a45] px-2 py-1 disabled:opacity-50"
+					class="rounded border border-[#363a45] bg-[#1e222d] px-2.5 py-1 text-[11px] text-[#d1d4dc] transition-colors hover:border-[#4b5162] hover:text-white disabled:opacity-50"
 				>
 					Cancel
 				</button>
 			</div>
 		</div>
 	{/if}
-	{#if mutationError}<p role="alert" class="text-[#ef5350]">{mutationError}</p>{/if}
+	{#if mutationError}
+		<p role="alert" class="text-[11px] text-[#ef5350]">{mutationError}</p>
+	{/if}
 	{#if renaming && selected}
-		<form onsubmit={rename} class="space-y-2" novalidate>
-			<label for="{id}-rename">Rename “{selected.name}”</label>
-			<div class="flex gap-2">
+		<form onsubmit={rename} class="space-y-1.5" novalidate>
+			<label for="{id}-rename" class="block text-[11px] text-[#b2b5be]">
+				Rename “{selected.name}”
+			</label>
+			<div class="flex items-center gap-1.5">
 				<input
 					id="{id}-rename"
 					aria-label="New Drawing Template name"
 					type="text"
 					bind:value={renameName}
 					disabled={busy}
-					class="min-w-0 flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-xs text-white"
+					class="min-w-0 flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-xs text-white focus:border-[#2962ff] focus:outline-none"
 				/>
 				<button
 					type="submit"
 					disabled={busy}
-					class="rounded border border-[#363a45] px-2 py-1 disabled:opacity-50"
+					class="shrink-0 rounded bg-[#2962ff] px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-[#1e53e5] disabled:opacity-50"
 				>
 					{saving ? 'Renaming…' : 'Save name'}
 				</button>
@@ -296,31 +307,37 @@
 						renameError = '';
 					}}
 					disabled={busy}
-					class="text-[#90b4ff] disabled:opacity-50"
+					class="shrink-0 text-[11px] text-[#90b4ff] hover:text-white disabled:opacity-50"
 				>
 					Cancel rename
 				</button>
 			</div>
 		</form>
 	{/if}
-	{#if renameError}<p role="alert" class="text-[#ef5350]">{renameError}</p>{/if}
-	<form onsubmit={save} class="flex gap-2" novalidate>
+	{#if renameError}
+		<p role="alert" class="text-[11px] text-[#ef5350]">{renameError}</p>
+	{/if}
+	<form onsubmit={save} class="flex items-center gap-1.5" novalidate>
 		<input
 			aria-label="Drawing Template name"
 			type="text"
 			bind:value={name}
 			disabled={busy || renaming || confirmation !== null}
 			placeholder="Template name"
-			class="min-w-0 flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-xs text-white"
+			class="min-w-0 flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-xs text-white focus:border-[#2962ff] focus:outline-none disabled:opacity-50"
 		/>
 		<button
 			type="submit"
 			disabled={blocked}
-			class="rounded border border-[#363a45] px-2 py-1 disabled:opacity-50"
+			class="shrink-0 rounded border border-[#363a45] bg-[#131722] px-2.5 py-1 text-[11px] font-medium text-[#d1d4dc] transition-colors hover:border-[#4b5162] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
 		>
 			{saving ? 'Saving…' : 'Save as template'}
 		</button>
 	</form>
-	{#if saveError}<p role="alert" class="text-[#ef5350]">{saveError}</p>{/if}
-	{#if status}<p role="status" class="text-[#90b4ff]">{status}</p>{/if}
+	{#if saveError}
+		<p role="alert" class="text-[11px] text-[#ef5350]">{saveError}</p>
+	{/if}
+	{#if status}
+		<p role="status" class="text-[11px] text-[#90b4ff]">{status}</p>
+	{/if}
 </section>

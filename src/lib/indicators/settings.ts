@@ -106,6 +106,19 @@ export function createIndicatorSettings(storage?: StorageLike | null) {
 			saveRsiPreferences(rsi, storage);
 			return true;
 		},
+		resetRsi(this: void): void {
+			const previous = get(state).rsi;
+			const rsi = {
+				...DEFAULT_APPLIED_INDICATOR_SETTINGS.rsi,
+				enabled: previous.enabled,
+				thresholds: DEFAULT_APPLIED_INDICATOR_SETTINGS.rsi.thresholds
+					? { ...DEFAULT_APPLIED_INDICATOR_SETTINGS.rsi.thresholds }
+					: undefined,
+				appearance: normalizeRsiAppearance(undefined)
+			};
+			state.update((current) => ({ ...current, rsi }));
+			saveRsiPreferences(rsi, storage);
+		},
 		toggleBollinger(this: void): void {
 			const previous = get(state).bollinger;
 			const bollinger = { ...previous, enabled: !previous.enabled };
@@ -125,6 +138,15 @@ export function createIndicatorSettings(storage?: StorageLike | null) {
 			state.update((previous) => ({ ...previous, bollinger }));
 			saveBollingerPreferences(bollinger, storage);
 			return true;
+		},
+		resetBollinger(this: void): void {
+			const previous = get(state).bollinger;
+			const bollinger = {
+				...DEFAULT_APPLIED_INDICATOR_SETTINGS.bollinger,
+				enabled: previous.enabled
+			};
+			state.update((current) => ({ ...current, bollinger }));
+			saveBollingerPreferences(bollinger, storage);
 		},
 		restore(this: void): void {
 			if (restored) return;

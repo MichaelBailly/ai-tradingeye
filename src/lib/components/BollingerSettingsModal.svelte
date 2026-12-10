@@ -1,21 +1,25 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { trapDialogFocus } from './dialogFocus';
 	import { isValidBollingerLength, isValidBollingerMultiplier } from '#lib/indicators/settings.ts';
+	import SettingsDialog from './SettingsDialog.svelte';
+	import SettingsField from './SettingsField.svelte';
 
 	interface Props {
 		length: number;
 		multiplier: number;
 		onMultiplierChange: (multiplier: number) => void;
 		onLengthChange: (length: number) => void;
+		onReset?: () => void;
 		onClose: () => void;
 	}
 
-	let { length, multiplier, onLengthChange, onMultiplierChange, onClose }: Props = $props();
-	let lengthInput = $state(untrack(() => String(length)));
-	let error = $state('');
-	let multiplierInput = $state(untrack(() => String(multiplier)));
-	let multiplierError = $state('');
+	let { length, multiplier, onLengthChange, onMultiplierChange, onReset, onClose }: Props =
+		$props();
+
+	let lengthInput = $derived(String(length));
+	let error = $derived((void length, ''));
+	let multiplierInput = $derived(String(multiplier));
+	let multiplierError = $derived((void multiplier, ''));
+
 	function handleMultiplierInput(event: Event): void {
 		multiplierInput = (event.currentTarget as HTMLInputElement).value;
 		const value = Number(multiplierInput);
@@ -37,88 +41,36 @@
 		error = '';
 		onLengthChange(value);
 	}
-
-	function stopPropagation(event: Event): void {
-		event.stopPropagation();
-	}
-
-	function focusDialog(element: HTMLDivElement) {
-		return trapDialogFocus(element, () => onClose());
-	}
 </script>
 
-<div
-	role="presentation"
-	data-testid="bollinger-settings-backdrop"
-	data-suppress-chart-shortcuts="true"
-	class="absolute inset-0 z-30 flex items-center justify-center bg-black/50 p-4"
-	onpointerdown={(event) => {
-		event.stopPropagation();
-		if (event.target === event.currentTarget) onClose();
-	}}
-	onpointerup={stopPropagation}
-	onmousedown={stopPropagation}
-	ondblclick={stopPropagation}
-	onwheel={stopPropagation}
+<SettingsDialog
+	title="Bollinger Bands Settings"
+	titleId="bollinger-settings-title"
+	closeLabel="Close Bollinger Bands Settings"
+	backdropTestId="bollinger-settings-backdrop"
+	modalTestId="bollinger-settings-modal"
+	size="sm"
+	{onReset}
+	{onClose}
 >
-	<div
-		{@attach focusDialog}
-		role="dialog"
-		aria-modal="true"
-		aria-labelledby="bollinger-settings-title"
-		tabindex="-1"
-		data-testid="bollinger-settings-modal"
-		data-suppress-chart-shortcuts="true"
-		class="w-full max-w-[380px] rounded-lg border border-[#363a45] bg-[#1e222d] text-xs text-[#d1d4dc] shadow-2xl"
-		onpointerdown={stopPropagation}
-		onpointerup={stopPropagation}
-		onmousedown={stopPropagation}
-		ondblclick={stopPropagation}
-		onwheel={stopPropagation}
-	>
-		<header class="flex items-center justify-between border-b border-[#2a2e39] px-4 py-2.5">
-			<h2 id="bollinger-settings-title" class="text-sm font-semibold text-white">
-				Bollinger Bands Settings
-			</h2>
-			<button
-				type="button"
-				aria-label="Close Bollinger Bands Settings"
-				class="rounded px-2 py-1 text-[#787b86] hover:bg-[#2a2e39] hover:text-white"
-				onclick={onClose}
-			>
-				✕
-			</button>
-		</header>
-		<div class="space-y-2 p-4">
-			<label for="bollinger-length" class="block">Bollinger Bands length</label>
-			<input
-				id="bollinger-length"
-				type="text"
-				inputmode="numeric"
-				value={lengthInput}
-				oninput={handleInput}
-				aria-invalid={error ? 'true' : undefined}
-				aria-describedby="bollinger-length-help"
-				class="w-full rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-sm"
-			/>
-			<p id="bollinger-length-help" class="text-[#b2b5be]">
-				{#if error}<span role="alert">{error}</span>{:else}Whole numbers from 2 to 500.{/if}
-			</p>
-			<label for="bollinger-multiplier" class="block">Bollinger Bands multiplier</label>
-			<input
-				id="bollinger-multiplier"
-				type="text"
-				inputmode="decimal"
-				value={multiplierInput}
-				oninput={handleMultiplierInput}
-				aria-invalid={multiplierError ? 'true' : undefined}
-				aria-describedby="bollinger-multiplier-help"
-				class="w-full rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-sm"
-			/>
-			<p id="bollinger-multiplier-help" class="text-[#b2b5be]">
-				{#if multiplierError}<span role="alert">{multiplierError}</span>{:else}0.1 to 10 in
-					increments of 0.1.{/if}
-			</p>
-		</div>
+	<div class="space-y-3">
+		<SettingsField
+			id="bollinger-length"
+			label="Bollinger Bands length"
+			inputmode="numeric"
+			value={lengthInput}
+			oninput={handleInput}
+			{error}
+			hint="Whole numbers from 2 to 500."
+		/>
+		<SettingsField
+			id="bollinger-multiplier"
+			label="Bollinger Bands multiplier"
+			inputmode="decimal"
+			value={multiplierInput}
+			oninput={handleMultiplierInput}
+			error={multiplierError}
+			hint="0.1 to 10 in increments of 0.1."
+		/>
 	</div>
-</div>
+</SettingsDialog>
