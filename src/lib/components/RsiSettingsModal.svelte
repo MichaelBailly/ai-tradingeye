@@ -1,17 +1,41 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import IndicatorAppearanceControls from './IndicatorAppearanceControls.svelte';
+	import {
+		DEFAULT_RSI_APPEARANCE,
+		type RsiAppearance,
+		type IndicatorElementAppearance
+	} from '#lib/indicators/appearance.ts';
 	import { trapDialogFocus } from './dialogFocus';
 	import { isValidRsiLength } from '#lib/indicators/settings.ts';
 
 	interface Props {
 		length: number;
+		appearance?: RsiAppearance;
+		onAppearanceChange?: (
+			element: keyof RsiAppearance,
+			appearance: IndicatorElementAppearance
+		) => void;
 		onLengthChange: (length: number) => void;
 		onClose: () => void;
 	}
 
-	let { length, onLengthChange, onClose }: Props = $props();
+	let {
+		length,
+		appearance = DEFAULT_RSI_APPEARANCE,
+		onAppearanceChange,
+		onLengthChange,
+		onClose
+	}: Props = $props();
 	let lengthInput = $state(untrack(() => String(length)));
 	let error = $state('');
+	const elements = [
+		['line', 'Normal RSI line'],
+		['shade', 'Shaded area'],
+		['lowerGuide', 'Lower guide'],
+		['centerGuide', 'Center guide'],
+		['upperGuide', 'Upper guide']
+	] as const;
 
 	function handleInput(event: Event): void {
 		lengthInput = (event.currentTarget as HTMLInputElement).value;
@@ -55,7 +79,7 @@
 		tabindex="-1"
 		data-testid="rsi-settings-modal"
 		data-suppress-chart-shortcuts="true"
-		class="w-full max-w-[380px] rounded-lg border border-[#363a45] bg-[#1e222d] text-xs text-[#d1d4dc] shadow-2xl"
+		class="max-h-full w-full max-w-[420px] overflow-y-auto rounded-lg border border-[#363a45] bg-[#1e222d] text-xs text-[#d1d4dc] shadow-2xl"
 		onpointerdown={stopPropagation}
 		onpointerup={stopPropagation}
 		onmousedown={stopPropagation}
@@ -88,6 +112,14 @@
 			<p id="rsi-length-help" class="text-[#b2b5be]">
 				{#if error}<span role="alert">{error}</span>{:else}Whole numbers from 1 to 500.{/if}
 			</p>
+			{#each elements as [key, label] (key)}
+				<IndicatorAppearanceControls
+					id="rsi-{key}"
+					{label}
+					appearance={appearance[key]}
+					onChange={(value: IndicatorElementAppearance) => onAppearanceChange?.(key, value)}
+				/>
+			{/each}
 		</div>
 	</div>
 </div>

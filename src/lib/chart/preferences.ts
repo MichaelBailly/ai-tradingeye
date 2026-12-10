@@ -1,4 +1,9 @@
 import {
+	normalizeRsiAppearance,
+	isValidRsiAppearance,
+	type RsiAppearance
+} from '#lib/indicators/appearance.ts';
+import {
 	isValidBollingerLength,
 	isValidBollingerMultiplier,
 	type BollingerSettings
@@ -187,6 +192,7 @@ export function saveRsiPaneHeight(
 export const RSI_STORAGE_KEY = 'tradingeye:rsi';
 
 export interface RsiPreferences {
+	appearance?: RsiAppearance;
 	enabled: boolean;
 	length: number;
 }
@@ -194,14 +200,19 @@ export interface RsiPreferences {
 export function loadRsiPreferences(
 	storage: StorageLike | null = getDefaultStorage()
 ): RsiPreferences {
-	const defaults: RsiPreferences = { enabled: false, length: 14 };
+	const defaults: RsiPreferences = {
+		enabled: false,
+		length: 14,
+		appearance: normalizeRsiAppearance(undefined)
+	};
 	try {
 		const parsed: unknown = JSON.parse(storage?.getItem(RSI_STORAGE_KEY) ?? 'null');
 		if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return defaults;
 		const record = parsed as Record<string, unknown>;
 		return {
 			enabled: typeof record.enabled === 'boolean' ? record.enabled : defaults.enabled,
-			length: isValidRsiLength(record.length) ? record.length : defaults.length
+			length: isValidRsiLength(record.length) ? record.length : defaults.length,
+			appearance: normalizeRsiAppearance(record.appearance)
 		};
 	} catch {
 		return defaults;
@@ -212,7 +223,11 @@ export function saveRsiPreferences(
 	prefs: RsiPreferences,
 	storage: StorageLike | null = getDefaultStorage()
 ): void {
-	if (!isValidRsiLength(prefs.length)) return;
+	if (
+		!isValidRsiLength(prefs.length) ||
+		(prefs.appearance !== undefined && !isValidRsiAppearance(prefs.appearance))
+	)
+		return;
 	try {
 		storage?.setItem(RSI_STORAGE_KEY, JSON.stringify(prefs));
 	} catch {

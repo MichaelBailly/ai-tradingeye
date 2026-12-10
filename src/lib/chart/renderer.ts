@@ -1,3 +1,4 @@
+import { appearanceColor } from '#lib/indicators/appearance.ts';
 import { drawBollinger } from './bollingerRenderer';
 import { snapPixel } from './canvas';
 import { drawCrosshairAxisPills, drawCrosshairLines } from './crosshair';
@@ -184,14 +185,19 @@ function drawRsiPane(
 	const top = layout.plotHeight;
 	const yFor = (value: number) => top + (1 - value / 100) * height;
 	ctx.save();
-	ctx.fillStyle = 'rgba(126, 87, 194, 0.10)';
+	ctx.fillStyle = appearanceColor(rsi.appearance.shade);
 	ctx.fillRect(0, yFor(70), layout.plotWidth, height * 0.4);
 	ctx.font = `${theme.fontSize}px ${theme.fontFamily}`;
 	ctx.textAlign = 'left';
 	ctx.textBaseline = 'middle';
-	for (const value of [30, 50, 70]) {
+	for (const [value, style] of [
+		[30, rsi.appearance.lowerGuide],
+		[50, rsi.appearance.centerGuide],
+		[70, rsi.appearance.upperGuide]
+	] as const) {
 		const y = snapPixel(yFor(value));
-		ctx.strokeStyle = theme.gridLine;
+		ctx.strokeStyle = appearanceColor(style);
+		ctx.lineWidth = 1;
 		ctx.setLineDash([4, 4]);
 		ctx.beginPath();
 		ctx.moveTo(0, y);
@@ -209,7 +215,7 @@ function drawRsiPane(
 	ctx.beginPath();
 	ctx.rect(0, top, layout.plotWidth, height);
 	ctx.clip();
-	ctx.strokeStyle = '#b39ddb';
+	ctx.strokeStyle = appearanceColor(rsi.appearance.line);
 	ctx.lineWidth = 1.5;
 	ctx.beginPath();
 	let started = false;

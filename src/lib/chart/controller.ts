@@ -1,3 +1,8 @@
+import {
+	normalizeRsiAppearance,
+	isValidRsiAppearance,
+	RSI_APPEARANCE_ELEMENTS
+} from '#lib/indicators/appearance.ts';
 import type { AppliedIndicatorSettings } from '#lib/indicators/appliedSettings.ts';
 import {
 	calculateBollinger,
@@ -120,22 +125,31 @@ export class ChartController {
 	private rsiEnabled = false;
 	private rsiHeightFraction = DEFAULT_RSI_PANE_HEIGHT;
 	private rsiLength = 14;
+	private rsiAppearance = normalizeRsiAppearance(undefined);
 	private rsiValues: (number | null)[] = [];
 
 	applyIndicatorSettings({ rsi, bollinger }: AppliedIndicatorSettings): void {
 		if (
 			!isValidRsiLength(rsi.length) ||
+			(rsi.appearance !== undefined && !isValidRsiAppearance(rsi.appearance)) ||
 			!isValidBollingerLength(bollinger.length) ||
 			!isValidBollingerMultiplier(bollinger.multiplier)
 		)
 			return;
 
+		const appearance = normalizeRsiAppearance(rsi.appearance);
+		const appearanceChanged = RSI_APPEARANCE_ELEMENTS.some(
+			(key) =>
+				appearance[key].color !== this.rsiAppearance[key].color ||
+				appearance[key].transparency !== this.rsiAppearance[key].transparency
+		);
 		const rsiLengthChanged = rsi.length !== this.rsiLength;
 		const bandsChanged =
 			bollinger.length !== this.bollingerSettings.length ||
 			bollinger.multiplier !== this.bollingerSettings.multiplier;
 		const rsiVisibilityChanged = rsi.enabled !== this.rsiEnabled;
 		if (
+			!appearanceChanged &&
 			!rsiLengthChanged &&
 			!bandsChanged &&
 			!rsiVisibilityChanged &&
@@ -143,6 +157,7 @@ export class ChartController {
 		)
 			return;
 
+		this.rsiAppearance = appearance;
 		this.rsiEnabled = rsi.enabled;
 		this.rsiLength = rsi.length;
 		this.bollingerEnabled = bollinger.enabled;
@@ -1025,7 +1040,9 @@ export class ChartController {
 			bollinger: this.bollingerEnabled
 				? { ...this.bollingerSettings, values: this.bollingerValues }
 				: null,
-			rsi: this.rsiEnabled ? { length: this.rsiLength, values: this.rsiValues } : null,
+			rsi: this.rsiEnabled
+				? { length: this.rsiLength, values: this.rsiValues, appearance: this.rsiAppearance }
+				: null,
 			timeframe: this.timeframe,
 			drawings: this.drawings,
 			priceDecimals: this.priceDecimals,

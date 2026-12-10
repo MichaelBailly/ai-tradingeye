@@ -1721,6 +1721,22 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		['malformed', '{broken', false, 14],
 		['invalid', JSON.stringify({ enabled: 'yes', length: 501 }), false, 14],
 		['valid', JSON.stringify({ enabled: true, length: 2 }), true, 2],
+		[
+			'appearance fields',
+			JSON.stringify({
+				enabled: true,
+				length: 2,
+				appearance: {
+					line: { color: '#ABCDEF', transparency: 101 },
+					shade: { color: 'bad', transparency: 50 },
+					lowerGuide: null,
+					centerGuide: { color: '#ff0000', transparency: 100 },
+					upperGuide: { color: '#00ff00', transparency: 0 }
+				}
+			}),
+			true,
+			2
+		],
 		['independent fields', JSON.stringify({ enabled: true, length: 1.5 }), true, 14]
 	] as const)(
 		'restores safe global RSI settings from %s preferences',
@@ -1759,6 +1775,40 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				await expect
 					.element(page.getByRole('textbox', { name: 'RSI length' }))
 					.toHaveValue(String(length));
+				const color = host.querySelector<HTMLInputElement>(
+					'input[aria-label="Normal RSI line color"]'
+				)!;
+				expect(color.value).toBe(_ === 'appearance fields' ? '#abcdef' : '#b39ddb');
+				await expect
+					.element(
+						page.getByRole('textbox', { name: 'Normal RSI line transparency (%)', exact: true })
+					)
+					.toHaveValue('0');
+				if (_ === 'appearance fields') {
+					expect(
+						host.querySelector<HTMLInputElement>('input[aria-label="Shaded area color"]')!.value
+					).toBe('#7e57c2');
+					await expect
+						.element(
+							page.getByRole('textbox', { name: 'Shaded area transparency (%)', exact: true })
+						)
+						.toHaveValue('50');
+					await expect
+						.element(
+							page.getByRole('textbox', { name: 'Lower guide transparency (%)', exact: true })
+						)
+						.toHaveValue('45');
+					await expect
+						.element(
+							page.getByRole('textbox', { name: 'Center guide transparency (%)', exact: true })
+						)
+						.toHaveValue('100');
+					await expect
+						.element(
+							page.getByRole('textbox', { name: 'Upper guide transparency (%)', exact: true })
+						)
+						.toHaveValue('0');
+				}
 				await page.getByRole('button', { name: 'Close RSI Settings' }).click();
 				await expect
 					.element(page.getByTestId('rsi-readout'))
@@ -1810,6 +1860,71 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await page.getByRole('checkbox', { name: 'RSI' }).click();
 		await page.getByRole('button', { name: 'RSI Settings', exact: true }).click();
 		await page.getByRole('textbox', { name: 'RSI length' }).fill('2');
+		const slider = host.querySelector<HTMLInputElement>(
+			'input[aria-label="Normal RSI line transparency"]'
+		)!;
+		slider.focus();
+		await userEvent.keyboard('{End}');
+		await expect
+			.element(page.getByRole('textbox', { name: 'Normal RSI line transparency (%)', exact: true }))
+			.toHaveValue('100');
+		await userEvent.keyboard('{Home}');
+		await expect
+			.element(page.getByRole('textbox', { name: 'Normal RSI line transparency (%)', exact: true }))
+			.toHaveValue('0');
+		const styles = [
+			['Normal RSI line', '#ff0000', '25'],
+			['Shaded area', '#00ff00', '80'],
+			['Lower guide', '#0000ff', '10'],
+			['Center guide', '#ffff00', '50'],
+			['Upper guide', '#00ffff', '100']
+		] as const;
+		for (const [label, color, transparency] of styles) {
+			const colorInput = host.querySelector<HTMLInputElement>(
+				`input[aria-label="${label} color"]`
+			)!;
+			colorInput.value = color;
+			colorInput.dispatchEvent(new Event('input', { bubbles: true }));
+			await page
+				.getByRole('textbox', { name: `${label} transparency (%)`, exact: true })
+				.fill(transparency);
+		}
+		const canvas = host.querySelector('canvas')!;
+		const ctx = canvas.getContext('2d')!;
+		const tracePixels = () => {
+			const divider = host.querySelector<HTMLElement>('[role="separator"]')!;
+			// Increasing Candle closes produce RSI 100. Sample its right-side trace,
+			// away from the readout; inspect a small patch to tolerate subpixel placement.
+			return Array.from(
+				ctx.getImageData(
+					canvas.width - Math.round(200 * devicePixelRatio),
+					Math.floor((parseFloat(divider.style.top) + 4) * devicePixelRatio),
+					4,
+					4
+				).data
+			);
+		};
+		await expect
+			.poll(() =>
+				tracePixels().some((red, i, data) => i % 4 === 0 && red > 100 && red > data[i + 2] * 2)
+			)
+			.toBe(true);
+		const appliedTrace = tracePixels();
+		const remembered = localStorage.getItem(RSI_STORAGE_KEY);
+		const lineTransparency = page.getByRole('textbox', {
+			name: 'Normal RSI line transparency (%)',
+			exact: true
+		});
+		for (const invalid of ['', '-1', '101', 'NaN']) {
+			await lineTransparency.fill(invalid);
+			await expect.element(lineTransparency).toHaveAttribute('aria-invalid', 'true');
+			await expect
+				.element(page.getByRole('alert'))
+				.toHaveTextContent('Enter a percentage from 0 to 100.');
+			expect(localStorage.getItem(RSI_STORAGE_KEY)).toBe(remembered);
+			expect(tracePixels()).toEqual(appliedTrace);
+		}
+
 		await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (2) 100.00');
 		await page.getByRole('textbox', { name: 'RSI length' }).fill('invalid draft');
 		await page.getByRole('button', { name: 'Close RSI Settings' }).click();
@@ -1842,6 +1957,23 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.element(page.getByRole('checkbox', { name: 'RSI' })).toBeChecked();
 		await page.getByRole('button', { name: 'RSI Settings', exact: true }).click();
 		await expect.element(page.getByRole('textbox', { name: 'RSI length' })).toHaveValue('2');
+		for (const [label, color, transparency] of styles) {
+			expect(
+				host.querySelector<HTMLInputElement>(`input[aria-label="${label} color"]`)!.value
+			).toBe(color);
+			await expect
+				.element(page.getByRole('textbox', { name: `${label} transparency (%)`, exact: true }))
+				.toHaveValue(transparency);
+		}
+		expect(JSON.parse(localStorage.getItem(RSI_STORAGE_KEY)!)).toMatchObject({
+			appearance: {
+				line: { color: '#ff0000', transparency: 25 },
+				shade: { color: '#00ff00', transparency: 80 },
+				lowerGuide: { color: '#0000ff', transparency: 10 },
+				centerGuide: { color: '#ffff00', transparency: 50 },
+				upperGuide: { color: '#00ffff', transparency: 100 }
+			}
+		});
 	});
 
 	it('applies valid RSI lengths and preserves the last applied setting for invalid edits', async () => {
@@ -1996,6 +2128,9 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (14) 100.00');
 		await page.getByRole('button', { name: 'RSI Settings', exact: true }).click();
 		await page.getByRole('textbox', { name: 'RSI length' }).fill('2');
+		await page
+			.getByRole('textbox', { name: 'Shaded area transparency (%)', exact: true })
+			.fill('12.5');
 		await page.getByRole('button', { name: 'Close RSI Settings' }).click();
 		await page.getByRole('button', { name: 'Indicators' }).click();
 		await page.getByRole('checkbox', { name: 'Bollinger Bands' }).click();
@@ -2022,6 +2157,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.element(page.getByRole('checkbox', { name: 'RSI', exact: true })).toBeChecked();
 		await expect.element(page.getByRole('checkbox', { name: 'Bollinger Bands' })).toBeChecked();
 		await expect.element(page.getByTestId('bollinger-readout')).toMatchTextContent('(2, 1.5)');
+		await page.getByRole('button', { name: 'RSI Settings', exact: true }).click();
+		await expect
+			.element(page.getByRole('textbox', { name: 'Shaded area transparency (%)', exact: true }))
+			.toHaveValue('12.5');
+		await userEvent.keyboard('{Escape}');
+		await expect
+			.element(page.getByRole('button', { name: 'RSI Settings', exact: true }))
+			.toHaveFocus();
 		expect(readRemembered('tradingeye:bollinger')).toBe(
 			'{"enabled":false,"length":28,"multiplier":3}'
 		);

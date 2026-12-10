@@ -48,7 +48,10 @@ describe('Indicator settings', () => {
 			settings.restore();
 			expect(settings.setRsiLength(length)).toBe(true);
 			expect(get(settings)).toMatchObject({ rsi: { enabled: false, length } });
-			expect(JSON.parse(storage.getItem(RSI_STORAGE_KEY)!)).toEqual({ enabled: false, length });
+			expect(JSON.parse(storage.getItem(RSI_STORAGE_KEY)!)).toMatchObject({
+				enabled: false,
+				length
+			});
 		}
 	);
 
@@ -75,10 +78,16 @@ describe('Indicator settings', () => {
 		expect(get(settings)).toMatchObject({ rsi: { enabled: true, length: 7 } });
 		settings.toggleRsi();
 		expect(get(settings)).toMatchObject({ rsi: { enabled: false, length: 7 } });
-		expect(JSON.parse(storage.getItem(RSI_STORAGE_KEY)!)).toEqual({ enabled: false, length: 7 });
+		expect(JSON.parse(storage.getItem(RSI_STORAGE_KEY)!)).toMatchObject({
+			enabled: false,
+			length: 7
+		});
 		settings.toggleRsi();
 		expect(get(settings)).toMatchObject({ rsi: { enabled: true, length: 7 } });
-		expect(JSON.parse(storage.getItem(RSI_STORAGE_KEY)!)).toEqual({ enabled: true, length: 7 });
+		expect(JSON.parse(storage.getItem(RSI_STORAGE_KEY)!)).toMatchObject({
+			enabled: true,
+			length: 7
+		});
 		expect(get(other)).toMatchObject({ rsi: { enabled: false, length: 14 } });
 	});
 
@@ -127,17 +136,20 @@ describe('Indicator settings', () => {
 						};
 			const settings = createIndicatorSettings(storage);
 			settings.restore();
-			expect(get(settings).rsi).toEqual(
+			expect(get(settings).rsi).toMatchObject(
 				failure === 'writes throw' ? { enabled: true, length: 28 } : { enabled: false, length: 14 }
 			);
 			expect(settings.setRsiLength(7)).toBe(true);
 			settings.toggleRsi();
-			expect(get(settings).rsi).toEqual({ enabled: failure !== 'writes throw', length: 7 });
+			expect(get(settings).rsi).toMatchObject({ enabled: failure !== 'writes throw', length: 7 });
 			settings.toggleRsi();
-			expect(get(settings).rsi).toEqual({ enabled: failure === 'writes throw', length: 7 });
-			expect(remembered.getItem(RSI_STORAGE_KEY)).toBe(
-				failure === 'reads throw' ? '{"enabled":false,"length":7}' : '{"enabled":true,"length":28}'
-			);
+			expect(get(settings).rsi).toMatchObject({ enabled: failure === 'writes throw', length: 7 });
+			if (failure === 'reads throw') {
+				expect(JSON.parse(remembered.getItem(RSI_STORAGE_KEY)!)).toMatchObject({
+					enabled: false,
+					length: 7
+				});
+			} else expect(remembered.getItem(RSI_STORAGE_KEY)).toBe('{"enabled":true,"length":28}');
 		}
 	);
 });
@@ -146,7 +158,7 @@ describe('shared Indicator settings', () => {
 	it('starts with one coherent default snapshot and applies Bollinger edits independently', () => {
 		const storage = memoryStorage();
 		const settings = createIndicatorSettings(storage);
-		expect(get(settings)).toEqual({
+		expect(get(settings)).toMatchObject({
 			rsi: { enabled: false, length: 14 },
 			bollinger: { enabled: false, length: 20, multiplier: 2 }
 		});
@@ -155,13 +167,13 @@ describe('shared Indicator settings', () => {
 		settings.toggleRsi();
 		expect(settings.setBollingerLength(2)).toBe(true);
 		expect(settings.setBollingerMultiplier(1.5)).toBe(true);
-		expect(get(settings)).toEqual({
+		expect(get(settings)).toMatchObject({
 			rsi: { enabled: true, length: 7 },
 			bollinger: { enabled: false, length: 2, multiplier: 1.5 }
 		});
 		settings.toggleBollinger();
 		settings.toggleBollinger();
-		expect(get(settings)).toEqual({
+		expect(get(settings)).toMatchObject({
 			rsi: { enabled: true, length: 7 },
 			bollinger: { enabled: false, length: 2, multiplier: 1.5 }
 		});
@@ -170,7 +182,10 @@ describe('shared Indicator settings', () => {
 			length: 2,
 			multiplier: 1.5
 		});
-		expect(JSON.parse(storage.getItem(RSI_STORAGE_KEY)!)).toEqual({ enabled: true, length: 7 });
+		expect(JSON.parse(storage.getItem(RSI_STORAGE_KEY)!)).toMatchObject({
+			enabled: true,
+			length: 7
+		});
 	});
 });
 
@@ -180,7 +195,7 @@ describe('Bollinger settings commands and restoration', () => {
 		const settings = createIndicatorSettings(storage);
 		settings.restore();
 		expect(settings.setBollingerLength(length)).toBe(true);
-		expect(get(settings)).toEqual({
+		expect(get(settings)).toMatchObject({
 			rsi: { enabled: false, length: 14 },
 			bollinger: { enabled: true, length, multiplier: 3.1 }
 		});
@@ -260,7 +275,7 @@ describe('Bollinger settings commands and restoration', () => {
 			const storage = memoryStorage('{"enabled":true,"length":7}', stored);
 			const settings = createIndicatorSettings(storage);
 			settings.restore();
-			expect(get(settings)).toEqual({
+			expect(get(settings)).toMatchObject({
 				rsi: { enabled: true, length: 7 },
 				bollinger: { enabled, length, multiplier }
 			});
@@ -299,7 +314,7 @@ describe('Bollinger settings commands and restoration', () => {
 			settings.toggleBollinger();
 			settings.setRsiLength(7);
 			settings.toggleRsi();
-			expect(get(settings)).toEqual({
+			expect(get(settings)).toMatchObject({
 				rsi: { enabled: true, length: 7 },
 				bollinger: { enabled: failure !== 'writes throw', length: 2, multiplier: 1.5 }
 			});

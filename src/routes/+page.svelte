@@ -395,6 +395,7 @@
 					onBollingerLengthChange={settings.setBollingerLength}
 					onBollingerMultiplierChange={settings.setBollingerMultiplier}
 					onRsiLengthChange={settings.setRsiLength}
+					onRsiAppearanceChange={settings.setRsiAppearance}
 					pair={loadedPair}
 					timeframe={loadedTimeframe}
 					priceDecimals={activePriceDecimals}

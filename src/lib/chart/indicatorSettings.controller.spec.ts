@@ -20,7 +20,7 @@ it('applies both Indicators together and retains hidden parameters across series
 		bollinger: { enabled: true, length: 3, multiplier: 1.5 }
 	});
 	const applied = controller.getRenderState();
-	expect(applied.rsi).toEqual({ length: 2, values: [null, null, 50, 50, 50] });
+	expect(applied.rsi).toMatchObject({ length: 2, values: [null, null, 50, 50, 50] });
 	expect(applied.bollinger).toMatchObject({ length: 3, multiplier: 1.5 });
 	expect(applied.bollinger!.values[2]).toEqual({ upper: 10, middle: 10, lower: 10 });
 	controller.applyIndicatorSettings({
@@ -34,7 +34,10 @@ it('applies both Indicators together and retains hidden parameters across series
 		rsi: { enabled: true, length: 1 },
 		bollinger: { enabled: false, length: 2, multiplier: 3 }
 	});
-	expect(controller.getRenderState().rsi).toEqual({ length: 1, values: [null, 50, 50, 50, 50] });
+	expect(controller.getRenderState().rsi).toMatchObject({
+		length: 1,
+		values: [null, 50, 50, 50, 50]
+	});
 	expect(controller.getRenderState().bollinger).toBeNull();
 	expect(controller.getRenderState().layout.rsiHeight).toBe(applied.layout.rsiHeight);
 });

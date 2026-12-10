@@ -1,3 +1,9 @@
+import {
+	isValidElementAppearance,
+	normalizeRsiAppearance,
+	RSI_APPEARANCE_ELEMENTS,
+	type RsiAppearance
+} from './appearance';
 import { isValidBollingerLength, isValidBollingerMultiplier } from '#lib/chart/bollinger.ts';
 import { isValidRsiLength } from '#lib/chart/rsi.ts';
 import { get, writable } from 'svelte/store';
@@ -20,7 +26,10 @@ export { isValidBollingerLength, isValidBollingerMultiplier } from '#lib/chart/b
 /** Each page creates its own owner; construction is safe during server rendering. */
 export function createIndicatorSettings(storage?: StorageLike | null) {
 	const state = writable<AppliedIndicatorSettings>({
-		rsi: { ...DEFAULT_APPLIED_INDICATOR_SETTINGS.rsi },
+		rsi: {
+			...DEFAULT_APPLIED_INDICATOR_SETTINGS.rsi,
+			appearance: normalizeRsiAppearance(undefined)
+		},
 		bollinger: { ...DEFAULT_APPLIED_INDICATOR_SETTINGS.bollinger }
 	});
 	let restored = false;
@@ -35,6 +44,19 @@ export function createIndicatorSettings(storage?: StorageLike | null) {
 		setRsiLength(this: void, length: unknown): boolean {
 			if (!isValidRsiLength(length)) return false;
 			const rsi = { ...get(state).rsi, length };
+			state.update((previous) => ({ ...previous, rsi }));
+			saveRsiPreferences(rsi, storage);
+			return true;
+		},
+		setRsiAppearance(this: void, element: keyof RsiAppearance, value: unknown): boolean {
+			if (!RSI_APPEARANCE_ELEMENTS.includes(element) || !isValidElementAppearance(value))
+				return false;
+			const previous = get(state).rsi;
+			const appearance = {
+				...normalizeRsiAppearance(previous.appearance),
+				[element]: { color: value.color.toLowerCase(), transparency: value.transparency }
+			};
+			const rsi = { ...previous, appearance };
 			state.update((previous) => ({ ...previous, rsi }));
 			saveRsiPreferences(rsi, storage);
 			return true;

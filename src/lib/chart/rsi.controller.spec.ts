@@ -1,3 +1,4 @@
+import { DEFAULT_RSI_APPEARANCE } from '#lib/indicators/appearance.ts';
 import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
 import { describe, expect, it } from 'vitest';
 import type { Candle } from '#lib/types/market.ts';
@@ -134,9 +135,9 @@ it.each([1, 500])(
 		controller.updateCandlesLive(candles(Array<number>(length + 1).fill(10)));
 		expect(controller.getRenderState().rsi!.values.at(-1)).toBe(50);
 		controller.switchCandlesForTimeframe(candles([10]), '1M');
-		expect(controller.getRenderState().rsi).toEqual({ length, values: [null] });
+		expect(controller.getRenderState().rsi).toMatchObject({ length, values: [null] });
 		controller.setCandles([]);
-		expect(controller.getRenderState().rsi).toEqual({ length, values: [] });
+		expect(controller.getRenderState().rsi).toMatchObject({ length, values: [] });
 	}
 );
 
@@ -162,5 +163,25 @@ it('keeps the applied length and series when callers supply invalid lengths or t
 		...DEFAULT_APPLIED_INDICATOR_SETTINGS,
 		rsi: { enabled: true, length: 1 }
 	});
-	expect(controller.getRenderState().rsi).toEqual({ length: 1, values: [null, 100, 0] });
+	expect(controller.getRenderState().rsi).toMatchObject({ length: 1, values: [null, 100, 0] });
+});
+
+it('retains the applied chart settings when callers bypass appearance validation', () => {
+	const controller = chart();
+	const before = controller.getRenderState();
+	for (const line of [
+		{ color: 'red', transparency: 0 },
+		{ color: '#12345z', transparency: 0 },
+		{ color: '#ff0000', transparency: -1 },
+		{ color: '#ff0000', transparency: 101 },
+		{ color: '#ff0000', transparency: NaN },
+		{ color: '#ff0000', transparency: Infinity }
+	]) {
+		controller.applyIndicatorSettings({
+			...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+			rsi: { enabled: true, length: 1, appearance: { ...DEFAULT_RSI_APPEARANCE, line } }
+		});
+		expect(controller.getRenderState().rsi).toEqual(before.rsi);
+		expect(controller.getRenderState().viewport).toEqual(before.viewport);
+	}
 });

@@ -904,3 +904,110 @@ it('allows a new divider drag after RSI is disabled during an unfinished drag', 
 		localStorage.removeItem('tradingeye:rsi-pane-height');
 	}
 });
+
+it('applies independent RSI appearance to Canvas without changing values or navigation', async () => {
+	const host = document.createElement('div');
+	host.style.cssText = 'width:900px;height:500px';
+	document.body.appendChild(host);
+	try {
+		const controller = new ChartController();
+		const mounted = await render(CandlestickChart, {
+			target: host,
+			props: {
+				candles,
+				pair: 'BTC/USD',
+				timeframe: '1D',
+				controller,
+				indicatorSettings: visibleRsiSettings
+			}
+		});
+		await paint();
+		const before = controller.getRenderState();
+		await mounted.rerender({
+			indicatorSettings: {
+				...visibleRsiSettings,
+				rsi: {
+					...visibleRsiSettings.rsi,
+					appearance: {
+						line: { color: '#ff0000', transparency: 0 },
+						shade: { color: '#00ff00', transparency: 0 },
+						lowerGuide: { color: '#0000ff', transparency: 0 },
+						centerGuide: { color: '#ffff00', transparency: 0 },
+						upperGuide: { color: '#00ffff', transparency: 0 }
+					}
+				}
+			}
+		});
+		await paint();
+		const ctx = host.querySelector('canvas')!.getContext('2d')!;
+		const pixel = (x: number, y: number) =>
+			Array.from(
+				ctx.getImageData(Math.round(x * devicePixelRatio), Math.round(y * devicePixelRatio), 1, 1)
+					.data
+			).slice(0, 3);
+		// Fully covered interior pixels. Guide samples fall on the first dash, away from the trace.
+		expect(pixel(20, 410)).toEqual([0, 255, 0]);
+		expect(pixel(2, 434)).toEqual([0, 0, 255]);
+		expect(pixel(2, 409)).toEqual([255, 255, 0]);
+		expect(pixel(2, 384)).toEqual([0, 255, 255]);
+		const trace = pixel(controller.indexToX(16), 348);
+		expect(trace[0]).toBeGreaterThan(180);
+		expect(trace[1]).toBeLessThan(30);
+		expect(trace[2]).toBeLessThan(40);
+		const appearance = {
+			line: { color: '#ff0000', transparency: 0 },
+			shade: { color: '#00ff00', transparency: 0 },
+			lowerGuide: { color: '#0000ff', transparency: 0 },
+			centerGuide: { color: '#ffff00', transparency: 0 },
+			upperGuide: { color: '#00ffff', transparency: 0 }
+		};
+		const samples = {
+			line: [controller.indexToX(16), 348],
+			shade: [20, 410],
+			lowerGuide: [2, 434],
+			centerGuide: [2, 409],
+			upperGuide: [2, 384]
+		};
+		const keys = Object.keys(appearance) as (keyof typeof appearance)[];
+		const visible = keys.map((key) => pixel(samples[key][0], samples[key][1]));
+		for (const hidden of keys) {
+			await mounted.rerender({
+				indicatorSettings: {
+					...visibleRsiSettings,
+					rsi: {
+						...visibleRsiSettings.rsi,
+						appearance: { ...appearance, [hidden]: { ...appearance[hidden], transparency: 100 } }
+					}
+				}
+			});
+			await paint();
+			for (const [i, key] of keys.entries()) {
+				const observed = pixel(samples[key][0], samples[key][1]);
+				if (key === hidden) expect(observed).not.toEqual(visible[i]);
+				else expect(observed).toEqual(visible[i]);
+			}
+			if (hidden === 'line' || hidden === 'shade')
+				expect(pixel(samples[hidden][0], samples[hidden][1])).toEqual([19, 23, 34]);
+		}
+		await mounted.rerender({
+			indicatorSettings: {
+				...visibleRsiSettings,
+				rsi: {
+					...visibleRsiSettings.rsi,
+					appearance: { ...appearance, shade: { color: '#00ff00', transparency: 50 } }
+				}
+			}
+		});
+		await paint();
+		// Half green over #131722, allowing one channel unit for browser rounding.
+		const halfShade = pixel(20, 410);
+		for (const [i, expected] of [10, 139, 17].entries())
+			expect(Math.abs(halfShade[i] - expected)).toBeLessThanOrEqual(1);
+		const after = controller.getRenderState();
+		expect(after.rsi!.values).toEqual(before.rsi!.values);
+		expect(after.viewport).toEqual(before.viewport);
+		expect(after.priceScale).toEqual(before.priceScale);
+	} finally {
+		host.remove();
+	}
+});
