@@ -392,13 +392,17 @@
 	</header>
 
 	<main class="relative flex min-h-0 flex-1">
-		{#if $editing.creationError || $editing.updateError}
+		{#if $editing.creationError || $editing.updateError || $editing.deletionError}
 			<div
 				role="alert"
-				data-testid={$editing.creationError ? 'drawing-creation-error' : 'drawing-update-error'}
+				data-testid={$editing.creationError
+					? 'drawing-creation-error'
+					: $editing.deletionError
+						? 'drawing-deletion-error'
+						: 'drawing-update-error'}
 				class="absolute bottom-4 left-1/2 z-60 -translate-x-1/2 rounded border border-[#f23645] bg-[#1e222d] px-4 py-2 text-sm text-white"
 			>
-				{$editing.creationError ?? $editing.updateError}
+				{$editing.creationError ?? $editing.deletionError ?? $editing.updateError}
 			</div>
 		{/if}
 		<DrawingToolbar

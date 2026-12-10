@@ -2313,6 +2313,10 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			await expect
 				.poll(() => host.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
 				.toBe('1');
+			expect(host.querySelector('[data-testid="fibonacci-floating-toolbar"]')).toBeNull();
+			await expect
+				.poll(() => host.querySelector('[data-testid="drawing-deletion-error"]')?.textContent)
+				.toContain('Unable to delete Drawing.');
 			click(350, 150);
 			await expect
 				.poll(() => host.querySelector('[data-testid="fibonacci-floating-toolbar"]'))

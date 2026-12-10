@@ -27,6 +27,7 @@ async function paint() {
 function setup() {
 	let finish!: (drawing: Drawing) => void;
 	let initial!: Drawing;
+	const deletions: string[] = [];
 	const updates: { id: string; patch: UpdateDrawingInput }[] = [];
 	const editing = createDrawingEditing({
 		pair: 'BTC/USD',
@@ -42,14 +43,17 @@ function setup() {
 				updates.push({ id, patch });
 				return Promise.resolve();
 			},
-			delete: async () => {}
+			delete: (id) => {
+				deletions.push(id);
+				return Promise.resolve();
+			}
 		}
 	});
 	const controller = new ChartController();
 	const host = document.createElement('div');
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.append(host);
-	return { editing, controller, host, updates, complete: () => finish(initial) };
+	return { editing, controller, host, updates, deletions, complete: () => finish(initial) };
 }
 
 it.each(['rectangle', 'fibonacci_retracement'] as const)(
@@ -185,3 +189,57 @@ it.each(['rectangle', 'fibonacci_retracement'] as const)(
 		}
 	}
 );
+
+it.each([
+	['rectangle', 'keyboard'],
+	['rectangle', 'toolbar'],
+	['fibonacci_retracement', 'keyboard'],
+	['fibonacci_retracement', 'toolbar']
+] as const)('discards unsent style through %s %s deletion', async (type, method) => {
+	const { editing, controller, host, updates, deletions, complete } = setup();
+	const mounted = await render(CandlestickChart, {
+		target: host,
+		props: { pair: 'BTC/USD', timeframe: '1D', candles, editing, controller }
+	});
+	try {
+		const creating = editing.create({
+			points: [
+				{ time: candles[26].openTime, price: 45000 },
+				{ time: candles[34].openTime, price: 43000 }
+			],
+			...(type === 'rectangle'
+				? { type, style: { ...DEFAULT_RECTANGLE_STYLE } }
+				: { type, style: structuredClone(DEFAULT_FIBONACCI_RETRACEMENT_STYLE) })
+		});
+		complete();
+		await creating;
+		editing.select('saved');
+		await paint();
+		const drawing = get(editing).drawings[0];
+		editing.previewStyle(
+			'saved',
+			drawing.type === 'rectangle'
+				? { ...drawing.style, borderWidth: 3 }
+				: { ...drawing.style, lineWidth: 3 }
+		);
+		if (method === 'keyboard')
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+		else
+			host
+				.querySelector<HTMLButtonElement>(
+					type === 'rectangle'
+						? '[data-testid="toolbar-delete-btn"]'
+						: '[aria-label="Delete Fibonacci Retracement"]'
+				)!
+				.click();
+		await paint();
+		expect(get(editing)).toMatchObject({ drawings: [], selectedDrawingId: null });
+		expect(controller.getSelectedDrawingId()).toBeNull();
+		await new Promise((resolve) => setTimeout(resolve, 180));
+		expect(updates).toEqual([]);
+		expect(deletions).toEqual(['saved']);
+	} finally {
+		await mounted.unmount();
+		host.remove();
+	}
+});

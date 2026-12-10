@@ -84,15 +84,23 @@ export function createDrawingEditing(options: {
 		settingsDrawingId: null as string | null,
 		updateError: null as string | null,
 		creationError: null as string | null,
+		deletionError: null as string | null,
 		identityReplacement: null as { temporaryId: string; savedId: string } | null,
 		defaultRectangleStyle: loadDefaultRectangleStyle(options.storage),
 		defaultFibonacciStyle: loadDefaultFibonacciStyle(options.storage)
 	};
 	const store = writable(state);
 	type Operation = { intent: Change[]; finish: () => void };
-	type Updates = { pair: string; confirmed: Drawing; operations: Operation[]; creating?: boolean };
+	type Updates = {
+		pair: string;
+		confirmed: Drawing;
+		operations: Operation[];
+		creating?: boolean;
+		deletion?: { index: number; finish: () => void };
+	};
 	const updates = new Map<string, Updates>();
 	let pending: { id: string; intent: Change[] } | null = null;
+	let cancelDeletionError: (() => void) | null = null;
 	let cancelCreationError: (() => void) | null = null;
 	let cancelError: (() => void) | null = null;
 	let cancelTimer: (() => void) | null = null;
@@ -223,7 +231,8 @@ export function createDrawingEditing(options: {
 		}
 		publish();
 		operation.finish();
-		if (saving.operations.length) void saveNext(id, saving);
+		if (saving.deletion) void deleteSaved(id, saving);
+		else if (saving.operations.length) void saveNext(id, saving);
 		else if (updates.get(id) === saving) updates.delete(id);
 	}
 	function replace(pair: string, drawings: Drawing[]) {
@@ -235,32 +244,57 @@ export function createDrawingEditing(options: {
 		state.drawings = drawings;
 		publish();
 	}
-	async function remove(id: string) {
-		// Toolbar deletion has always superseded its unsent style preview.
+	function remove(id: string): Promise<void> {
 		if (pending?.id === id) {
 			cancelTimer?.();
 			cancelTimer = null;
 			pending = null;
 		}
-		const pair = state.pair;
 		const index = state.drawings.findIndex((d) => d.id === id);
-		if (index < 0) return;
-		const previous = state.drawings[index];
+		if (index < 0) return Promise.resolve();
+		const saving = updates.get(id) ?? {
+			pair: state.pair,
+			confirmed: state.drawings[index],
+			operations: []
+		};
+		updates.set(id, saving);
+		// The first operation is active unless creation still owns the transport.
+		const active = !saving.creating && saving.operations.length > 0;
+		const discarded = saving.operations.splice(active ? 1 : 0);
+		for (const operation of discarded) operation.finish();
+		const completion = new Promise<void>((finish) => {
+			saving.deletion = { index, finish };
+		});
 		state.drawings = state.drawings.filter((d) => d.id !== id);
 		if (state.selectedDrawingId === id) state.selectedDrawingId = null;
 		if (state.settingsDrawingId === id) state.settingsDrawingId = null;
 		publish();
+		if (!saving.creating && !active) void deleteSaved(id, saving);
+		return completion;
+	}
+	async function deleteSaved(id: string, saving: Updates) {
+		const deletion = saving.deletion!;
 		try {
 			await options.persistence.delete(id);
 		} catch {
-			if (state.pair === pair) {
+			if (state.pair === saving.pair) {
 				const restored = state.drawings.slice();
-				restored.splice(Math.min(index, restored.length), 0, previous);
+				restored.splice(Math.min(deletion.index, restored.length), 0, saving.confirmed);
 				state.drawings = restored;
-				publish();
 			}
+			state.deletionError = 'Unable to delete Drawing.';
+			cancelDeletionError?.();
+			cancelDeletionError = scheduler.schedule(() => {
+				state.deletionError = null;
+				cancelDeletionError = null;
+				publish();
+			}, 4000);
 		}
+		updates.delete(id);
+		publish();
+		deletion.finish();
 	}
+
 	async function create(draft: DrawingDraft) {
 		const pair = state.pair;
 		const id = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -287,11 +321,13 @@ export function createDrawingEditing(options: {
 				state.identityReplacement = { temporaryId: id, savedId: saved.id };
 			}
 			publish();
-			if (saving.operations.length) void saveNext(saved.id, saving);
+			if (saving.deletion) void deleteSaved(saved.id, saving);
+			else if (saving.operations.length) void saveNext(saved.id, saving);
 			else updates.delete(saved.id);
 		} catch {
 			updates.delete(id);
 			for (const operation of saving.operations) operation.finish();
+			saving.deletion?.finish();
 			if (pending?.id === id) {
 				cancelTimer?.();
 				cancelTimer = null;

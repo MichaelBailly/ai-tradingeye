@@ -673,3 +673,175 @@ it('holds updates when a controlled-list creation callback has not supplied a sa
 	void editing.commitStyle(id, { ...rectangle.style, borderWidth: 3 });
 	expect(adapter.updates).toEqual([]);
 });
+
+it.each([true, false])(
+	'waits for an active update (%s success), discards queued edits and restores only confirmed state',
+	async (success) => {
+		const adapter = controlledPersistence();
+		const editing = createDrawingEditing({
+			pair: rectangle.pair,
+			drawings: [rectangle, fibonacci],
+			persistence: adapter.persistence,
+			storage: null
+		});
+		const points: Drawing['points'] = [
+			{ time: 300, price: 30 },
+			{ time: 400, price: 40 }
+		];
+		const saving = editing.commitPoints(rectangle.id, points);
+		const queued = editing.commitStyle(rectangle.id, { ...rectangle.style, borderWidth: 3 });
+		editing.previewStyle(rectangle.id, { ...rectangle.style, fillOpacity: 0.4 });
+		editing.select(rectangle.id);
+		const deleting = editing.delete(rectangle.id);
+		editing.select(null);
+		editing.closeSettings();
+		expect(get(editing).drawings).toEqual([fibonacci]);
+		expect(adapter.deletions).toEqual([]);
+		const independent = editing.commitPoints(fibonacci.id, points);
+		adapter.updates[1].result.resolve({ ...fibonacci, points });
+		await independent;
+		if (success) adapter.updates[0].result.resolve({ ...rectangle, points });
+		else adapter.updates[0].result.reject(new Error('offline'));
+		await saving;
+		await queued;
+		expect(get(editing).drawings).toEqual([{ ...fibonacci, points }]);
+		expect(adapter.updates).toHaveLength(2);
+		expect(adapter.deletions[0].id).toBe(rectangle.id);
+		adapter.deletions[0].result.reject(new Error('offline'));
+		await deleting;
+		expect(get(editing)).toMatchObject({
+			drawings: [success ? { ...rectangle, points } : rectangle, { ...fibonacci, points }],
+			selectedDrawingId: null,
+			deletionError: 'Unable to delete Drawing.'
+		});
+	}
+);
+
+it.each([rectangle, fibonacci])(
+	'discards debounce on deletion and reports a brief error without retrying $type',
+	async (drawing) => {
+		vi.useFakeTimers();
+		try {
+			const adapter = controlledPersistence();
+			const editing = createDrawingEditing({
+				pair: drawing.pair,
+				drawings: [drawing],
+				persistence: adapter.persistence,
+				storage: null
+			});
+			editing.select(drawing.id);
+			editing.previewStyle(
+				drawing.id,
+				drawing.type === 'rectangle'
+					? { ...drawing.style, borderWidth: 3 }
+					: { ...drawing.style, lineWidth: 3 }
+			);
+			const deleting = editing.delete(drawing.id);
+			editing.select(null);
+			editing.closeSettings();
+			await vi.advanceTimersByTimeAsync(150);
+			expect(adapter.updates).toEqual([]);
+			adapter.deletions[0].result.reject(new Error('offline'));
+			await deleting;
+			expect(get(editing)).toMatchObject({
+				drawings: [drawing],
+				selectedDrawingId: null,
+				deletionError: 'Unable to delete Drawing.'
+			});
+			await vi.advanceTimersByTimeAsync(4000);
+			expect(get(editing).deletionError).toBeNull();
+			expect(adapter.deletions).toHaveLength(1);
+			editing.select(drawing.id);
+			const retry = editing.delete(drawing.id);
+			adapter.deletions[1].result.resolve();
+			await retry;
+			expect(get(editing).drawings).toEqual([]);
+		} finally {
+			vi.useRealTimers();
+		}
+	}
+);
+
+it.each([true, false])(
+	'keeps deletion hidden during creation (%s success) and never transports temporary identities',
+	async (success) => {
+		const adapter = controlledPersistence();
+		const editing = createDrawingEditing({
+			pair: rectangle.pair,
+			persistence: adapter.persistence,
+			storage: null
+		});
+		const snapshots: Drawing[][] = [];
+		const creating = editing.create(rectangle);
+		const id = get(editing).drawings[0].id;
+		editing.select(id);
+		const queued = editing.commitStyle(id, { ...rectangle.style, borderWidth: 3 });
+		const deleting = editing.delete(id);
+		const unsubscribe = editing.subscribe((state) => snapshots.push(state.drawings));
+		expect(get(editing).selectedDrawingId).toBeNull();
+		expect(adapter.deletions).toEqual([]);
+		await queued;
+		if (success) adapter.creations[0].resolve(rectangle);
+		else adapter.creations[0].reject(new Error('offline'));
+		await creating;
+		expect(adapter.updates).toEqual([]);
+		if (success) {
+			expect(adapter.deletions.map((d) => d.id)).toEqual(['saved']);
+			adapter.deletions[0].result.resolve();
+		} else {
+			expect(adapter.deletions).toEqual([]);
+			expect(get(editing).creationError).toBe('Unable to create Drawing.');
+		}
+		await deleting;
+		expect(snapshots.every((drawings) => drawings.length === 0)).toBe(true);
+		unsubscribe();
+	}
+);
+
+it('treats deletion of an already absent server Drawing as success', async () => {
+	const { createHttpDrawingPersistence } = await import('./http');
+	const request: typeof fetch = () => Promise.resolve(new Response(null, { status: 404 }));
+	const editing = createDrawingEditing({
+		pair: rectangle.pair,
+		drawings: [rectangle],
+		persistence: createHttpDrawingPersistence(request),
+		storage: null
+	});
+	editing.select(rectangle.id);
+	await editing.delete(rectangle.id);
+	expect(get(editing)).toMatchObject({
+		drawings: [],
+		selectedDrawingId: null,
+		deletionError: null
+	});
+});
+
+it('restores a newly saved Drawing under its saved identity if deletion fails after creation', async () => {
+	const adapter = controlledPersistence();
+	const editing = createDrawingEditing({
+		pair: fibonacci.pair,
+		persistence: adapter.persistence,
+		storage: null
+	});
+	const creating = editing.create(fibonacci);
+	const id = get(editing).drawings[0].id;
+	const queued = editing.commitStyle(id, { ...fibonacci.style, reverse: true });
+	const deleting = editing.delete(id);
+	adapter.creations[0].resolve(fibonacci);
+	await creating;
+	await queued;
+	adapter.deletions[0].result.reject(new Error('offline'));
+	await deleting;
+	expect(get(editing)).toMatchObject({
+		drawings: [fibonacci],
+		selectedDrawingId: null,
+		settingsDrawingId: null,
+		deletionError: 'Unable to delete Drawing.'
+	});
+	expect(adapter.updates).toEqual([]);
+	editing.select(fibonacci.id);
+	const retry = editing.delete(fibonacci.id);
+	adapter.deletions[1].result.resolve();
+	await retry;
+	expect(get(editing).drawings).toEqual([]);
+});
