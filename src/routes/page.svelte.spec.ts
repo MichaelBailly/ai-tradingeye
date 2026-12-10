@@ -868,9 +868,9 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await userEvent.fill(searchInput, 'doge');
 		await userEvent.keyboard('{Enter}');
 
-		// Header shows selected pair DOGE/USD, but chart and WS stay on loaded pair BTC/USD
+		// Header shows DOGE/USD; the chart waits while WS remains on loaded BTC/USD.
 		await expect.element(page.getByTestId('active-pair')).toHaveTextContent('DOGE/USD');
-		expect(host.querySelector('.chart-container')?.getAttribute('data-pair')).toBe('BTC/USD');
+		expect(host.querySelector('.chart-container')).toBeNull();
 		expect(sockets[0].sent).toHaveLength(1);
 
 		// A DOGE/USD live tick arriving before /api/candles resolves must NOT merge into BTC/USD candles
@@ -890,9 +890,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				}
 			]
 		});
-		expect(host.querySelector('.chart-container')?.getAttribute('data-last-price')).toBe(
-			'42,800.0'
-		);
+		expect(host.querySelector('.chart-container')).toBeNull();
 
 		// Now resolve /api/candles for DOGE/USD -> chart switches pair cleanly and WS subscribes to DOGE/USD
 		resolveFetch(
@@ -1420,6 +1418,70 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		expect(drawingsFetches).toHaveLength(1);
 		expect(drawingsFetches[0]).toContain('/api/drawings?pair=DOGE-USD');
 	});
+
+	it.each(['candles', 'drawings'] as const)(
+		'waits for independently delayed %s before displaying and editing the destination Pair',
+		async (delayed) => {
+			window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');
+			const { webSocketFactory } = createFakeWsHarness();
+			configureKrakenWsDefaults({ webSocketFactory });
+			let release!: () => void;
+			const gate = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			const completed: string[] = [];
+			vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+				const url = new URL(
+					typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+					window.location.origin
+				);
+				if (url.pathname === '/api/pairs')
+					return Response.json({ pairs: SAMPLE_PAIRS, stale: false });
+				const resource = url.pathname.endsWith('drawings') ? 'drawings' : 'candles';
+				if (resource === delayed) await gate;
+				completed.push(resource);
+				return Response.json(
+					resource === 'drawings'
+						? { pair: 'DOGE/USD', drawings: [] }
+						: { pair: 'DOGE/USD', timeframe: '1D', candles: DOGE_CANDLES, stale: false }
+				);
+			});
+			const host = document.createElement('div');
+			host.style.width = '1000px';
+			host.style.height = '600px';
+			document.body.appendChild(host);
+			hosts.push(host);
+			await render(Page, {
+				target: host,
+				props: {
+					data: {
+						pair: 'BTC/USD',
+						timeframe: '1D',
+						candles: makeCandles(86400),
+						drawings: [],
+						stale: false,
+						error: null,
+						pairs: SAMPLE_PAIRS,
+						pairsStale: false,
+						priceDecimals: 1
+					},
+					params: {},
+					form: undefined
+				}
+			});
+			expect(host.querySelector('.chart-container')?.getAttribute('data-pair')).toBe('BTC/USD');
+			await userEvent.keyboard('/');
+			await userEvent.fill(page.getByTestId('pair-search-input'), 'doge');
+			await userEvent.keyboard('{Enter}');
+			await expect.poll(() => completed.length).toBe(1);
+			// No pointer surface may combine destination Drawings with previous Candles.
+			expect(host.querySelector('.chart-container')).toBeNull();
+			release();
+			await expect
+				.poll(() => host.querySelector('.chart-container')?.getAttribute('data-pair'))
+				.toBe('DOGE/USD');
+		}
+	);
 
 	it('persists Rectangle move via PATCH /api/drawings/:id and deletion via Delete/Backspace to DELETE /api/drawings/:id', async () => {
 		const candles = makeCandles(86400, 40);

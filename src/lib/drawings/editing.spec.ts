@@ -1088,3 +1088,34 @@ it('does not duplicate a pending creation whose saved row arrives in a load befo
 			.sort()
 	).toEqual(['fibonacci', 'saved']);
 });
+
+it.each(['color', 'enabled'] as const)(
+	'rolls back a failed Fibonacci ratio without resubmitting it with an independent level %s edit',
+	async (setting) => {
+		const adapter = controlledPersistence();
+		const editing = createDrawingEditing({
+			pair: fibonacci.pair,
+			drawings: [fibonacci],
+			persistence: adapter.persistence,
+			storage: null
+		});
+		const ratioEdit = structuredClone(fibonacci.style);
+		ratioEdit.levels[1].ratio = 0.25;
+		const later = structuredClone(ratioEdit);
+		const expected = structuredClone(fibonacci.style);
+		if (setting === 'color') {
+			later.levels[2].color = expected.levels[2].color = '#abcdef';
+		} else {
+			later.levels[2].enabled = expected.levels[2].enabled = false;
+		}
+		const first = editing.commitStyle(fibonacci.id, ratioEdit);
+		const second = editing.commitStyle(fibonacci.id, later);
+		adapter.updates[0].result.reject(new Error('offline'));
+		await first;
+		expect(get(editing).drawings[0].style).toEqual(expected);
+		expect(adapter.updates[1].patch).toEqual({ style: expected });
+		adapter.updates[1].result.resolve({ ...fibonacci, style: expected });
+		await second;
+		expect(get(editing).drawings[0].style).toEqual(expected);
+	}
+);

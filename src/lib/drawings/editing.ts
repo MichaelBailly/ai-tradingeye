@@ -8,6 +8,10 @@ import type {
 	CreateDrawingInput,
 	Drawing,
 	DrawingDraft,
+	DrawingPoint,
+	FibonacciLevel,
+	FibonacciRetracementStyle,
+	RectangleStyle,
 	UpdateDrawingInput
 } from '#lib/types/drawings.ts';
 import type { StorageLike } from '#lib/chart/preferences.ts';
@@ -20,52 +24,110 @@ export interface DrawingPersistence {
 	delete(id: string): Promise<void>;
 }
 
-type Change = { path: string[]; value: unknown };
+type DrawingIntent =
+	| { kind: 'points'; index: 0 | 1; fields: Partial<DrawingPoint> }
+	| { kind: 'rectangleStyle'; fields: Partial<RectangleStyle> }
+	| { kind: 'fibonacciStyle'; fields: Partial<Omit<FibonacciRetracementStyle, 'levels'>> }
+	| { kind: 'levels'; levels: FibonacciLevel[] }
+	| { kind: 'level'; index: number; fields: Partial<FibonacciLevel> };
 
-// Capture only fields the user changed. Arrays of unchanged length (anchors and
-// Fibonacci levels) retain independent fields; adding/removing levels replaces the list.
-function changes(
-	previous: unknown,
-	next: unknown,
-	path: string[] = [],
-	confirmed: unknown = previous
-): Change[] {
-	if (JSON.stringify(previous) === JSON.stringify(next)) return [];
-	// A later edit to a structurally changed level list reasserts that list. Its
-	// indices cannot safely address the confirmed list if the structural save fails.
-	if (
-		path.at(-1) === 'levels' &&
-		Array.isArray(previous) &&
-		Array.isArray(confirmed) &&
-		JSON.stringify(previous.map((level: { ratio: unknown }) => level.ratio)) !==
-			JSON.stringify(confirmed.map((level: { ratio: unknown }) => level.ratio))
-	) {
-		return [{ path, value: next }];
-	}
-	if (
-		previous &&
-		next &&
-		typeof previous === 'object' &&
-		typeof next === 'object' &&
-		(!Array.isArray(next) || (Array.isArray(previous) && previous.length === next.length))
-	) {
-		return Object.entries(next).flatMap(([key, value]) =>
-			changes(
-				Reflect.get(previous, key),
-				value,
-				[...path, key],
-				confirmed && typeof confirmed === 'object' ? Reflect.get(confirmed, key) : undefined
-			)
-		);
-	}
-	return [{ path, value: next }];
+function changedFields<T extends object>(
+	previous: T,
+	next: T,
+	keys: readonly (keyof T)[]
+): Partial<T> {
+	const fields: Partial<T> = {};
+	for (const key of keys) if (previous[key] !== next[key]) fields[key] = next[key];
+	return fields;
 }
-function applyIntent(drawing: Drawing, intent: Change[]): Drawing {
-	const result = JSON.parse(JSON.stringify(drawing)) as Drawing;
-	for (const { path, value } of intent) {
-		let target: object = result;
-		for (const key of path.slice(0, -1)) target = Reflect.get(target, key) as object;
-		Reflect.set(target, path.at(-1)!, JSON.parse(JSON.stringify(value)));
+
+function pointIntent(previous: Drawing['points'], next: Drawing['points']): DrawingIntent[] {
+	return ([0, 1] as const).flatMap((index) => {
+		const fields = changedFields(previous[index], next[index], ['time', 'price']);
+		return Object.keys(fields).length ? [{ kind: 'points', index, fields }] : [];
+	});
+}
+
+function styleIntent(
+	previous: Drawing['style'],
+	next: Drawing['style'],
+	confirmed: Drawing['style']
+): DrawingIntent[] {
+	if ('borderColor' in previous && 'borderColor' in next) {
+		const fields = changedFields(previous, next, [
+			'borderColor',
+			'borderOpacity',
+			'borderWidth',
+			'fillColor',
+			'fillOpacity'
+		]);
+		return Object.keys(fields).length ? [{ kind: 'rectangleStyle', fields }] : [];
+	}
+	if (!('levels' in previous) || !('levels' in next) || !('levels' in confirmed)) return [];
+	const intent: DrawingIntent[] = [];
+	const fields = changedFields(previous, next, [
+		'useSingleColor',
+		'singleColor',
+		'lineWidth',
+		'backgroundOpacity',
+		'showTrendline',
+		'showLabels',
+		'showPrices',
+		'labelFormat',
+		'labelAlign',
+		'extendLeft',
+		'extendRight',
+		'reverse'
+	]);
+	if (Object.keys(fields).length) intent.push({ kind: 'fibonacciStyle', fields });
+	if (JSON.stringify(previous.levels) !== JSON.stringify(next.levels)) {
+		// Add/remove changes the meaning of indices. Subsequent level edits retain
+		// that list, while same-length ratio changes remain independent fields.
+		if (
+			previous.levels.length !== next.levels.length ||
+			previous.levels.length !== confirmed.levels.length
+		) {
+			intent.push({ kind: 'levels', levels: next.levels.map((level) => ({ ...level })) });
+		} else {
+			next.levels.forEach((level, index) => {
+				const fields = changedFields(previous.levels[index], level, ['ratio', 'enabled', 'color']);
+				if (Object.keys(fields).length) intent.push({ kind: 'level', index, fields });
+			});
+		}
+	}
+	return intent;
+}
+
+function applyIntent(drawing: Drawing, intent: DrawingIntent[]): Drawing {
+	const points: Drawing['points'] = [{ ...drawing.points[0] }, { ...drawing.points[1] }];
+	const result: Drawing =
+		drawing.type === 'rectangle'
+			? { ...drawing, points, style: { ...drawing.style } }
+			: {
+					...drawing,
+					points,
+					style: { ...drawing.style, levels: drawing.style.levels.map((level) => ({ ...level })) }
+				};
+	for (const change of intent) {
+		switch (change.kind) {
+			case 'points':
+				Object.assign(result.points[change.index], change.fields);
+				break;
+			case 'rectangleStyle':
+				if (result.type === 'rectangle') Object.assign(result.style, change.fields);
+				break;
+			case 'fibonacciStyle':
+				if (result.type === 'fibonacci_retracement') Object.assign(result.style, change.fields);
+				break;
+			case 'levels':
+				if (result.type === 'fibonacci_retracement')
+					result.style.levels = change.levels.map((level) => ({ ...level }));
+				break;
+			case 'level':
+				if (result.type === 'fibonacci_retracement' && result.style.levels[change.index]) {
+					Object.assign(result.style.levels[change.index], change.fields);
+				}
+		}
 	}
 	return result;
 }
@@ -107,7 +169,7 @@ export function createDrawingEditing(options: {
 		revisions.set(id, ++revision);
 	}
 
-	type Operation = { intent: Change[]; finish: () => void };
+	type Operation = { intent: DrawingIntent[]; finish: () => void };
 	type Updates = {
 		pair: string;
 		confirmed: Drawing;
@@ -116,10 +178,9 @@ export function createDrawingEditing(options: {
 		deletion?: { index: number; finish: () => void };
 	};
 	const updates = new Map<string, Updates>();
-	let pending: { pair: string; id: string; intent: Change[] } | null = null;
-	let cancelDeletionError: (() => void) | null = null;
-	let cancelCreationError: (() => void) | null = null;
-	let cancelError: (() => void) | null = null;
+	let pending: { pair: string; id: string; intent: DrawingIntent[] } | null = null;
+	type ErrorKey = 'updateError' | 'creationError' | 'deletionError';
+	const errorDismissals: Partial<Record<ErrorKey, () => void>> = {};
 	let cancelTimer: (() => void) | null = null;
 	const scheduler = options.scheduler ?? {
 		schedule(callback: () => void, delay: number) {
@@ -127,6 +188,15 @@ export function createDrawingEditing(options: {
 			return () => clearTimeout(timer);
 		}
 	};
+	function reportError(key: ErrorKey, message: string) {
+		state[key] = message;
+		errorDismissals[key]?.();
+		errorDismissals[key] = scheduler.schedule(() => {
+			state[key] = null;
+			delete errorDismissals[key];
+			publish();
+		}, 4000);
+	}
 	function visible(drawing: Drawing) {
 		const saving = updates.get(drawing.id);
 		let result =
@@ -172,10 +242,9 @@ export function createDrawingEditing(options: {
 		if (pending && pending.id !== id) flush();
 		const drawing = state.drawings.find((d) => d.id === id);
 		if (!drawing) return;
-		const intent = changes(
+		const intent = styleIntent(
 			visible(drawing).style,
 			style,
-			['style'],
 			updates.get(id)?.confirmed.style ?? drawing.style
 		);
 		pending = { pair: state.pair, id, intent: [...(pending?.intent ?? []), ...intent] };
@@ -190,10 +259,9 @@ export function createDrawingEditing(options: {
 		if (!drawing) return Promise.resolve();
 		const intent = [
 			...(pending?.intent ?? []),
-			...changes(
+			...styleIntent(
 				visible(drawing).style,
 				style,
-				['style'],
 				updates.get(id)?.confirmed.style ?? drawing.style
 			)
 		];
@@ -205,11 +273,9 @@ export function createDrawingEditing(options: {
 	function commitPoints(id: string, points: Drawing['points']) {
 		flush();
 		const drawing = state.drawings.find((d) => d.id === id);
-		return drawing
-			? enqueue(id, changes(visible(drawing).points, points, ['points']))
-			: Promise.resolve();
+		return drawing ? enqueue(id, pointIntent(visible(drawing).points, points)) : Promise.resolve();
 	}
-	function enqueue(id: string, intent: Change[], pair = state.pair): Promise<void> {
+	function enqueue(id: string, intent: DrawingIntent[], pair = state.pair): Promise<void> {
 		const drawing = list(pair).find((d) => d.id === id);
 		if (!drawing || !intent.length) return Promise.resolve();
 		let saving = updates.get(id);
@@ -230,18 +296,12 @@ export function createDrawingEditing(options: {
 		// The endpoint accepts whole style/points values. Materialize only the requested
 		// fields on confirmed state, so a failed earlier value cannot hitchhike on a save.
 		const patch: UpdateDrawingInput = {};
-		if (operation.intent.some((c) => c.path[0] === 'style')) patch.style = intended.style;
-		if (operation.intent.some((c) => c.path[0] === 'points')) patch.points = intended.points;
+		if (operation.intent.some((c) => c.kind !== 'points')) patch.style = intended.style;
+		if (operation.intent.some((c) => c.kind === 'points')) patch.points = intended.points;
 		try {
 			saving.confirmed = (await options.persistence.update(id, patch)) ?? intended;
 		} catch {
-			state.updateError = 'Unable to save Drawing changes.';
-			cancelError?.();
-			cancelError = scheduler.schedule(() => {
-				state.updateError = null;
-				cancelError = null;
-				publish();
-			}, 4000);
+			reportError('updateError', 'Unable to save Drawing changes.');
 		}
 		saving.operations.shift();
 		changed(id);
@@ -349,13 +409,7 @@ export function createDrawingEditing(options: {
 			const restored = list(saving.pair).filter((d) => d.id !== id);
 			restored.splice(Math.min(deletion.index, restored.length), 0, saving.confirmed);
 			setList(saving.pair, restored);
-			state.deletionError = 'Unable to delete Drawing.';
-			cancelDeletionError?.();
-			cancelDeletionError = scheduler.schedule(() => {
-				state.deletionError = null;
-				cancelDeletionError = null;
-				publish();
-			}, 4000);
+			reportError('deletionError', 'Unable to delete Drawing.');
 		}
 		changed(id);
 		updates.delete(id);
@@ -418,13 +472,7 @@ export function createDrawingEditing(options: {
 				if (state.settingsDrawingId === id) state.settingsDrawingId = null;
 			}
 			deferredLoads.get(pair)?.();
-			state.creationError = 'Unable to create Drawing.';
-			cancelCreationError?.();
-			cancelCreationError = scheduler.schedule(() => {
-				state.creationError = null;
-				cancelCreationError = null;
-				publish();
-			}, 4000);
+			reportError('creationError', 'Unable to create Drawing.');
 			publish();
 		}
 	}

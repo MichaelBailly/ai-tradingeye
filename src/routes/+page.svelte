@@ -409,7 +409,14 @@
 			}}
 		/>
 		<div class="relative min-h-0 min-w-0 flex-1">
-			{#if activeCandles.length === 0 && activeError}
+			{#if loadingPair}
+				<div
+					class="flex h-full w-full items-center justify-center text-sm text-[#787b86]"
+					role="status"
+				>
+					Loading {selectedPair}…
+				</div>
+			{:else if activeCandles.length === 0 && activeError}
 				<div class="flex h-full w-full items-center justify-center p-6 text-center">
 					<div class="max-w-md rounded border border-[#2a2e39] bg-[#1e222d] p-4">
 						<p class="font-medium text-white">
