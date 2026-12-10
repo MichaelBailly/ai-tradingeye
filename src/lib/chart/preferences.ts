@@ -9,6 +9,7 @@ import {
 } from '#lib/types/drawings.ts';
 import type { PriceScaleMode } from './types';
 import { isValidRsiLength } from './rsi';
+import { DEFAULT_RSI_PANE_HEIGHT, isValidRsiPaneHeight } from './rsiPaneHeight';
 
 export const PRICE_SCALE_STORAGE_KEY = 'tradingeye:price-scale';
 export const FIBONACCI_STYLE_STORAGE_KEY = 'tradingeye:fibonacci-retracement-style';
@@ -161,11 +162,9 @@ export const RSI_PANE_HEIGHT_STORAGE_KEY = 'tradingeye:rsi-pane-height';
 export function loadRsiPaneHeight(storage: StorageLike | null = getDefaultStorage()): number {
 	try {
 		const value: unknown = JSON.parse(storage?.getItem(RSI_PANE_HEIGHT_STORAGE_KEY) ?? 'null');
-		return typeof value === 'number' && Number.isFinite(value) && value >= 0.15 && value <= 0.5
-			? value
-			: 0.25;
+		return isValidRsiPaneHeight(value) ? value : DEFAULT_RSI_PANE_HEIGHT;
 	} catch {
-		return 0.25;
+		return DEFAULT_RSI_PANE_HEIGHT;
 	}
 }
 

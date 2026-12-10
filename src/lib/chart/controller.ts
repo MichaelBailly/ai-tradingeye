@@ -29,6 +29,7 @@ import {
 	type DrawingGeometry,
 	type DrawingHandleId
 } from './drawings';
+import { DEFAULT_RSI_PANE_HEIGHT, clampRsiPaneHeight } from './rsiPaneHeight';
 import { calculateRsi, isValidRsiLength } from './rsi';
 import { resolveLastPrice } from './lastPrice';
 import {
@@ -105,7 +106,7 @@ type DrawingDragState = DrawingMoveDragState | DrawingResizeDragState;
 export class ChartController {
 	private candles: Candle[] = [];
 	private rsiEnabled = false;
-	private rsiHeightFraction = 0.25;
+	private rsiHeightFraction = DEFAULT_RSI_PANE_HEIGHT;
 	private rsiLength = 14;
 
 	setRsiLength(length: number): void {
@@ -124,7 +125,7 @@ export class ChartController {
 	}
 	setRsiHeightFraction(fraction: number): void {
 		if (!Number.isFinite(fraction)) return;
-		const next = Math.max(0.15, Math.min(0.5, fraction));
+		const next = clampRsiPaneHeight(fraction);
 		if (next === this.rsiHeightFraction) return;
 		this.rsiHeightFraction = next;
 		this.updatePaneLayout();
@@ -439,6 +440,7 @@ export class ChartController {
 	updateDrawingDrag(x: number, y: number): boolean {
 		const drag = this.activeDrawingDrag;
 		if (!drag) return false;
+		if (this.rsiEnabled && y >= this.layout.plotHeight) return false;
 
 		let nextPoints: Drawing['points'];
 

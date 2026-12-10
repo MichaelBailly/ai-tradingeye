@@ -294,7 +294,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.element(page.getByRole('checkbox', { name: 'RSI' })).toBeChecked();
 	});
 
-	it('syncs canonical pair & tf to URL on mount and switches Timeframes via toolbar click and keyboard 1-5', async () => {
+	it('applies valid RSI lengths and preserves the last applied setting for invalid edits', async () => {
 		window.history.replaceState(window.history.state, '', '/');
 
 		const requestedUrls: string[] = [];
@@ -347,8 +347,6 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			}
 		});
 
-		// Header settings apply only valid lengths and preserve the applied setting while editing.
-		localStorage.removeItem(RSI_STORAGE_KEY);
 		await expect
 			.element(page.getByRole('button', { name: 'Indicators' }))
 			.toHaveAttribute('aria-expanded', 'false');
@@ -384,6 +382,60 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			.toHaveTextContent('RSI (500) — Forming Insufficient history');
 		await page.getByRole('checkbox', { name: 'RSI' }).click();
 		expect(host.querySelector('[data-testid="rsi-readout"]')).toBeNull();
+	});
+
+	it('syncs canonical pair & tf to URL on mount and switches Timeframes via toolbar click and keyboard 1-5', async () => {
+		window.history.replaceState(window.history.state, '', '/');
+
+		const requestedUrls: string[] = [];
+		vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+			const urlStr =
+				typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			requestedUrls.push(urlStr);
+			const parsed = new URL(urlStr, window.location.origin);
+			const tf = (parsed.searchParams.get('tf') ?? '1D') as Timeframe;
+			const step = tf === '1H' ? 3600 : tf === '4H' ? 14400 : tf === '1W' ? 604800 : 86400;
+
+			return Promise.resolve(
+				new Response(
+					JSON.stringify({
+						pair: 'BTC/USD',
+						timeframe: tf,
+						candles: makeCandles(step),
+						stale: false
+					}),
+					{ status: 200, headers: { 'content-type': 'application/json' } }
+				)
+			);
+		});
+
+		const host = document.createElement('div');
+		host.style.width = '1000px';
+		host.style.height = '600px';
+		document.body.appendChild(host);
+		hosts.push(host);
+
+		const { webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
+
+		await render(Page, {
+			target: host,
+			props: {
+				data: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles: makeCandles(86400),
+					drawings: [],
+					stale: false,
+					error: null,
+					pairs: SAMPLE_PAIRS,
+					pairsStale: false,
+					priceDecimals: 1
+				},
+				params: {},
+				form: undefined
+			}
+		});
 
 		// URL synced on mount
 		await expect
