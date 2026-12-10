@@ -1,4 +1,10 @@
 <script lang="ts">
+	import {
+		MIN_RSI_PANE_HEIGHT,
+		MAX_RSI_PANE_HEIGHT,
+		DEFAULT_RSI_PANE_HEIGHT,
+		clampRsiPaneHeight
+	} from '#lib/chart/rsiPaneHeight.ts';
 	import { ChartController } from '#lib/chart/controller.ts';
 	import type { DrawingGeometry } from '#lib/chart/drawings.ts';
 	import { attachChartInteractions } from '#lib/chart/interactions.ts';
@@ -84,7 +90,9 @@
 	let rsiReadout = $state('—');
 	let rsiInsufficient = $state(true);
 	let rsiTop = $state(0);
-	let rsiHeightPercent = $state(25);
+	const minRsiHeightPercent = MIN_RSI_PANE_HEIGHT * 100;
+	const maxRsiHeightPercent = MAX_RSI_PANE_HEIGHT * 100;
+	let rsiHeightPercent = $state(DEFAULT_RSI_PANE_HEIGHT * 100);
 	$effect(() => controller.setRsiEnabled(rsiEnabled));
 	$effect(() => controller.setRsiLength(rsiLength));
 	let priceScaleMode: PriceScaleMode = $state('linear');
@@ -477,7 +485,7 @@
 	}
 
 	function resizeRsi(percent: number): void {
-		rsiHeightPercent = Math.max(15, Math.min(50, Math.round(percent)));
+		rsiHeightPercent = Math.round(clampRsiPaneHeight(Math.round(percent) / 100) * 100);
 		controller.setRsiHeightFraction(rsiHeightPercent / 100);
 		saveRsiPaneHeight(rsiHeightPercent / 100);
 	}
@@ -532,10 +540,10 @@
 				next = rsiHeightPercent - 1;
 				break;
 			case 'Home':
-				next = 15;
+				next = minRsiHeightPercent;
 				break;
 			case 'End':
-				next = 50;
+				next = maxRsiHeightPercent;
 				break;
 			default:
 				return;
@@ -582,8 +590,8 @@
 			tabindex="0"
 			aria-label="RSI Pane height"
 			aria-orientation="horizontal"
-			aria-valuemin="15"
-			aria-valuemax="50"
+			aria-valuemin={minRsiHeightPercent}
+			aria-valuemax={maxRsiHeightPercent}
 			aria-valuenow={rsiHeightPercent}
 			aria-valuetext="{rsiHeightPercent}% of chart height"
 			data-suppress-chart-shortcuts="true"

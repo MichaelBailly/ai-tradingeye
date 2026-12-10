@@ -2,6 +2,7 @@ import { page } from 'vitest/browser';
 import { expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { ChartController } from '#lib/chart/controller.ts';
+import { DEFAULT_RECTANGLE_STYLE, type Drawing } from '#lib/types/drawings.ts';
 import type { Candle } from '#lib/types/market.ts';
 import CandlestickChart from './CandlestickChart.svelte';
 
@@ -64,7 +65,7 @@ it('renders an optional RSI pane with latest provisional readout and restores fu
 	}
 });
 
-it('pans horizontally from RSI without changing the Price Scale or placing Drawings there', async () => {
+it('pans horizontally from RSI without changing the Price Scale', async () => {
 	const host = document.createElement('div');
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.appendChild(host);
@@ -110,6 +111,26 @@ it('pans horizontally from RSI without changing the Price Scale or placing Drawi
 		expect(controller.getRenderState().viewport.rightIndex).toBe(before.viewport.rightIndex - 5);
 		expect(controller.getRenderState().viewport.candleStep).toBe(before.viewport.candleStep);
 		expect(controller.getRenderState().priceScale).toEqual(before.priceScale);
+	} finally {
+		host.remove();
+	}
+});
+
+it('zooms horizontally from RSI around the pointed Candle without changing the Price Scale', async () => {
+	const host = document.createElement('div');
+	host.style.cssText = 'width:900px;height:500px';
+	document.body.appendChild(host);
+	try {
+		const controller = new ChartController();
+		await render(CandlestickChart, {
+			target: host,
+			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+		});
+		await paint();
+		const canvas = host.querySelector('canvas')!;
+		const rect = canvas.getBoundingClientRect();
+		controller.setAutoFit(false);
+		const before = controller.getRenderState();
 		const anchorBefore = controller.xToIndex(300);
 		canvas.dispatchEvent(
 			new WheelEvent('wheel', {
@@ -126,6 +147,26 @@ it('pans horizontally from RSI without changing the Price Scale or placing Drawi
 		);
 		expect(controller.xToIndex(300)).toBeCloseTo(anchorBefore, 5);
 		expect(controller.getRenderState().priceScale).toEqual(before.priceScale);
+	} finally {
+		host.remove();
+	}
+});
+
+it('adjusts the Price Scale without resizing the RSI Pane', async () => {
+	const host = document.createElement('div');
+	host.style.cssText = 'width:900px;height:500px';
+	document.body.appendChild(host);
+	try {
+		const controller = new ChartController();
+		await render(CandlestickChart, {
+			target: host,
+			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+		});
+		await paint();
+		const canvas = host.querySelector('canvas')!;
+		const rect = canvas.getBoundingClientRect();
+		controller.setAutoFit(false);
+		const before = controller.getRenderState();
 		// Price Scale drag still changes price only; RSI stays in the same fixed pane.
 		canvas.dispatchEvent(
 			new PointerEvent('pointerdown', {
@@ -159,6 +200,25 @@ it('pans horizontally from RSI without changing the Price Scale or placing Drawi
 			controller.getRenderState().priceScale.max - controller.getRenderState().priceScale.min
 		).toBeGreaterThan(before.priceScale.max - before.priceScale.min);
 		expect(controller.getRenderState().layout.rsiHeight).toBe(125);
+	} finally {
+		host.remove();
+	}
+});
+
+it('rejects Drawing placement in the RSI Pane', async () => {
+	const host = document.createElement('div');
+	host.style.cssText = 'width:900px;height:500px';
+	document.body.appendChild(host);
+	try {
+		const controller = new ChartController();
+		await render(CandlestickChart, {
+			target: host,
+			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+		});
+		await paint();
+		const canvas = host.querySelector('canvas')!;
+		const rect = canvas.getBoundingClientRect();
+		controller.setAutoFit(false);
 		controller.setActiveTool('rectangle');
 		canvas.dispatchEvent(
 			new PointerEvent('pointerdown', {
@@ -184,6 +244,72 @@ it('pans horizontally from RSI without changing the Price Scale or placing Drawi
 		host.remove();
 	}
 });
+
+it.each([false, true])(
+	'preserves the last price-pane Drawing anchors when released over RSI (prior move: %s)',
+	async (moveInPrice) => {
+		const host = document.createElement('div');
+		host.style.cssText = 'width:900px;height:500px';
+		document.body.appendChild(host);
+		try {
+			const controller = new ChartController();
+			const drawing: Drawing = {
+				id: 'saved',
+				pair: 'BTC/USD',
+				type: 'rectangle',
+				createdAt: 0,
+				updatedAt: 0,
+				points: [
+					{ time: candles[15].openTime, price: 110 },
+					{ time: candles[17].openTime, price: 115 }
+				],
+				style: { ...DEFAULT_RECTANGLE_STYLE }
+			};
+			const persisted: Drawing['points'][] = [];
+			await render(CandlestickChart, {
+				target: host,
+				props: {
+					candles,
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					rsiEnabled: true,
+					controller,
+					drawings: [drawing],
+					selectedDrawingId: drawing.id,
+					onUpdateDrawingPoints: (_id: string, points: Drawing['points']) => persisted.push(points)
+				}
+			});
+			await paint();
+			const canvas = host.querySelector('canvas')!;
+			const rect = canvas.getBoundingClientRect();
+			const x = controller.indexToX(16);
+			const y = controller.priceToY(112.5);
+			const pointer = (type: string, localX: number, localY: number) =>
+				canvas.dispatchEvent(
+					new PointerEvent(type, {
+						pointerId: 1,
+						pointerType: 'mouse',
+						button: 0,
+						clientX: rect.left + localX,
+						clientY: rect.top + localY,
+						bubbles: true
+					})
+				);
+			pointer('pointerdown', x, y);
+			expect(controller.hasActiveDrawingDrag()).toBe(true);
+			if (moveInPrice) pointer('pointermove', x + 20, y - 10);
+			const lastPricePoints = structuredClone(controller.getRenderState().drawings[0].points);
+			if (moveInPrice) expect(lastPricePoints).not.toEqual(drawing.points);
+			pointer('pointermove', x + 40, 420);
+			pointer('pointerup', x + 40, 420);
+			expect(controller.getRenderState().drawings[0].points).toEqual(lastPricePoints);
+			expect(persisted).toEqual(moveInPrice ? [lastPricePoints] : []);
+			expect(controller.hasActiveDrawingDrag()).toBe(false);
+		} finally {
+			host.remove();
+		}
+	}
+);
 
 it('updates latest RSI through live replacement, rollover and Pair/Timeframe changes without stale readings', async () => {
 	const host = document.createElement('div');
