@@ -645,3 +645,37 @@ it('updates the visible label, warmup and latest readout when length changes', a
 	await mounted.rerender({ rsiLength: 1 });
 	await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (1) 100.00 Forming');
 });
+
+it('allows a new divider drag after RSI is disabled during an unfinished drag', async () => {
+	const host = document.createElement('div');
+	host.style.cssText = 'width:900px;height:500px';
+	document.body.appendChild(host);
+	try {
+		const controller = new ChartController();
+		const mounted = await render(CandlestickChart, {
+			target: host,
+			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+		});
+		await paint();
+		const pointer = (type: string, pointerId: number, y: number) =>
+			host.querySelector('[role="separator"]')!.dispatchEvent(
+				new PointerEvent(type, {
+					pointerId,
+					button: 0,
+					clientY: y,
+					bubbles: true,
+					cancelable: true
+				})
+			);
+		pointer('pointerdown', 1, 347);
+		await mounted.rerender({ rsiEnabled: false });
+		await mounted.rerender({ rsiEnabled: true });
+		pointer('pointerdown', 2, 347);
+		pointer('pointermove', 2, 297);
+		pointer('pointerup', 2, 297);
+		expect(controller.getRenderState().layout.rsiHeight).toBe(175);
+	} finally {
+		host.remove();
+		localStorage.removeItem('tradingeye:rsi-pane-height');
+	}
+});

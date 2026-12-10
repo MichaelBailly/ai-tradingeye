@@ -483,6 +483,9 @@
 	}
 
 	let dividerDrag: { pointerId: number; y: number; percent: number } | null = null;
+	$effect(() => {
+		if (!rsiEnabled) dividerDrag = null;
+	});
 
 	function handleDividerPointerdown(event: PointerEvent): void {
 		if (event.button !== 0 || dividerDrag) return;
