@@ -4,6 +4,27 @@ export function isValidRsiLength(length: unknown): length is number {
 	return typeof length === 'number' && Number.isInteger(length) && length >= 1 && length <= 500;
 }
 
+export interface RsiThresholds {
+	readonly lower: number;
+	readonly upper: number;
+}
+
+export const DEFAULT_RSI_THRESHOLDS: RsiThresholds = { lower: 30, upper: 70 };
+
+export function isValidRsiThresholds(value: unknown): value is RsiThresholds {
+	if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+	const { lower, upper } = value as Record<string, unknown>;
+	return (
+		typeof lower === 'number' &&
+		typeof upper === 'number' &&
+		Number.isFinite(lower) &&
+		Number.isFinite(upper) &&
+		lower >= 0 &&
+		upper <= 100 &&
+		lower < upper
+	);
+}
+
 /** Rebuild from history so replacing a Forming Candle never advances smoothing twice. */
 export function calculateRsi(candles: readonly Candle[], length: number): (number | null)[] {
 	const values: (number | null)[] = Array<number | null>(candles.length).fill(null);

@@ -1,3 +1,4 @@
+import { appearanceColor } from '#lib/indicators/appearance.ts';
 import { drawBollinger } from './bollingerRenderer';
 import { snapPixel } from './canvas';
 import { drawCrosshairAxisPills, drawCrosshairLines } from './crosshair';
@@ -134,11 +135,6 @@ export function renderChart(
 
 	ctx.restore();
 
-	drawRsiPane(ctx, state, theme);
-
-	// The vertical guide spans both panes on their shared Time Scale.
-	drawCrosshairLines(ctx, crosshair, layout, theme);
-
 	// 3. Axis borders
 	ctx.strokeStyle = theme.axisBorder;
 	ctx.lineWidth = 1;
@@ -148,6 +144,11 @@ export function renderChart(
 	ctx.moveTo(0, snapPixel(plotHeight));
 	ctx.lineTo(width, snapPixel(plotHeight));
 	ctx.stroke();
+
+	drawRsiPane(ctx, state, theme);
+
+	// The vertical guide spans both panes on their shared Time Scale.
+	drawCrosshairLines(ctx, crosshair, layout, theme);
 
 	// 4. Price Scale labels (right gutter)
 	ctx.fillStyle = theme.axisText;
@@ -184,14 +185,25 @@ function drawRsiPane(
 	const top = layout.plotHeight;
 	const yFor = (value: number) => top + (1 - value / 100) * height;
 	ctx.save();
-	ctx.fillStyle = 'rgba(126, 87, 194, 0.10)';
-	ctx.fillRect(0, yFor(70), layout.plotWidth, height * 0.4);
+	ctx.strokeStyle = theme.axisBorder;
+	ctx.beginPath();
+	ctx.moveTo(0, snapPixel(top + height));
+	ctx.lineTo(layout.width, snapPixel(top + height));
+	ctx.stroke();
+	ctx.fillStyle = appearanceColor(rsi.appearance.shade);
+	const { lower, upper } = rsi.thresholds;
+	ctx.fillRect(0, yFor(upper), layout.plotWidth, (height * (upper - lower)) / 100);
 	ctx.font = `${theme.fontSize}px ${theme.fontFamily}`;
 	ctx.textAlign = 'left';
 	ctx.textBaseline = 'middle';
-	for (const value of [30, 50, 70]) {
+	for (const [value, style] of [
+		[lower, rsi.appearance.lowerGuide],
+		[50, rsi.appearance.centerGuide],
+		[upper, rsi.appearance.upperGuide]
+	] as const) {
 		const y = snapPixel(yFor(value));
-		ctx.strokeStyle = theme.gridLine;
+		ctx.strokeStyle = appearanceColor(style);
+		ctx.lineWidth = 1;
 		ctx.setLineDash([4, 4]);
 		ctx.beginPath();
 		ctx.moveTo(0, y);
@@ -201,35 +213,107 @@ function drawRsiPane(
 		ctx.fillText(String(value), layout.plotWidth + 8, y);
 	}
 	ctx.setLineDash([]);
-	ctx.strokeStyle = theme.axisBorder;
-	ctx.beginPath();
-	ctx.moveTo(0, snapPixel(top + height));
-	ctx.lineTo(layout.width, snapPixel(top + height));
-	ctx.stroke();
 	ctx.beginPath();
 	ctx.rect(0, top, layout.plotWidth, height);
 	ctx.clip();
-	ctx.strokeStyle = '#b39ddb';
 	ctx.lineWidth = 1.5;
-	ctx.beginPath();
-	let started = false;
+	let activeStyle: 'line' | 'belowThreshold' | 'aboveThreshold' | null = null;
+	const traceY = (value: number) => Math.max(top + 1, Math.min(top + height - 1, yFor(value)));
 	// Include adjacent points for continuous strokes at the Viewport boundaries.
 	for (
-		let i = Math.max(0, viewportRange.startIndex - 1);
+		let i = Math.max(1, viewportRange.startIndex - 1);
 		i <= Math.min(rsi.values.length - 1, viewportRange.endIndex + 1);
 		i++
 	) {
-		const value = rsi.values[i];
-		if (value === null) {
-			started = false;
+		const from = rsi.values[i - 1];
+		const to = rsi.values[i];
+		if (from === null || to === null) {
+			if (activeStyle) ctx.stroke();
+			activeStyle = null;
 			continue;
 		}
-		const x = indexToX(i, viewport, layout.plotWidth);
-		const y = Math.max(top + 1, Math.min(top + height - 1, yFor(value)));
-		if (started) ctx.lineTo(x, y);
-		else ctx.moveTo(x, y);
-		started = true;
+		// Split in value space so even a single stroke crossing both boundaries
+		// retains its neutral portion and reaches the exact threshold intersections.
+		const stops = [0, 1];
+		for (const threshold of [lower, upper]) {
+			const fraction = (threshold - from) / (to - from);
+			if (fraction > 0 && fraction < 1) stops.push(fraction);
+		}
+		stops.sort((a, b) => a - b);
+		for (let part = 1; part < stops.length; part++) {
+			const start = stops[part - 1];
+			const end = stops[part];
+			const middleValue = from + ((to - from) * (start + end)) / 2;
+			const style =
+				middleValue < lower ? 'belowThreshold' : middleValue > upper ? 'aboveThreshold' : 'line';
+			if (style !== activeStyle) {
+				if (activeStyle) ctx.stroke();
+				ctx.strokeStyle = appearanceColor(rsi.appearance[style]);
+				ctx.beginPath();
+				ctx.moveTo(
+					indexToX(i - 1 + start, viewport, layout.plotWidth),
+					traceY(from + (to - from) * start)
+				);
+				activeStyle = style;
+			}
+			ctx.lineTo(
+				indexToX(i - 1 + end, viewport, layout.plotWidth),
+				traceY(from + (to - from) * end)
+			);
+		}
 	}
-	ctx.stroke();
+	if (activeStyle) ctx.stroke();
+	if (rsi.divergenceEnabled) {
+		ctx.strokeStyle = ctx.fillStyle = appearanceColor(rsi.appearance.divergence);
+		ctx.lineWidth = 2;
+		ctx.setLineDash([]);
+		ctx.textAlign = 'center';
+		for (const pattern of rsi.divergences) {
+			const x1 = indexToX(pattern.from.index, viewport, layout.plotWidth);
+			const x2 = indexToX(pattern.to.index, viewport, layout.plotWidth);
+			if (x2 < 0 || x1 > layout.plotWidth) continue;
+			const y1 = yFor(pattern.from.value);
+			const y2 = yFor(pattern.to.value);
+			ctx.beginPath();
+			ctx.moveTo(x1, y1);
+			ctx.lineTo(x2, y2);
+			ctx.stroke();
+			const halfLabel = ctx.measureText(pattern.label).width / 2 + 4;
+			const labelX = Math.max(halfLabel, Math.min(layout.plotWidth - halfLabel, (x1 + x2) / 2));
+			const labelY = Math.max(top + 10, Math.min(top + height - 10, (y1 + y2) / 2 - 12));
+			ctx.fillText(pattern.label, labelX, labelY);
+		}
+	}
+	if (rsi.failureSwingsEnabled) {
+		ctx.strokeStyle = ctx.fillStyle = appearanceColor(rsi.appearance.failureSwing);
+		ctx.lineWidth = 2;
+		ctx.setLineDash([6, 4]);
+		ctx.textAlign = 'center';
+		for (const pattern of rsi.failureSwings) {
+			const anchors = [pattern.from, pattern.rebound, pattern.pullback, pattern.breakout];
+			const x1 = indexToX(pattern.from.index, viewport, layout.plotWidth);
+			const x2 = indexToX(pattern.breakout.index, viewport, layout.plotWidth);
+			if (x2 < 0 || x1 > layout.plotWidth) continue;
+			ctx.beginPath();
+			anchors.forEach((anchor, i) => {
+				const x = indexToX(anchor.index, viewport, layout.plotWidth);
+				const y = yFor(anchor.value);
+				if (i === 0) ctx.moveTo(x, y);
+				else ctx.lineTo(x, y);
+			});
+			ctx.stroke();
+			const halfLabel = ctx.measureText(pattern.label).width / 2 + 4;
+			const labelX = Math.max(halfLabel, Math.min(layout.plotWidth - halfLabel, x2));
+			const labelY = Math.max(
+				top + 10,
+				Math.min(
+					top + height - 10,
+					yFor(pattern.breakout.value) + (pattern.direction === 'bullish' ? -12 : 16)
+				)
+			);
+			ctx.fillText(pattern.label, labelX, labelY);
+		}
+	}
+
 	ctx.restore();
 }

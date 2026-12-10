@@ -1721,6 +1721,47 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		['malformed', '{broken', false, 14],
 		['invalid', JSON.stringify({ enabled: 'yes', length: 501 }), false, 14],
 		['valid', JSON.stringify({ enabled: true, length: 2 }), true, 2],
+		[
+			'thresholds',
+			JSON.stringify({ enabled: true, length: 2, thresholds: { lower: 10.5, upper: 90 } }),
+			true,
+			2
+		],
+		[
+			'unordered thresholds',
+			JSON.stringify({ enabled: true, length: 2, thresholds: { lower: 90, upper: 10 } }),
+			true,
+			2
+		],
+		[
+			'malformed thresholds',
+			JSON.stringify({ enabled: true, length: 2, thresholds: { lower: '20', upper: null } }),
+			true,
+			2
+		],
+		[
+			'appearance fields',
+			JSON.stringify({
+				enabled: true,
+				length: 2,
+				swingStrength: 0,
+				maxPatternSpan: -1,
+				divergenceEnabled: 'yes',
+				failureSwingsEnabled: 'yes',
+				appearance: {
+					line: { color: '#ABCDEF', transparency: 101 },
+					failureSwing: { color: 'bad', transparency: null },
+					belowThreshold: { color: 'bad', transparency: 25 },
+					aboveThreshold: { color: '#abcdef', transparency: 101 },
+					shade: { color: 'bad', transparency: 50 },
+					lowerGuide: null,
+					centerGuide: { color: '#ff0000', transparency: 100 },
+					upperGuide: { color: '#00ff00', transparency: 0 }
+				}
+			}),
+			true,
+			2
+		],
 		['independent fields', JSON.stringify({ enabled: true, length: 1.5 }), true, 14]
 	] as const)(
 		'restores safe global RSI settings from %s preferences',
@@ -1759,6 +1800,75 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				await expect
 					.element(page.getByRole('textbox', { name: 'RSI length' }))
 					.toHaveValue(String(length));
+				await expect
+					.element(page.getByRole('textbox', { name: 'Swing Strength', exact: true }))
+					.toHaveValue('1');
+				await expect
+					.element(page.getByRole('textbox', { name: 'Maximum RSI Pattern Span', exact: true }))
+					.toHaveValue('60');
+				await expect
+					.element(page.getByRole('checkbox', { name: 'Regular RSI Divergence', exact: true }))
+					.toBeChecked();
+				await expect
+					.element(page.getByRole('checkbox', { name: 'RSI Failure Swings', exact: true }))
+					.toBeChecked();
+				expect(
+					host.querySelector<HTMLInputElement>('input[aria-label="RSI Failure Swings color"]')!
+						.value
+				).toBe('#2196ff');
+				await expect
+					.element(
+						page.getByRole('textbox', { name: 'RSI Failure Swings transparency (%)', exact: true })
+					)
+					.toHaveValue('0');
+				const color = host.querySelector<HTMLInputElement>(
+					'input[aria-label="Normal RSI line color"]'
+				)!;
+				expect(color.value).toBe(_ === 'appearance fields' ? '#abcdef' : '#b39ddb');
+				await expect
+					.element(
+						page.getByRole('textbox', { name: 'Normal RSI line transparency (%)', exact: true })
+					)
+					.toHaveValue('0');
+				await expect
+					.element(page.getByRole('textbox', { name: 'Lower RSI threshold', exact: true }))
+					.toHaveValue(_ === 'thresholds' ? '10.5' : '30');
+				await expect
+					.element(page.getByRole('textbox', { name: 'Upper RSI threshold', exact: true }))
+					.toHaveValue(_ === 'thresholds' ? '90' : '70');
+				for (const label of ['Below-threshold RSI line', 'Above-threshold RSI line']) {
+					expect(
+						host.querySelector<HTMLInputElement>(`input[aria-label="${label} color"]`)!.value
+					).toBe(_ === 'appearance fields' && label.startsWith('Above') ? '#abcdef' : '#00b0ff');
+					await expect
+						.element(page.getByRole('textbox', { name: `${label} transparency (%)`, exact: true }))
+						.toHaveValue(_ === 'appearance fields' && label.startsWith('Below') ? '25' : '0');
+				}
+				if (_ === 'appearance fields') {
+					expect(
+						host.querySelector<HTMLInputElement>('input[aria-label="Shaded area color"]')!.value
+					).toBe('#7e57c2');
+					await expect
+						.element(
+							page.getByRole('textbox', { name: 'Shaded area transparency (%)', exact: true })
+						)
+						.toHaveValue('50');
+					await expect
+						.element(
+							page.getByRole('textbox', { name: 'Lower guide transparency (%)', exact: true })
+						)
+						.toHaveValue('45');
+					await expect
+						.element(
+							page.getByRole('textbox', { name: 'Center guide transparency (%)', exact: true })
+						)
+						.toHaveValue('100');
+					await expect
+						.element(
+							page.getByRole('textbox', { name: 'Upper guide transparency (%)', exact: true })
+						)
+						.toHaveValue('0');
+				}
 				await page.getByRole('button', { name: 'Close RSI Settings' }).click();
 				await expect
 					.element(page.getByTestId('rsi-readout'))
@@ -1810,6 +1920,144 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await page.getByRole('checkbox', { name: 'RSI' }).click();
 		await page.getByRole('button', { name: 'RSI Settings', exact: true }).click();
 		await page.getByRole('textbox', { name: 'RSI length' }).fill('2');
+		const strength = page.getByRole('textbox', { name: 'Swing Strength', exact: true });
+		const span = page.getByRole('textbox', { name: 'Maximum RSI Pattern Span', exact: true });
+		await expect.element(strength).toHaveValue('1');
+		await expect.element(span).toHaveValue('60');
+		await expect
+			.element(page.getByRole('checkbox', { name: 'Regular RSI Divergence', exact: true }))
+			.toBeChecked();
+		await expect
+			.element(page.getByRole('checkbox', { name: 'RSI Failure Swings', exact: true }))
+			.toBeChecked();
+		await strength.fill('3');
+		await span.fill('90');
+		await page.getByRole('checkbox', { name: 'Regular RSI Divergence', exact: true }).click();
+		await expect
+			.element(page.getByRole('checkbox', { name: 'RSI Failure Swings', exact: true }))
+			.toBeChecked();
+		await page.getByRole('checkbox', { name: 'RSI Failure Swings', exact: true }).click();
+		for (const [control, invalidValues] of [
+			[strength, ['', '0', '11', '1.5', 'NaN']],
+			[span, ['', '0', '-1', '1.5', 'Infinity']]
+		] as const) {
+			const remembered = localStorage.getItem(RSI_STORAGE_KEY);
+			for (const invalid of invalidValues) {
+				await control.fill(invalid);
+				await expect.element(control).toHaveAttribute('aria-invalid', 'true');
+				expect(localStorage.getItem(RSI_STORAGE_KEY)).toBe(remembered);
+			}
+		}
+		await strength.fill('3');
+		await span.fill('90');
+		const lower = page.getByRole('textbox', { name: 'Lower RSI threshold', exact: true });
+		const upper = page.getByRole('textbox', { name: 'Upper RSI threshold', exact: true });
+		await expect.element(lower).toHaveValue('30');
+		await expect.element(upper).toHaveValue('70');
+		await lower.fill('20.5');
+		await upper.fill('100');
+		const validThresholds = localStorage.getItem(RSI_STORAGE_KEY);
+		for (const invalid of ['', '-1', '100', '101', 'NaN', 'Infinity']) {
+			await lower.fill(invalid);
+			await expect.element(lower).toHaveAttribute('aria-invalid', 'true');
+			await expect
+				.element(page.getByRole('alert'))
+				.toHaveTextContent('Enter thresholds from 0 to 100 with lower strictly below upper.');
+			expect(localStorage.getItem(RSI_STORAGE_KEY)).toBe(validThresholds);
+		}
+		await lower.fill('20.5');
+		await upper.fill('20.5');
+		await expect.element(upper).toHaveAttribute('aria-invalid', 'true');
+		expect(localStorage.getItem(RSI_STORAGE_KEY)).toBe(validThresholds);
+		await upper.fill('100');
+		const slider = host.querySelector<HTMLInputElement>(
+			'input[aria-label="Normal RSI line transparency"]'
+		)!;
+		slider.focus();
+		await userEvent.keyboard('{End}');
+		await expect
+			.element(page.getByRole('textbox', { name: 'Normal RSI line transparency (%)', exact: true }))
+			.toHaveValue('100');
+		await userEvent.keyboard('{Home}');
+		await expect
+			.element(page.getByRole('textbox', { name: 'Normal RSI line transparency (%)', exact: true }))
+			.toHaveValue('0');
+		const styles = [
+			['Normal RSI line', '#ff0000', '25'],
+			['Below-threshold RSI line', '#aabbcc', '0'],
+			['Above-threshold RSI line', '#123456', '100'],
+			['Shaded area', '#00ff00', '80'],
+			['Lower guide', '#0000ff', '10'],
+			['Center guide', '#ffff00', '50'],
+			['Upper guide', '#00ffff', '100'],
+			['Regular RSI Divergence', '#ffaa00', '40'],
+			['RSI Failure Swings', '#ff00aa', '25']
+		] as const;
+		await expect
+			.element(page.getByRole('checkbox', { name: 'RSI Failure Swings', exact: true }))
+			.not.toBeChecked();
+		for (const [label, color, transparency] of styles) {
+			const colorInput = host.querySelector<HTMLInputElement>(
+				`input[aria-label="${label} color"]`
+			)!;
+			colorInput.value = color;
+			colorInput.dispatchEvent(new Event('input', { bubbles: true }));
+			await page
+				.getByRole('textbox', { name: `${label} transparency (%)`, exact: true })
+				.fill(transparency);
+		}
+		const canvas = host.querySelector('canvas')!;
+		const ctx = canvas.getContext('2d')!;
+		const tracePixels = () => {
+			const divider = host.querySelector<HTMLElement>('[role="separator"]')!;
+			// Increasing Candle closes produce RSI 100. Sample its right-side trace,
+			// away from the readout; inspect a small patch to tolerate subpixel placement.
+			return Array.from(
+				ctx.getImageData(
+					canvas.width - Math.round(200 * devicePixelRatio),
+					Math.floor((parseFloat(divider.style.top) + 4) * devicePixelRatio),
+					4,
+					4
+				).data
+			);
+		};
+		await expect
+			.poll(() =>
+				tracePixels().some((red, i, data) => i % 4 === 0 && red > 100 && red > data[i + 2] * 2)
+			)
+			.toBe(true);
+		await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+		const appliedTrace = tracePixels();
+		const remembered = localStorage.getItem(RSI_STORAGE_KEY);
+		const savedPreferences: unknown = JSON.parse(remembered!);
+		expect(savedPreferences).not.toHaveProperty('divergences');
+		expect(savedPreferences).not.toHaveProperty('failureSwings');
+		expect(savedPreferences).not.toHaveProperty('turningPoints');
+		const lineTransparency = page.getByRole('textbox', {
+			name: 'Normal RSI line transparency (%)',
+			exact: true
+		});
+		for (const invalid of ['', '-1', '101', 'NaN']) {
+			await lineTransparency.fill(invalid);
+			await expect.element(lineTransparency).toHaveAttribute('aria-invalid', 'true');
+			await expect
+				.element(page.getByRole('alert'))
+				.toHaveTextContent('Enter a percentage from 0 to 100.');
+			expect(localStorage.getItem(RSI_STORAGE_KEY)).toBe(remembered);
+			expect(tracePixels()).toEqual(appliedTrace);
+		}
+
+		await lineTransparency.fill('25');
+		const failureTransparency = page.getByRole('textbox', {
+			name: 'RSI Failure Swings transparency (%)',
+			exact: true
+		});
+		for (const invalid of ['', '-1', '101', 'NaN']) {
+			await failureTransparency.fill(invalid);
+			await expect.element(failureTransparency).toHaveAttribute('aria-invalid', 'true');
+			expect(localStorage.getItem(RSI_STORAGE_KEY)).toBe(remembered);
+		}
+
 		await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (2) 100.00');
 		await page.getByRole('textbox', { name: 'RSI length' }).fill('invalid draft');
 		await page.getByRole('button', { name: 'Close RSI Settings' }).click();
@@ -1842,7 +2090,41 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.element(page.getByRole('checkbox', { name: 'RSI' })).toBeChecked();
 		await page.getByRole('button', { name: 'RSI Settings', exact: true }).click();
 		await expect.element(page.getByRole('textbox', { name: 'RSI length' })).toHaveValue('2');
-	});
+		await expect
+			.element(page.getByRole('textbox', { name: 'Swing Strength', exact: true }))
+			.toHaveValue('3');
+		await expect
+			.element(page.getByRole('textbox', { name: 'Maximum RSI Pattern Span', exact: true }))
+			.toHaveValue('90');
+		await expect
+			.element(page.getByRole('checkbox', { name: 'Regular RSI Divergence', exact: true }))
+			.not.toBeChecked();
+		await expect
+			.element(page.getByRole('checkbox', { name: 'RSI Failure Swings', exact: true }))
+			.not.toBeChecked();
+		for (const [label, color, transparency] of styles) {
+			expect(
+				host.querySelector<HTMLInputElement>(`input[aria-label="${label} color"]`)!.value
+			).toBe(color);
+			await expect
+				.element(page.getByRole('textbox', { name: `${label} transparency (%)`, exact: true }))
+				.toHaveValue(transparency);
+		}
+		await expect.element(lower).toHaveValue('20.5');
+		await expect.element(upper).toHaveValue('100');
+		expect(JSON.parse(localStorage.getItem(RSI_STORAGE_KEY)!)).toMatchObject({
+			thresholds: { lower: 20.5, upper: 100 },
+			appearance: {
+				line: { color: '#ff0000', transparency: 25 },
+				belowThreshold: { color: '#aabbcc', transparency: 0 },
+				aboveThreshold: { color: '#123456', transparency: 100 },
+				shade: { color: '#00ff00', transparency: 80 },
+				lowerGuide: { color: '#0000ff', transparency: 10 },
+				centerGuide: { color: '#ffff00', transparency: 50 },
+				upperGuide: { color: '#00ffff', transparency: 100 }
+			}
+		});
+	}, 60000);
 
 	it('applies valid RSI lengths and preserves the last applied setting for invalid edits', async () => {
 		window.history.replaceState(window.history.state, '', '/');
@@ -1996,6 +2278,30 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (14) 100.00');
 		await page.getByRole('button', { name: 'RSI Settings', exact: true }).click();
 		await page.getByRole('textbox', { name: 'RSI length' }).fill('2');
+		await page.getByRole('textbox', { name: 'Swing Strength', exact: true }).fill('4');
+		await page.getByRole('textbox', { name: 'Maximum RSI Pattern Span', exact: true }).fill('120');
+		await page.getByRole('checkbox', { name: 'Regular RSI Divergence', exact: true }).click();
+		await expect
+			.element(page.getByRole('checkbox', { name: 'RSI Failure Swings', exact: true }))
+			.toBeChecked();
+		await page.getByRole('checkbox', { name: 'RSI Failure Swings', exact: true }).click();
+		await page
+			.getByRole('textbox', { name: 'RSI Failure Swings transparency (%)', exact: true })
+			.fill('65');
+		await page
+			.getByRole('textbox', { name: 'Regular RSI Divergence transparency (%)', exact: true })
+			.fill('35');
+		await page.getByRole('textbox', { name: 'Lower RSI threshold', exact: true }).fill('22.5');
+		await page.getByRole('textbox', { name: 'Upper RSI threshold', exact: true }).fill('85');
+		await page
+			.getByRole('textbox', { name: 'Below-threshold RSI line transparency (%)', exact: true })
+			.fill('35');
+		await page
+			.getByRole('textbox', { name: 'Above-threshold RSI line transparency (%)', exact: true })
+			.fill('100');
+		await page
+			.getByRole('textbox', { name: 'Shaded area transparency (%)', exact: true })
+			.fill('12.5');
 		await page.getByRole('button', { name: 'Close RSI Settings' }).click();
 		await page.getByRole('button', { name: 'Indicators' }).click();
 		await page.getByRole('checkbox', { name: 'Bollinger Bands' }).click();
@@ -2022,6 +2328,58 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.element(page.getByRole('checkbox', { name: 'RSI', exact: true })).toBeChecked();
 		await expect.element(page.getByRole('checkbox', { name: 'Bollinger Bands' })).toBeChecked();
 		await expect.element(page.getByTestId('bollinger-readout')).toMatchTextContent('(2, 1.5)');
+		await page.getByRole('button', { name: 'RSI Settings', exact: true }).click();
+		await expect
+			.element(page.getByRole('textbox', { name: 'Shaded area transparency (%)', exact: true }))
+			.toHaveValue('12.5');
+		await expect
+			.element(page.getByRole('textbox', { name: 'Swing Strength', exact: true }))
+			.toHaveValue('4');
+		await expect
+			.element(page.getByRole('textbox', { name: 'Maximum RSI Pattern Span', exact: true }))
+			.toHaveValue('120');
+		await expect
+			.element(page.getByRole('checkbox', { name: 'Regular RSI Divergence', exact: true }))
+			.not.toBeChecked();
+		await expect
+			.element(page.getByRole('checkbox', { name: 'RSI Failure Swings', exact: true }))
+			.not.toBeChecked();
+		await expect
+			.element(
+				page.getByRole('textbox', { name: 'RSI Failure Swings transparency (%)', exact: true })
+			)
+			.toHaveValue('65');
+		await expect
+			.element(
+				page.getByRole('textbox', { name: 'Regular RSI Divergence transparency (%)', exact: true })
+			)
+			.toHaveValue('35');
+		await expect
+			.element(page.getByRole('textbox', { name: 'Lower RSI threshold', exact: true }))
+			.toHaveValue('22.5');
+		await expect
+			.element(page.getByRole('textbox', { name: 'Upper RSI threshold', exact: true }))
+			.toHaveValue('85');
+		await expect
+			.element(
+				page.getByRole('textbox', {
+					name: 'Below-threshold RSI line transparency (%)',
+					exact: true
+				})
+			)
+			.toHaveValue('35');
+		await expect
+			.element(
+				page.getByRole('textbox', {
+					name: 'Above-threshold RSI line transparency (%)',
+					exact: true
+				})
+			)
+			.toHaveValue('100');
+		await userEvent.keyboard('{Escape}');
+		await expect
+			.element(page.getByRole('button', { name: 'RSI Settings', exact: true }))
+			.toHaveFocus();
 		expect(readRemembered('tradingeye:bollinger')).toBe(
 			'{"enabled":false,"length":28,"multiplier":3}'
 		);
@@ -2207,6 +2565,170 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		expect(currentUrl.searchParams.get('pair')).toBe('DOGE-USD');
 		expect(currentUrl.searchParams.get('tf')).toBe('1D');
 	});
+
+	it('keeps failure swings, divergence and highlights together through live closure, navigation and Pair/Timeframe changes', async () => {
+		window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');
+		localStorage.setItem(
+			RSI_STORAGE_KEY,
+			JSON.stringify({
+				enabled: true,
+				length: 2,
+				appearance: {
+					divergence: { color: '#ff0000', transparency: 0 },
+					failureSwing: { color: '#00ff00', transparency: 0 }
+				}
+			})
+		);
+		const fixture = (step: number, mirror = false): Candle[] =>
+			[100, 102, 100, 98, 99, 98.625, 98.8125, 99.0625, 99].map((close, i) => {
+				const low = i === 3 ? 90 : i === 5 ? 80 : close - 1;
+				return {
+					openTime: 1704067200 + i * step,
+					open: mirror ? 300 - close : close,
+					close: mirror ? 300 - close : close,
+					high: mirror ? 300 - low : close + 1,
+					low: mirror ? 299 - close : low,
+					volume: 100,
+					isClosed: i < 8
+				};
+			});
+		vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+			const url = new URL(
+				typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+				location.origin
+			);
+			const pair = (url.searchParams.get('pair') ?? 'BTC/USD').replace('-', '/');
+			const timeframe = url.searchParams.get('tf') ?? '1D';
+			return Promise.resolve(
+				new Response(
+					JSON.stringify(
+						url.pathname === '/api/drawings'
+							? { drawings: [] }
+							: {
+									pair,
+									timeframe,
+									candles: fixture(timeframe === '4H' ? 14400 : 86400, pair === 'ETH/USD'),
+									stale: false
+								}
+					),
+					{ status: 200, headers: { 'content-type': 'application/json' } }
+				)
+			);
+		});
+		const { sockets, webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
+		const host = document.createElement('div');
+		host.style.cssText = 'width:1000px;height:700px';
+		document.body.appendChild(host);
+		hosts.push(host);
+		const initial = fixture(86400)
+			.slice(0, 8)
+			.map((c, i) => ({ ...c, isClosed: i < 7 }));
+		const props = {
+			data: {
+				pair: 'BTC/USD',
+				timeframe: '1D' as const,
+				candles: initial,
+				drawings: [],
+				stale: false,
+				error: null,
+				pairs: SAMPLE_PAIRS,
+				pairsStale: false,
+				priceDecimals: 2
+			},
+			params: {},
+			form: undefined
+		};
+		const mounted = await render(Page, { target: host, props });
+		const colors = () => {
+			const canvas = host.querySelector('canvas')!;
+			const divider = host.querySelector<HTMLElement>('[role="separator"]')!;
+			const top = Math.round((parseFloat(divider.style.top) + 4) * devicePixelRatio);
+			const data = canvas
+				.getContext('2d')!
+				.getImageData(
+					0,
+					top,
+					canvas.width - 80 * devicePixelRatio,
+					canvas.height - top - 28 * devicePixelRatio
+				).data;
+			let divergence = 0,
+				failure = 0,
+				highlight = 0;
+			for (let i = 0; i < data.length; i += 4) {
+				if (data[i] > 200 && data[i + 1] < 80 && data[i + 2] < 80) divergence++;
+				if (data[i] < 60 && data[i + 1] > 180 && data[i + 2] < 60) failure++;
+				if (data[i] < 60 && data[i + 1] > 100 && data[i + 2] > 200) highlight++;
+			}
+			return { divergence: divergence > 0, failure: failure > 0, highlight: highlight > 0 };
+		};
+		await expect.poll(colors).toEqual({ divergence: true, failure: false, highlight: true });
+		sockets[0].open();
+		const tick = (index: number, close: number) =>
+			sockets[0].pushMessage({
+				channel: 'ohlc',
+				type: 'update',
+				data: [
+					{
+						symbol: 'BTC/USD',
+						interval: 1440,
+						interval_begin: new Date((1704067200 + index * 86400) * 1000).toISOString(),
+						open: close,
+						close,
+						high: close + 1,
+						low: close - 1,
+						volume: 100
+					}
+				]
+			});
+		// Provisional replacement still cannot complete the pattern.
+		tick(7, 100);
+		await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (2) 83.93');
+		expect(colors().failure).toBe(false);
+		tick(7, 99.0625);
+		tick(8, 99);
+		await expect.poll(colors).toEqual({ divergence: true, failure: true, highlight: true });
+		const preferences = localStorage.getItem(RSI_STORAGE_KEY);
+		for (let update = 0; update < 3; update++) tick(8, 99);
+		const canvas = host.querySelector('canvas')!;
+		const bounds = canvas.getBoundingClientRect();
+		canvas.dispatchEvent(
+			new WheelEvent('wheel', {
+				clientX: bounds.left + bounds.width * 0.6,
+				clientY: bounds.top + 200,
+				deltaY: -120,
+				bubbles: true,
+				cancelable: true
+			})
+		);
+		host
+			.querySelector('[role="separator"]')!
+			.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+		await expect.poll(colors).toEqual({ divergence: true, failure: true, highlight: true });
+		await page.getByTestId('timeframe-btn-4H').click();
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-timeframe'))
+			.toBe('4H');
+		await expect.poll(colors).toEqual({ divergence: true, failure: true, highlight: true });
+		await userEvent.keyboard('/');
+		await page.getByTestId('pair-search-input').fill('ETH');
+		await userEvent.keyboard('{Enter}');
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-pair'))
+			.toBe('ETH/USD');
+		await expect.poll(colors).toEqual({ divergence: true, failure: true, highlight: true });
+		expect(localStorage.getItem(RSI_STORAGE_KEY)).toBe(preferences);
+		expect(host.querySelector('.chart-container')?.getAttribute('data-drawing-count')).toBe('0');
+		await mounted.unmount();
+		await render(Page, {
+			target: host,
+			props: {
+				...props,
+				data: { ...props.data, pair: 'ETH/USD', timeframe: '4H', candles: fixture(14400, true) }
+			}
+		});
+		await expect.poll(colors).toEqual({ divergence: true, failure: true, highlight: true });
+	}, 30000);
 
 	it('updates Forming Candle live, rolls 1D ticks into 1M, and transitions header status across live/reconnecting/stale', async () => {
 		window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');

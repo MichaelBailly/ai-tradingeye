@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { RsiThresholds } from '#lib/chart/rsi.ts';
+	import type { RsiAppearance, IndicatorElementAppearance } from '#lib/indicators/appearance.ts';
 	import { get } from 'svelte/store';
 	import {
 		DEFAULT_APPLIED_INDICATOR_SETTINGS,
@@ -53,7 +55,16 @@
 		indicatorSettings?: AppliedIndicatorSettings;
 		onBollingerLengthChange?: (length: number) => void;
 		onBollingerMultiplierChange?: (multiplier: number) => void;
+		onRsiSwingStrengthChange?: (value: number) => void;
+		onRsiMaxPatternSpanChange?: (value: number) => void;
+		onRsiDivergenceToggle?: () => void;
+		onRsiFailureSwingsToggle?: () => void;
+		onRsiThresholdsChange?: (thresholds: RsiThresholds) => void;
 		onRsiLengthChange?: (length: number) => void;
+		onRsiAppearanceChange?: (
+			element: keyof RsiAppearance,
+			appearance: IndicatorElementAppearance
+		) => void;
 		timezone?: TimezoneMode;
 		drawings?: Drawing[];
 		selectedDrawingId?: string | null;
@@ -79,7 +90,13 @@
 		indicatorSettings = DEFAULT_APPLIED_INDICATOR_SETTINGS,
 		onBollingerLengthChange = undefined,
 		onBollingerMultiplierChange = undefined,
+		onRsiSwingStrengthChange = undefined,
+		onRsiMaxPatternSpanChange = undefined,
+		onRsiDivergenceToggle = undefined,
+		onRsiFailureSwingsToggle = undefined,
+		onRsiThresholdsChange = undefined,
 		onRsiLengthChange = undefined,
+		onRsiAppearanceChange = undefined,
 		timezone = 'local',
 		drawings = [],
 		selectedDrawingId = undefined,
@@ -712,6 +729,18 @@
 	{#if rsi.enabled && rsiSettingsOpen}
 		<RsiSettingsModal
 			length={rsi.length}
+			swingStrength={rsi.swingStrength}
+			maxPatternSpan={rsi.maxPatternSpan}
+			divergenceEnabled={rsi.divergenceEnabled}
+			failureSwingsEnabled={rsi.failureSwingsEnabled}
+			onSwingStrengthChange={onRsiSwingStrengthChange}
+			onMaxPatternSpanChange={onRsiMaxPatternSpanChange}
+			onDivergenceToggle={onRsiDivergenceToggle}
+			onFailureSwingsToggle={onRsiFailureSwingsToggle}
+			thresholds={rsi.thresholds}
+			onThresholdsChange={onRsiThresholdsChange}
+			appearance={rsi.appearance}
+			onAppearanceChange={onRsiAppearanceChange}
 			onLengthChange={(length: number) => onRsiLengthChange?.(length)}
 			onClose={() => {
 				rsiSettingsOpen = false;

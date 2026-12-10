@@ -1,3 +1,9 @@
+import { isValidSwingStrength, isValidRsiPatternSpan } from './rsiPatterns';
+import { normalizeRsiAppearance, type RsiAppearance } from '#lib/indicators/appearance.ts';
+import {
+	DEFAULT_RSI_PATTERN_SETTINGS,
+	isValidAppliedRsiSettings
+} from '#lib/indicators/appliedSettings.ts';
 import {
 	isValidBollingerLength,
 	isValidBollingerMultiplier,
@@ -13,7 +19,12 @@ import {
 	type RectangleStyle
 } from '#lib/types/drawings.ts';
 import type { PriceScaleMode } from './types';
-import { isValidRsiLength } from './rsi';
+import {
+	isValidRsiLength,
+	isValidRsiThresholds,
+	DEFAULT_RSI_THRESHOLDS,
+	type RsiThresholds
+} from './rsi';
 import { DEFAULT_RSI_PANE_HEIGHT, isValidRsiPaneHeight } from './rsiPaneHeight';
 
 export const PRICE_SCALE_STORAGE_KEY = 'tradingeye:price-scale';
@@ -187,6 +198,12 @@ export function saveRsiPaneHeight(
 export const RSI_STORAGE_KEY = 'tradingeye:rsi';
 
 export interface RsiPreferences {
+	swingStrength?: number;
+	maxPatternSpan?: number;
+	divergenceEnabled?: boolean;
+	failureSwingsEnabled?: boolean;
+	thresholds?: RsiThresholds;
+	appearance?: RsiAppearance;
 	enabled: boolean;
 	length: number;
 }
@@ -194,14 +211,38 @@ export interface RsiPreferences {
 export function loadRsiPreferences(
 	storage: StorageLike | null = getDefaultStorage()
 ): RsiPreferences {
-	const defaults: RsiPreferences = { enabled: false, length: 14 };
+	const defaults: RsiPreferences = {
+		...DEFAULT_RSI_PATTERN_SETTINGS,
+		enabled: false,
+		length: 14,
+		thresholds: { ...DEFAULT_RSI_THRESHOLDS },
+		appearance: normalizeRsiAppearance(undefined)
+	};
 	try {
 		const parsed: unknown = JSON.parse(storage?.getItem(RSI_STORAGE_KEY) ?? 'null');
 		if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return defaults;
 		const record = parsed as Record<string, unknown>;
 		return {
 			enabled: typeof record.enabled === 'boolean' ? record.enabled : defaults.enabled,
-			length: isValidRsiLength(record.length) ? record.length : defaults.length
+			length: isValidRsiLength(record.length) ? record.length : defaults.length,
+			swingStrength: isValidSwingStrength(record.swingStrength)
+				? record.swingStrength
+				: defaults.swingStrength,
+			maxPatternSpan: isValidRsiPatternSpan(record.maxPatternSpan)
+				? record.maxPatternSpan
+				: defaults.maxPatternSpan,
+			divergenceEnabled:
+				typeof record.divergenceEnabled === 'boolean'
+					? record.divergenceEnabled
+					: defaults.divergenceEnabled,
+			failureSwingsEnabled:
+				typeof record.failureSwingsEnabled === 'boolean'
+					? record.failureSwingsEnabled
+					: defaults.failureSwingsEnabled,
+			thresholds: isValidRsiThresholds(record.thresholds)
+				? { ...record.thresholds }
+				: { ...DEFAULT_RSI_THRESHOLDS },
+			appearance: normalizeRsiAppearance(record.appearance)
 		};
 	} catch {
 		return defaults;
@@ -212,7 +253,7 @@ export function saveRsiPreferences(
 	prefs: RsiPreferences,
 	storage: StorageLike | null = getDefaultStorage()
 ): void {
-	if (!isValidRsiLength(prefs.length)) return;
+	if (!isValidAppliedRsiSettings(prefs)) return;
 	try {
 		storage?.setItem(RSI_STORAGE_KEY, JSON.stringify(prefs));
 	} catch {

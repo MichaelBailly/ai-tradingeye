@@ -395,6 +395,12 @@
 					onBollingerLengthChange={settings.setBollingerLength}
 					onBollingerMultiplierChange={settings.setBollingerMultiplier}
 					onRsiLengthChange={settings.setRsiLength}
+					onRsiSwingStrengthChange={settings.setRsiSwingStrength}
+					onRsiMaxPatternSpanChange={settings.setRsiMaxPatternSpan}
+					onRsiDivergenceToggle={settings.toggleRsiDivergence}
+					onRsiFailureSwingsToggle={settings.toggleRsiFailureSwings}
+					onRsiThresholdsChange={settings.setRsiThresholds}
+					onRsiAppearanceChange={settings.setRsiAppearance}
 					pair={loadedPair}
 					timeframe={loadedTimeframe}
 					priceDecimals={activePriceDecimals}
