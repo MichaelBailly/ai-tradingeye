@@ -105,6 +105,7 @@ type DrawingDragState = DrawingMoveDragState | DrawingResizeDragState;
 export class ChartController {
 	private candles: Candle[] = [];
 	private rsiEnabled = false;
+	private rsiHeightFraction = 0.25;
 	private rsiValues: (number | null)[] = [];
 
 	setRsiEnabled(enabled: boolean): void {
@@ -113,6 +114,15 @@ export class ChartController {
 		this.updatePaneLayout();
 		this.markDirty();
 	}
+	setRsiHeightFraction(fraction: number): void {
+		if (!Number.isFinite(fraction)) return;
+		const next = Math.max(0.15, Math.min(0.5, fraction));
+		if (next === this.rsiHeightFraction) return;
+		this.rsiHeightFraction = next;
+		this.updatePaneLayout();
+		this.markDirty();
+	}
+
 	private layout: ChartLayout = {
 		width: 0,
 		height: 0,
@@ -604,7 +614,9 @@ export class ChartController {
 
 	private updatePaneLayout(): void {
 		const availableHeight = Math.max(0, this.layout.height - this.layout.timeScaleHeight);
-		const rsiHeight = this.rsiEnabled ? Math.min(availableHeight, this.layout.height * 0.25) : 0;
+		const rsiHeight = this.rsiEnabled
+			? Math.min(availableHeight, this.layout.height * this.rsiHeightFraction)
+			: 0;
 		this.layout = { ...this.layout, plotHeight: availableHeight - rsiHeight, rsiHeight };
 	}
 

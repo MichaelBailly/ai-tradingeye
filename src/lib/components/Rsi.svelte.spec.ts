@@ -1,5 +1,5 @@
 import { page } from 'vitest/browser';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { ChartController } from '#lib/chart/controller.ts';
 import type { Candle } from '#lib/types/market.ts';
@@ -221,6 +221,250 @@ it('updates latest RSI through live replacement, rollover and Pair/Timeframe cha
 		await expect.element(readout).toHaveTextContent('RSI (14) 50.00');
 		expect(host.querySelector('[data-testid="rsi-readout"]')!.textContent).not.toContain('Forming');
 	} finally {
+		host.remove();
+	}
+});
+
+it('resizes RSI by keyboard within 15–50% without changing navigation or the Price Scale', async () => {
+	const host = document.createElement('div');
+	host.style.cssText = 'width:900px;height:500px';
+	document.body.appendChild(host);
+	try {
+		const controller = new ChartController();
+		await render(CandlestickChart, {
+			target: host,
+			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+		});
+		await paint();
+		const divider = page.getByRole('separator', { name: 'RSI Pane height' });
+		await expect.element(divider).toHaveAttribute('aria-valuenow', '25');
+		await expect.element(divider).toHaveAttribute('aria-valuemin', '15');
+		await expect.element(divider).toHaveAttribute('aria-valuemax', '50');
+		controller.setAutoFit(false);
+		const before = controller.getRenderState();
+		await divider.click();
+		const element = host.querySelector<HTMLElement>('[role="separator"]')!;
+		expect(document.activeElement).toBe(element);
+		const press = (key: string) =>
+			element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+		press('ArrowLeft');
+		press('r');
+		press('ArrowUp');
+		await expect.element(divider).toHaveAttribute('aria-valuenow', '26');
+		expect(controller.getRenderState().layout.rsiHeight).toBe(130);
+		press('End');
+		press('ArrowUp');
+		await expect.element(divider).toHaveAttribute('aria-valuenow', '50');
+		expect(controller.getRenderState().layout.plotHeight).toBe(222);
+		press('Home');
+		press('ArrowDown');
+		await expect.element(divider).toHaveAttribute('aria-valuenow', '15');
+		expect(controller.getRenderState().layout.rsiHeight).toBe(75);
+		expect(controller.getRenderState().viewport).toEqual(before.viewport);
+		expect(controller.getRenderState().priceScale).toEqual(before.priceScale);
+	} finally {
+		host.remove();
+		localStorage.removeItem('tradingeye:rsi-pane-height');
+	}
+});
+
+it('drags the divider to both limits while preserving Drawings, volume and shared Candle positions', async () => {
+	const host = document.createElement('div');
+	host.style.cssText = 'width:900px;height:500px';
+	document.body.appendChild(host);
+	try {
+		const controller = new ChartController();
+		await render(CandlestickChart, {
+			target: host,
+			props: {
+				candles,
+				pair: 'BTC/USD',
+				timeframe: '1D',
+				rsiEnabled: true,
+				controller,
+				activeTool: 'rectangle',
+				drawings: [
+					{
+						id: 'saved',
+						createdAt: 0,
+						updatedAt: 0,
+						pair: 'BTC/USD',
+						type: 'rectangle',
+						points: [
+							{ time: candles[15].openTime, price: 110 },
+							{ time: candles[17].openTime, price: 115 }
+						],
+						style: {
+							borderColor: '#ff0000',
+							borderOpacity: 1,
+							borderWidth: 1,
+							fillColor: '#ff0000',
+							fillOpacity: 0.1
+						}
+					}
+				]
+			}
+		});
+		await paint();
+		controller.setAutoFit(false);
+		const before = controller.getRenderState();
+		const candleX = controller.indexToX(16);
+		const divider = host.querySelector<HTMLElement>('[role="separator"]')!;
+		const rect = host.getBoundingClientRect();
+		const pointer = (type: string, y: number) =>
+			divider.dispatchEvent(
+				new PointerEvent(type, {
+					pointerId: 7,
+					pointerType: 'mouse',
+					button: 0,
+					clientX: rect.left + 300,
+					clientY: rect.top + y,
+					bubbles: true,
+					cancelable: true
+				})
+			);
+		pointer('pointerdown', 347);
+		pointer('pointermove', 100);
+		expect(controller.getRenderState().layout.rsiHeight).toBe(250);
+		pointer('pointermove', 470);
+		expect(controller.getRenderState().layout.rsiHeight).toBe(75);
+		pointer('pointermove', 297);
+		pointer('pointerup', 297);
+		await paint();
+		const after = controller.getRenderState();
+		expect(after.layout.rsiHeight).toBe(175);
+		expect(after.viewport).toEqual(before.viewport);
+		expect(after.priceScale).toEqual(before.priceScale);
+		expect(after.drawings).toEqual(before.drawings);
+		expect(controller.hasDraftDrawing()).toBe(false);
+		expect(controller.indexToX(16)).toBe(candleX);
+		const ctx = host.querySelector('canvas')!.getContext('2d')!;
+		const volume = ctx.getImageData(
+			Math.round(candleX * devicePixelRatio),
+			280 * devicePixelRatio,
+			1,
+			1
+		).data;
+		expect(volume[1]).toBeGreaterThan(volume[0]);
+		expect(localStorage.getItem('tradingeye:rsi-pane-height')).toBe('0.35');
+		// The 100 RSI trace still uses the Candle's x coordinate after resizing.
+		const trace = ctx.getImageData(
+			Math.round(candleX * devicePixelRatio),
+			Math.round(298 * devicePixelRatio),
+			1,
+			1
+		).data;
+		expect(trace[0]).toBeGreaterThan(100);
+		// The fixed 50 reference level moves to the middle of the resized pane.
+		const level = ctx.getImageData(2 * devicePixelRatio, 384 * devicePixelRatio, 1, 1).data;
+		const nearby = ctx.getImageData(2 * devicePixelRatio, 383 * devicePixelRatio, 1, 1).data;
+		expect(level[0]).toBeGreaterThan(nearby[0]);
+	} finally {
+		host.remove();
+		localStorage.removeItem('tradingeye:rsi-pane-height');
+	}
+});
+
+it('restores global RSI height across remount, container resize, Pair/Timeframe changes and toggling', async () => {
+	localStorage.setItem('tradingeye:rsi-pane-height', '0.4');
+	localStorage.setItem('tradingeye:rsi', JSON.stringify({ enabled: true, length: 28 }));
+	const host = document.createElement('div');
+	host.style.cssText = 'width:900px;height:500px';
+	document.body.appendChild(host);
+	try {
+		const controller = new ChartController();
+		const mounted = await render(CandlestickChart, {
+			target: host,
+			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+		});
+		await paint();
+		expect(controller.getRenderState().layout.rsiHeight).toBe(200);
+		const divider = host.querySelector<HTMLElement>('[role="separator"]')!;
+		divider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+		await paint();
+		expect(localStorage.getItem('tradingeye:rsi-pane-height')).toBe('0.39');
+		expect(JSON.parse(localStorage.getItem('tradingeye:rsi')!)).toEqual({
+			enabled: true,
+			length: 28
+		});
+		host.style.height = '600px';
+		await expect.poll(() => controller.getRenderState().layout.rsiHeight).toBe(234);
+		await mounted.rerender({ pair: 'ETH/USD', timeframe: '4H' });
+		await paint();
+		expect(controller.getRenderState().layout.rsiHeight).toBe(234);
+		await mounted.rerender({ rsiEnabled: false });
+		await paint();
+		expect(host.querySelector('[role="separator"]')).toBeNull();
+		expect(controller.getRenderState().layout.plotHeight).toBe(572);
+		expect(localStorage.getItem('tradingeye:rsi-pane-height')).toBe('0.39');
+		await mounted.rerender({ rsiEnabled: true });
+		await paint();
+		expect(controller.getRenderState().layout.rsiHeight).toBe(234);
+		await mounted.unmount();
+		const restored = new ChartController();
+		await render(CandlestickChart, {
+			target: host,
+			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller: restored }
+		});
+		await paint();
+		expect(restored.getRenderState().layout.rsiHeight).toBe(234);
+		await expect.element(page.getByRole('separator')).toHaveAttribute('aria-valuenow', '39');
+	} finally {
+		host.remove();
+		localStorage.removeItem('tradingeye:rsi-pane-height');
+		localStorage.removeItem('tradingeye:rsi');
+	}
+});
+
+it.each(['broken', 'null', '"0.4"', '{}', '[]', '0.14', '0.51', '1e999'])(
+	'falls back to 25%% for invalid saved RSI height %s',
+	async (saved) => {
+		localStorage.setItem('tradingeye:rsi-pane-height', saved);
+		const host = document.createElement('div');
+		host.style.cssText = 'width:900px;height:500px';
+		document.body.appendChild(host);
+		try {
+			const controller = new ChartController();
+			await render(CandlestickChart, {
+				target: host,
+				props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+			});
+			await paint();
+			expect(controller.getRenderState().layout.rsiHeight).toBe(125);
+			await expect.element(page.getByRole('separator')).toHaveAttribute('aria-valuenow', '25');
+		} finally {
+			host.remove();
+			localStorage.removeItem('tradingeye:rsi-pane-height');
+		}
+	}
+);
+
+it('keeps RSI resizing usable when browser preference storage throws', async () => {
+	const host = document.createElement('div');
+	host.style.cssText = 'width:900px;height:500px';
+	document.body.appendChild(host);
+	const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+		throw new Error('Storage blocked');
+	});
+	const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+		throw new Error('Storage blocked');
+	});
+	try {
+		const controller = new ChartController();
+		await render(CandlestickChart, {
+			target: host,
+			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+		});
+		await paint();
+		expect(controller.getRenderState().layout.rsiHeight).toBe(125);
+		host
+			.querySelector('[role="separator"]')!
+			.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+		await paint();
+		expect(controller.getRenderState().layout.rsiHeight).toBe(250);
+	} finally {
+		get.mockRestore();
+		set.mockRestore();
 		host.remove();
 	}
 });
