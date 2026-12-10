@@ -48,17 +48,45 @@ _Avoid_: Signal, Drawing
 The valid calculation inputs currently applied to an **Indicator**, shared across all **Pairs** and **Timeframes**, independently of **Indicator Visibility** or whether preferences can be remembered. These are the latest valid values, excluding invalid input still being edited.
 _Avoid_: Draft settings, Indicator Preferences
 
+**Indicator Appearance**:
+The visual styling of an **Indicator**, including colors and transparency, independent of its **Indicator Parameters** and **Indicator Visibility**.
+_Avoid_: Calculation settings, Indicator Parameters
+
 **Indicator Visibility**:
 Whether an **Indicator** is displayed on the chart, independently of its retained **Indicator Parameters** and the visibility of other **Indicators**.
 _Avoid_: Indicator activation
 
 **Indicator Preferences**:
-The remembered **Indicator Parameters** and **Indicator Visibility** for each **Indicator**, shared across all **Pairs** and **Timeframes**.
+The remembered **Indicator Parameters**, **Indicator Appearance**, and **Indicator Visibility** for each **Indicator**, shared across all **Pairs** and **Timeframes**.
 _Avoid_: Pair settings, Timeframe settings
 
 **Relative Strength Index (RSI)**:
 A momentum **Indicator** ranging from 0 to 100 that compares smoothed gains and losses in **Candle** closing prices using Wilder’s method.
 _Avoid_: Relative strength, Stochastic RSI
+
+**RSI Thresholds**:
+The lower and upper boundaries separating oversold, neutral, and overbought readings of the **Relative Strength Index (RSI)**. Readings strictly below the lower boundary are oversold; readings strictly above the upper boundary are overbought.
+_Avoid_: Price levels, RSI extremes
+
+**Swing Strength**:
+The number of closed **Candles** on each side used to establish a local high or low in the **Relative Strength Index (RSI)**.
+_Avoid_: RSI length, Confirmation time
+
+**RSI Turning Point**:
+A local high or low in the **Relative Strength Index (RSI)** established from closed **Candles** using the selected **Swing Strength**. Consecutive equal readings at a high or low represent one turning point, anchored to the last such **Candle**.
+_Avoid_: Price pivot, Forming swing
+
+**Regular RSI Divergence**:
+A disagreement between **Candle** lows or highs and the **Relative Strength Index (RSI)** at matching **RSI Turning Points**: bullish when price makes a lower low while RSI makes a higher low, and bearish when price makes a higher high while RSI makes a lower high.
+_Avoid_: Hidden divergence, RSI failure swing
+
+**RSI Failure Swing**:
+A **Relative Strength Index (RSI)** pattern independent of price: bullish when RSI leaves oversold territory, holds above the lower boundary of the **RSI Thresholds** on a pullback, then exceeds its intervening high; bearish when RSI leaves overbought territory, holds below the upper boundary on a rebound, then falls below its intervening low.
+_Avoid_: Regular RSI Divergence, Price failure swing
+
+**RSI Pattern Span**:
+The distance in **Candles** between the endpoints of a **Regular RSI Divergence**, or between the initial **RSI Turning Point** and the breakout completing an **RSI Failure Swing**.
+_Avoid_: RSI length, Swing Strength, History depth
 
 **Bollinger Bands**:
 A volatility **Indicator** whose middle band is a simple moving average of **Candle** closing prices, with upper and lower bands offset by a multiple of their population standard deviation over the same lookback.
