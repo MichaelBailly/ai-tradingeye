@@ -626,7 +626,6 @@
 			<span class="text-[#4285f4]">
 				Lower {bollingerValue ? formatPrice(bollingerValue.lower, priceDecimals) : '—'}
 			</span>
-			{#if legendCandle && !legendCandle.isClosed}<span>Forming</span>{/if}
 			{#if !bollingerValue}<span>Insufficient history</span>{/if}
 			<button
 				type="button"
@@ -706,7 +705,6 @@
 					/>
 				</svg>
 			</button>
-			{#if legendCandle && !legendCandle.isClosed}<span>Forming</span>{/if}
 			{#if rsiInsufficient}<span>Insufficient history</span>{/if}
 		</div>
 	{/if}

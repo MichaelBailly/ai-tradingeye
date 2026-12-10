@@ -32,9 +32,7 @@ it('renders an optional RSI pane with latest provisional readout and restores fu
 		});
 		expect(host.querySelector('[data-testid="rsi-readout"]')).toBeNull();
 		await mounted.rerender({ rsiEnabled: true });
-		await expect
-			.element(page.getByTestId('rsi-readout'))
-			.toHaveTextContent('RSI (14) 100.00 Forming');
+		await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (14) 100.00');
 		await paint();
 		expect(controller.getRenderState().layout.plotHeight).toBe(347);
 		const canvas = host.querySelector('canvas')!;
@@ -323,13 +321,13 @@ it('updates latest RSI through live replacement, rollover and Pair/Timeframe cha
 		const readout = page.getByTestId('rsi-readout');
 		await expect.element(readout).toHaveTextContent('RSI (14) — Insufficient history');
 		await mounted.rerender({ candles });
-		await expect.element(readout).toHaveTextContent('RSI (14) 100.00 Forming');
+		await expect.element(readout).toHaveTextContent('RSI (14) 100.00');
 		const live = candles.map((candle) => ({ ...candle }));
 		live[19].close = 117;
 		for (let i = 0; i < 3; i++)
 			await mounted.rerender({ candles: live.map((candle) => ({ ...candle })) });
 		// 13/14 average gain, 1/14 average loss after the final -1 change.
-		await expect.element(readout).toHaveTextContent('RSI (14) 92.86 Forming');
+		await expect.element(readout).toHaveTextContent('RSI (14) 92.86');
 		await mounted.rerender({
 			candles: [
 				...live.slice(0, -1),
@@ -337,7 +335,7 @@ it('updates latest RSI through live replacement, rollover and Pair/Timeframe cha
 				{ ...live[19], openTime: live[19].openTime + 86400, close: 118 }
 			]
 		});
-		await expect.element(readout).toHaveTextContent('RSI (14) 93.37 Forming');
+		await expect.element(readout).toHaveTextContent('RSI (14) 93.37');
 		await mounted.rerender({ pair: 'ETH/USD', candles: [] });
 		await expect.element(readout).toHaveTextContent('RSI (14) — Insufficient history');
 		await mounted.rerender({
@@ -642,7 +640,7 @@ it('selects the same Candle in either pane, shows warmup gaps, and restores late
 			'Insufficient history'
 		);
 		canvas.dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }));
-		await expect.element(readout).toHaveTextContent('RSI (14) 92.86 Forming');
+		await expect.element(readout).toHaveTextContent('RSI (14) 92.86');
 		expect(controller.getRenderState().crosshair).toBeNull();
 	} finally {
 		host.remove();
@@ -724,11 +722,11 @@ it('refreshes both readouts under a fixed pointer through live changes, rollover
 			})
 		);
 		const readout = page.getByTestId('rsi-readout');
-		await expect.element(readout).toHaveTextContent('RSI (14) 100.00 Forming');
+		await expect.element(readout).toHaveTextContent('RSI (14) 100.00');
 		const live = candles.map((candle) => ({ ...candle }));
 		live[19].close = 117;
 		await mounted.rerender({ candles: live });
-		await expect.element(readout).toHaveTextContent('RSI (14) 92.86 Forming');
+		await expect.element(readout).toHaveTextContent('RSI (14) 92.86');
 		await expect.element(page.getByTestId('legend-close')).toHaveTextContent('117.00');
 		await mounted.rerender({
 			candles: [
@@ -737,7 +735,7 @@ it('refreshes both readouts under a fixed pointer through live changes, rollover
 				{ ...live[19], openTime: live[19].openTime + 86400, close: 118 }
 			]
 		});
-		await expect.element(readout).toHaveTextContent('RSI (14) 93.37 Forming');
+		await expect.element(readout).toHaveTextContent('RSI (14) 93.37');
 		await expect.element(page.getByTestId('legend-close')).toHaveTextContent('118.00');
 		// Navigation must reselect the Candle under the stationary pointer for both legends.
 		controller.panBySlots(-1);
@@ -767,9 +765,9 @@ it('updates the visible label, warmup and latest readout when length changes', a
 	await mounted.rerender({ rsiLength: 500 });
 	await expect
 		.element(page.getByTestId('rsi-readout'))
-		.toHaveTextContent('RSI (500) — Forming Insufficient history');
+		.toHaveTextContent('RSI (500) — Insufficient history');
 	await mounted.rerender({ rsiLength: 1 });
-	await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (1) 100.00 Forming');
+	await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (1) 100.00');
 });
 
 it('allows a new divider drag after RSI is disabled during an unfinished drag', async () => {
