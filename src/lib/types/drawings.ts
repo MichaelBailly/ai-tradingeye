@@ -49,7 +49,9 @@ export interface RectangleDraft {
 	style: RectangleStyle;
 }
 
-export type DrawingDraft = RectangleDraft;
+export type DrawingDraft = {
+	[T in DrawingType]: Pick<Extract<Drawing, { type: T }>, 'type' | 'points' | 'style'>;
+}[DrawingType];
 
 export interface CreateRectangleInput {
 	pair: string;
@@ -58,14 +60,18 @@ export interface CreateRectangleInput {
 	style: RectangleStyle;
 }
 
-export type CreateDrawingInput = CreateRectangleInput;
+export type CreateDrawingInput = {
+	[T in DrawingType]: Extract<DrawingDraft, { type: T }> & { pair: string };
+}[DrawingType];
 
 export interface UpdateRectangleInput {
 	points?: RectanglePoints;
 	style?: RectangleStyle;
 }
 
-export type UpdateDrawingInput = UpdateRectangleInput;
+export type UpdateDrawingInput = {
+	[T in DrawingType]: Partial<Pick<Extract<Drawing, { type: T }>, 'points' | 'style'>>;
+}[DrawingType];
 
 export interface DrawingsResponse {
 	pair: string;
@@ -209,19 +215,41 @@ export function validateUpdateDrawingInput(
 		return { ok: false, error: 'At least one of "points" or "style" must be provided.' };
 	}
 
-	const update: UpdateDrawingInput = {};
+	switch (existing.type) {
+		case 'rectangle':
+			return validateUpdateRectangleInput(raw, existing);
+	}
+}
 
-	if (hasPoints) {
+function validateUpdateRectangleInput(
+	raw: Record<string, unknown>,
+	existing: RectangleDrawing
+): ValidationResult<UpdateRectangleInput> {
+	const update: UpdateRectangleInput = {};
+
+	if (raw.points !== undefined) {
 		const points = validateRectanglePoints(raw.points);
 		if (!points.ok) return points;
 		update.points = points.value;
 	}
 
-	if (hasStyle) {
+	if (raw.style !== undefined) {
 		const style = validateRectangleStyle(raw.style, existing.style);
 		if (!style.ok) return style;
 		update.style = style.value;
 	}
 
 	return { ok: true, value: update };
+}
+
+/** Apply a validated update while retaining the Drawing discriminator. */
+export function applyDrawingUpdate(drawing: Drawing, update: UpdateDrawingInput): Drawing {
+	switch (drawing.type) {
+		case 'rectangle':
+			return {
+				...drawing,
+				points: update.points ? [{ ...update.points[0] }, { ...update.points[1] }] : drawing.points,
+				style: update.style ? { ...update.style } : drawing.style
+			};
+	}
 }

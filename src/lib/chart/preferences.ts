@@ -1,6 +1,7 @@
 import {
 	DEFAULT_RECTANGLE_STYLE,
 	validateRectangleStyle,
+	type Drawing,
 	type RectangleStyle
 } from '#lib/types/drawings.ts';
 import type { PriceScaleMode } from './types';
@@ -96,5 +97,17 @@ export function saveDefaultRectangleStyle(
 		storage.setItem(RECTANGLE_STYLE_STORAGE_KEY, JSON.stringify(normalized));
 	} catch {
 		// Ignore quota or privacy-mode storage errors
+	}
+}
+
+export function saveDefaultDrawingStyle(
+	drawing: Drawing,
+	style: Drawing['style'],
+	storage: StorageLike | null = getDefaultStorage()
+): void {
+	switch (drawing.type) {
+		case 'rectangle':
+			saveDefaultRectangleStyle(style, storage);
+			return;
 	}
 }

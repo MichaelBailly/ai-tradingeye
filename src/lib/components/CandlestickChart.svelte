@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { ChartController } from '#lib/chart/controller.ts';
-	import type { RectangleGeometry } from '#lib/chart/drawings.ts';
+	import type { DrawingGeometry } from '#lib/chart/drawings.ts';
 	import { attachChartInteractions } from '#lib/chart/interactions.ts';
 	import { formatCandleCountdown } from '#lib/chart/lastPrice.ts';
 	import {
@@ -16,9 +16,8 @@
 	import type {
 		Drawing,
 		DrawingTool,
-		RectangleDraft,
+		DrawingDraft,
 		RectangleDrawing,
-		RectanglePoints,
 		RectangleStyle
 	} from '#lib/types/drawings.ts';
 	import OhlcvLegend from './OhlcvLegend.svelte';
@@ -39,9 +38,9 @@
 		defaultRectangleStyle?: RectangleStyle;
 		onActiveToolChange?: (tool: DrawingTool) => void;
 		onSelectedDrawingChange?: (drawingId: string | null) => void;
-		onCreateDrawing?: (draft: RectangleDraft) => void;
-		onUpdateDrawingPoints?: (drawingId: string, points: RectanglePoints) => void;
-		onUpdateDrawingStyle?: (drawingId: string, style: RectangleStyle) => void;
+		onCreateDrawing?: (draft: DrawingDraft) => void;
+		onUpdateDrawingPoints?: (drawingId: string, points: Drawing['points']) => void;
+		onUpdateDrawingStyle?: (drawingId: string, style: Drawing['style']) => void;
 		onDeleteDrawing?: (drawingId: string) => void;
 		onOpenSettings?: (drawingId: string) => void;
 		controller?: ChartController;
@@ -75,7 +74,7 @@
 	let hoveredCandleIndex: number | null = $state(null);
 	let nowMs = $state(Date.now());
 	let selectedRectangle = $state<RectangleDrawing | null>(null);
-	let selectedGeometry = $state<RectangleGeometry | null>(null);
+	let selectedGeometry = $state<DrawingGeometry | null>(null);
 	let settingsDrawingId = $state<string | null>(null);
 	let settingsRectangle = $state<RectangleDrawing | null>(null);
 	let plotBounds = $state<{ width: number; height: number }>({ width: 0, height: 0 });
@@ -124,7 +123,7 @@
 		onUpdateDrawingStyle?.(drawingId, { ...style });
 	}
 
-	function handleCommitDrawingPoints(drawingId: string, points: RectanglePoints): void {
+	function handleCommitDrawingPoints(drawingId: string, points: Drawing['points']): void {
 		controller.updateDrawingPoints(drawingId, points);
 		onUpdateDrawingPoints?.(drawingId, [{ ...points[0] }, { ...points[1] }]);
 	}
@@ -488,7 +487,7 @@
 					handleCommitDrawingStyle(settingsRectangle.id, style);
 				}
 			}}
-			onCommitPoints={(points: RectanglePoints) => {
+			onCommitPoints={(points: Drawing['points']) => {
 				if (settingsRectangle) {
 					handleCommitDrawingPoints(settingsRectangle.id, points);
 				}

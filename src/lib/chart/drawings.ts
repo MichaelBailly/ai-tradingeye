@@ -1,4 +1,12 @@
-import type { Drawing, RectanglePoints, RectangleStyle } from '#lib/types/drawings.ts';
+import type {
+	Drawing,
+	DrawingDraft,
+	DrawingPoint,
+	DrawingType,
+	RectangleDrawing,
+	RectanglePoints,
+	RectangleStyle
+} from '#lib/types/drawings.ts';
 import { TIMEFRAME_SECONDS, type Candle, type Timeframe } from '#lib/types/market.ts';
 import { getCandleCloseTimeSeconds } from './lastPrice';
 import { priceToY } from './priceScale';
@@ -20,11 +28,12 @@ export interface RectangleHandle {
 }
 
 export type DrawingHitResult =
-	| { kind: 'handle'; drawingId: string; handle: RectangleHandleId }
+	| { kind: 'handle'; drawingId: string; handle: DrawingHandleId }
 	| { kind: 'border'; drawingId: string }
 	| { kind: 'interior'; drawingId: string };
 
-export interface RectangleGeometry {
+/** Bounds shared by selection UI; each Drawing type owns its projection. */
+export interface DrawingGeometry {
 	left: number;
 	top: number;
 	width: number;
@@ -39,6 +48,165 @@ export interface DrawingProjectionContext {
 	viewport: Viewport;
 	priceScale: PriceScaleState;
 	layout: ChartLayout;
+}
+
+export type RectangleGeometry = DrawingGeometry;
+export type DrawingHandleId = RectangleHandleId;
+export type DrawingHandle = RectangleHandle;
+
+export function resolveDrawingGeometry(
+	drawing: Drawing,
+	context: DrawingProjectionContext
+): DrawingGeometry | null {
+	switch (drawing.type) {
+		case 'rectangle':
+			return resolveRectangleGeometry(drawing.points, context);
+	}
+}
+
+export function getDrawingHandles(
+	drawing: Drawing,
+	context: DrawingProjectionContext
+): DrawingHandle[] {
+	switch (drawing.type) {
+		case 'rectangle': {
+			const geometry = resolveRectangleGeometry(drawing.points, context);
+			return geometry ? getRectangleHandles(geometry) : [];
+		}
+	}
+}
+
+function isPointOnDrawingBorder(
+	x: number,
+	y: number,
+	drawing: Drawing,
+	context: DrawingProjectionContext
+): boolean {
+	switch (drawing.type) {
+		case 'rectangle': {
+			const geometry = resolveRectangleGeometry(drawing.points, context);
+			return (
+				geometry !== null &&
+				isPointNearBorder(
+					x,
+					y,
+					geometry,
+					Math.max(BORDER_HIT_TOLERANCE_PX, drawing.style.borderWidth / 2 + 4)
+				)
+			);
+		}
+	}
+}
+
+function isPointInDrawing(
+	x: number,
+	y: number,
+	drawing: Drawing,
+	context: DrawingProjectionContext
+): boolean {
+	switch (drawing.type) {
+		case 'rectangle': {
+			const geometry = resolveRectangleGeometry(drawing.points, context);
+			return geometry !== null && isPointInInterior(x, y, geometry);
+		}
+	}
+}
+
+export function createDrawingDraft(
+	type: DrawingType,
+	point: DrawingPoint,
+	style: DrawingDraft['style']
+): DrawingDraft {
+	switch (type) {
+		case 'rectangle':
+			return { type, points: [{ ...point }, { ...point }], style: { ...style } };
+	}
+}
+
+export function updateDrawingDraft(draft: DrawingDraft, point: DrawingPoint): DrawingDraft {
+	switch (draft.type) {
+		case 'rectangle':
+			return {
+				...draft,
+				points: [{ ...draft.points[0] }, { ...point }],
+				style: { ...draft.style }
+			};
+	}
+}
+
+export interface DrawingMove {
+	deltaSlots: number;
+	initialSlots: [number, number];
+	startPrice: number;
+	currentPrice: number;
+}
+
+export function moveDrawingPoints(
+	drawing: Drawing,
+	move: DrawingMove,
+	context: DrawingProjectionContext
+): Drawing['points'] {
+	switch (drawing.type) {
+		case 'rectangle': {
+			const { points } = drawing;
+			const { candles, timeframe, priceScale } = context;
+			const time0 =
+				move.deltaSlots === 0
+					? points[0].time
+					: (indexToTimestamp(move.initialSlots[0] + move.deltaSlots, candles, timeframe) ??
+						points[0].time);
+			const time1 =
+				move.deltaSlots === 0
+					? points[1].time
+					: (indexToTimestamp(move.initialSlots[1] + move.deltaSlots, candles, timeframe) ??
+						points[1].time);
+			const ratio = Math.max(MIN_DRAWING_PRICE, move.currentPrice) / move.startPrice;
+			const deltaPrice = move.currentPrice - move.startPrice;
+			return [
+				{
+					time: time0,
+					price: Math.max(
+						MIN_DRAWING_PRICE,
+						priceScale.mode === 'log' ? points[0].price * ratio : points[0].price + deltaPrice
+					)
+				},
+				{
+					time: time1,
+					price: Math.max(
+						MIN_DRAWING_PRICE,
+						priceScale.mode === 'log' ? points[1].price * ratio : points[1].price + deltaPrice
+					)
+				}
+			];
+		}
+	}
+}
+
+/** Resize semantics belong to the Drawing type, not the pointer state machine. */
+export function resizeDrawingPoints(
+	drawing: Drawing,
+	handle: DrawingHandleId,
+	point: DrawingPoint
+): Drawing['points'] {
+	switch (drawing.type) {
+		case 'rectangle': {
+			const [p0, p1] = drawing.points;
+			const movesWest = handle === 'nw' || handle === 'w' || handle === 'sw';
+			const movesEast = handle === 'ne' || handle === 'e' || handle === 'se';
+			const movesNorth = handle === 'nw' || handle === 'n' || handle === 'ne';
+			const movesSouth = handle === 'sw' || handle === 's' || handle === 'se';
+			return [
+				{
+					time: movesWest ? point.time : Math.min(p0.time, p1.time),
+					price: movesNorth ? point.price : Math.max(p0.price, p1.price)
+				},
+				{
+					time: movesEast ? point.time : Math.max(p0.time, p1.time),
+					price: movesSouth ? point.price : Math.min(p0.price, p1.price)
+				}
+			];
+		}
+	}
 }
 
 export interface HitTestDrawingsOptions {
@@ -263,7 +431,7 @@ export function getRectangleHandles(geom: RectangleGeometry): RectangleHandle[] 
 	];
 }
 
-export function getHandleCursor(handle: RectangleHandleId): string {
+export function getHandleCursor(handle: DrawingHandleId): string {
 	switch (handle) {
 		case 'nw':
 		case 'se':
@@ -322,71 +490,66 @@ export function hitTestDrawings(
 ): DrawingHitResult | null {
 	if (drawings.length === 0) return null;
 
-	let selectedGeom: RectangleGeometry | null = null;
-
-	// 1. Active resize handles on the selected Rectangle
-	if (selectedDrawingId !== null) {
-		const selected = drawings.find((d) => d.id === selectedDrawingId);
-		if (selected && selected.type === 'rectangle') {
-			selectedGeom = resolveRectangleGeometry(selected.points, context);
-			if (selectedGeom) {
-				const handles = getRectangleHandles(selectedGeom);
-				for (const handle of handles) {
-					if (Math.hypot(x - handle.x, y - handle.y) <= HANDLE_HIT_RADIUS_PX) {
-						return { kind: 'handle', drawingId: selected.id, handle: handle.id };
-					}
-				}
+	const selected = drawings.find((drawing) => drawing.id === selectedDrawingId);
+	// Selected handles outrank every Drawing body, including higher z-order Drawings.
+	if (selected) {
+		for (const handle of getDrawingHandles(selected, context)) {
+			if (Math.hypot(x - handle.x, y - handle.y) <= HANDLE_HIT_RADIUS_PX) {
+				return { kind: 'handle', drawingId: selected.id, handle: handle.id };
 			}
 		}
 	}
 
-	// 2. Rectangle borders in reverse z-order (topmost first)
+	// All borders outrank interiors; do not combine these reverse z-order passes.
 	for (let i = drawings.length - 1; i >= 0; i--) {
 		const drawing = drawings[i];
-		if (drawing.type !== 'rectangle') continue;
-		const geom = resolveRectangleGeometry(drawing.points, context);
-		if (!geom) continue;
-		const tolerance = Math.max(BORDER_HIT_TOLERANCE_PX, drawing.style.borderWidth / 2 + 4);
-		if (isPointNearBorder(x, y, geom, tolerance)) {
+		if (isPointOnDrawingBorder(x, y, drawing, context)) {
 			return { kind: 'border', drawingId: drawing.id };
 		}
 	}
 
-	// 3. Rectangle interiors
 	if (options?.includeUnselectedInterior) {
 		for (let i = drawings.length - 1; i >= 0; i--) {
 			const drawing = drawings[i];
-			if (drawing.type !== 'rectangle') continue;
-			const geom = resolveRectangleGeometry(drawing.points, context);
-			if (geom && isPointInInterior(x, y, geom)) {
+			if (isPointInDrawing(x, y, drawing, context)) {
 				return { kind: 'interior', drawingId: drawing.id };
 			}
 		}
-	} else if (selectedDrawingId !== null && selectedGeom && isPointInInterior(x, y, selectedGeom)) {
-		return { kind: 'interior', drawingId: selectedDrawingId };
+	} else if (selected && isPointInDrawing(x, y, selected, context)) {
+		return { kind: 'interior', drawingId: selected.id };
 	}
 
 	return null;
 }
 
-export function drawRectangles(ctx: CanvasRenderingContext2D, state: ChartRenderState): void {
+export function drawDrawings(ctx: CanvasRenderingContext2D, state: ChartRenderState): void {
 	const { drawings, draftDrawing } = state;
 	if (drawings.length === 0 && !draftDrawing) return;
 
 	ctx.save();
 	for (const drawing of drawings) {
-		if (drawing.type === 'rectangle') {
-			drawSingleRectangle(ctx, drawing.points, drawing.style, state);
-		}
+		drawDrawing(ctx, drawing, state);
 	}
-	if (draftDrawing && draftDrawing.type === 'rectangle') {
-		drawSingleRectangle(ctx, draftDrawing.points, draftDrawing.style, state);
+	if (draftDrawing) {
+		drawDrawing(ctx, draftDrawing, state);
 	}
 	ctx.restore();
 }
 
+function drawDrawing(
+	ctx: CanvasRenderingContext2D,
+	drawing: Drawing | DrawingDraft,
+	state: ChartRenderState
+): void {
+	switch (drawing.type) {
+		case 'rectangle':
+			drawSingleRectangle(ctx, drawing.points, drawing.style, state);
+			return;
+	}
+}
+
 /**
- * Draws the selection outline and 8 resize handles for the selected Drawing
+ * Draws the type-specific selection overlay for the selected Drawing
  * on top of Candles (and before crosshair lines).
  */
 export function drawSelectedDrawingOverlay(
@@ -397,8 +560,19 @@ export function drawSelectedDrawingOverlay(
 	if (selectedDrawingId === null) return;
 
 	const selected = drawings.find((d) => d.id === selectedDrawingId);
-	if (!selected || selected.type !== 'rectangle') return;
+	if (!selected) return;
+	switch (selected.type) {
+		case 'rectangle':
+			drawRectangleSelectionOverlay(ctx, selected, state);
+			return;
+	}
+}
 
+function drawRectangleSelectionOverlay(
+	ctx: CanvasRenderingContext2D,
+	selected: RectangleDrawing,
+	state: ChartRenderState
+): void {
 	const geom = resolveRectangleGeometry(selected.points, state);
 	if (!geom) return;
 

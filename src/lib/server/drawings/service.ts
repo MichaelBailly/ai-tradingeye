@@ -3,8 +3,8 @@ import { asc, eq } from 'drizzle-orm';
 import type { AppDb } from '#lib/server/db/factory.ts';
 import { drawings } from '#lib/server/db/schema.ts';
 import {
-	validateRectanglePoints,
-	validateRectangleStyle,
+	validateCreateDrawingInput,
+	applyDrawingUpdate,
 	type CreateDrawingInput,
 	type Drawing,
 	type UpdateDrawingInput
@@ -26,21 +26,21 @@ export interface DrawingService {
 }
 
 function hydrateRow(row: typeof drawings.$inferSelect): Drawing | null {
-	if (row.type !== 'rectangle') return null;
-
 	try {
 		const parsedPoints: unknown = JSON.parse(row.points);
 		const parsedStyle: unknown = JSON.parse(row.style);
-		const points = validateRectanglePoints(parsedPoints);
-		const style = validateRectangleStyle(parsedStyle);
-		if (!points.ok || !style.ok) return null;
+		const validated = validateCreateDrawingInput({
+			pair: row.pair,
+			type: row.type,
+			points: parsedPoints,
+			style: parsedStyle
+		});
+		if (!validated.ok) return null;
 
 		return {
 			id: row.id,
+			...validated.value,
 			pair: row.pair,
-			type: 'rectangle',
-			points: points.value,
-			style: style.value,
 			createdAt: row.createdAt,
 			updatedAt: row.updatedAt
 		};
@@ -95,10 +95,8 @@ export function createDrawingService(deps: DrawingServiceDeps): DrawingService {
 
 			return {
 				id,
+				...input,
 				pair,
-				type: input.type,
-				points: input.points,
-				style: input.style,
 				createdAt: timestamp,
 				updatedAt: timestamp
 			};
@@ -110,23 +108,20 @@ export function createDrawingService(deps: DrawingServiceDeps): DrawingService {
 			const existing = hydrateRow(row);
 			if (!existing) return null;
 
-			const nextPoints = input.points ?? existing.points;
-			const nextStyle = input.style ?? existing.style;
+			const updated = applyDrawingUpdate(existing, input);
 			const updatedAt = now();
 
 			db.update(drawings)
 				.set({
-					points: JSON.stringify(nextPoints),
-					style: JSON.stringify(nextStyle),
+					points: JSON.stringify(updated.points),
+					style: JSON.stringify(updated.style),
 					updatedAt
 				})
 				.where(eq(drawings.id, id))
 				.run();
 
 			return {
-				...existing,
-				points: nextPoints,
-				style: nextStyle,
+				...updated,
 				updatedAt
 			};
 		},

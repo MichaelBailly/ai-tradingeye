@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { saveDefaultRectangleStyle } from '#lib/chart/preferences.ts';
+	import { saveDefaultDrawingStyle } from '#lib/chart/preferences.ts';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import CandlestickChart from '#lib/components/CandlestickChart.svelte';
 	import ConnectionStatusBadge from '#lib/components/ConnectionStatusBadge.svelte';
@@ -17,13 +17,13 @@
 		type MonthlyRollupTracker
 	} from '#lib/live/formingCandle.ts';
 	import { createKrakenLiveClient, type KrakenLiveClient } from '#lib/live/krakenWs.ts';
-	import type {
-		Drawing,
-		DrawingsResponse,
-		DrawingTool,
-		RectangleDraft,
-		RectanglePoints,
-		RectangleStyle
+	import {
+		applyDrawingUpdate,
+		type Drawing,
+		type DrawingsResponse,
+		type DrawingTool,
+		type DrawingDraft,
+		type UpdateDrawingInput
 	} from '#lib/types/drawings.ts';
 	import type {
 		Candle,
@@ -338,16 +338,14 @@
 		});
 	}
 
-	async function handleCreateDrawing(draft: RectangleDraft): Promise<void> {
+	async function handleCreateDrawing(draft: DrawingDraft): Promise<void> {
 		const targetPair = loadedPair;
 		const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 		const now = Date.now();
 		const optimistic: Drawing = {
 			id: tempId,
 			pair: targetPair,
-			type: draft.type,
-			points: draft.points,
-			style: draft.style,
+			...draft,
 			createdAt: now,
 			updatedAt: now
 		};
@@ -394,10 +392,7 @@
 		}
 	}
 
-	async function patchDrawing(
-		drawingId: string,
-		patch: { points?: RectanglePoints; style?: RectangleStyle }
-	): Promise<void> {
+	async function patchDrawing(drawingId: string, patch: UpdateDrawingInput): Promise<void> {
 		const targetPair = loadedPair;
 		const currentList = activeDrawings;
 		const previous = currentList.find((d) => d.id === drawingId);
@@ -408,9 +403,7 @@
 			drawings: currentList.map((d) =>
 				d.id === drawingId
 					? {
-							...d,
-							...(patch.points ? { points: patch.points } : {}),
-							...(patch.style ? { style: { ...patch.style } } : {}),
+							...applyDrawingUpdate(d, patch),
 							updatedAt: Date.now()
 						}
 					: d
@@ -445,13 +438,17 @@
 
 	async function handleUpdateDrawingPoints(
 		drawingId: string,
-		points: RectanglePoints
+		points: Drawing['points']
 	): Promise<void> {
 		await patchDrawing(drawingId, { points });
 	}
 
-	async function handleUpdateDrawingStyle(drawingId: string, style: RectangleStyle): Promise<void> {
-		saveDefaultRectangleStyle(style);
+	async function handleUpdateDrawingStyle(
+		drawingId: string,
+		style: Drawing['style']
+	): Promise<void> {
+		const drawing = activeDrawings.find((drawing) => drawing.id === drawingId);
+		if (drawing) saveDefaultDrawingStyle(drawing, style);
 		await patchDrawing(drawingId, { style });
 	}
 
