@@ -243,3 +243,51 @@ it.each([
 		host.remove();
 	}
 });
+
+it('resets settings and selection across Pair transitions while retaining edited Drawings and same-Pair Timeframes', async () => {
+	const { editing, controller, host, complete } = setup();
+	const mounted = await render(CandlestickChart, {
+		target: host,
+		props: { pair: 'BTC/USD', timeframe: '1D', candles, editing, controller }
+	});
+	try {
+		const creating = editing.create({
+			type: 'rectangle',
+			points: [
+				{ time: candles[26].openTime, price: 45000 },
+				{ time: candles[34].openTime, price: 43000 }
+			],
+			style: { ...DEFAULT_RECTANGLE_STYLE }
+		});
+		complete();
+		await creating;
+		editing.select('saved');
+		editing.openSettings('saved');
+		await paint();
+		expect(host.querySelector('[role="dialog"]')).toBeTruthy();
+		const points: Drawing['points'] = [
+			{ time: candles[25].openTime, price: 45500 },
+			{ time: candles[33].openTime, price: 43500 }
+		];
+		await editing.commitPoints('saved', points);
+		await mounted.rerender({ timeframe: '4H' });
+		await paint();
+		expect(controller.getSelectedDrawingId()).toBe('saved');
+		expect(host.querySelector('[role="dialog"]')).toBeTruthy();
+		await editing.loadPair('ETH/USD');
+		await mounted.rerender({ pair: 'ETH/USD' });
+		await paint();
+		expect(controller.getSelectedDrawingId()).toBeNull();
+		expect(host.querySelector('[role="dialog"]')).toBeNull();
+		expect(controller.getRenderState().drawings).toEqual([]);
+		await editing.loadPair('BTC/USD');
+		await mounted.rerender({ pair: 'BTC/USD' });
+		await paint();
+		expect(controller.getRenderState().drawings[0].points).toEqual(points);
+		expect(controller.getSelectedDrawingId()).toBeNull();
+		expect(host.querySelector('[role="dialog"]')).toBeNull();
+	} finally {
+		await mounted.unmount();
+		host.remove();
+	}
+});

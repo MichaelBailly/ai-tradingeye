@@ -14,6 +14,7 @@ import type { StorageLike } from '#lib/chart/preferences.ts';
 
 /** A void result supports controlled-list hosts using the chart callback adapter. */
 export interface DrawingPersistence {
+	load?(pair: string, signal?: AbortSignal): Promise<Drawing[]>;
 	create(input: CreateDrawingInput): Promise<Drawing | void>;
 	update(id: string, patch: UpdateDrawingInput): Promise<Drawing | void>;
 	delete(id: string): Promise<void>;
@@ -90,6 +91,22 @@ export function createDrawingEditing(options: {
 		defaultFibonacciStyle: loadDefaultFibonacciStyle(options.storage)
 	};
 	const store = writable(state);
+	const pairs = new Map<string, Drawing[]>([[state.pair, state.drawings]]);
+	const revisions = new Map<string, number>();
+	const loads = new Map<string, object>();
+	const deferredLoads = new Map<string, () => void>();
+	let revision = 0;
+	function list(pair: string) {
+		return pairs.get(pair) ?? [];
+	}
+	function setList(pair: string, drawings: Drawing[]) {
+		pairs.set(pair, drawings);
+		if (state.pair === pair) state.drawings = drawings;
+	}
+	function changed(id: string) {
+		revisions.set(id, ++revision);
+	}
+
 	type Operation = { intent: Change[]; finish: () => void };
 	type Updates = {
 		pair: string;
@@ -99,7 +116,7 @@ export function createDrawingEditing(options: {
 		deletion?: { index: number; finish: () => void };
 	};
 	const updates = new Map<string, Updates>();
-	let pending: { id: string; intent: Change[] } | null = null;
+	let pending: { pair: string; id: string; intent: Change[] } | null = null;
 	let cancelDeletionError: (() => void) | null = null;
 	let cancelCreationError: (() => void) | null = null;
 	let cancelError: (() => void) | null = null;
@@ -126,7 +143,7 @@ export function createDrawingEditing(options: {
 		if (!pending) return;
 		const edit = pending;
 		pending = null;
-		void enqueue(edit.id, edit.intent);
+		void enqueue(edit.id, edit.intent, edit.pair);
 	}
 	function select(id: string | null) {
 		if (pending && pending.id !== id) flush();
@@ -161,7 +178,7 @@ export function createDrawingEditing(options: {
 			['style'],
 			updates.get(id)?.confirmed.style ?? drawing.style
 		);
-		pending = { id, intent: [...(pending?.intent ?? []), ...intent] };
+		pending = { pair: state.pair, id, intent: [...(pending?.intent ?? []), ...intent] };
 		cancelTimer?.();
 		cancelTimer = scheduler.schedule(flush, 150);
 		publish();
@@ -192,14 +209,15 @@ export function createDrawingEditing(options: {
 			? enqueue(id, changes(visible(drawing).points, points, ['points']))
 			: Promise.resolve();
 	}
-	function enqueue(id: string, intent: Change[]): Promise<void> {
-		const drawing = state.drawings.find((d) => d.id === id);
+	function enqueue(id: string, intent: Change[], pair = state.pair): Promise<void> {
+		const drawing = list(pair).find((d) => d.id === id);
 		if (!drawing || !intent.length) return Promise.resolve();
 		let saving = updates.get(id);
-		if (!saving || saving.pair !== state.pair) {
-			saving = { pair: state.pair, confirmed: drawing, operations: [] };
+		if (!saving || saving.pair !== pair) {
+			saving = { pair, confirmed: drawing, operations: [] };
 			updates.set(id, saving);
 		}
+		changed(id);
 		const current = saving;
 		const completion = new Promise<void>((finish) => current.operations.push({ intent, finish }));
 		publish();
@@ -226,23 +244,70 @@ export function createDrawingEditing(options: {
 			}, 4000);
 		}
 		saving.operations.shift();
-		if (state.pair === saving.pair) {
-			state.drawings = state.drawings.map((d) => (d.id === id ? saving.confirmed : d));
-		}
+		changed(id);
+		setList(
+			saving.pair,
+			list(saving.pair).map((d) => (d.id === id ? saving.confirmed : d))
+		);
 		publish();
 		operation.finish();
 		if (saving.deletion) void deleteSaved(id, saving);
 		else if (saving.operations.length) void saveNext(id, saving);
 		else if (updates.get(id) === saving) updates.delete(id);
 	}
-	function replace(pair: string, drawings: Drawing[]) {
+	function activate(pair: string) {
 		if (state.pair !== pair) {
 			state.selectedDrawingId = null;
 			state.settingsDrawingId = null;
+			state.identityReplacement = null;
 		}
 		state.pair = pair;
-		state.drawings = drawings;
+		state.drawings = list(pair);
 		publish();
+	}
+	// Controlled-list chart hosts retain their existing contract.
+	function replace(pair: string, drawings: Drawing[]) {
+		setList(pair, drawings);
+		activate(pair);
+	}
+	async function loadPair(pair: string) {
+		activate(pair);
+		const started = revision;
+		const protectedIds = new Set(
+			[...updates].filter(([, saving]) => saving.pair === pair).map(([id]) => id)
+		);
+		if (pending?.pair === pair) protectedIds.add(pending.id);
+		const token = {};
+		loads.set(pair, token);
+		deferredLoads.delete(pair);
+		try {
+			const loaded = await options.persistence.load?.(pair);
+			if (!loaded || loads.get(pair) !== token) return;
+			function reconcile() {
+				if (loads.get(pair) !== token) return;
+				for (const [id, version] of revisions) if (version > started) protectedIds.add(id);
+				const saving = [...updates].filter(([, operation]) => operation.pair === pair);
+				for (const [id] of saving) protectedIds.add(id);
+				if (pending?.pair === pair) protectedIds.add(pending.id);
+				const creating = saving.some(([, operation]) => operation.creating);
+				const current = list(pair);
+				const known = new Set(current.map((drawing) => drawing.id));
+				// A load can see a creation's saved row before its response supplies the
+				// identity. Defer unfamiliar rows until those identities are known.
+				setList(pair, [
+					...loaded!.filter(
+						(drawing) => !protectedIds.has(drawing.id) && (!creating || known.has(drawing.id))
+					),
+					...current.filter((drawing) => protectedIds.has(drawing.id))
+				]);
+				if (creating) deferredLoads.set(pair, reconcile);
+				else deferredLoads.delete(pair);
+				publish();
+			}
+			reconcile();
+		} catch {
+			// A failed refresh retains this page's known Drawings and pending intent.
+		}
 	}
 	function remove(id: string): Promise<void> {
 		if (pending?.id === id) {
@@ -265,7 +330,11 @@ export function createDrawingEditing(options: {
 		const completion = new Promise<void>((finish) => {
 			saving.deletion = { index, finish };
 		});
-		state.drawings = state.drawings.filter((d) => d.id !== id);
+		changed(id);
+		setList(
+			saving.pair,
+			list(saving.pair).filter((d) => d.id !== id)
+		);
 		if (state.selectedDrawingId === id) state.selectedDrawingId = null;
 		if (state.settingsDrawingId === id) state.settingsDrawingId = null;
 		publish();
@@ -277,11 +346,9 @@ export function createDrawingEditing(options: {
 		try {
 			await options.persistence.delete(id);
 		} catch {
-			if (state.pair === saving.pair) {
-				const restored = state.drawings.slice();
-				restored.splice(Math.min(deletion.index, restored.length), 0, saving.confirmed);
-				state.drawings = restored;
-			}
+			const restored = list(saving.pair).filter((d) => d.id !== id);
+			restored.splice(Math.min(deletion.index, restored.length), 0, saving.confirmed);
+			setList(saving.pair, restored);
 			state.deletionError = 'Unable to delete Drawing.';
 			cancelDeletionError?.();
 			cancelDeletionError = scheduler.schedule(() => {
@@ -290,6 +357,7 @@ export function createDrawingEditing(options: {
 				publish();
 			}, 4000);
 		}
+		changed(id);
 		updates.delete(id);
 		publish();
 		deletion.finish();
@@ -302,7 +370,8 @@ export function createDrawingEditing(options: {
 		const drawing = { ...draft, id, pair, createdAt: now, updatedAt: now };
 		const saving: Updates = { pair, confirmed: drawing, operations: [], creating: true };
 		updates.set(id, saving);
-		state.drawings = [...state.drawings, drawing];
+		changed(id);
+		setList(pair, [...list(pair), drawing]);
 		publish();
 		try {
 			const saved = await options.persistence.create({ ...draft, pair });
@@ -314,8 +383,13 @@ export function createDrawingEditing(options: {
 			updates.delete(id);
 			updates.set(saved.id, saving);
 			if (pending?.id === id) pending.id = saved.id;
+			changed(id);
+			changed(saved.id);
+			setList(
+				pair,
+				list(pair).map((d) => (d.id === id ? saved : d))
+			);
 			if (state.pair === pair) {
-				state.drawings = state.drawings.map((d) => (d.id === id ? saved : d));
 				if (state.selectedDrawingId === id) state.selectedDrawingId = saved.id;
 				if (state.settingsDrawingId === id) state.settingsDrawingId = saved.id;
 				state.identityReplacement = { temporaryId: id, savedId: saved.id };
@@ -324,6 +398,7 @@ export function createDrawingEditing(options: {
 			if (saving.deletion) void deleteSaved(saved.id, saving);
 			else if (saving.operations.length) void saveNext(saved.id, saving);
 			else updates.delete(saved.id);
+			deferredLoads.get(pair)?.();
 		} catch {
 			updates.delete(id);
 			for (const operation of saving.operations) operation.finish();
@@ -333,11 +408,16 @@ export function createDrawingEditing(options: {
 				cancelTimer = null;
 				pending = null;
 			}
+			changed(id);
+			setList(
+				pair,
+				list(pair).filter((d) => d.id !== id)
+			);
 			if (state.pair === pair) {
-				state.drawings = state.drawings.filter((d) => d.id !== id);
 				if (state.selectedDrawingId === id) state.selectedDrawingId = null;
 				if (state.settingsDrawingId === id) state.settingsDrawingId = null;
 			}
+			deferredLoads.get(pair)?.();
 			state.creationError = 'Unable to create Drawing.';
 			cancelCreationError?.();
 			cancelCreationError = scheduler.schedule(() => {
@@ -353,6 +433,7 @@ export function createDrawingEditing(options: {
 		select,
 		create,
 		replace,
+		loadPair,
 		openSettings,
 		closeSettings,
 		previewStyle,

@@ -87,6 +87,7 @@ it('previews style immediately, debounces for 150 ms, and flushes on settings cl
 });
 
 function controlledPersistence() {
+	const loads: { pair: string; result: ReturnType<typeof deferred<Drawing[]>> }[] = [];
 	const creations: ReturnType<typeof deferred<Drawing>>[] = [];
 	const updates: {
 		id: string;
@@ -95,6 +96,11 @@ function controlledPersistence() {
 	}[] = [];
 	const deletions: { id: string; result: ReturnType<typeof deferred<void>> }[] = [];
 	const persistence: DrawingPersistence = {
+		load: (pair) => {
+			const result = deferred<Drawing[]>();
+			loads.push({ pair, result });
+			return result.promise;
+		},
 		create: () => {
 			const result = deferred<Drawing>();
 			creations.push(result);
@@ -111,7 +117,7 @@ function controlledPersistence() {
 			return result.promise;
 		}
 	};
-	return { persistence, creations, updates, deletions };
+	return { persistence, creations, updates, deletions, loads };
 }
 function deferred<T>() {
 	let resolve!: (value: T) => void;
@@ -844,4 +850,241 @@ it('restores a newly saved Drawing under its saved identity if deletion fails af
 	adapter.deletions[1].result.resolve();
 	await retry;
 	expect(get(editing).drawings).toEqual([]);
+});
+
+it('retains queued updates across A to B to A and reconciles a load begun before completion', async () => {
+	const adapter = controlledPersistence();
+	const editing = createDrawingEditing({
+		pair: rectangle.pair,
+		drawings: [rectangle],
+		persistence: adapter.persistence,
+		storage: null
+	});
+	const points: Drawing['points'] = [
+		{ time: 300, price: 30 },
+		{ time: 400, price: 40 }
+	];
+	const saving = editing.commitPoints(rectangle.id, points);
+	editing.select(rectangle.id);
+	editing.openSettings(rectangle.id);
+	const away = editing.loadPair('ETH/USD');
+	expect(get(editing)).toMatchObject({
+		pair: 'ETH/USD',
+		drawings: [],
+		selectedDrawingId: null,
+		settingsDrawingId: null
+	});
+	const returning = editing.loadPair(rectangle.pair);
+	expect(get(editing).drawings[0].points).toEqual(points);
+	adapter.updates[0].result.resolve({ ...rectangle, points });
+	await saving;
+	adapter.loads[1].result.resolve([rectangle]);
+	await returning;
+	adapter.loads[0].result.resolve([{ ...rectangle, id: 'eth', pair: 'ETH/USD' }]);
+	await away;
+	expect(get(editing)).toMatchObject({
+		pair: rectangle.pair,
+		drawings: [{ ...rectangle, points }],
+		selectedDrawingId: null,
+		settingsDrawingId: null
+	});
+});
+
+it.each([rectangle, fibonacci])(
+	'retains creation and style debounce under the original Pair for $type',
+	async (drawing) => {
+		vi.useFakeTimers();
+		try {
+			const adapter = controlledPersistence();
+			const editing = createDrawingEditing({
+				pair: drawing.pair,
+				persistence: adapter.persistence,
+				storage: null
+			});
+			const creating = editing.create(drawing);
+			const id = get(editing).drawings[0].id;
+			const style =
+				drawing.type === 'rectangle'
+					? { ...drawing.style, borderWidth: 3 }
+					: { ...drawing.style, lineWidth: 3 };
+			editing.previewStyle(id, style);
+			const away = editing.loadPair('ETH/USD');
+			adapter.loads[0].result.resolve([]);
+			await away;
+			await vi.advanceTimersByTimeAsync(150);
+			expect(adapter.updates).toEqual([]);
+			adapter.creations[0].resolve(drawing);
+			await creating;
+			expect(get(editing).drawings).toEqual([]);
+			expect(adapter.updates[0]).toMatchObject({ id: drawing.id, patch: { style } });
+			const returning = editing.loadPair(drawing.pair);
+			expect(get(editing).drawings).toHaveLength(1);
+			expect(get(editing).drawings[0]).toMatchObject({ id: drawing.id, style });
+			adapter.updates[0].result.resolve({ ...drawing, style } as Drawing);
+			await Promise.resolve();
+			adapter.loads[1].result.resolve([drawing]);
+			await returning;
+			expect(get(editing).drawings).toHaveLength(1);
+			expect(get(editing).drawings[0]).toMatchObject({ id: drawing.id, style });
+		} finally {
+			vi.useRealTimers();
+		}
+	}
+);
+
+it.each([true, false])(
+	'reconciles deletion completed during absence (success %s) with an earlier load',
+	async (success) => {
+		const adapter = controlledPersistence();
+		const editing = createDrawingEditing({
+			pair: rectangle.pair,
+			drawings: [rectangle],
+			persistence: adapter.persistence,
+			storage: null
+		});
+		const deleting = editing.delete(rectangle.id);
+		const returning = editing.loadPair(rectangle.pair);
+		const away = editing.loadPair('ETH/USD');
+		adapter.loads[1].result.resolve([{ ...fibonacci, pair: 'ETH/USD' }]);
+		await away;
+		if (success) adapter.deletions[0].result.resolve();
+		else adapter.deletions[0].result.reject(new Error('offline'));
+		await deleting;
+		expect(get(editing).drawings).toEqual([{ ...fibonacci, pair: 'ETH/USD' }]);
+		adapter.loads[0].result.resolve([rectangle]);
+		await returning;
+		const back = editing.loadPair(rectangle.pair);
+		expect(get(editing)).toMatchObject({
+			drawings: success ? [] : [rectangle],
+			selectedDrawingId: null
+		});
+		adapter.loads[2].result.reject(new Error('offline'));
+		await back;
+		expect(get(editing).drawings).toEqual(success ? [] : [rectangle]);
+	}
+);
+
+it.each([rectangle, fibonacci])(
+	'keeps pending creation and deletion during return loads, then rolls back failures for $type',
+	async (drawing) => {
+		const adapter = controlledPersistence();
+		const editing = createDrawingEditing({
+			pair: drawing.pair,
+			drawings: [drawing],
+			persistence: adapter.persistence,
+			storage: null
+		});
+		const creating = editing.create(drawing);
+		const id = get(editing).drawings[1].id;
+		const deleting = editing.delete(drawing.id);
+		const away = editing.loadPair('ETH/USD');
+		adapter.loads[0].result.resolve([]);
+		await away;
+		const returning = editing.loadPair(drawing.pair);
+		adapter.loads[1].result.resolve([drawing]);
+		await returning;
+		expect(get(editing).drawings.map((d) => d.id)).toEqual([id]);
+		const again = editing.loadPair('ETH/USD');
+		adapter.loads[2].result.resolve([]);
+		await again;
+		adapter.creations[0].reject(new Error('offline'));
+		adapter.deletions[0].result.reject(new Error('offline'));
+		await creating;
+		await deleting;
+		expect(get(editing)).toMatchObject({
+			drawings: [],
+			creationError: 'Unable to create Drawing.',
+			deletionError: 'Unable to delete Drawing.'
+		});
+		const back = editing.loadPair(drawing.pair);
+		expect(get(editing).drawings).toEqual([drawing]);
+		adapter.loads[3].result.reject(new Error('offline'));
+		await back;
+	}
+);
+
+it('retains selective failure rollback and debounce that expires while another Pair is displayed', async () => {
+	vi.useFakeTimers();
+	try {
+		const adapter = controlledPersistence();
+		const editing = createDrawingEditing({
+			pair: rectangle.pair,
+			drawings: [rectangle],
+			persistence: adapter.persistence,
+			storage: null
+		});
+		const failed = editing.commitStyle(rectangle.id, { ...rectangle.style, borderWidth: 3 });
+		const points: Drawing['points'] = [
+			{ time: 300, price: 30 },
+			{ time: 400, price: 40 }
+		];
+		const moved = editing.commitPoints(rectangle.id, points);
+		editing.previewStyle(rectangle.id, { ...rectangle.style, borderWidth: 3, fillOpacity: 0.4 });
+		const away = editing.loadPair('ETH/USD');
+		adapter.loads[0].result.resolve([]);
+		await away;
+		await vi.advanceTimersByTimeAsync(150);
+		adapter.updates[0].result.reject(new Error('offline'));
+		await failed;
+		expect(get(editing).drawings).toEqual([]);
+		adapter.updates[1].result.resolve({ ...rectangle, points });
+		await moved;
+		expect(adapter.updates[2].patch).toEqual({ style: { ...rectangle.style, fillOpacity: 0.4 } });
+		const returning = editing.loadPair(rectangle.pair);
+		adapter.updates[2].result.resolve({
+			...rectangle,
+			points,
+			style: { ...rectangle.style, fillOpacity: 0.4 }
+		});
+		await Promise.resolve();
+		adapter.loads[1].result.resolve([rectangle]);
+		await returning;
+		expect(get(editing).drawings[0]).toMatchObject({
+			points,
+			style: { ...rectangle.style, fillOpacity: 0.4 }
+		});
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+it('ignores an earlier same-Pair load that resolves after a newer visit', async () => {
+	const adapter = controlledPersistence();
+	const editing = createDrawingEditing({
+		pair: rectangle.pair,
+		persistence: adapter.persistence,
+		storage: null
+	});
+	const old = editing.loadPair(rectangle.pair);
+	const away = editing.loadPair('ETH/USD');
+	const latest = editing.loadPair(rectangle.pair);
+	adapter.loads[2].result.resolve([fibonacci]);
+	await latest;
+	adapter.loads[0].result.resolve([rectangle]);
+	adapter.loads[1].result.reject(new Error('offline'));
+	await old;
+	await away;
+	expect(get(editing)).toMatchObject({ pair: rectangle.pair, drawings: [fibonacci] });
+});
+
+it('does not duplicate a pending creation whose saved row arrives in a load before its identity response', async () => {
+	const adapter = controlledPersistence();
+	const editing = createDrawingEditing({
+		pair: rectangle.pair,
+		persistence: adapter.persistence,
+		storage: null
+	});
+	const creating = editing.create(rectangle);
+	const returning = editing.loadPair(rectangle.pair);
+	adapter.loads[0].result.resolve([rectangle, fibonacci]);
+	await returning;
+	expect(get(editing).drawings).toHaveLength(1);
+	adapter.creations[0].resolve(rectangle);
+	await creating;
+	expect(get(editing).drawings).toHaveLength(2);
+	expect(
+		get(editing)
+			.drawings.map((d) => d.id)
+			.sort()
+	).toEqual(['fibonacci', 'saved']);
 });

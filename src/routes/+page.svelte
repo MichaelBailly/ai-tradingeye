@@ -253,6 +253,8 @@
 			priceDecimals: activePriceDecimals
 		};
 		syncUrl(pair, timeframe);
+		const drawingsPromise = mode === 'pair' ? editing.loadPair(pair) : Promise.resolve();
+		if (mode === 'pair') activeTool = 'pointer';
 
 		try {
 			const query = new URLSearchParams({
@@ -262,11 +264,7 @@
 			const candlesPromise = fetch(`/api/candles?${query.toString()}`, {
 				signal: controller.signal
 			});
-			const drawingsPromise =
-				mode === 'pair'
-					? drawingPersistence.load(pair, controller.signal).catch(() => [])
-					: Promise.resolve([]);
-			const [response, nextDrawings] = await Promise.all([candlesPromise, drawingsPromise]);
+			const [response] = await Promise.all([candlesPromise, drawingsPromise]);
 
 			if (requestId !== activeRequestId) return;
 
@@ -276,10 +274,6 @@
 			}
 
 			const resolvedPair = payload.pair ?? pair;
-			if (mode === 'pair') {
-				editing.replace(resolvedPair, nextDrawings);
-				activeTool = 'pointer';
-			}
 
 			monthlyTracker = null;
 			clientState = {
