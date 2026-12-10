@@ -65,6 +65,7 @@ export interface LastPriceState {
 }
 
 export interface ChartRenderState {
+	priceDecimals?: number;
 	candles: readonly Candle[];
 	timeframe: Timeframe;
 	drawings: readonly Drawing[];

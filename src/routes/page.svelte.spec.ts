@@ -8,7 +8,14 @@ import {
 	type WebSocketFactory,
 	type WebSocketLike
 } from '#lib/live/krakenWs.ts';
-import type { Drawing, DrawingsResponse, RectangleDrawing } from '#lib/types/drawings.ts';
+import { DEFAULT_FIBONACCI_RETRACEMENT_STYLE } from '#lib/types/drawings.ts';
+import type {
+	FibonacciRetracementStyle,
+	Drawing,
+	DrawingsResponse,
+	RectangleDrawing,
+	FibonacciRetracementDrawing
+} from '#lib/types/drawings.ts';
 import type { Candle, CandlesResponse, Pair, Timeframe } from '#lib/types/market.ts';
 import Page from './+page.svelte';
 
@@ -771,6 +778,222 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			.toBe('1');
 	});
 
+	it('activates Fibonacci Retracement tool via Drawing Toolbar or Alt+F (suppressed in inputs), creates & persists via POST /api/drawings, and returns to Pointer', async () => {
+		window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');
+
+		const postBodies: Array<Record<string, unknown>> = [];
+		vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+			const urlStr =
+				typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			const parsed = new URL(urlStr, window.location.origin);
+			if (parsed.pathname === '/api/drawings' && init?.method === 'POST') {
+				const rawBody = typeof init.body === 'string' ? init.body : '{}';
+				const parsedBody = JSON.parse(rawBody) as Record<string, unknown>;
+				postBodies.push(parsedBody);
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							id: 'fib-created-1',
+							...parsedBody,
+							createdAt: 1704067200000,
+							updatedAt: 1704067200000
+						}),
+						{ status: 201, headers: { 'content-type': 'application/json' } }
+					)
+				);
+			}
+			return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+		});
+
+		const host = document.createElement('div');
+		host.style.width = '1000px';
+		host.style.height = '600px';
+		document.body.appendChild(host);
+		hosts.push(host);
+
+		const { webSocketFactory } = createFakeWsHarness();
+		configureKrakenWsDefaults({ webSocketFactory });
+
+		const mounted = await render(Page, {
+			target: host,
+			props: {
+				data: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles: makeCandles(86400, 30),
+					drawings: [],
+					stale: false,
+					error: null,
+					pairs: SAMPLE_PAIRS,
+					pairsStale: false,
+					priceDecimals: 1
+				},
+				params: {},
+				form: undefined
+			}
+		});
+
+		const labels = vi.spyOn(CanvasRenderingContext2D.prototype, 'fillText');
+		const pointerBtn = page.getByTestId('tool-pointer');
+		const fibBtn = page.getByTestId('tool-fibonacci-retracement');
+		await expect.element(pointerBtn).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(fibBtn).toHaveAttribute('aria-pressed', 'false');
+
+		// Alt+F suppressed when Pair search input is focused
+		await userEvent.keyboard('/');
+		const searchInput = page.getByTestId('pair-search-input');
+		await expect.element(searchInput).toBeVisible();
+		searchInput
+			.element()
+			.dispatchEvent(
+				new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', altKey: true, bubbles: true })
+			);
+		await expect.element(fibBtn).toHaveAttribute('aria-pressed', 'false');
+
+		// Close search input and press Alt+F globally -> activates Fibonacci Retracement tool
+		await userEvent.keyboard('{Escape}');
+		window.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', altKey: true, bubbles: true })
+		);
+		await expect.element(fibBtn).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(pointerBtn).toHaveAttribute('aria-pressed', 'false');
+
+		// Click-click on canvas to create a Fibonacci Retracement
+		const canvas = host.querySelector('canvas')!;
+		const rect = canvas.getBoundingClientRect();
+		canvas.dispatchEvent(
+			new PointerEvent('pointerdown', {
+				pointerId: 10,
+				button: 0,
+				clientX: rect.left + 200,
+				clientY: rect.top + 120,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointerup', {
+				pointerId: 10,
+				button: 0,
+				clientX: rect.left + 200,
+				clientY: rect.top + 120,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointermove', {
+				pointerId: 10,
+				clientX: rect.left + 380,
+				clientY: rect.top + 260,
+				bubbles: true
+			})
+		);
+		await expect
+			.poll(() => labels.mock.calls.some(([text]) => text.startsWith('0.618 (')))
+			.toBe(true);
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		await expect.element(fibBtn).toHaveAttribute('aria-pressed', 'true');
+		expect(postBodies).toHaveLength(0);
+		canvas.dispatchEvent(
+			new PointerEvent('pointerdown', {
+				pointerId: 12,
+				button: 0,
+				clientX: rect.left + 200,
+				clientY: rect.top + 120,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointerup', {
+				pointerId: 12,
+				button: 0,
+				clientX: rect.left + 200,
+				clientY: rect.top + 120,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointerdown', {
+				pointerId: 11,
+				button: 0,
+				clientX: rect.left + 380,
+				clientY: rect.top + 260,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointerup', {
+				pointerId: 11,
+				button: 0,
+				clientX: rect.left + 380,
+				clientY: rect.top + 260,
+				bubbles: true
+			})
+		);
+
+		// Auto-returns to Pointer tool and persists via POST /api/drawings
+		await expect.element(pointerBtn).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(fibBtn).toHaveAttribute('aria-pressed', 'false');
+		await expect.poll(() => postBodies.length).toBe(1);
+		expect(postBodies[0].pair).toBe('BTC/USD');
+		expect(postBodies[0].type).toBe('fibonacci_retracement');
+		expect(Array.isArray(postBodies[0].points)).toBe(true);
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
+			.toBe('1');
+		await mounted.unmount();
+		labels.mockClear();
+		const persisted = JSON.parse(
+			JSON.stringify({
+				id: 'fib-created-1',
+				...postBodies[0],
+				createdAt: 1704067200000,
+				updatedAt: 1704067200000
+			})
+		) as Drawing;
+		await render(Page, {
+			target: host,
+			props: {
+				data: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles: makeCandles(86400, 30),
+					drawings: [persisted],
+					stale: false,
+					error: null,
+					pairs: SAMPLE_PAIRS,
+					pairsStale: false,
+					priceDecimals: 1
+				},
+				params: {},
+				form: undefined
+			}
+		});
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
+			.toBe('1');
+		await expect
+			.poll(() => labels.mock.calls.some(([text]) => text.startsWith('0.618 (')))
+			.toBe(true);
+		expect(postBodies).toHaveLength(1);
+
+		const modal = document.createElement('div');
+		modal.setAttribute('role', 'dialog');
+		modal.setAttribute('data-suppress-chart-shortcuts', 'true');
+		host.appendChild(modal);
+		window.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', altKey: true, bubbles: true })
+		);
+		await expect
+			.element(page.getByTestId('tool-fibonacci-retracement'))
+			.toHaveAttribute('aria-pressed', 'false');
+		modal.remove();
+		// Toolbar activation also works directly after hydration.
+		await page.getByTestId('tool-fibonacci-retracement').click();
+		await expect
+			.element(page.getByTestId('tool-fibonacci-retracement'))
+			.toHaveAttribute('aria-pressed', 'true');
+	});
+
 	it('hydrates Pair Drawings on load, keeps them across Timeframes, and isolates them on Pair switch', async () => {
 		window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');
 
@@ -1347,7 +1570,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		window.localStorage.removeItem('ai-tradingeye:timezone');
 		const candles = makeCandles(86400, 40);
 		const rectId = 'rect-settings-page-1';
-		let serverRect: Drawing = {
+		let serverRect: RectangleDrawing = {
 			id: rectId,
 			pair: 'BTC/USD',
 			type: 'rectangle',
@@ -1618,5 +1841,554 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			window.localStorage.removeItem('tradingeye:rectangle-style');
 			window.localStorage.removeItem('ai-tradingeye:timezone');
 		}
+	});
+
+	it.each(['toolbar', 'Delete', 'Backspace'])(
+		'selects, drags, cancels and extends Fibonacci Retracement, with optimistic %s deletion and rollback',
+		async (deleteMethod) => {
+			window.localStorage.removeItem('tradingeye:fibonacci-retracement-style');
+			window.localStorage.removeItem('tradingeye:price-scale');
+			const patches: Array<{ points?: Drawing['points']; style?: Drawing['style'] }> = [];
+			let saved: Drawing | undefined;
+			let deleteCount = 0;
+			let finishDelete: ((response: Response) => void) | undefined;
+			const circles = vi.spyOn(CanvasRenderingContext2D.prototype, 'arc');
+			const labels = vi.spyOn(CanvasRenderingContext2D.prototype, 'fillText');
+			vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+				const body = JSON.parse(
+					typeof init?.body === 'string' ? init.body : '{}'
+				) as FibonacciRetracementDrawing;
+				if (init?.method === 'POST')
+					saved = {
+						...body,
+						style: { ...body.style, labelAlign: 'right' },
+						id: 'fib-controls',
+						createdAt: 1,
+						updatedAt: 1
+					};
+				if (init?.method === 'PATCH') {
+					expect(
+						typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+					).toBe('/api/drawings/fib-controls');
+					patches.push(body);
+					saved = { ...saved, ...body };
+				}
+				if (init?.method === 'DELETE') {
+					expect(
+						typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+					).toBe('/api/drawings/fib-controls');
+					deleteCount++;
+					return new Promise<Response>((resolve) => {
+						finishDelete = resolve;
+					});
+				}
+				return Promise.resolve(new Response(JSON.stringify(saved ?? {}), { status: 200 }));
+			});
+			const host = document.createElement('div');
+			host.style.width = '1000px';
+			host.style.height = '600px';
+			document.body.appendChild(host);
+			hosts.push(host);
+			configureKrakenWsDefaults({ webSocketFactory: createFakeWsHarness().webSocketFactory });
+			await render(Page, {
+				target: host,
+				props: {
+					data: {
+						pair: 'BTC/USD',
+						timeframe: '1D',
+						candles: makeCandles(86400, 40),
+						drawings: [],
+						stale: false,
+						error: null,
+						pairs: SAMPLE_PAIRS,
+						pairsStale: false,
+						priceDecimals: 1
+					},
+					params: {},
+					form: undefined
+				}
+			});
+			await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+			const canvas = host.querySelector('canvas')!;
+			const rect = canvas.getBoundingClientRect();
+			// Place at known plot coordinates; horizontal placement snaps by at most 5px.
+			const pointer = (type: string, x: number, y: number, pointerId = 90) =>
+				canvas.dispatchEvent(
+					new PointerEvent(type, {
+						pointerId,
+						button: 0,
+						clientX: rect.left + x,
+						clientY: rect.top + y,
+						bubbles: true
+					})
+				);
+			const click = (x: number, y: number) => {
+				pointer('pointerdown', x, y);
+				pointer('pointerup', x, y);
+			};
+			(
+				host.querySelector('[data-testid="tool-fibonacci-retracement"]') as HTMLButtonElement
+			).click();
+			await new Promise((r) => requestAnimationFrame(r));
+			click(230, 160);
+			pointer('pointermove', 430, 360);
+			click(430, 360);
+			await expect.poll(() => saved?.type).toBe('fibonacci_retracement');
+			const original = saved!.points;
+			click(290, 160);
+			await expect
+				.poll(() => host.querySelector('[data-testid="fibonacci-floating-toolbar"]'))
+				.not.toBeNull();
+
+			await expect
+				.poll(() => circles.mock.calls.slice(-2).map((args) => args[1]))
+				.toEqual([expect.closeTo(160), expect.closeTo(360)]);
+			expect(circles.mock.calls.slice(-2).map((args) => args[2])).toEqual([4, 4]);
+			// Every cancellation path restores both anchors and sends no PATCH, for both body and handle drags.
+			for (const [x, y] of [
+				[230, 160],
+				[320, 220]
+			]) {
+				for (const cancel of ['Escape', 'pointercancel', 'pinch']) {
+					pointer('pointerdown', x, y);
+					pointer('pointermove', x + 20, y + 20);
+					if (cancel === 'Escape')
+						window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+					if (cancel === 'pointercancel') pointer('pointercancel', x + 20, y + 20);
+					if (cancel === 'pinch') {
+						pointer('pointerdown', 500, 300, 91);
+						pointer('pointerup', 500, 300, 91);
+					}
+					pointer('pointerup', x + 20, y + 20);
+					await expect
+						.poll(() => circles.mock.calls.slice(-2).map((args) => args[1]))
+						.toEqual([expect.closeTo(160), expect.closeTo(360)]);
+					expect(patches).toHaveLength(0);
+				}
+			}
+			// Independent anchor drags: preserve the other anchor and snap three Candle slots right.
+			pointer('pointerdown', 230, 160);
+			pointer('pointermove', 260, 140);
+			pointer('pointerup', 260, 140);
+			await expect.poll(() => patches.length).toBe(1);
+			expect(patches[0].points?.[0].time).toBe(original[0].time + 3 * 86400);
+			expect(patches[0].points?.[1]).toEqual(original[1]);
+			pointer('pointerdown', 430, 360);
+			pointer('pointermove', 450, 340);
+			pointer('pointerup', 450, 340);
+			await expect.poll(() => patches.length).toBe(2);
+			expect(patches[1].points?.[1].time).toBe(original[1].time + 2 * 86400);
+			const beforeMove = saved!.points;
+			pointer('pointerdown', 320, 220);
+			pointer('pointermove', 340, 230);
+			pointer('pointerup', 340, 230);
+			await expect.poll(() => patches.length).toBe(3);
+			expect(patches[2].points?.[0].time).toBe(beforeMove[0].time + 2 * 86400);
+			expect(patches[2].points?.[1].time).toBe(beforeMove[1].time + 2 * 86400);
+			expect(patches[2].points![0].price - beforeMove[0].price).toBeCloseTo(
+				patches[2].points![1].price - beforeMove[1].price
+			);
+			const extend = host.querySelector('[aria-label="Extend Right"]') as HTMLButtonElement;
+			extend.click();
+			await expect.poll(() => patches[3]?.style).toMatchObject({ extendRight: true });
+			await expect
+				.element(page.getByRole('button', { name: 'Extend Right', exact: true }))
+				.toHaveAttribute('aria-pressed', 'true');
+			await expect
+				.poll(() => labels.mock.calls.filter(([text]) => text.startsWith('0.618 (')).at(-1)?.[1])
+				.toBeCloseTo(rect.width - 80);
+			const toolbar = host
+				.querySelector('[data-testid="fibonacci-floating-toolbar"]')!
+				.getBoundingClientRect();
+			expect(toolbar.left).toBeGreaterThanOrEqual(rect.left);
+			expect(toolbar.right).toBeLessThanOrEqual(rect.right - 76);
+			expect(toolbar.top).toBeGreaterThanOrEqual(rect.top);
+			expect(toolbar.bottom).toBeLessThanOrEqual(rect.bottom - 28);
+			// Even when the selected Drawing is dragged beyond the visible plot, the full toolbar stays inside it.
+			pointer('pointerdown', 340, 230);
+			pointer('pointermove', 1340, 230);
+			await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+			expect(
+				host.querySelector('[data-testid="fibonacci-floating-toolbar"]')!.getBoundingClientRect()
+					.right
+			).toBeLessThanOrEqual(rect.right - 76);
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+			pointer('pointerup', 1340, 230);
+			expect(patches).toHaveLength(4);
+			const remove = () => {
+				if (deleteMethod === 'toolbar')
+					(
+						host.querySelector('[aria-label="Delete Fibonacci Retracement"]') as HTMLButtonElement
+					).click();
+				else
+					window.dispatchEvent(new KeyboardEvent('keydown', { key: deleteMethod, bubbles: true }));
+			};
+			remove();
+			await expect.poll(() => deleteCount).toBe(1);
+			await expect
+				.poll(() => host.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
+				.toBe('0');
+			finishDelete!(new Response(null, { status: 500 }));
+			await expect
+				.poll(() => host.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
+				.toBe('1');
+			click(350, 150);
+			await expect
+				.poll(() => host.querySelector('[data-testid="fibonacci-floating-toolbar"]'))
+				.not.toBeNull();
+			remove();
+			await expect.poll(() => deleteCount).toBe(2);
+			finishDelete!(new Response(null, { status: 204 }));
+			await expect
+				.poll(() => host.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
+				.toBe('0');
+			expect(host.querySelector('[data-testid="fibonacci-floating-toolbar"]')).toBeNull();
+		}
+	);
+	async function renderFibonacciSettingsPage(storedStyle?: string) {
+		window.localStorage.removeItem('ai-tradingeye:timezone');
+		if (storedStyle === undefined)
+			window.localStorage.removeItem('tradingeye:fibonacci-retracement-style');
+		else window.localStorage.setItem('tradingeye:fibonacci-retracement-style', storedStyle);
+		window.localStorage.removeItem('tradingeye:price-scale');
+		const patches: Array<{ points?: Drawing['points']; style?: Drawing['style'] }> = [];
+		let saved: Drawing | undefined;
+		const postStyles: FibonacciRetracementStyle[] = [];
+
+		vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+			const body = JSON.parse(
+				typeof init?.body === 'string' ? init.body : '{}'
+			) as FibonacciRetracementDrawing;
+			if (init?.method === 'POST') {
+				postStyles.push(body.style);
+				saved = {
+					...body,
+					style: { ...body.style, labelAlign: 'right' },
+					id: postStyles.length === 1 ? 'fib-settings' : 'fib-new',
+					createdAt: 1,
+					updatedAt: 1
+				};
+			}
+			if (init?.method === 'PATCH') {
+				expect(
+					typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+				).toBe('/api/drawings/fib-settings');
+				patches.push(body);
+				saved = { ...saved, ...body };
+			}
+			return Promise.resolve(new Response(JSON.stringify(saved ?? {}), { status: 200 }));
+		});
+		const host = document.createElement('div');
+		host.style.width = '1000px';
+		host.style.height = '600px';
+		document.body.appendChild(host);
+		hosts.push(host);
+		configureKrakenWsDefaults({ webSocketFactory: createFakeWsHarness().webSocketFactory });
+		const mounted = await render(Page, {
+			target: host,
+			props: {
+				data: {
+					pair: 'BTC/USD',
+					timeframe: '1D',
+					candles: makeCandles(86400, 40),
+					drawings: [],
+					stale: false,
+					error: null,
+					pairs: SAMPLE_PAIRS,
+					pairsStale: false,
+					priceDecimals: 1
+				},
+				params: {},
+				form: undefined
+			}
+		});
+		await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+		const canvas = host.querySelector('canvas')!;
+		const rect = canvas.getBoundingClientRect();
+		// Place at known plot coordinates; horizontal placement snaps by at most 5px.
+		const pointer = (type: string, x: number, y: number, pointerId = 90) =>
+			canvas.dispatchEvent(
+				new PointerEvent(type, {
+					pointerId,
+					button: 0,
+					clientX: rect.left + x,
+					clientY: rect.top + y,
+					bubbles: true
+				})
+			);
+		const click = (x: number, y: number) => {
+			pointer('pointerdown', x, y);
+			pointer('pointerup', x, y);
+		};
+		(host.querySelector('[data-testid="tool-fibonacci-retracement"]') as HTMLButtonElement).click();
+		await new Promise((r) => requestAnimationFrame(r));
+		click(230, 160);
+		pointer('pointermove', 430, 360);
+		click(430, 360);
+		await expect.poll(() => saved?.type).toBe('fibonacci_retracement');
+		await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+		return {
+			host,
+			canvas,
+			rect,
+			patches,
+			postStyles,
+			click,
+			pointer,
+			mounted,
+			get saved() {
+				return saved;
+			}
+		};
+	}
+
+	it('opens Fibonacci Settings from unselected interior and gear and flushes live style changes on close', async () => {
+		const fixture = await renderFibonacciSettingsPage();
+		const { host, canvas, rect, patches, postStyles, click } = fixture;
+		const originalPoints = fixture.saved!.points.map((point) => ({ ...point }));
+		canvas.dispatchEvent(
+			new MouseEvent('dblclick', {
+				clientX: rect.left + 300,
+				clientY: rect.top + 220,
+				bubbles: true
+			})
+		);
+		await expect
+			.poll(() => host.querySelector('[data-testid="fibonacci-settings-modal"]'))
+			.not.toBeNull();
+		(host.querySelector('[aria-label="Reverse"]') as HTMLInputElement).click();
+		(host.querySelector('[aria-label="Close settings"]') as HTMLButtonElement).click();
+		await expect.poll(() => patches.at(-1)?.style).toMatchObject({ reverse: true });
+		expect(fixture.saved!.points).toEqual(originalPoints);
+		(
+			host.querySelector('[aria-label="Fibonacci Retracement Settings"]') as HTMLButtonElement
+		).click();
+		await expect
+			.poll(() => host.querySelector('[data-testid="fibonacci-settings-modal"]'))
+			.not.toBeNull();
+		const change = (label: string, value: string) => {
+			const input = host.querySelector(`[aria-label="${label}"]`) as HTMLInputElement;
+			input.value = value;
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+			input.dispatchEvent(new Event('change', { bubbles: true }));
+		};
+		for (const label of [
+			'Show trendline',
+			'Extend Left',
+			'Extend Right',
+			'Show labels',
+			'Show prices',
+			'Use one color'
+		]) {
+			(host.querySelector(`[aria-label="${label}"]`) as HTMLInputElement).click();
+			await new Promise((r) => requestAnimationFrame(r));
+		}
+		change('Line width', '4');
+		await new Promise((r) => requestAnimationFrame(r));
+		change('Background opacity', '0');
+		await new Promise((r) => requestAnimationFrame(r));
+		change('Single color', '#123456');
+		await new Promise((r) => requestAnimationFrame(r));
+		change('Label format', 'percent');
+		await new Promise((r) => requestAnimationFrame(r));
+		change('Label alignment', 'left');
+		await expect
+			.poll(() => patches.at(-1)?.style)
+			.toMatchObject({
+				reverse: true,
+				showTrendline: false,
+				extendLeft: true,
+				extendRight: true,
+				showLabels: false,
+				showPrices: false,
+				useSingleColor: true,
+				singleColor: '#123456',
+				lineWidth: 4,
+				backgroundOpacity: 0,
+				labelFormat: 'percent',
+				labelAlign: 'left'
+			});
+		change('Level 1 ratio', '-0.272');
+		await new Promise((r) => requestAnimationFrame(r));
+		change('Level 1 color', '#abcdef');
+		await new Promise((r) => requestAnimationFrame(r));
+		(host.querySelector('[aria-label="Level 2 enabled"]') as HTMLInputElement).click();
+		await expect
+			.poll(() => patches.at(-1)?.style)
+			.toMatchObject({
+				levels: [
+					{ ratio: -0.272, enabled: true, color: '#abcdef' },
+					{ ratio: 0.236, enabled: false, color: '#f23645' },
+					...DEFAULT_FIBONACCI_RETRACEMENT_STYLE.levels.slice(2)
+				]
+			});
+		for (let i = 0; i < 13; i++) {
+			(host.querySelector('[aria-label="Add level"]') as HTMLButtonElement).click();
+			await new Promise((r) => requestAnimationFrame(r));
+		}
+		expect((host.querySelector('[aria-label="Add level"]') as HTMLButtonElement).disabled).toBe(
+			true
+		);
+		await expect
+			.poll(() => (patches.at(-1)?.style as FibonacciRetracementStyle)?.levels.length)
+			.toBe(24);
+		(host.querySelector('[aria-label="Remove level 24"]') as HTMLButtonElement).click();
+		await expect
+			.poll(() => (patches.at(-1)?.style as FibonacciRetracementStyle)?.levels.length)
+			.toBe(23);
+		(host.querySelector('[aria-label="Reset to defaults"]') as HTMLButtonElement).click();
+		await expect
+			.poll(() => (patches.at(-1)?.style as FibonacciRetracementStyle)?.levels)
+			.toEqual(DEFAULT_FIBONACCI_RETRACEMENT_STYLE.levels);
+		const coordinatesBefore = fixture.saved!.points;
+		change('Point 1 price', '44123.123456789');
+		change('Point 2 price', '40250.5');
+		change('Point 1 time', '2024-01-18 12:34:56');
+		change('Point 2 time', '2024-01-26 01:02:03');
+		expect(fixture.saved!.points).toEqual(coordinatesBefore);
+		(host.querySelector('[aria-label="Apply Coordinates"]') as HTMLButtonElement).click();
+		await expect
+			.poll(() => patches.at(-1)?.points)
+			.toEqual([
+				{ time: new Date(2024, 0, 18, 12, 34, 56).getTime() / 1000, price: 44123.123456789 },
+				{ time: new Date(2024, 0, 26, 1, 2, 3).getTime() / 1000, price: 40250.5 }
+			]);
+		change('Point 1 price', '-1');
+		(host.querySelector('[aria-label="Apply Coordinates"]') as HTMLButtonElement).click();
+		await expect.poll(() => host.querySelector('[role="alert"]')).not.toBeNull();
+		change('Point 1 price', '44123.123456789');
+		(host.querySelector('[data-testid="tz-utc"]') as HTMLButtonElement).click();
+		await expect
+			.poll(() => host.querySelector('[data-testid="fibonacci-timezone"]')?.textContent?.trim())
+			.toBe('UTC');
+		change('Point 1 time', '2024-01-18 12:00:01');
+		(host.querySelector('[aria-label="Apply Coordinates"]') as HTMLButtonElement).click();
+		await expect
+			.poll(() => patches.at(-1)?.points?.[0])
+			.toEqual({ time: 1705579201, price: 44123.123456789 });
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		await expect
+			.poll(() => host.querySelector('[data-testid="fibonacci-settings-modal"]'))
+			.toBeNull();
+		const lastStyle = (fixture.saved as FibonacciRetracementDrawing).style;
+		expect(
+			JSON.parse(window.localStorage.getItem('tradingeye:fibonacci-retracement-style') ?? 'null')
+		).toEqual(lastStyle);
+		(host.querySelector('[data-testid="tool-fibonacci-retracement"]') as HTMLButtonElement).click();
+		await new Promise((r) => requestAnimationFrame(r));
+		click(250, 150);
+		click(400, 350);
+		await expect.poll(() => postStyles[1]).toEqual(lastStyle);
+	});
+
+	it.each([
+		[
+			'partial',
+			'{"reverse":true,"backgroundOpacity":0.25}',
+			{ reverse: true, backgroundOpacity: 0.25 }
+		],
+		[
+			'mixed valid and invalid',
+			'{"reverse":true,"lineWidth":99,"levels":[{"ratio":"bad"}]}',
+			{ reverse: true, lineWidth: 1 }
+		],
+		['malformed', '{broken', { reverse: false, lineWidth: 1 }]
+	] as const)(
+		'loads %s saved Fibonacci styles with validated fallback independently of Rectangle preferences',
+		async (_, stored, expected) => {
+			window.localStorage.setItem('tradingeye:rectangle-style', '{"borderColor":"#abcdef"}');
+			const fixture = await renderFibonacciSettingsPage(stored);
+			expect(fixture.postStyles[0]).toMatchObject({
+				...DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
+				...expected
+			});
+			expect(window.localStorage.getItem('tradingeye:rectangle-style')).toBe(
+				'{"borderColor":"#abcdef"}'
+			);
+		}
+	);
+
+	it.each(['backdrop', 'selection', 'unmount'] as const)(
+		'flushes Fibonacci preview on %s and suppresses chart shortcuts while editing',
+		async (boundary) => {
+			const fixture = await renderFibonacciSettingsPage();
+			const { host, canvas, rect, patches, click, mounted } = fixture;
+			canvas.dispatchEvent(
+				new MouseEvent('dblclick', {
+					clientX: rect.left + 300,
+					clientY: rect.top + 220,
+					bubbles: true
+				})
+			);
+			await expect
+				.poll(() => host.querySelector('[data-testid="fibonacci-settings-modal"]'))
+				.not.toBeNull();
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', altKey: true, bubbles: true }));
+			expect(
+				host
+					.querySelector('[data-testid="tool-fibonacci-retracement"]')
+					?.getAttribute('aria-pressed')
+			).toBe('false');
+			expect(host.querySelector('.chart-container')?.getAttribute('data-drawing-count')).toBe('1');
+			(host.querySelector('[aria-label="Reverse"]') as HTMLInputElement).click();
+			expect(patches).toHaveLength(0);
+			if (boundary === 'unmount') await mounted.unmount();
+			else if (boundary === 'selection') click(100, 100);
+			else
+				host
+					.querySelector('[data-testid="fibonacci-settings-backdrop"]')!
+					.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+			await expect.poll(() => patches).toHaveLength(1);
+			expect(patches[0].style).toMatchObject({ reverse: true });
+			if (boundary !== 'unmount')
+				expect(host.querySelector('[data-testid="fibonacci-settings-modal"]')).toBeNull();
+		}
+	);
+
+	it.each(['level', 'trendline', 'interior'] as const)(
+		'opens Fibonacci Settings by double-clicking selected and unselected %s',
+		async (target) => {
+			const { host, canvas, rect, click } = await renderFibonacciSettingsPage();
+			const [x, y] =
+				target === 'level' ? [290, 160] : target === 'trendline' ? [290, 220] : [300, 220];
+			for (const selected of [false, true]) {
+				click(100, 100);
+				if (selected) click(290, 160);
+				canvas.dispatchEvent(
+					new MouseEvent('dblclick', {
+						clientX: rect.left + x,
+						clientY: rect.top + y,
+						bubbles: true
+					})
+				);
+				await expect
+					.poll(() => host.querySelector('[data-testid="fibonacci-settings-modal"]'))
+					.not.toBeNull();
+				(host.querySelector('[aria-label="Close settings"]') as HTMLButtonElement).click();
+				await expect
+					.poll(() => host.querySelector('[data-testid="fibonacci-settings-modal"]'))
+					.toBeNull();
+			}
+		}
+	);
+	it('restores the saved Fibonacci style after remounting the full page', async () => {
+		const fixture = await renderFibonacciSettingsPage();
+		fixture.canvas.dispatchEvent(
+			new MouseEvent('dblclick', {
+				clientX: fixture.rect.left + 300,
+				clientY: fixture.rect.top + 220,
+				bubbles: true
+			})
+		);
+		await expect
+			.poll(() => fixture.host.querySelector('[data-testid="fibonacci-settings-modal"]'))
+			.not.toBeNull();
+		(fixture.host.querySelector('[aria-label="Reverse"]') as HTMLInputElement).click();
+		await expect.poll(() => fixture.patches).toHaveLength(1);
+		const stored = window.localStorage.getItem('tradingeye:fibonacci-retracement-style')!;
+		await fixture.mounted.unmount();
+		const remounted = await renderFibonacciSettingsPage(stored);
+		expect(remounted.postStyles[0]).toMatchObject({ reverse: true });
 	});
 });

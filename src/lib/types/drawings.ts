@@ -1,6 +1,6 @@
 import { normalizePairParam } from './market';
 
-export const DRAWING_TYPES = ['rectangle'] as const;
+export const DRAWING_TYPES = ['rectangle', 'fibonacci_retracement'] as const;
 
 export type DrawingType = (typeof DRAWING_TYPES)[number];
 
@@ -13,7 +13,9 @@ export interface DrawingPoint {
 	price: number;
 }
 
-export type RectanglePoints = [DrawingPoint, DrawingPoint];
+export type DrawingPoints = [DrawingPoint, DrawingPoint];
+
+export type RectanglePoints = DrawingPoints;
 
 export interface RectangleStyle {
 	borderColor: string;
@@ -41,7 +43,67 @@ export interface RectangleDrawing {
 	updatedAt: number;
 }
 
-export type Drawing = RectangleDrawing;
+export interface FibonacciLevel {
+	ratio: number;
+	enabled: boolean;
+	color: string;
+}
+
+export interface FibonacciRetracementStyle {
+	levels: FibonacciLevel[];
+	useSingleColor: boolean;
+	singleColor: string;
+	lineWidth: number;
+	backgroundOpacity: number;
+	showTrendline: boolean;
+	showLabels: boolean;
+	showPrices: boolean;
+	labelFormat: 'values' | 'percent';
+	labelAlign: 'left' | 'right';
+	extendLeft: boolean;
+	extendRight: boolean;
+	reverse: boolean;
+}
+
+export const DEFAULT_FIBONACCI_RETRACEMENT_STYLE: FibonacciRetracementStyle = {
+	levels: [
+		{ ratio: 0, enabled: true, color: '#787b86' },
+		{ ratio: 0.236, enabled: true, color: '#f23645' },
+		{ ratio: 0.382, enabled: true, color: '#ff9800' },
+		{ ratio: 0.5, enabled: true, color: '#ffeb3b' },
+		{ ratio: 0.618, enabled: true, color: '#4caf50' },
+		{ ratio: 0.786, enabled: true, color: '#00bcd4' },
+		{ ratio: 1, enabled: true, color: '#2962ff' },
+		{ ratio: 1.618, enabled: false, color: '#673ab7' },
+		{ ratio: 2.618, enabled: false, color: '#9c27b0' },
+		{ ratio: 3.618, enabled: false, color: '#e91e63' },
+		{ ratio: 4.236, enabled: false, color: '#8bc34a' }
+	],
+	useSingleColor: false,
+	singleColor: '#2962ff',
+	lineWidth: 1,
+	backgroundOpacity: 0.12,
+	showTrendline: true,
+	showLabels: true,
+	showPrices: true,
+	labelFormat: 'values',
+	labelAlign: 'left',
+	extendLeft: false,
+	extendRight: false,
+	reverse: false
+};
+
+export interface FibonacciRetracementDrawing {
+	id: string;
+	pair: string;
+	type: 'fibonacci_retracement';
+	points: DrawingPoints;
+	style: FibonacciRetracementStyle;
+	createdAt: number;
+	updatedAt: number;
+}
+
+export type Drawing = RectangleDrawing | FibonacciRetracementDrawing;
 
 export interface RectangleDraft {
 	type: 'rectangle';
@@ -49,7 +111,9 @@ export interface RectangleDraft {
 	style: RectangleStyle;
 }
 
-export type DrawingDraft = RectangleDraft;
+export type DrawingDraft = {
+	[T in DrawingType]: Pick<Extract<Drawing, { type: T }>, 'type' | 'points' | 'style'>;
+}[DrawingType];
 
 export interface CreateRectangleInput {
 	pair: string;
@@ -58,14 +122,19 @@ export interface CreateRectangleInput {
 	style: RectangleStyle;
 }
 
-export type CreateDrawingInput = CreateRectangleInput;
+export type CreateDrawingInput = {
+	[T in DrawingType]: Extract<DrawingDraft, { type: T }> & { pair: string };
+}[DrawingType];
 
 export interface UpdateRectangleInput {
 	points?: RectanglePoints;
 	style?: RectangleStyle;
 }
 
-export type UpdateDrawingInput = UpdateRectangleInput;
+export interface UpdateDrawingInput {
+	points?: Drawing['points'];
+	style?: Drawing['style'];
+}
 
 export interface DrawingsResponse {
 	pair: string;
@@ -102,9 +171,9 @@ export function validateDrawingPoint(raw: unknown): ValidationResult<DrawingPoin
 	return { ok: true, value: { time: Math.round(time), price } };
 }
 
-export function validateRectanglePoints(raw: unknown): ValidationResult<RectanglePoints> {
+export function validateDrawingPoints(raw: unknown): ValidationResult<DrawingPoints> {
 	if (!Array.isArray(raw) || raw.length !== 2) {
-		return { ok: false, error: 'Rectangle points must be a 2-element array.' };
+		return { ok: false, error: 'Drawing points must be a 2-element array.' };
 	}
 	const p1 = validateDrawingPoint(raw[0]);
 	if (!p1.ok) return p1;
@@ -112,6 +181,9 @@ export function validateRectanglePoints(raw: unknown): ValidationResult<Rectangl
 	if (!p2.ok) return p2;
 	return { ok: true, value: [p1.value, p2.value] };
 }
+
+/** @deprecated Use validateDrawingPoints for the shared two-anchor contract. */
+export const validateRectanglePoints = validateDrawingPoints;
 
 export function validateRectangleStyle(
 	raw: unknown,
@@ -161,6 +233,72 @@ export function validateRectangleStyle(
 	};
 }
 
+export function validateFibonacciRetracementStyle(
+	raw: unknown,
+	fallback: FibonacciRetracementStyle = DEFAULT_FIBONACCI_RETRACEMENT_STYLE
+): ValidationResult<FibonacciRetracementStyle> {
+	if (raw !== undefined && !isRecord(raw))
+		return { ok: false, error: 'Fibonacci Retracement style must be an object.' };
+	const input = raw ?? {};
+	const style = { ...fallback, ...input };
+	if (!Array.isArray(style.levels) || style.levels.length > 24)
+		return { ok: false, error: 'levels must be an array of at most 24 entries.' };
+	const levels: FibonacciLevel[] = [];
+	for (const level of style.levels) {
+		if (
+			!isRecord(level) ||
+			typeof level.ratio !== 'number' ||
+			!Number.isFinite(level.ratio) ||
+			typeof level.enabled !== 'boolean' ||
+			!isValidHexColor(level.color)
+		)
+			return {
+				ok: false,
+				error: 'Each level requires a finite ratio, enabled boolean and hex color.'
+			};
+		levels.push({ ratio: level.ratio, enabled: level.enabled, color: level.color.toLowerCase() });
+	}
+	for (const key of [
+		'useSingleColor',
+		'showTrendline',
+		'showLabels',
+		'showPrices',
+		'extendLeft',
+		'extendRight',
+		'reverse'
+	] as const) {
+		if (typeof style[key] !== 'boolean') return { ok: false, error: `${key} must be a boolean.` };
+	}
+	if (!isValidHexColor(style.singleColor))
+		return { ok: false, error: 'singleColor must be a 6-digit hex color.' };
+	if (!isFiniteInRange(style.lineWidth, 1, 4) || !Number.isInteger(style.lineWidth))
+		return { ok: false, error: 'lineWidth must be an integer from 1 to 4.' };
+	if (!isFiniteInRange(style.backgroundOpacity, 0, 0.5))
+		return { ok: false, error: 'backgroundOpacity must be between 0 and 0.5.' };
+	if (style.labelFormat !== 'values' && style.labelFormat !== 'percent')
+		return { ok: false, error: 'Invalid labelFormat.' };
+	if (style.labelAlign !== 'left' && style.labelAlign !== 'right')
+		return { ok: false, error: 'Invalid labelAlign.' };
+	return {
+		ok: true,
+		value: {
+			levels,
+			useSingleColor: style.useSingleColor,
+			singleColor: style.singleColor.toLowerCase(),
+			lineWidth: style.lineWidth,
+			backgroundOpacity: style.backgroundOpacity,
+			showTrendline: style.showTrendline,
+			showLabels: style.showLabels,
+			showPrices: style.showPrices,
+			labelFormat: style.labelFormat,
+			labelAlign: style.labelAlign,
+			extendLeft: style.extendLeft,
+			extendRight: style.extendRight,
+			reverse: style.reverse
+		}
+	};
+}
+
 export function validateCreateDrawingInput(raw: unknown): ValidationResult<CreateDrawingInput> {
 	if (!isRecord(raw)) {
 		return { ok: false, error: 'Drawing payload must be a JSON object.' };
@@ -172,8 +310,18 @@ export function validateCreateDrawingInput(raw: unknown): ValidationResult<Creat
 	const pair = normalizePairParam(raw.pair);
 
 	switch (raw.type) {
+		case 'fibonacci_retracement': {
+			const points = validateDrawingPoints(raw.points);
+			if (!points.ok) return points;
+			const style = validateFibonacciRetracementStyle(raw.style);
+			if (!style.ok) return style;
+			return {
+				ok: true,
+				value: { pair, type: raw.type, points: points.value, style: style.value }
+			};
+		}
 		case 'rectangle': {
-			const points = validateRectanglePoints(raw.points);
+			const points = validateDrawingPoints(raw.points);
 			if (!points.ok) return points;
 			const style = validateRectangleStyle(raw.style);
 			if (!style.ok) return style;
@@ -209,19 +357,61 @@ export function validateUpdateDrawingInput(
 		return { ok: false, error: 'At least one of "points" or "style" must be provided.' };
 	}
 
-	const update: UpdateDrawingInput = {};
+	switch (existing.type) {
+		case 'fibonacci_retracement': {
+			const points =
+				raw.points === undefined
+					? { ok: true as const, value: existing.points }
+					: validateDrawingPoints(raw.points);
+			if (!points.ok) return points;
+			const style = validateFibonacciRetracementStyle(raw.style, existing.style);
+			if (!style.ok) return style;
+			return { ok: true, value: { points: points.value, style: style.value } };
+		}
+		case 'rectangle':
+			return validateUpdateRectangleInput(raw, existing);
+	}
+}
 
-	if (hasPoints) {
-		const points = validateRectanglePoints(raw.points);
+function validateUpdateRectangleInput(
+	raw: Record<string, unknown>,
+	existing: RectangleDrawing
+): ValidationResult<UpdateRectangleInput> {
+	const update: UpdateRectangleInput = {};
+
+	if (raw.points !== undefined) {
+		const points = validateDrawingPoints(raw.points);
 		if (!points.ok) return points;
 		update.points = points.value;
 	}
 
-	if (hasStyle) {
+	if (raw.style !== undefined) {
 		const style = validateRectangleStyle(raw.style, existing.style);
 		if (!style.ok) return style;
 		update.style = style.value;
 	}
 
 	return { ok: true, value: update };
+}
+
+/** Apply a validated update while retaining the Drawing discriminator. */
+export function applyDrawingUpdate(drawing: Drawing, update: UpdateDrawingInput): Drawing {
+	switch (drawing.type) {
+		case 'fibonacci_retracement': {
+			const style = validateFibonacciRetracementStyle(update.style, drawing.style);
+			return {
+				...drawing,
+				points: update.points ? [{ ...update.points[0] }, { ...update.points[1] }] : drawing.points,
+				style: style.ok ? style.value : drawing.style
+			};
+		}
+		case 'rectangle': {
+			const style = validateRectangleStyle(update.style, drawing.style);
+			return {
+				...drawing,
+				points: update.points ? [{ ...update.points[0] }, { ...update.points[1] }] : drawing.points,
+				style: style.ok ? style.value : drawing.style
+			};
+		}
+	}
 }

@@ -1,7 +1,7 @@
-import type { DrawingTool, RectangleDraft, RectanglePoints } from '#lib/types/drawings.ts';
+import type { Drawing, DrawingTool, DrawingDraft } from '#lib/types/drawings.ts';
 import { shouldSuppressChartShortcuts } from '#lib/utils/keyboard.ts';
 import type { ChartController } from './controller';
-import { getHandleCursor, type RectangleHandleId } from './drawings';
+import { getHandleCursor, type DrawingHandleId } from './drawings';
 import type { ChartLayout } from './types';
 
 export type ChartHitZone = 'plot' | 'price-scale' | 'time-scale' | 'corner';
@@ -18,10 +18,10 @@ export function hitTestZone(x: number, y: number, layout: ChartLayout): ChartHit
 
 export interface ChartInteractionOptions {
 	keyboardTarget?: Window | HTMLElement | null;
-	onCreateDrawing?: (draft: RectangleDraft) => void;
+	onCreateDrawing?: (draft: DrawingDraft) => void;
 	onActiveToolChange?: (tool: DrawingTool) => void;
 	onSelectedDrawingChange?: (drawingId: string | null) => void;
-	onUpdateDrawingPoints?: (drawingId: string, points: RectanglePoints) => void;
+	onUpdateDrawingPoints?: (drawingId: string, points: Drawing['points']) => void;
 	onDeleteDrawing?: (drawingId: string) => void;
 	onOpenSettings?: (drawingId: string) => void;
 }
@@ -67,7 +67,7 @@ export function attachChartInteractions(
 	const activePointers = new Map<number, PointerPoint>();
 	let dragZone: ChartHitZone | null = null;
 	let drawingDragMode: 'move' | 'resize' | null = null;
-	let activeResizeHandle: RectangleHandleId | null = null;
+	let activeResizeHandle: DrawingHandleId | null = null;
 	let primaryPointerId: number | null = null;
 	let lastPinch: { distance: number; midX: number } | null = null;
 
@@ -174,7 +174,7 @@ export function attachChartInteractions(
 			const layout = controller.getRenderState().layout;
 			const zone = hitTestZone(point.x, point.y, layout);
 
-			if (zone === 'plot' && controller.getActiveTool() === 'rectangle') {
+			if (zone === 'plot' && controller.getActiveTool() !== 'pointer') {
 				selectDrawing(null);
 				if (!controller.hasDraftDrawing()) {
 					controller.startDrawingPlacement(point.x, point.y);

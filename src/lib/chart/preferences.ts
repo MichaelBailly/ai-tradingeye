@@ -1,11 +1,16 @@
 import {
 	DEFAULT_RECTANGLE_STYLE,
+	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
+	validateFibonacciRetracementStyle,
+	type FibonacciRetracementStyle,
 	validateRectangleStyle,
+	type Drawing,
 	type RectangleStyle
 } from '#lib/types/drawings.ts';
 import type { PriceScaleMode } from './types';
 
 export const PRICE_SCALE_STORAGE_KEY = 'tradingeye:price-scale';
+export const FIBONACCI_STYLE_STORAGE_KEY = 'tradingeye:fibonacci-retracement-style';
 export const RECTANGLE_STYLE_STORAGE_KEY = 'tradingeye:rectangle-style';
 
 export interface PriceScalePreferences {
@@ -96,5 +101,55 @@ export function saveDefaultRectangleStyle(
 		storage.setItem(RECTANGLE_STYLE_STORAGE_KEY, JSON.stringify(normalized));
 	} catch {
 		// Ignore quota or privacy-mode storage errors
+	}
+}
+
+export function saveDefaultDrawingStyle(
+	drawing: Drawing,
+	style: Drawing['style'],
+	storage: StorageLike | null = getDefaultStorage()
+): void {
+	switch (drawing.type) {
+		case 'fibonacci_retracement':
+			if ('levels' in style) saveDefaultFibonacciStyle(style, storage);
+			return;
+		case 'rectangle':
+			if ('borderColor' in style) saveDefaultRectangleStyle(style, storage);
+			return;
+	}
+}
+
+export function loadDefaultFibonacciStyle(
+	storage: StorageLike | null = getDefaultStorage()
+): FibonacciRetracementStyle {
+	try {
+		const raw: unknown = JSON.parse(storage?.getItem(FIBONACCI_STYLE_STORAGE_KEY) ?? '{}');
+		let style = structuredClone(DEFAULT_FIBONACCI_RETRACEMENT_STYLE);
+		if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return style;
+		const record = raw as Record<string, unknown>;
+		// Validate each preference independently so one outdated field cannot discard valid choices.
+		for (const key of Object.keys(style)) {
+			if (!(key in record)) continue;
+			const result = validateFibonacciRetracementStyle({ [key]: record[key] }, style);
+			if (result.ok) style = result.value;
+		}
+		return style;
+	} catch {
+		return structuredClone(DEFAULT_FIBONACCI_RETRACEMENT_STYLE);
+	}
+}
+
+export function saveDefaultFibonacciStyle(
+	style: FibonacciRetracementStyle,
+	storage: StorageLike | null = getDefaultStorage()
+): void {
+	try {
+		const result = validateFibonacciRetracementStyle(style);
+		storage?.setItem(
+			FIBONACCI_STYLE_STORAGE_KEY,
+			JSON.stringify(result.ok ? result.value : DEFAULT_FIBONACCI_RETRACEMENT_STYLE)
+		);
+	} catch {
+		// Ignore quota or privacy-mode storage errors.
 	}
 }

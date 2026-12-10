@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { ChartController } from '#lib/chart/controller.ts';
-	import type { RectangleGeometry } from '#lib/chart/drawings.ts';
+	import type { DrawingGeometry } from '#lib/chart/drawings.ts';
 	import { attachChartInteractions } from '#lib/chart/interactions.ts';
 	import { formatCandleCountdown } from '#lib/chart/lastPrice.ts';
 	import {
 		loadDefaultRectangleStyle,
+		loadDefaultFibonacciStyle,
+		saveDefaultFibonacciStyle,
 		loadPriceScalePreferences,
 		saveDefaultRectangleStyle,
 		savePriceScalePreferences
@@ -13,15 +15,17 @@
 	import { renderChart } from '#lib/chart/renderer.ts';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import type { ChartRenderState, PriceScaleMode } from '#lib/chart/types.ts';
+	import { applyDrawingUpdate } from '#lib/types/drawings.ts';
 	import type {
 		Drawing,
 		DrawingTool,
-		RectangleDraft,
-		RectangleDrawing,
-		RectanglePoints,
+		DrawingDraft,
+		FibonacciRetracementStyle,
 		RectangleStyle
 	} from '#lib/types/drawings.ts';
+	import FibonacciSettingsModal from './FibonacciSettingsModal.svelte';
 	import OhlcvLegend from './OhlcvLegend.svelte';
+	import FibonacciFloatingToolbar from './FibonacciFloatingToolbar.svelte';
 	import RectangleFloatingToolbar from './RectangleFloatingToolbar.svelte';
 	import RectangleSettingsModal from './RectangleSettingsModal.svelte';
 	import type { Candle, Timeframe } from '#lib/types/market.ts';
@@ -39,9 +43,9 @@
 		defaultRectangleStyle?: RectangleStyle;
 		onActiveToolChange?: (tool: DrawingTool) => void;
 		onSelectedDrawingChange?: (drawingId: string | null) => void;
-		onCreateDrawing?: (draft: RectangleDraft) => void;
-		onUpdateDrawingPoints?: (drawingId: string, points: RectanglePoints) => void;
-		onUpdateDrawingStyle?: (drawingId: string, style: RectangleStyle) => void;
+		onCreateDrawing?: (draft: DrawingDraft) => void;
+		onUpdateDrawingPoints?: (drawingId: string, points: Drawing['points']) => void;
+		onUpdateDrawingStyle?: (drawingId: string, style: Drawing['style']) => void;
 		onDeleteDrawing?: (drawingId: string) => void;
 		onOpenSettings?: (drawingId: string) => void;
 		controller?: ChartController;
@@ -74,15 +78,27 @@
 	let priceScaleMode: PriceScaleMode = $state('linear');
 	let hoveredCandleIndex: number | null = $state(null);
 	let nowMs = $state(Date.now());
-	let selectedRectangle = $state<RectangleDrawing | null>(null);
-	let selectedGeometry = $state<RectangleGeometry | null>(null);
+	let selectedDrawing = $state<Drawing | null>(null);
+	const selectedRectangle = $derived(
+		selectedDrawing?.type === 'rectangle' ? selectedDrawing : null
+	);
+	const selectedFibonacci = $derived(
+		selectedDrawing?.type === 'fibonacci_retracement' ? selectedDrawing : null
+	);
+	let selectedGeometry = $state<DrawingGeometry | null>(null);
 	let settingsDrawingId = $state<string | null>(null);
-	let settingsRectangle = $state<RectangleDrawing | null>(null);
+	let settingsDrawing = $state<Drawing | null>(null);
+	const settingsRectangle = $derived(
+		settingsDrawing?.type === 'rectangle' ? settingsDrawing : null
+	);
+	const settingsFibonacci = $derived(
+		settingsDrawing?.type === 'fibonacci_retracement' ? settingsDrawing : null
+	);
 	let plotBounds = $state<{ width: number; height: number }>({ width: 0, height: 0 });
 
 	const STYLE_COMMIT_DEBOUNCE_MS = 150;
 	let pendingStyleTimer: ReturnType<typeof setTimeout> | null = null;
-	let pendingStyleCommit: { id: string; style: RectangleStyle } | null = null;
+	let pendingStyleCommit: { id: string; style: Drawing['style'] } | null = null;
 
 	function flushPendingStyleCommit(): void {
 		if (pendingStyleTimer !== null) {
@@ -96,10 +112,19 @@
 		}
 	}
 
-	function handlePreviewDrawingStyle(drawingId: string, style: RectangleStyle): void {
+	function applyDrawingStyle(drawingId: string, style: Drawing['style']): void {
 		controller.updateDrawingStyle(drawingId, style);
-		controller.setDefaultRectangleStyle(style);
-		saveDefaultRectangleStyle(style);
+		if ('borderColor' in style) {
+			controller.setDefaultRectangleStyle(style);
+			saveDefaultRectangleStyle(style);
+		} else {
+			controller.setDefaultFibonacciStyle(style);
+			saveDefaultFibonacciStyle(style);
+		}
+	}
+
+	function handlePreviewDrawingStyle(drawingId: string, style: Drawing['style']): void {
+		applyDrawingStyle(drawingId, style);
 		if (pendingStyleCommit && pendingStyleCommit.id !== drawingId) {
 			flushPendingStyleCommit();
 		}
@@ -112,10 +137,8 @@
 		}, STYLE_COMMIT_DEBOUNCE_MS);
 	}
 
-	function handleCommitDrawingStyle(drawingId: string, style: RectangleStyle): void {
-		controller.updateDrawingStyle(drawingId, style);
-		controller.setDefaultRectangleStyle(style);
-		saveDefaultRectangleStyle(style);
+	function handleCommitDrawingStyle(drawingId: string, style: Drawing['style']): void {
+		applyDrawingStyle(drawingId, style);
 		if (pendingStyleTimer !== null) {
 			clearTimeout(pendingStyleTimer);
 			pendingStyleTimer = null;
@@ -124,16 +147,16 @@
 		onUpdateDrawingStyle?.(drawingId, { ...style });
 	}
 
-	function handleCommitDrawingPoints(drawingId: string, points: RectanglePoints): void {
+	function handleCommitDrawingPoints(drawingId: string, points: Drawing['points']): void {
 		controller.updateDrawingPoints(drawingId, points);
 		onUpdateDrawingPoints?.(drawingId, [{ ...points[0] }, { ...points[1] }]);
 	}
 
 	function handleOpenSettings(drawingId: string): void {
 		const found = controller.getRenderState().drawings.find((d) => d.id === drawingId);
-		if (found && found.type === 'rectangle') {
+		if (found) {
 			settingsDrawingId = drawingId;
-			settingsRectangle = found;
+			settingsDrawing = found;
 		}
 		onOpenSettings?.(drawingId);
 	}
@@ -141,7 +164,7 @@
 	function handleCloseSettings(): void {
 		flushPendingStyleCommit();
 		settingsDrawingId = null;
-		settingsRectangle = null;
+		settingsDrawing = null;
 	}
 
 	const hoveredCandle = $derived(
@@ -162,23 +185,31 @@
 	let previousTimeframe: Timeframe | undefined;
 	let hasInitializedCandles = false;
 
-	$effect(() => {
+	$effect(initializePriceScalePreferences);
+	function initializePriceScalePreferences() {
 		const saved = loadPriceScalePreferences();
 		controller.setAutoFit(saved.autoFit);
 		controller.setPriceScaleMode(saved.mode);
 		autoFit = saved.autoFit;
 		priceScaleMode = saved.mode;
-	});
+	}
 
-	$effect(() => {
+	$effect(initializeFibonacciStyle);
+	function initializeFibonacciStyle() {
+		controller.setDefaultFibonacciStyle(loadDefaultFibonacciStyle());
+	}
+
+	$effect(syncDefaultRectangleStyle);
+	function syncDefaultRectangleStyle() {
 		if (defaultRectangleStyle) {
 			controller.setDefaultRectangleStyle(defaultRectangleStyle);
 		} else {
 			controller.setDefaultRectangleStyle(loadDefaultRectangleStyle());
 		}
-	});
+	}
 
-	$effect(() => {
+	$effect(syncCandles);
+	function syncCandles() {
 		const nextCandles = candles;
 		const nextPair = pair;
 		const nextTimeframe = timeframe;
@@ -188,7 +219,7 @@
 			hoveredCandleIndex = null;
 			if (previousPair !== undefined && previousPair !== nextPair) {
 				settingsDrawingId = null;
-				settingsRectangle = null;
+				settingsDrawing = null;
 			}
 		} else if (previousTimeframe !== nextTimeframe) {
 			controller.switchCandlesForTimeframe(nextCandles, nextTimeframe);
@@ -200,9 +231,10 @@
 		previousPair = nextPair;
 		previousTimeframe = nextTimeframe;
 		hasInitializedCandles = nextCandles.length > 0;
-	});
+	}
 
-	$effect(() => {
+	$effect(startClock);
+	function startClock() {
 		const tick = () => {
 			const now = Date.now();
 			nowMs = now;
@@ -213,33 +245,59 @@
 		return () => {
 			clearInterval(interval);
 		};
-	});
+	}
 
-	$effect(() => {
+	$effect(syncPriceDecimals);
+	function syncPriceDecimals() {
 		controller.setPriceDecimals(priceDecimals);
-	});
+	}
 
-	$effect(() => {
+	$effect(syncTimeframe);
+	function syncTimeframe() {
 		controller.setTimeframe(timeframe);
-	});
+	}
 
-	$effect(() => {
+	$effect(syncTimezone);
+	function syncTimezone() {
 		controller.setTimezone(timezone);
-	});
+	}
 
-	$effect(() => {
-		controller.setDrawings(drawings);
-	});
+	$effect(syncDrawings);
+	function syncDrawings() {
+		controller.setDrawings(
+			drawings.map((drawing) =>
+				pendingStyleCommit?.id === drawing.id
+					? applyDrawingUpdate(drawing, { style: pendingStyleCommit.style })
+					: drawing
+			)
+		);
+	}
 
-	$effect(() => {
+	$effect(syncSelection);
+	function syncSelection() {
 		if (selectedDrawingId !== undefined) {
 			controller.setSelectedDrawingId(selectedDrawingId);
 		}
-	});
+	}
 
-	$effect(() => {
+	$effect(syncActiveTool);
+	function syncActiveTool() {
 		controller.setActiveTool(activeTool);
-	});
+	}
+
+	function captureContainer(element: HTMLDivElement) {
+		containerEl = element;
+		return () => {
+			containerEl = undefined;
+		};
+	}
+
+	function captureCanvas(element: HTMLCanvasElement) {
+		canvasEl = element;
+		return () => {
+			canvasEl = undefined;
+		};
+	}
 
 	function handlePointerMove(event: PointerEvent): void {
 		const canvas = canvasEl;
@@ -257,7 +315,8 @@
 		hoveredCandleIndex = null;
 	}
 
-	$effect(() => {
+	$effect(attachCanvas);
+	function attachCanvas() {
 		const container = containerEl;
 		const canvas = canvasEl;
 		if (!container || !canvas) return;
@@ -293,30 +352,17 @@
 
 			if (settingsDrawingId !== null) {
 				const foundSettings = state.drawings.find((d) => d.id === settingsDrawingId);
-				if (!foundSettings || foundSettings.type !== 'rectangle') {
+				if (!foundSettings || selectedId !== settingsDrawingId) {
 					settingsDrawingId = null;
-					settingsRectangle = null;
+					settingsDrawing = null;
 				} else {
-					settingsRectangle = foundSettings;
+					settingsDrawing = foundSettings;
 				}
 			}
 
-			if (selectedId === null) {
-				if (selectedRectangle !== null) selectedRectangle = null;
-				if (selectedGeometry !== null) selectedGeometry = null;
-				return;
-			}
-
-			const found = state.drawings.find((d) => d.id === selectedId);
-			if (!found || found.type !== 'rectangle') {
-				if (selectedRectangle !== null) selectedRectangle = null;
-				if (selectedGeometry !== null) selectedGeometry = null;
-				return;
-			}
-
-			const geom = controller.getDrawingGeometry(found.id);
-			selectedRectangle = found;
-			selectedGeometry = geom;
+			const found = state.drawings.find((drawing) => drawing.id === selectedId);
+			selectedDrawing = found ?? null;
+			selectedGeometry = found ? controller.getDrawingGeometry(found.id) : null;
 		};
 
 		const syncUiFromController = () => {
@@ -404,7 +450,7 @@
 				cancelAnimationFrame(rafId);
 			}
 		};
-	});
+	}
 
 	function handleToggleAuto() {
 		controller.toggleAutoFit();
@@ -416,7 +462,7 @@
 </script>
 
 <div
-	bind:this={containerEl}
+	{@attach captureContainer}
 	class="chart-container relative h-full w-full overflow-hidden bg-[#131722] select-none"
 	data-pair={pair}
 	data-timeframe={timeframe}
@@ -428,7 +474,7 @@
 >
 	<OhlcvLegend {pair} {timeframe} candle={legendCandle} {priceDecimals} />
 	<canvas
-		bind:this={canvasEl}
+		{@attach captureCanvas}
 		data-testid="candlestick-canvas"
 		aria-label="{pair} {timeframe} candlestick chart"
 		class="chart-canvas absolute inset-0 block h-full w-full cursor-crosshair touch-none"
@@ -473,6 +519,46 @@
 		/>
 	{/if}
 
+	{#if selectedFibonacci && selectedGeometry && plotBounds.width > 0 && plotBounds.height > 0}
+		<FibonacciFloatingToolbar
+			onOpenSettings={() => {
+				if (selectedFibonacci) handleOpenSettings(selectedFibonacci.id);
+			}}
+			drawing={selectedFibonacci}
+			geometry={selectedGeometry}
+			plotWidth={plotBounds.width}
+			plotHeight={plotBounds.height}
+			onCommitStyle={(style: FibonacciRetracementStyle) => {
+				if (selectedFibonacci) {
+					const id = selectedFibonacci.id;
+					handleCommitDrawingStyle(id, style);
+				}
+			}}
+			onDelete={() => {
+				if (selectedFibonacci) {
+					const id = selectedFibonacci.id;
+					controller.setSelectedDrawingId(null);
+					onSelectedDrawingChange?.(null);
+					onDeleteDrawing?.(id);
+				}
+			}}
+		/>
+	{/if}
+
+	{#if settingsFibonacci}
+		<FibonacciSettingsModal
+			drawing={settingsFibonacci}
+			{timezone}
+			onPreviewStyle={(style: FibonacciRetracementStyle) => {
+				if (settingsFibonacci) handlePreviewDrawingStyle(settingsFibonacci.id, style);
+			}}
+			onCommitPoints={(points: Drawing['points']) => {
+				if (settingsFibonacci) handleCommitDrawingPoints(settingsFibonacci.id, points);
+			}}
+			onClose={handleCloseSettings}
+		/>
+	{/if}
+
 	{#if settingsRectangle}
 		<RectangleSettingsModal
 			drawing={settingsRectangle}
@@ -488,7 +574,7 @@
 					handleCommitDrawingStyle(settingsRectangle.id, style);
 				}
 			}}
-			onCommitPoints={(points: RectanglePoints) => {
+			onCommitPoints={(points: Drawing['points']) => {
 				if (settingsRectangle) {
 					handleCommitDrawingPoints(settingsRectangle.id, points);
 				}

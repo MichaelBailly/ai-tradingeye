@@ -1,7 +1,20 @@
-import type { Drawing, RectanglePoints, RectangleStyle } from '#lib/types/drawings.ts';
+import {
+	validateRectangleStyle,
+	validateFibonacciRetracementStyle,
+	type FibonacciRetracementStyle
+} from '#lib/types/drawings.ts';
+import type {
+	Drawing,
+	DrawingDraft,
+	DrawingPoint,
+	DrawingType,
+	RectangleDrawing,
+	RectanglePoints,
+	RectangleStyle
+} from '#lib/types/drawings.ts';
 import { TIMEFRAME_SECONDS, type Candle, type Timeframe } from '#lib/types/market.ts';
 import { getCandleCloseTimeSeconds } from './lastPrice';
-import { priceToY } from './priceScale';
+import { priceToY, formatPrice } from './priceScale';
 import { indexToX } from './timeScale';
 import type { ChartLayout, ChartRenderState, PriceScaleState, Viewport } from './types';
 
@@ -20,11 +33,12 @@ export interface RectangleHandle {
 }
 
 export type DrawingHitResult =
-	| { kind: 'handle'; drawingId: string; handle: RectangleHandleId }
+	| { kind: 'handle'; drawingId: string; handle: DrawingHandleId }
 	| { kind: 'border'; drawingId: string }
 	| { kind: 'interior'; drawingId: string };
 
-export interface RectangleGeometry {
+/** Bounds shared by selection UI; each Drawing type owns its projection. */
+export interface DrawingGeometry {
 	left: number;
 	top: number;
 	width: number;
@@ -39,6 +53,292 @@ export interface DrawingProjectionContext {
 	viewport: Viewport;
 	priceScale: PriceScaleState;
 	layout: ChartLayout;
+}
+
+export type RectangleGeometry = DrawingGeometry;
+export type DrawingHandleId = RectangleHandleId | 'p1' | 'p2';
+export interface DrawingHandle {
+	id: DrawingHandleId;
+	x: number;
+	y: number;
+}
+
+export function resolveDrawingGeometry(
+	drawing: Drawing,
+	context: DrawingProjectionContext
+): DrawingGeometry | null {
+	switch (drawing.type) {
+		case 'fibonacci_retracement':
+			return resolveFibonacciGeometry(drawing.points, drawing.style, context);
+		case 'rectangle':
+			return resolveRectangleGeometry(drawing.points, context);
+	}
+}
+
+export interface FibonacciGeometry extends DrawingGeometry {
+	anchors: [{ x: number; y: number }, { x: number; y: number }];
+	levels: { ratio: number; price: number; y: number; color: string }[];
+}
+
+export function resolveFibonacciGeometry(
+	points: Drawing['points'],
+	style: FibonacciRetracementStyle,
+	context: DrawingProjectionContext
+): FibonacciGeometry | null {
+	const { candles, timeframe, viewport, priceScale, layout } = context;
+	if (!candles.length || layout.plotWidth <= 0 || layout.plotHeight <= 0) return null;
+	const anchors = points.map((point) => {
+		const index = timestampToIndex(point.time, candles, timeframe);
+		return {
+			x: index === null ? NaN : indexToX(index, viewport, layout.plotWidth),
+			y: priceToY(point.price, priceScale.min, priceScale.max, layout.plotHeight, priceScale.mode)
+		};
+	});
+	if (anchors.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return null;
+	const [p1, p2] = style.reverse ? [points[1], points[0]] : points;
+	const levels = style.levels
+		.filter((level) => level.enabled)
+		.flatMap((level) => {
+			const price =
+				priceScale.mode === 'log'
+					? Math.exp(Math.log(p2.price) + (Math.log(p1.price) - Math.log(p2.price)) * level.ratio)
+					: p2.price + (p1.price - p2.price) * level.ratio;
+			if (price <= 0 || !Number.isFinite(price)) return [];
+			const y = priceToY(price, priceScale.min, priceScale.max, layout.plotHeight, priceScale.mode);
+			return Number.isFinite(y)
+				? [
+						{
+							ratio: level.ratio,
+							price,
+							y,
+							color: style.useSingleColor ? style.singleColor : level.color
+						}
+					]
+				: [];
+		});
+	let left = Math.min(anchors[0].x, anchors[1].x);
+	let right = Math.max(anchors[0].x, anchors[1].x);
+	if (!style.extendLeft && !style.extendRight && right - left < 24) {
+		const center = (left + right) / 2;
+		left = center - 12;
+		right = center + 12;
+	}
+	if (style.extendLeft) left = 0;
+	if (style.extendRight) right = layout.plotWidth;
+	const ys = [...anchors.map((point) => point.y), ...levels.map((level) => level.y)];
+	const top = Math.min(...ys);
+	const bottom = Math.max(...ys);
+	return {
+		left,
+		right,
+		width: right - left,
+		top,
+		bottom,
+		height: bottom - top,
+		anchors: [anchors[0], anchors[1]],
+		levels
+	};
+}
+
+export function getDrawingHandles(
+	drawing: Drawing,
+	context: DrawingProjectionContext
+): DrawingHandle[] {
+	switch (drawing.type) {
+		case 'fibonacci_retracement': {
+			const geometry = resolveFibonacciGeometry(drawing.points, drawing.style, context);
+			return geometry
+				? [
+						{ id: 'p1', ...geometry.anchors[0] },
+						{ id: 'p2', ...geometry.anchors[1] }
+					]
+				: [];
+		}
+		case 'rectangle': {
+			const geometry = resolveRectangleGeometry(drawing.points, context);
+			return geometry ? getRectangleHandles(geometry) : [];
+		}
+	}
+}
+
+function isPointOnDrawingBorder(
+	x: number,
+	y: number,
+	drawing: Drawing,
+	context: DrawingProjectionContext
+): boolean {
+	switch (drawing.type) {
+		case 'fibonacci_retracement': {
+			const geometry = resolveFibonacciGeometry(drawing.points, drawing.style, context);
+			if (!geometry) return false;
+			if (
+				geometry.levels.some(
+					(level) =>
+						Math.hypot(Math.max(geometry.left - x, 0, x - geometry.right), y - level.y) <=
+						BORDER_HIT_TOLERANCE_PX
+				)
+			)
+				return true;
+			if (!drawing.style.showTrendline) return false;
+			const [a, b] = geometry.anchors;
+			const dx = b.x - a.x;
+			const dy = b.y - a.y;
+			const lengthSquared = dx * dx + dy * dy;
+			const t =
+				lengthSquared === 0
+					? 0
+					: Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / lengthSquared));
+			return Math.hypot(x - (a.x + t * dx), y - (a.y + t * dy)) <= BORDER_HIT_TOLERANCE_PX;
+		}
+		case 'rectangle': {
+			const geometry = resolveRectangleGeometry(drawing.points, context);
+			return (
+				geometry !== null &&
+				isPointNearBorder(
+					x,
+					y,
+					geometry,
+					Math.max(BORDER_HIT_TOLERANCE_PX, drawing.style.borderWidth / 2 + 4)
+				)
+			);
+		}
+	}
+}
+
+function isPointInDrawing(
+	x: number,
+	y: number,
+	drawing: Drawing,
+	context: DrawingProjectionContext
+): boolean {
+	switch (drawing.type) {
+		case 'fibonacci_retracement': {
+			const geometry = resolveFibonacciGeometry(drawing.points, drawing.style, context);
+			return geometry !== null && isPointInInterior(x, y, geometry);
+		}
+		case 'rectangle': {
+			const geometry = resolveRectangleGeometry(drawing.points, context);
+			return geometry !== null && isPointInInterior(x, y, geometry);
+		}
+	}
+}
+
+export function createDrawingDraft(
+	type: DrawingType,
+	point: DrawingPoint,
+	style: DrawingDraft['style']
+): DrawingDraft {
+	switch (type) {
+		case 'fibonacci_retracement': {
+			const validated = validateFibonacciRetracementStyle(style);
+			if (!validated.ok) throw new Error(validated.error);
+			return { type, points: [{ ...point }, { ...point }], style: validated.value };
+		}
+		case 'rectangle': {
+			const validated = validateRectangleStyle(style);
+			if (!validated.ok) throw new Error(validated.error);
+			return { type, points: [{ ...point }, { ...point }], style: validated.value };
+		}
+	}
+}
+
+export function updateDrawingDraft(draft: DrawingDraft, point: DrawingPoint): DrawingDraft {
+	switch (draft.type) {
+		case 'fibonacci_retracement':
+			return { ...draft, points: [{ ...draft.points[0] }, { ...point }] };
+		case 'rectangle':
+			return {
+				...draft,
+				points: [{ ...draft.points[0] }, { ...point }],
+				style: { ...draft.style }
+			};
+	}
+}
+
+export interface DrawingMove {
+	deltaSlots: number;
+	initialSlots: [number, number];
+	startPrice: number;
+	currentPrice: number;
+}
+
+export function moveDrawingPoints(
+	drawing: Drawing,
+	move: DrawingMove,
+	context: DrawingProjectionContext
+): Drawing['points'] {
+	switch (drawing.type) {
+		case 'fibonacci_retracement':
+		case 'rectangle': {
+			const { points } = drawing;
+			const { candles, timeframe, priceScale } = context;
+			const time0 =
+				move.deltaSlots === 0
+					? points[0].time
+					: (indexToTimestamp(move.initialSlots[0] + move.deltaSlots, candles, timeframe) ??
+						points[0].time);
+			const time1 =
+				move.deltaSlots === 0
+					? points[1].time
+					: (indexToTimestamp(move.initialSlots[1] + move.deltaSlots, candles, timeframe) ??
+						points[1].time);
+			const lowestPrice = Math.min(points[0].price, points[1].price);
+			// Constrain the shared transform so reaching the floor preserves the Drawing's shape.
+			const ratio = Math.max(move.currentPrice / move.startPrice, MIN_DRAWING_PRICE / lowestPrice);
+			const deltaPrice = Math.max(
+				move.currentPrice - move.startPrice,
+				MIN_DRAWING_PRICE - lowestPrice
+			);
+			// Per-point guards only correct floating-point rounding at the shared boundary.
+			return [
+				{
+					time: time0,
+					price: Math.max(
+						MIN_DRAWING_PRICE,
+						priceScale.mode === 'log' ? points[0].price * ratio : points[0].price + deltaPrice
+					)
+				},
+				{
+					time: time1,
+					price: Math.max(
+						MIN_DRAWING_PRICE,
+						priceScale.mode === 'log' ? points[1].price * ratio : points[1].price + deltaPrice
+					)
+				}
+			];
+		}
+	}
+}
+
+/** Resize semantics belong to the Drawing type, not the pointer state machine. */
+export function resizeDrawingPoints(
+	drawing: Drawing,
+	handle: DrawingHandleId,
+	point: DrawingPoint
+): Drawing['points'] {
+	switch (drawing.type) {
+		case 'fibonacci_retracement':
+			return handle === 'p1'
+				? [{ ...point }, { ...drawing.points[1] }]
+				: [{ ...drawing.points[0] }, { ...point }];
+		case 'rectangle': {
+			const [p0, p1] = drawing.points;
+			const movesWest = handle === 'nw' || handle === 'w' || handle === 'sw';
+			const movesEast = handle === 'ne' || handle === 'e' || handle === 'se';
+			const movesNorth = handle === 'nw' || handle === 'n' || handle === 'ne';
+			const movesSouth = handle === 'sw' || handle === 's' || handle === 'se';
+			return [
+				{
+					time: movesWest ? point.time : Math.min(p0.time, p1.time),
+					price: movesNorth ? point.price : Math.max(p0.price, p1.price)
+				},
+				{
+					time: movesEast ? point.time : Math.max(p0.time, p1.time),
+					price: movesSouth ? point.price : Math.min(p0.price, p1.price)
+				}
+			];
+		}
+	}
 }
 
 export interface HitTestDrawingsOptions {
@@ -263,8 +563,11 @@ export function getRectangleHandles(geom: RectangleGeometry): RectangleHandle[] 
 	];
 }
 
-export function getHandleCursor(handle: RectangleHandleId): string {
+export function getHandleCursor(handle: DrawingHandleId): string {
 	switch (handle) {
+		case 'p1':
+		case 'p2':
+			return 'move';
 		case 'nw':
 		case 'se':
 			return 'nwse-resize';
@@ -308,8 +611,8 @@ function isPointInInterior(x: number, y: number, geom: RectangleGeometry): boole
 /**
  * Hit-tests Drawings in reverse z-order (topmost first):
  * 1. Active resize handles on the selected Drawing
- * 2. Rectangle borders (with comfortable pixel tolerance)
- * 3. Selected Rectangle's interior — or any Rectangle's interior in reverse z-order
+ * 2. Drawing borders or enabled Fibonacci level lines and visible trendlines
+ * 3. Selected Drawing's interior — or any Drawing's interior in reverse z-order
  *    when `options.includeUnselectedInterior` is enabled (e.g. double-click to open Settings).
  */
 export function hitTestDrawings(
@@ -322,71 +625,129 @@ export function hitTestDrawings(
 ): DrawingHitResult | null {
 	if (drawings.length === 0) return null;
 
-	let selectedGeom: RectangleGeometry | null = null;
-
-	// 1. Active resize handles on the selected Rectangle
-	if (selectedDrawingId !== null) {
-		const selected = drawings.find((d) => d.id === selectedDrawingId);
-		if (selected && selected.type === 'rectangle') {
-			selectedGeom = resolveRectangleGeometry(selected.points, context);
-			if (selectedGeom) {
-				const handles = getRectangleHandles(selectedGeom);
-				for (const handle of handles) {
-					if (Math.hypot(x - handle.x, y - handle.y) <= HANDLE_HIT_RADIUS_PX) {
-						return { kind: 'handle', drawingId: selected.id, handle: handle.id };
-					}
-				}
+	const selected = drawings.find((drawing) => drawing.id === selectedDrawingId);
+	// Selected handles outrank every Drawing body, including higher z-order Drawings.
+	if (selected) {
+		for (const handle of getDrawingHandles(selected, context)) {
+			if (Math.hypot(x - handle.x, y - handle.y) <= HANDLE_HIT_RADIUS_PX) {
+				return { kind: 'handle', drawingId: selected.id, handle: handle.id };
 			}
 		}
 	}
 
-	// 2. Rectangle borders in reverse z-order (topmost first)
+	// All borders outrank interiors; do not combine these reverse z-order passes.
 	for (let i = drawings.length - 1; i >= 0; i--) {
 		const drawing = drawings[i];
-		if (drawing.type !== 'rectangle') continue;
-		const geom = resolveRectangleGeometry(drawing.points, context);
-		if (!geom) continue;
-		const tolerance = Math.max(BORDER_HIT_TOLERANCE_PX, drawing.style.borderWidth / 2 + 4);
-		if (isPointNearBorder(x, y, geom, tolerance)) {
+		if (isPointOnDrawingBorder(x, y, drawing, context)) {
 			return { kind: 'border', drawingId: drawing.id };
 		}
 	}
 
-	// 3. Rectangle interiors
 	if (options?.includeUnselectedInterior) {
 		for (let i = drawings.length - 1; i >= 0; i--) {
 			const drawing = drawings[i];
-			if (drawing.type !== 'rectangle') continue;
-			const geom = resolveRectangleGeometry(drawing.points, context);
-			if (geom && isPointInInterior(x, y, geom)) {
+			if (isPointInDrawing(x, y, drawing, context)) {
 				return { kind: 'interior', drawingId: drawing.id };
 			}
 		}
-	} else if (selectedDrawingId !== null && selectedGeom && isPointInInterior(x, y, selectedGeom)) {
-		return { kind: 'interior', drawingId: selectedDrawingId };
+	} else if (selected && isPointInDrawing(x, y, selected, context)) {
+		return { kind: 'interior', drawingId: selected.id };
 	}
 
 	return null;
 }
 
-export function drawRectangles(ctx: CanvasRenderingContext2D, state: ChartRenderState): void {
+export function drawDrawings(ctx: CanvasRenderingContext2D, state: ChartRenderState): void {
 	const { drawings, draftDrawing } = state;
 	if (drawings.length === 0 && !draftDrawing) return;
 
 	ctx.save();
 	for (const drawing of drawings) {
-		if (drawing.type === 'rectangle') {
+		drawDrawing(ctx, drawing, state);
+	}
+	if (draftDrawing) {
+		drawDrawing(ctx, draftDrawing, state);
+	}
+	ctx.restore();
+}
+
+function drawDrawing(
+	ctx: CanvasRenderingContext2D,
+	drawing: Drawing | DrawingDraft,
+	state: ChartRenderState
+): void {
+	switch (drawing.type) {
+		case 'fibonacci_retracement':
+			drawFibonacciRetracement(ctx, drawing, state);
+			return;
+		case 'rectangle':
 			drawSingleRectangle(ctx, drawing.points, drawing.style, state);
+			return;
+	}
+}
+
+function drawFibonacciRetracement(
+	ctx: CanvasRenderingContext2D,
+	drawing: Extract<Drawing | DrawingDraft, { type: 'fibonacci_retracement' }>,
+	state: ChartRenderState
+): void {
+	const { style } = drawing;
+	const geometry = resolveFibonacciGeometry(drawing.points, style, state);
+	if (!geometry) return;
+	const { left, right, width, anchors, levels } = geometry;
+	if (right < 0 || left > state.layout.plotWidth) return;
+	ctx.save();
+	const sorted = [...levels].sort((a, b) => a.y - b.y);
+	if (style.backgroundOpacity > 0) {
+		for (let i = 1; i < sorted.length; i++) {
+			ctx.fillStyle = hexToRgba(sorted[i].color, style.backgroundOpacity);
+			ctx.fillRect(left, sorted[i - 1].y, width, sorted[i].y - sorted[i - 1].y);
 		}
 	}
-	if (draftDrawing && draftDrawing.type === 'rectangle') {
-		drawSingleRectangle(ctx, draftDrawing.points, draftDrawing.style, state);
+	ctx.lineWidth = style.lineWidth;
+	ctx.setLineDash([]);
+	ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+	ctx.textBaseline = 'bottom';
+	ctx.textAlign = style.labelAlign;
+	for (const level of levels) {
+		ctx.strokeStyle = level.color;
+		ctx.beginPath();
+		ctx.moveTo(left, level.y);
+		ctx.lineTo(right, level.y);
+		ctx.stroke();
+		if (style.showLabels) {
+			const ratio =
+				style.labelFormat === 'percent'
+					? `${Number((level.ratio * 100).toFixed(8))}%`
+					: String(level.ratio);
+			const label = style.showPrices
+				? `${ratio} (${formatPrice(level.price, state.priceDecimals)})`
+				: ratio;
+			let x = style.labelAlign === 'left' ? left + 4 : right - 4;
+			if (style.extendLeft || style.extendRight) {
+				const textWidth = ctx.measureText(label).width;
+				x =
+					style.labelAlign === 'left'
+						? Math.max(4, Math.min(state.layout.plotWidth - textWidth - 4, x))
+						: Math.min(state.layout.plotWidth - 4, Math.max(textWidth + 4, x));
+			}
+			ctx.fillStyle = level.color;
+			ctx.fillText(label, x, level.y - 2);
+		}
+	}
+	if (style.showTrendline) {
+		ctx.strokeStyle = style.singleColor;
+		ctx.setLineDash([5, 4]);
+		ctx.beginPath();
+		ctx.moveTo(anchors[0].x, anchors[0].y);
+		ctx.lineTo(anchors[1].x, anchors[1].y);
+		ctx.stroke();
 	}
 	ctx.restore();
 }
 
 /**
- * Draws the selection outline and 8 resize handles for the selected Drawing
+ * Draws the type-specific selection overlay for the selected Drawing
  * on top of Candles (and before crosshair lines).
  */
 export function drawSelectedDrawingOverlay(
@@ -397,8 +758,33 @@ export function drawSelectedDrawingOverlay(
 	if (selectedDrawingId === null) return;
 
 	const selected = drawings.find((d) => d.id === selectedDrawingId);
-	if (!selected || selected.type !== 'rectangle') return;
+	if (!selected) return;
+	switch (selected.type) {
+		case 'fibonacci_retracement':
+			ctx.save();
+			ctx.fillStyle = '#ffffff';
+			ctx.strokeStyle = '#2962ff';
+			ctx.lineWidth = 1.5;
+			ctx.setLineDash([]);
+			for (const handle of getDrawingHandles(selected, state)) {
+				ctx.beginPath();
+				ctx.arc(handle.x, handle.y, HANDLE_RADIUS_PX, 0, Math.PI * 2);
+				ctx.fill();
+				ctx.stroke();
+			}
+			ctx.restore();
+			return;
+		case 'rectangle':
+			drawRectangleSelectionOverlay(ctx, selected, state);
+			return;
+	}
+}
 
+function drawRectangleSelectionOverlay(
+	ctx: CanvasRenderingContext2D,
+	selected: RectangleDrawing,
+	state: ChartRenderState
+): void {
 	const geom = resolveRectangleGeometry(selected.points, state);
 	if (!geom) return;
 

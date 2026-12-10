@@ -1,27 +1,33 @@
 import {
 	DEFAULT_RECTANGLE_STYLE,
+	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
+	applyDrawingUpdate,
 	type Drawing,
 	type DrawingDraft,
 	type DrawingPoint,
 	type DrawingTool,
-	type RectangleDraft,
-	type RectangleDrawing,
-	type RectanglePoints,
-	type RectangleStyle
+	type DrawingType,
+	type UpdateDrawingInput,
+	type RectangleStyle,
+	type FibonacciRetracementStyle
 } from '#lib/types/drawings.ts';
 import type { Candle, Timeframe } from '#lib/types/market.ts';
 import { resolveCrosshair, type CrosshairPointer } from './crosshair';
 import {
+	createDrawingDraft,
+	moveDrawingPoints,
+	updateDrawingDraft,
+	resizeDrawingPoints,
 	hitTestDrawings,
 	indexToTimestamp,
 	MIN_DRAWING_PRICE,
-	resolveRectangleGeometry,
+	resolveDrawingGeometry,
 	timestampToIndex,
 	type DrawingHitResult,
 	type DrawingProjectionContext,
 	type HitTestDrawingsOptions,
-	type RectangleGeometry,
-	type RectangleHandleId
+	type DrawingGeometry,
+	type DrawingHandleId
 } from './drawings';
 import { resolveLastPrice } from './lastPrice';
 import {
@@ -80,7 +86,7 @@ interface DrawingMoveDragState {
 	drawingId: string;
 	startSlot: number;
 	startPrice: number;
-	initialPoints: RectanglePoints;
+	initialDrawing: Drawing;
 	initialSlots: [number, number];
 	changed: boolean;
 }
@@ -88,12 +94,8 @@ interface DrawingMoveDragState {
 interface DrawingResizeDragState {
 	kind: 'resize';
 	drawingId: string;
-	handle: RectangleHandleId;
-	initialPoints: RectanglePoints;
-	leftTime: number;
-	rightTime: number;
-	topPrice: number;
-	bottomPrice: number;
+	handle: DrawingHandleId;
+	initialDrawing: Drawing;
 	changed: boolean;
 }
 
@@ -125,6 +127,9 @@ export class ChartController {
 	private nowMs: number | null = null;
 	private crosshairPointer: CrosshairPointer | null = null;
 	private drawings: Drawing[] = [];
+	private defaultFibonacciStyle: FibonacciRetracementStyle = structuredClone(
+		DEFAULT_FIBONACCI_RETRACEMENT_STYLE
+	);
 	private defaultRectangleStyle: RectangleStyle = { ...DEFAULT_RECTANGLE_STYLE };
 	private selectedDrawingId: string | null = null;
 	private activeDrawingDrag: DrawingDragState | null = null;
@@ -317,40 +322,27 @@ export class ChartController {
 		};
 	}
 
-	private updateRectangle(
-		drawingId: string,
-		updater: (drawing: RectangleDrawing) => RectangleDrawing
-	): boolean {
-		const index = this.drawings.findIndex((d) => d.id === drawingId);
+	private updateDrawing(drawingId: string, update: UpdateDrawingInput): boolean {
+		const index = this.drawings.findIndex((drawing) => drawing.id === drawingId);
 		if (index < 0) return false;
-		const drawing = this.drawings[index];
-		if (!drawing || drawing.type !== 'rectangle') return false;
-
 		const updated = this.drawings.slice();
-		updated[index] = updater(drawing);
+		updated[index] = applyDrawingUpdate(this.drawings[index], update);
 		this.drawings = updated;
 		this.markDirty();
 		return true;
 	}
 
-	getDrawingGeometry(drawingId: string): RectangleGeometry | null {
-		const drawing = this.drawings.find((d) => d.id === drawingId);
-		if (!drawing || drawing.type !== 'rectangle') return null;
-		return resolveRectangleGeometry(drawing.points, this.getProjectionContext());
+	getDrawingGeometry(drawingId: string): DrawingGeometry | null {
+		const drawing = this.drawings.find((drawing) => drawing.id === drawingId);
+		return drawing ? resolveDrawingGeometry(drawing, this.getProjectionContext()) : null;
 	}
 
-	updateDrawingStyle(drawingId: string, style: RectangleStyle): boolean {
-		return this.updateRectangle(drawingId, (drawing) => ({
-			...drawing,
-			style: { ...style }
-		}));
+	updateDrawingStyle(drawingId: string, style: Drawing['style']): boolean {
+		return this.updateDrawing(drawingId, { style });
 	}
 
-	updateDrawingPoints(drawingId: string, points: RectanglePoints): boolean {
-		return this.updateRectangle(drawingId, (drawing) => ({
-			...drawing,
-			points: [{ ...points[0] }, { ...points[1] }]
-		}));
+	updateDrawingPoints(drawingId: string, points: Drawing['points']): boolean {
+		return this.updateDrawing(drawingId, { points });
 	}
 
 	hitTestDrawing(x: number, y: number, options?: HitTestDrawingsOptions): DrawingHitResult | null {
@@ -370,7 +362,7 @@ export class ChartController {
 
 	startDrawingMove(drawingId: string, x: number, y: number): boolean {
 		const drawing = this.drawings.find((d) => d.id === drawingId);
-		if (!drawing || drawing.type !== 'rectangle') return false;
+		if (!drawing) return false;
 		if (this.candles.length === 0 || this.layout.plotWidth <= 0 || this.layout.plotHeight <= 0) {
 			return false;
 		}
@@ -385,38 +377,28 @@ export class ChartController {
 
 		this.activeDrawingDrag = {
 			kind: 'move',
+			initialDrawing: applyDrawingUpdate(drawing, { points: drawing.points }),
 			drawingId,
 			startSlot,
 			startPrice: Math.max(MIN_DRAWING_PRICE, startPrice),
-			initialPoints: [{ ...drawing.points[0] }, { ...drawing.points[1] }],
 			initialSlots: [slot0, slot1],
 			changed: false
 		};
 		return true;
 	}
 
-	startDrawingResize(drawingId: string, handle: RectangleHandleId): boolean {
+	startDrawingResize(drawingId: string, handle: DrawingHandleId): boolean {
 		const drawing = this.drawings.find((d) => d.id === drawingId);
-		if (!drawing || drawing.type !== 'rectangle') return false;
+		if (!drawing) return false;
 		if (this.candles.length === 0 || this.layout.plotWidth <= 0 || this.layout.plotHeight <= 0) {
 			return false;
 		}
-
-		const [p0, p1] = drawing.points;
-		const leftTime = Math.min(p0.time, p1.time);
-		const rightTime = Math.max(p0.time, p1.time);
-		const topPrice = Math.max(p0.price, p1.price);
-		const bottomPrice = Math.min(p0.price, p1.price);
 
 		this.activeDrawingDrag = {
 			kind: 'resize',
 			drawingId,
 			handle,
-			initialPoints: [{ ...p0 }, { ...p1 }],
-			leftTime,
-			rightTime,
-			topPrice,
-			bottomPrice,
+			initialDrawing: applyDrawingUpdate(drawing, { points: drawing.points }),
 			changed: false
 		};
 		return true;
@@ -426,89 +408,48 @@ export class ChartController {
 		const drag = this.activeDrawingDrag;
 		if (!drag) return false;
 
-		let nextPoints: RectanglePoints;
+		let nextPoints: Drawing['points'];
 
 		if (drag.kind === 'move') {
 			const currentSlot = Math.round(this.xToIndex(x));
 			const deltaSlots = currentSlot - drag.startSlot;
 
-			const time0 =
-				deltaSlots === 0
-					? drag.initialPoints[0].time
-					: (indexToTimestamp(drag.initialSlots[0] + deltaSlots, this.candles, this.timeframe) ??
-						drag.initialPoints[0].time);
-			const time1 =
-				deltaSlots === 0
-					? drag.initialPoints[1].time
-					: (indexToTimestamp(drag.initialSlots[1] + deltaSlots, this.candles, this.timeframe) ??
-						drag.initialPoints[1].time);
-
 			const rawCurrentPrice = this.yToPrice(y);
 			if (!Number.isFinite(rawCurrentPrice)) return false;
-
-			let price0: number;
-			let price1: number;
-			if (this.priceScale.mode === 'log') {
-				const safeCurrent = Math.max(MIN_DRAWING_PRICE, rawCurrentPrice);
-				const ratio = safeCurrent / drag.startPrice;
-				price0 = Math.max(MIN_DRAWING_PRICE, drag.initialPoints[0].price * ratio);
-				price1 = Math.max(MIN_DRAWING_PRICE, drag.initialPoints[1].price * ratio);
-			} else {
-				const deltaPrice = rawCurrentPrice - drag.startPrice;
-				price0 = Math.max(MIN_DRAWING_PRICE, drag.initialPoints[0].price + deltaPrice);
-				price1 = Math.max(MIN_DRAWING_PRICE, drag.initialPoints[1].price + deltaPrice);
-			}
-
-			nextPoints = [
-				{ time: time0, price: price0 },
-				{ time: time1, price: price1 }
-			];
+			nextPoints = moveDrawingPoints(
+				drag.initialDrawing,
+				{
+					deltaSlots,
+					initialSlots: drag.initialSlots,
+					startPrice: drag.startPrice,
+					currentPrice: rawCurrentPrice
+				},
+				this.getProjectionContext()
+			);
 		} else {
-			const pointerSlot = Math.round(this.xToIndex(x));
-			const pointerTime = indexToTimestamp(pointerSlot, this.candles, this.timeframe);
-			const rawPointerPrice = this.yToPrice(y);
-			if (pointerTime === null || !Number.isFinite(rawPointerPrice)) return false;
-			const pointerPrice = Math.max(MIN_DRAWING_PRICE, rawPointerPrice);
-
-			const movesWest = drag.handle === 'nw' || drag.handle === 'w' || drag.handle === 'sw';
-			const movesEast = drag.handle === 'ne' || drag.handle === 'e' || drag.handle === 'se';
-			const movesNorth = drag.handle === 'nw' || drag.handle === 'n' || drag.handle === 'ne';
-			const movesSouth = drag.handle === 'sw' || drag.handle === 's' || drag.handle === 'se';
-
-			const nextTimeA = movesWest ? pointerTime : drag.leftTime;
-			const nextTimeB = movesEast ? pointerTime : drag.rightTime;
-			const nextPriceA = movesNorth ? pointerPrice : drag.topPrice;
-			const nextPriceB = movesSouth ? pointerPrice : drag.bottomPrice;
-
-			nextPoints = [
-				{ time: nextTimeA, price: nextPriceA },
-				{ time: nextTimeB, price: nextPriceB }
-			];
+			const point = this.pixelToDrawingPoint(x, y);
+			if (!point) return false;
+			nextPoints = resizeDrawingPoints(drag.initialDrawing, drag.handle, point);
 		}
 
 		const pointsChanged =
-			nextPoints[0].time !== drag.initialPoints[0].time ||
-			nextPoints[1].time !== drag.initialPoints[1].time ||
-			Math.abs(nextPoints[0].price - drag.initialPoints[0].price) > 1e-12 ||
-			Math.abs(nextPoints[1].price - drag.initialPoints[1].price) > 1e-12;
+			nextPoints[0].time !== drag.initialDrawing.points[0].time ||
+			nextPoints[1].time !== drag.initialDrawing.points[1].time ||
+			Math.abs(nextPoints[0].price - drag.initialDrawing.points[0].price) > 1e-12 ||
+			Math.abs(nextPoints[1].price - drag.initialDrawing.points[1].price) > 1e-12;
 
-		return this.updateRectangle(drag.drawingId, (target) => {
-			drag.changed = pointsChanged;
-			return {
-				...target,
-				points: nextPoints
-			};
-		});
+		drag.changed = pointsChanged;
+		return this.updateDrawing(drag.drawingId, { points: nextPoints });
 	}
 
-	commitDrawingDrag(): { id: string; points: RectanglePoints } | null {
+	commitDrawingDrag(): { id: string; points: Drawing['points'] } | null {
 		const drag = this.activeDrawingDrag;
 		if (!drag) return null;
 		this.activeDrawingDrag = null;
 
 		if (!drag.changed) return null;
 		const drawing = this.drawings.find((d) => d.id === drag.drawingId);
-		if (!drawing || drawing.type !== 'rectangle') return null;
+		if (!drawing) return null;
 
 		return {
 			id: drawing.id,
@@ -521,10 +462,7 @@ export class ChartController {
 		if (!drag) return false;
 		this.activeDrawingDrag = null;
 
-		const restored = this.updateRectangle(drag.drawingId, (drawing) => ({
-			...drawing,
-			points: [{ ...drag.initialPoints[0] }, { ...drag.initialPoints[1] }]
-		}));
+		const restored = this.updateDrawing(drag.drawingId, { points: drag.initialDrawing.points });
 		if (!restored) {
 			this.markDirty();
 		}
@@ -532,13 +470,10 @@ export class ChartController {
 	}
 
 	setActiveTool(tool: DrawingTool): void {
-		if (this.activeTool === tool && (tool === 'rectangle' || this.draftDrawing === null)) return;
+		if (this.activeTool === tool && (tool !== 'pointer' || this.draftDrawing === null)) return;
 		this.activeTool = tool;
-		if (tool !== 'rectangle') {
-			this.draftDrawing = null;
-		} else {
-			this.selectedDrawingId = null;
-		}
+		if (this.draftDrawing?.type !== tool) this.draftDrawing = null;
+		if (tool !== 'pointer') this.selectedDrawingId = null;
 		this.markDirty();
 	}
 
@@ -564,6 +499,10 @@ export class ChartController {
 		return { time, price };
 	}
 
+	setDefaultFibonacciStyle(style: FibonacciRetracementStyle): void {
+		this.defaultFibonacciStyle = { ...style, levels: style.levels.map((level) => ({ ...level })) };
+	}
+
 	setDefaultRectangleStyle(style: RectangleStyle): void {
 		this.defaultRectangleStyle = { ...style };
 	}
@@ -572,20 +511,25 @@ export class ChartController {
 		return { ...this.defaultRectangleStyle };
 	}
 
-	startDrawingPlacement(
-		x: number,
-		y: number,
-		style: RectangleStyle = this.defaultRectangleStyle
-	): boolean {
-		if (this.activeTool !== 'rectangle') return false;
+	private getDefaultDrawingStyle(type: DrawingType): DrawingDraft['style'] {
+		switch (type) {
+			case 'fibonacci_retracement':
+				return structuredClone(this.defaultFibonacciStyle);
+			case 'rectangle':
+				return this.getDefaultRectangleStyle();
+		}
+	}
+
+	startDrawingPlacement(x: number, y: number, style?: DrawingDraft['style']): boolean {
+		if (this.activeTool === 'pointer') return false;
 		const point = this.pixelToDrawingPoint(x, y);
 		if (!point) return false;
 
-		this.draftDrawing = {
-			type: 'rectangle',
-			points: [point, { ...point }],
-			style: { ...style }
-		};
+		this.draftDrawing = createDrawingDraft(
+			this.activeTool,
+			point,
+			style ?? this.getDefaultDrawingStyle(this.activeTool)
+		);
 		this.markDirty();
 		return true;
 	}
@@ -595,24 +539,17 @@ export class ChartController {
 		const point = this.pixelToDrawingPoint(x, y);
 		if (!point) return false;
 
-		this.draftDrawing = {
-			...this.draftDrawing,
-			points: [this.draftDrawing.points[0], point]
-		};
+		this.draftDrawing = updateDrawingDraft(this.draftDrawing, point);
 		this.markDirty();
 		return true;
 	}
 
-	commitDrawingPlacement(x: number, y: number): RectangleDraft | null {
+	commitDrawingPlacement(x: number, y: number): DrawingDraft | null {
 		if (!this.draftDrawing) return null;
 		const point = this.pixelToDrawingPoint(x, y);
 		if (!point) return null;
 
-		const committed: RectangleDraft = {
-			type: 'rectangle',
-			points: [this.draftDrawing.points[0], point],
-			style: { ...this.draftDrawing.style }
-		};
+		const committed = updateDrawingDraft(this.draftDrawing, point);
 		this.draftDrawing = null;
 		this.activeTool = 'pointer';
 		this.markDirty();
@@ -990,6 +927,7 @@ export class ChartController {
 			candles: this.candles,
 			timeframe: this.timeframe,
 			drawings: this.drawings,
+			priceDecimals: this.priceDecimals,
 			draftDrawing: this.draftDrawing,
 			selectedDrawingId: this.selectedDrawingId,
 			activeTool: this.activeTool,
