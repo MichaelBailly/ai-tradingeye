@@ -195,7 +195,10 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			loadGate: null as Promise<void> | null,
 			saveGate: null as Promise<void> | null,
 			drawingGate: null as Promise<void> | null,
-			drawingFailures: 0
+			drawingFailures: 0,
+			mutations: [] as Array<{ id: string; method: string; body: Record<string, unknown> }>,
+			mutationGate: null as Promise<void> | null,
+			mutationFailure: false
 		};
 		vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
 			const url = new URL(
@@ -244,6 +247,41 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 					)
 				});
 			}
+			if (url.pathname.startsWith('/api/drawing-templates/')) {
+				const id = decodeURIComponent(url.pathname.split('/').at(-1)!);
+				installation.mutations.push({ id, method, body });
+				await installation.mutationGate;
+				if (installation.mutationFailure)
+					return Response.json(
+						{ error: 'Unable to change Drawing Template. Please retry.' },
+						{ status: 500 }
+					);
+				const index = installation.templates.findIndex((template) => template.id === id);
+				if (index < 0)
+					return Response.json(
+						{ error: 'Drawing Template no longer exists. Refresh templates and retry.' },
+						{ status: 404 }
+					);
+				const template = installation.templates[index];
+				if (body.revision !== template.revision)
+					return Response.json(
+						{ error: 'Drawing Template changed. Refresh templates and retry.' },
+						{ status: 409 }
+					);
+				if (method === 'DELETE') {
+					installation.templates.splice(index, 1);
+					return new Response(null, { status: 204 });
+				}
+				const updated = {
+					...template,
+					style: body.style,
+					revision: template.revision + 1,
+					updatedAt: 2000
+				} as DrawingTemplate;
+				installation.templates[index] = updated;
+				return Response.json(updated);
+			}
+
 			if (url.pathname.startsWith('/api/drawings/') && method === 'PATCH') {
 				const id = url.pathname.split('/').at(-1)!;
 				await installation.drawingGate;
@@ -540,6 +578,318 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			color: '#123456'
 		});
 	}, 30_000);
+
+	it('overwrites every current Fibonacci setting including disabled levels and deletes the template without changing applied copies or defaults', async () => {
+		const { installation, mount } = drawingTemplateInstallation('fibonacci_retracement');
+		const saved: DrawingTemplate<'fibonacci_retracement'> = {
+			id: 'extensions',
+			name: 'Extensions',
+			type: 'fibonacci_retracement',
+			style: structuredClone(completeFibonacciTemplateStyle),
+			revision: 1,
+			createdAt: 1000,
+			updatedAt: 1000
+		};
+		installation.templates = [saved];
+		const source = await mount();
+		await page
+			.getByRole('combobox', { name: 'Drawing Template', exact: true })
+			.selectOptions('extensions');
+		await page.getByRole('button', { name: 'Apply template', exact: true }).click();
+		await expect
+			.poll(() => installation.drawings.get('source')?.style)
+			.toEqual(completeFibonacciTemplateStyle);
+		const previouslyStyled = structuredClone(installation.drawings.get('source'));
+		await source.mounted.unmount();
+		const replacement: FibonacciRetracementStyle = {
+			...DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
+			levels: [{ ratio: 3.14, enabled: false, color: '#123456' }],
+			lineWidth: 4
+		};
+		let finishDrawingSave!: () => void;
+		installation.drawingGate = new Promise((resolve) => {
+			finishDrawingSave = resolve;
+		});
+		const editor = await mount('editor', 'ETH/USD', '4H', replacement);
+		await page.getByRole('spinbutton', { name: 'Level 1 ratio', exact: true }).fill('2.75');
+		await page
+			.getByRole('textbox', { name: 'Point 1 price', exact: true })
+			.fill('invalid staged coordinate');
+		const expected = {
+			...replacement,
+			levels: [{ ratio: 2.75, enabled: false, color: '#123456' }]
+		};
+		const defaults = localStorage.getItem('tradingeye:fibonacci-retracement-style');
+		await page
+			.getByRole('combobox', { name: 'Drawing Template', exact: true })
+			.selectOptions('extensions');
+		await page.getByRole('button', { name: 'Overwrite template', exact: true }).click();
+		await page.getByRole('button', { name: 'Confirm overwrite', exact: true }).click();
+		await expect
+			.element(page.getByText('Drawing Template “Extensions” overwritten.'))
+			.toBeVisible();
+		expect(installation.mutations).toEqual([
+			{ id: 'extensions', method: 'PUT', body: { revision: 1, style: expected } }
+		]);
+		expect(installation.templates[0]).toEqual({
+			...saved,
+			style: expected,
+			revision: 2,
+			updatedAt: 2000
+		});
+		expect(installation.drawings.get('source')).toEqual(previouslyStyled);
+		expect(installation.drawings.get('editor')).toEqual(editor.drawing);
+		expect(localStorage.getItem('tradingeye:fibonacci-retracement-style')).toBe(defaults);
+		await page.getByRole('button', { name: 'Delete template', exact: true }).click();
+		await page.getByRole('button', { name: 'Confirm delete', exact: true }).click();
+		await expect
+			.element(page.getByText('No Drawing Templates yet. Save the current settings to create one.'))
+			.toBeVisible();
+		expect(installation.mutations[1]).toEqual({
+			id: 'extensions',
+			method: 'DELETE',
+			body: { revision: 2 }
+		});
+		expect(installation.drawings.get('source')).toEqual(previouslyStyled);
+		expect(localStorage.getItem('tradingeye:fibonacci-retracement-style')).toBe(defaults);
+		finishDrawingSave();
+		await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+		await expect.poll(() => installation.drawings.get('editor')?.style).toEqual(expected);
+		expect(installation.drawings.get('editor')?.points).toEqual(editor.drawing.points);
+	}, 30_000);
+
+	it('confirms the selected Drawing Template before overwriting pending settings or deleting, refreshes after success and preserves Drawings and defaults', async () => {
+		const { installation, mount } = rectangleTemplateInstallation();
+		const support: DrawingTemplate<'rectangle'> = {
+			id: 'support',
+			type: 'rectangle',
+			name: 'Support',
+			style: { ...DEFAULT_RECTANGLE_STYLE, borderWidth: 3 },
+			revision: 1,
+			createdAt: 1000,
+			updatedAt: 1000
+		};
+		const resistance: DrawingTemplate<'rectangle'> = {
+			...support,
+			id: 'resistance',
+			name: 'Resistance',
+			style: { ...DEFAULT_RECTANGLE_STYLE, borderWidth: 4 }
+		};
+		installation.templates = [support, resistance];
+		const source = await mount();
+		await page
+			.getByRole('combobox', { name: 'Drawing Template', exact: true })
+			.selectOptions('support');
+		await page.getByRole('button', { name: 'Apply template', exact: true }).click();
+		await expect
+			.poll(() => installation.drawings.get(source.drawing.id)?.style)
+			.toEqual(support.style);
+		const previouslyStyled = structuredClone(installation.drawings.get(source.drawing.id));
+		await source.mounted.unmount();
+		let finishDrawingSave!: () => void;
+		installation.drawingGate = new Promise((resolve) => {
+			finishDrawingSave = resolve;
+		});
+		const current = await mount('current');
+		await page
+			.getByRole('combobox', { name: 'Drawing Template', exact: true })
+			.selectOptions('resistance');
+		await page.getByRole('button', { name: '2px', exact: true }).click();
+		const fill = page.getByTestId('settings-fill-opacity').element() as HTMLInputElement;
+		fill.value = '63';
+		fill.dispatchEvent(new Event('input', { bubbles: true }));
+		await expect.element(page.getByTestId('settings-fill-opacity-value')).toHaveTextContent('63%');
+		await page
+			.getByRole('textbox', { name: 'Price 1', exact: true })
+			.fill('invalid staged coordinate');
+		const expected = { ...DEFAULT_RECTANGLE_STYLE, borderWidth: 2, fillOpacity: 0.63 };
+		const defaults = localStorage.getItem('tradingeye:rectangle-style');
+		for (const action of ['Overwrite', 'Delete']) {
+			await page.getByRole('button', { name: `${action} template`, exact: true }).click();
+			await expect
+				.element(
+					page.getByRole('alertdialog', {
+						name: `${action} Drawing Template “Resistance”?`,
+						exact: true
+					})
+				)
+				.toBeVisible();
+			expect(installation.mutations).toHaveLength(0);
+			await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+			expect(installation.templates).toEqual([support, resistance]);
+		}
+		await page.getByRole('button', { name: 'Overwrite template', exact: true }).click();
+		await page.getByRole('button', { name: 'Confirm overwrite', exact: true }).click();
+		await expect
+			.element(page.getByText('Drawing Template “Resistance” overwritten.'))
+			.toBeVisible();
+		expect(installation.mutations).toEqual([
+			{ id: 'resistance', method: 'PUT', body: { revision: 1, style: expected } }
+		]);
+		expect(installation.templates[0]).toEqual(support);
+		expect(installation.templates[1]).toEqual({
+			...resistance,
+			style: expected,
+			updatedAt: 2000,
+			revision: 2
+		});
+		expect(installation.drawings.get('source')).toEqual(previouslyStyled);
+		expect(installation.drawings.get('current')).toEqual(current.drawing);
+		expect(localStorage.getItem('tradingeye:rectangle-style')).toBe(defaults);
+		await page.getByRole('button', { name: 'Delete template', exact: true }).click();
+		await page.getByRole('button', { name: 'Confirm delete', exact: true }).click();
+		await expect.element(page.getByText('Drawing Template “Resistance” deleted.')).toBeVisible();
+		expect(installation.mutations[1]).toEqual({
+			id: 'resistance',
+			method: 'DELETE',
+			body: { revision: 2 }
+		});
+		await expect
+			.element(page.getByRole('option', { name: 'Resistance', exact: true }))
+			.not.toBeInTheDocument();
+		expect(installation.drawings.get('source')).toEqual(previouslyStyled);
+		expect(localStorage.getItem('tradingeye:rectangle-style')).toBe(defaults);
+		finishDrawingSave();
+		await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+		await expect.poll(() => installation.drawings.get('current')?.style).toEqual(expected);
+		expect(installation.drawings.get('current')?.points).toEqual(current.drawing.points);
+	}, 30_000);
+
+	it.each(['overwrite', 'delete'] as const)(
+		'rejects %s when another browser changes or removes the target during confirmation and requires refresh',
+		async (action) => {
+			const { installation, mount } = rectangleTemplateInstallation();
+			const support: DrawingTemplate<'rectangle'> = {
+				id: 'support',
+				type: 'rectangle',
+				name: 'Support',
+				style: { ...DEFAULT_RECTANGLE_STYLE, borderWidth: 3 },
+				revision: 1,
+				createdAt: 1000,
+				updatedAt: 1000
+			};
+			installation.templates = [support];
+			const { drawing } = await mount();
+			await page
+				.getByRole('combobox', { name: 'Drawing Template', exact: true })
+				.selectOptions('support');
+			const defaults = localStorage.getItem('tradingeye:rectangle-style');
+			const label = action === 'overwrite' ? 'Overwrite' : 'Delete';
+			await page.getByRole('button', { name: `${label} template`, exact: true }).click();
+			await expect
+				.element(page.getByRole('combobox', { name: 'Drawing Template', exact: true }))
+				.toBeDisabled();
+			// The confirmation keeps the loaded revision even if the server changes now.
+			const newer: DrawingTemplate<'rectangle'> = {
+				...support,
+				revision: 2,
+				style: { ...support.style, fillOpacity: 0.9 }
+			};
+			installation.templates = [newer];
+			await page.getByRole('button', { name: `Confirm ${action}`, exact: true }).click();
+			await expect
+				.element(page.getByText('Drawing Template changed. Refresh templates and retry.'))
+				.toBeVisible();
+			expect(installation.mutations).toHaveLength(1);
+			expect(installation.mutations[0].body.revision).toBe(1);
+			expect(installation.templates).toEqual([newer]);
+			expect(installation.drawings.get(drawing.id)).toEqual(drawing);
+			expect(localStorage.getItem('tradingeye:rectangle-style')).toBe(defaults);
+			// Refresh is explicit; opening the next confirmation uses the fetched revision.
+			await page.getByRole('button', { name: 'Refresh templates', exact: true }).click();
+			await page.getByRole('button', { name: `${label} template`, exact: true }).click();
+			installation.templates = [];
+			await page.getByRole('button', { name: `Confirm ${action}`, exact: true }).click();
+			await expect
+				.element(page.getByText('Drawing Template no longer exists. Refresh templates and retry.'))
+				.toBeVisible();
+			expect(installation.mutations).toHaveLength(2);
+			expect(installation.mutations[1].body.revision).toBe(2);
+			await expect
+				.element(
+					page.getByText(
+						`Drawing Template “Support” ${action === 'overwrite' ? 'overwritten' : 'deleted'}.`
+					)
+				)
+				.not.toBeInTheDocument();
+			await page.getByRole('button', { name: 'Refresh templates', exact: true }).click();
+			await expect
+				.element(
+					page.getByText('No Drawing Templates yet. Save the current settings to create one.')
+				)
+				.toBeVisible();
+			expect(installation.mutations).toHaveLength(2);
+		}
+	);
+
+	it.each(['overwrite', 'delete'] as const)(
+		'keeps failed %s retryable, suppresses duplicate confirmations and distinguishes success from a failed refresh',
+		async (action) => {
+			const { installation, mount } = rectangleTemplateInstallation();
+			const support: DrawingTemplate<'rectangle'> = {
+				id: 'support',
+				type: 'rectangle',
+				name: 'Support',
+				style: { ...DEFAULT_RECTANGLE_STYLE },
+				revision: 1,
+				createdAt: 1000,
+				updatedAt: 1000
+			};
+			installation.templates = [support];
+			await mount();
+			await page
+				.getByRole('combobox', { name: 'Drawing Template', exact: true })
+				.selectOptions('support');
+			const label = action === 'overwrite' ? 'Overwrite' : 'Delete';
+			installation.mutationFailure = true;
+			await page.getByRole('button', { name: `${label} template`, exact: true }).click();
+			await page.getByRole('button', { name: `Confirm ${action}`, exact: true }).click();
+			await expect
+				.element(page.getByText('Unable to change Drawing Template. Please retry.'))
+				.toBeVisible();
+			expect(installation.templates).toEqual([support]);
+			installation.mutationFailure = false;
+			let finishMutation!: () => void;
+			installation.mutationGate = new Promise((resolve) => {
+				finishMutation = resolve;
+			});
+			await page.getByRole('button', { name: `${label} template`, exact: true }).click();
+			const confirm = page
+				.getByRole('button', { name: `Confirm ${action}`, exact: true })
+				.element();
+			confirm.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+			confirm.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+			await expect
+				.element(page.getByRole('button', { name: `Confirm ${action}`, exact: true }))
+				.toBeDisabled();
+			expect(installation.mutations).toHaveLength(2);
+			installation.loadFailure = true;
+			finishMutation();
+			await expect
+				.element(
+					page.getByText(
+						`Drawing Template “Support” ${action === 'overwrite' ? 'overwritten' : 'deleted'}.`
+					)
+				)
+				.toBeVisible();
+			await expect
+				.element(page.getByText('Unable to load Drawing Templates. Refresh to retry.'))
+				.toBeVisible();
+			installation.loadFailure = false;
+			await page.getByRole('button', { name: 'Refresh templates', exact: true }).click();
+			if (action === 'delete')
+				await expect
+					.element(
+						page.getByText('No Drawing Templates yet. Save the current settings to create one.')
+					)
+					.toBeVisible();
+			else
+				await expect
+					.element(page.getByRole('option', { name: 'Support', exact: true }))
+					.toBeInTheDocument();
+			expect(installation.mutations).toHaveLength(2);
+		}
+	);
 
 	it('saves current Rectangle settings as a Drawing Template and applies its complete independent snapshot on another Pair after remount', async () => {
 		localStorage.removeItem('tradingeye:rectangle-style');
