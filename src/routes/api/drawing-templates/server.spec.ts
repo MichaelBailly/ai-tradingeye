@@ -3,7 +3,10 @@ import { createDb } from '#lib/server/db/factory.ts';
 import { createDrawingTemplateService } from '#lib/server/drawing-templates/service.ts';
 import { handleGetDrawingTemplates, handlePostDrawingTemplate } from './handler';
 import { handleDeleteDrawingTemplate, handlePutDrawingTemplate } from './[id]/handler';
-import { DEFAULT_FIBONACCI_RETRACEMENT_STYLE } from '#lib/types/drawings.ts';
+import {
+	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
+	type FibonacciRetracementStyle
+} from '#lib/types/drawings.ts';
 import type { DrawingTemplate } from '#lib/types/drawingTemplates.ts';
 import Database from 'better-sqlite3';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -278,6 +281,87 @@ describe('/api/drawing-templates handlers', () => {
 		}
 	});
 
+	it('round-trips every Fibonacci Drawing Template setting across independent callers and a SQLite reopen with type-scoped names', async () => {
+		const path = databasePath();
+		const first = createDb(path);
+		const second = createDb(path);
+		const style: FibonacciRetracementStyle = {
+			levels: [
+				{ ratio: -0.75, enabled: false, color: '#123456' },
+				{ ratio: 2.5, enabled: true, color: '#abcdef' }
+			],
+			useSingleColor: true,
+			singleColor: '#ab47bc',
+			lineWidth: 4,
+			backgroundOpacity: 0.37,
+			showTrendline: false,
+			showLabels: false,
+			showPrices: false,
+			labelFormat: 'percent',
+			labelAlign: 'right',
+			extendLeft: true,
+			extendRight: true,
+			reverse: true
+		};
+		let saved: DrawingTemplate<'fibonacci_retracement'>;
+		try {
+			const writer = createDrawingTemplateService({ db: first.db });
+			const reader = createDrawingTemplateService({ db: second.db });
+			const rectangle = await handlePostDrawingTemplate(
+				request({ type: 'rectangle', name: 'Extensions', style: rectangleStyle }),
+				reader
+			);
+			expect(rectangle.status).toBe(201);
+			const responses = await Promise.all([
+				handlePostDrawingTemplate(
+					request({ type: 'fibonacci_retracement', name: '  Extensions  ', style }),
+					writer
+				),
+				handlePostDrawingTemplate(
+					request({
+						type: 'fibonacci_retracement',
+						name: ' eXTENSIONS ',
+						style: { ...style, lineWidth: 1 }
+					}),
+					reader
+				)
+			]);
+			expect(responses.map((response) => response.status)).toEqual([201, 409]);
+			saved = (await responses[0].json()) as DrawingTemplate<'fibonacci_retracement'>;
+			expect(saved).toMatchObject({
+				type: 'fibonacci_retracement',
+				name: 'Extensions',
+				style,
+				revision: 1
+			});
+			for (const query of ['pair=BTC-USD&timeframe=1D', 'pair=ETH-USD&timeframe=1H']) {
+				expect(
+					await handleGetDrawingTemplates(
+						new URL(`http://localhost/api/drawing-templates?type=fibonacci_retracement&${query}`),
+						reader
+					).json()
+				).toEqual({ type: 'fibonacci_retracement', templates: [saved] });
+			}
+			expect(
+				await handleGetDrawingTemplates(
+					new URL('http://localhost/api/drawing-templates?type=rectangle'),
+					writer
+				).json()
+			).toEqual({ type: 'rectangle', templates: [await rectangle.json()] });
+		} finally {
+			first.client.close();
+			second.client.close();
+		}
+		const reopened = createDb(path);
+		clients.push(reopened.client);
+		expect(
+			await handleGetDrawingTemplates(
+				new URL('http://localhost/api/drawing-templates?type=fibonacci_retracement'),
+				createDrawingTemplateService({ db: reopened.db })
+			).json()
+		).toEqual({ type: 'fibonacci_retracement', templates: [saved] });
+	});
+
 	it('rejects invalid, incomplete or incompatible settings and coordinate-bearing payloads without saving', async () => {
 		const { db, client } = createDb();
 		clients.push(client);
@@ -296,7 +380,23 @@ describe('/api/drawing-templates handlers', () => {
 			{ ...valid, points: [{ time: 123, price: 42 }] },
 			{ ...valid, pair: 'BTC/USD' },
 			{ ...valid, timeframe: '1D' },
-			{ ...valid, style: { ...rectangleStyle, levels: [] } }
+			{ ...valid, style: { ...rectangleStyle, levels: [] } },
+			...[
+				{
+					...DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
+					levels: [{ ratio: '0.5', enabled: true, color: '#123456' }]
+				},
+				{ ...DEFAULT_FIBONACCI_RETRACEMENT_STYLE, levels: [{ ratio: 0.5, enabled: true }] },
+				{
+					...DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
+					levels: [{ ratio: 0.5, enabled: true, color: 'invalid' }]
+				},
+				{ ...DEFAULT_FIBONACCI_RETRACEMENT_STYLE, lineWidth: 5 },
+				{ ...DEFAULT_FIBONACCI_RETRACEMENT_STYLE, labelFormat: 'prices' },
+				{ ...DEFAULT_FIBONACCI_RETRACEMENT_STYLE, showPrices: undefined },
+				{ ...DEFAULT_FIBONACCI_RETRACEMENT_STYLE, backgroundOpacity: 1.1 },
+				{ ...DEFAULT_FIBONACCI_RETRACEMENT_STYLE, priceScale: 'log' }
+			].map((style) => ({ type: 'fibonacci_retracement', name: 'Extensions', style }))
 		]) {
 			const response = await handlePostDrawingTemplate(request(body), service);
 			expect(response.status, JSON.stringify(body)).toBe(400);
@@ -310,6 +410,12 @@ describe('/api/drawing-templates handlers', () => {
 				service
 			).json()
 		).toEqual({ type: 'rectangle', templates: [] });
+		expect(
+			await handleGetDrawingTemplates(
+				new URL('http://localhost/api/drawing-templates?type=fibonacci_retracement'),
+				service
+			).json()
+		).toEqual({ type: 'fibonacci_retracement', templates: [] });
 	});
 
 	it('rejects simultaneous whitespace/case name collisions without overwriting and permits the same name for another type', async () => {
