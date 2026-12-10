@@ -129,12 +129,12 @@ export function renderChart(
 	// 2d-2. Selected Drawing handles rendered on top of Candles
 	drawSelectedDrawingOverlay(ctx, state);
 
-	// 2e. Dashed crosshair inside plot area
-	drawCrosshairLines(ctx, crosshair, layout, theme);
-
 	ctx.restore();
 
 	drawRsiPane(ctx, state, theme);
+
+	// The vertical guide spans both panes on their shared Time Scale.
+	drawCrosshairLines(ctx, crosshair, layout, theme);
 
 	// 3. Axis borders
 	ctx.strokeStyle = theme.axisBorder;
