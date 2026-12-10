@@ -36,7 +36,6 @@
 	let confirmation = $state.raw<{
 		action: 'overwrite' | 'delete';
 		target: DrawingTemplate<T>;
-		style: DrawingStyleByType[T];
 	} | null>(null);
 	const busy = $derived(saving || mutating);
 	const blocked = $derived(loading || busy || renaming || confirmation !== null);
@@ -93,12 +92,9 @@
 		if (blocked || !selected) return;
 		mutationError = '';
 		status = '';
-		// Snapshot removes proxies; the style prop guarantees the type-specific shape.
-		const settings: unknown = $state.snapshot(style);
 		confirmation = {
 			action,
-			target: structuredClone(selected),
-			style: structuredClone(settings as DrawingStyleByType[T])
+			target: structuredClone(selected)
 		};
 	}
 
@@ -108,9 +104,14 @@
 		mutating = true;
 		mutationError = '';
 		try {
-			if (intended.action === 'overwrite')
-				await collection.overwrite(intended.target, intended.style);
-			else await collection.delete(intended.target);
+			if (intended.action === 'overwrite') {
+				// Capture the displayed settings now, retaining the confirmed target and revision.
+				const settings: unknown = $state.snapshot(style);
+				await collection.overwrite(
+					intended.target,
+					structuredClone(settings as DrawingStyleByType[T])
+				);
+			} else await collection.delete(intended.target);
 			status = `Drawing Template “${intended.target.name}” ${intended.action === 'overwrite' ? 'overwritten' : 'deleted'}.`;
 			confirmation = null;
 			await refresh();
