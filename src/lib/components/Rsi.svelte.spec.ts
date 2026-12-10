@@ -1,0 +1,226 @@
+import { page } from 'vitest/browser';
+import { expect, it } from 'vitest';
+import { render } from 'vitest-browser-svelte';
+import { ChartController } from '#lib/chart/controller.ts';
+import type { Candle } from '#lib/types/market.ts';
+import CandlestickChart from './CandlestickChart.svelte';
+
+const candles: Candle[] = Array.from({ length: 20 }, (_, i) => ({
+	openTime: 1704067200 + i * 86400,
+	open: 100 + i,
+	close: 100 + i,
+	high: 102 + i,
+	low: 98 + i,
+	volume: 100,
+	isClosed: i < 19
+}));
+const paint = () =>
+	new Promise<void>((resolve) =>
+		requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+	);
+
+it('renders an optional RSI pane with latest provisional readout and restores full price height', async () => {
+	const host = document.createElement('div');
+	host.style.cssText = 'width:900px;height:500px';
+	document.body.appendChild(host);
+	try {
+		const controller = new ChartController();
+		const mounted = await render(CandlestickChart, {
+			target: host,
+			props: { candles, pair: 'BTC/USD', timeframe: '1D', controller }
+		});
+		expect(host.querySelector('[data-testid="rsi-readout"]')).toBeNull();
+		await mounted.rerender({ rsiEnabled: true });
+		await expect
+			.element(page.getByTestId('rsi-readout'))
+			.toHaveTextContent('RSI (14) 100.00 Forming');
+		await paint();
+		expect(controller.getRenderState().layout.plotHeight).toBe(347);
+		const canvas = host.querySelector('canvas')!;
+		const ctx = canvas.getContext('2d')!;
+		const dpr = devicePixelRatio;
+		// The purple RSI trace at 100 and shaded middle band are visible in the lower pane.
+		const trace = ctx.getImageData(
+			Math.round(controller.indexToX(16) * dpr),
+			Math.round(348 * dpr),
+			1,
+			1
+		).data;
+		expect(trace[0]).toBeGreaterThan(100);
+		// All three fixed reference levels are brighter than the nearby background.
+		for (const y of [384, 409, 434]) {
+			const line = ctx.getImageData(2 * dpr, y * dpr, 1, 1).data;
+			const nearby = ctx.getImageData(2 * dpr, (y - 2) * dpr, 1, 1).data;
+			expect(line[0]).toBeGreaterThan(nearby[0]);
+		}
+		const shade = ctx.getImageData(20 * dpr, 410 * dpr, 1, 1).data;
+		expect(shade[2]).toBeGreaterThan(shade[0]);
+		await mounted.rerender({ rsiEnabled: false });
+		await paint();
+		expect(host.querySelector('[data-testid="rsi-readout"]')).toBeNull();
+		expect(controller.getRenderState().layout.plotHeight).toBe(472);
+	} finally {
+		host.remove();
+	}
+});
+
+it('pans horizontally from RSI without changing the Price Scale or placing Drawings there', async () => {
+	const host = document.createElement('div');
+	host.style.cssText = 'width:900px;height:500px';
+	document.body.appendChild(host);
+	try {
+		const controller = new ChartController();
+		await render(CandlestickChart, {
+			target: host,
+			props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true, controller }
+		});
+		await paint();
+		const canvas = host.querySelector('canvas')!;
+		const rect = canvas.getBoundingClientRect();
+		controller.setAutoFit(false);
+		const before = controller.getRenderState();
+		canvas.dispatchEvent(
+			new PointerEvent('pointerdown', {
+				pointerId: 1,
+				pointerType: 'mouse',
+				button: 0,
+				clientX: rect.left + 300,
+				clientY: rect.top + 400,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointermove', {
+				pointerId: 1,
+				pointerType: 'mouse',
+				clientX: rect.left + 350,
+				clientY: rect.top + 430,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointerup', {
+				pointerId: 1,
+				pointerType: 'mouse',
+				clientX: rect.left + 350,
+				clientY: rect.top + 430,
+				bubbles: true
+			})
+		);
+		expect(controller.getRenderState().viewport.rightIndex).toBe(before.viewport.rightIndex - 5);
+		expect(controller.getRenderState().viewport.candleStep).toBe(before.viewport.candleStep);
+		expect(controller.getRenderState().priceScale).toEqual(before.priceScale);
+		const anchorBefore = controller.xToIndex(300);
+		canvas.dispatchEvent(
+			new WheelEvent('wheel', {
+				deltaY: -100,
+				clientX: rect.left + 300,
+				clientY: rect.top + 400,
+				bubbles: true,
+				cancelable: true
+			})
+		);
+		for (let i = 0; i < 30; i++) await paint();
+		expect(controller.getRenderState().viewport.candleStep).toBeGreaterThan(
+			before.viewport.candleStep
+		);
+		expect(controller.xToIndex(300)).toBeCloseTo(anchorBefore, 5);
+		expect(controller.getRenderState().priceScale).toEqual(before.priceScale);
+		// Price Scale drag still changes price only; RSI stays in the same fixed pane.
+		canvas.dispatchEvent(
+			new PointerEvent('pointerdown', {
+				pointerId: 3,
+				pointerType: 'mouse',
+				button: 0,
+				clientX: rect.left + 860,
+				clientY: rect.top + 100,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointermove', {
+				pointerId: 3,
+				pointerType: 'mouse',
+				clientX: rect.left + 860,
+				clientY: rect.top + 150,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
+			new PointerEvent('pointerup', {
+				pointerId: 3,
+				pointerType: 'mouse',
+				clientX: rect.left + 860,
+				clientY: rect.top + 150,
+				bubbles: true
+			})
+		);
+		expect(
+			controller.getRenderState().priceScale.max - controller.getRenderState().priceScale.min
+		).toBeGreaterThan(before.priceScale.max - before.priceScale.min);
+		expect(controller.getRenderState().layout.rsiHeight).toBe(125);
+		controller.setActiveTool('rectangle');
+		canvas.dispatchEvent(
+			new PointerEvent('pointerdown', {
+				pointerId: 2,
+				pointerType: 'mouse',
+				button: 0,
+				clientX: rect.left + 300,
+				clientY: rect.top + 400,
+				bubbles: true
+			})
+		);
+		expect(controller.hasDraftDrawing()).toBe(false);
+		canvas.dispatchEvent(
+			new PointerEvent('pointerup', {
+				pointerId: 2,
+				pointerType: 'mouse',
+				clientX: rect.left + 300,
+				clientY: rect.top + 400,
+				bubbles: true
+			})
+		);
+	} finally {
+		host.remove();
+	}
+});
+
+it('updates latest RSI through live replacement, rollover and Pair/Timeframe changes without stale readings', async () => {
+	const host = document.createElement('div');
+	host.style.cssText = 'width:900px;height:500px';
+	document.body.appendChild(host);
+	try {
+		const mounted = await render(CandlestickChart, {
+			target: host,
+			props: { candles: candles.slice(0, 14), pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true }
+		});
+		const readout = page.getByTestId('rsi-readout');
+		await expect.element(readout).toHaveTextContent('RSI (14) — Insufficient history');
+		await mounted.rerender({ candles });
+		await expect.element(readout).toHaveTextContent('RSI (14) 100.00 Forming');
+		const live = candles.map((candle) => ({ ...candle }));
+		live[19].close = 117;
+		for (let i = 0; i < 3; i++)
+			await mounted.rerender({ candles: live.map((candle) => ({ ...candle })) });
+		// 13/14 average gain, 1/14 average loss after the final -1 change.
+		await expect.element(readout).toHaveTextContent('RSI (14) 92.86 Forming');
+		await mounted.rerender({
+			candles: [
+				...live.slice(0, -1),
+				{ ...live[19], isClosed: true },
+				{ ...live[19], openTime: live[19].openTime + 86400, close: 118 }
+			]
+		});
+		await expect.element(readout).toHaveTextContent('RSI (14) 93.37 Forming');
+		await mounted.rerender({ pair: 'ETH/USD', candles: [] });
+		await expect.element(readout).toHaveTextContent('RSI (14) — Insufficient history');
+		await mounted.rerender({
+			timeframe: '1M',
+			candles: candles.map((candle) => ({ ...candle, close: 100, isClosed: true }))
+		});
+		await expect.element(readout).toHaveTextContent('RSI (14) 50.00');
+		expect(host.querySelector('[data-testid="rsi-readout"]')!.textContent).not.toContain('Forming');
+	} finally {
+		host.remove();
+	}
+});

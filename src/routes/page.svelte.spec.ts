@@ -219,6 +219,15 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			}
 		});
 
+		// Indicators starts disabled and exposes exactly one optional RSI pane.
+		await expect
+			.element(page.getByRole('button', { name: 'Indicators' }))
+			.toHaveAttribute('aria-pressed', 'false');
+		await page.getByRole('button', { name: 'Indicators' }).click();
+		await expect.element(page.getByTestId('rsi-readout')).toBeVisible();
+		await page.getByRole('button', { name: 'Indicators' }).click();
+		expect(host.querySelector('[data-testid="rsi-readout"]')).toBeNull();
+
 		// URL synced on mount
 		await expect
 			.poll(() => new URLSearchParams(window.location.search).get('pair'))

@@ -36,6 +36,7 @@
 		timeframe: Timeframe;
 		priceDecimals?: number;
 		stale?: boolean;
+		rsiEnabled?: boolean;
 		timezone?: TimezoneMode;
 		drawings?: Drawing[];
 		selectedDrawingId?: string | null;
@@ -57,6 +58,7 @@
 		timeframe,
 		priceDecimals = undefined,
 		stale = false,
+		rsiEnabled = false,
 		timezone = 'local',
 		drawings = [],
 		selectedDrawingId = undefined,
@@ -75,6 +77,10 @@
 	let containerEl: HTMLDivElement | undefined = $state();
 	let canvasEl: HTMLCanvasElement | undefined = $state();
 	let autoFit = $state(true);
+	let rsiReadout = $state('—');
+	let rsiInsufficient = $state(true);
+	let rsiTop = $state(0);
+	$effect(() => controller.setRsiEnabled(rsiEnabled));
 	let priceScaleMode: PriceScaleMode = $state('linear');
 	let hoveredCandleIndex: number | null = $state(null);
 	let nowMs = $state(Date.now());
@@ -369,6 +375,10 @@
 			const state = controller.getRenderState();
 			syncPriceScaleControls(state);
 			syncDrawingOverlays(state);
+			rsiTop = state.layout.plotHeight;
+			const latestValue = state.rsi?.values.at(-1);
+			rsiReadout = latestValue == null ? '—' : latestValue.toFixed(2);
+			rsiInsufficient = !state.rsi?.values.some((value) => value !== null);
 		};
 
 		const syncCanvasSize = (width: number, height: number) => {
@@ -481,6 +491,14 @@
 		onpointermove={handlePointerMove}
 		onpointerleave={handlePointerLeave}
 	></canvas>
+
+	{#if rsiEnabled}
+		<div data-testid="rsi-readout" class="rsi-readout" style:top="{rsiTop + 6}px">
+			RSI (14) {rsiReadout}
+			{#if latestCandle && !latestCandle.isClosed}<span>Forming</span>{/if}
+			{#if rsiInsufficient}<span>Insufficient history</span>{/if}
+		</div>
+	{/if}
 
 	{#if selectedRectangle && selectedGeometry && plotBounds.width > 0 && plotBounds.height > 0}
 		<RectangleFloatingToolbar
@@ -617,6 +635,21 @@
 </div>
 
 <style>
+	.rsi-readout {
+		position: absolute;
+		left: 8px;
+		z-index: 1;
+		pointer-events: none;
+		color: #b39ddb;
+		font:
+			11px ui-monospace,
+			monospace;
+	}
+	.rsi-readout span {
+		margin-left: 8px;
+		color: #787b86;
+	}
+
 	.chart-container {
 		position: relative;
 		width: 100%;

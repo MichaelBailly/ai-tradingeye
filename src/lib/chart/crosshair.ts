@@ -143,7 +143,10 @@ export function drawCrosshairAxisPills(
 		0,
 		Math.min(layout.plotWidth - timePillWidth, Math.round(crosshair.x - timePillWidth / 2))
 	);
-	const timePillY = layout.plotHeight + Math.floor((layout.timeScaleHeight - timePillHeight) / 2);
+	const timePillY =
+		layout.plotHeight +
+		(layout.rsiHeight ?? 0) +
+		Math.floor((layout.timeScaleHeight - timePillHeight) / 2);
 
 	ctx.fillStyle = theme.crosshairPillBg;
 	ctx.fillRect(timePillX, timePillY, timePillWidth, timePillHeight);

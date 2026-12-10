@@ -4,7 +4,7 @@ import type { ChartController } from './controller';
 import { getHandleCursor, type DrawingHandleId } from './drawings';
 import type { ChartLayout } from './types';
 
-export type ChartHitZone = 'plot' | 'price-scale' | 'time-scale' | 'corner';
+export type ChartHitZone = 'plot' | 'rsi' | 'price-scale' | 'time-scale' | 'corner';
 
 export function hitTestZone(x: number, y: number, layout: ChartLayout): ChartHitZone {
 	const inPlotX = x >= 0 && x < layout.plotWidth;
@@ -12,7 +12,9 @@ export function hitTestZone(x: number, y: number, layout: ChartLayout): ChartHit
 
 	if (inPlotX && inPlotY) return 'plot';
 	if (x >= layout.plotWidth && inPlotY) return 'price-scale';
-	if (inPlotX && y >= layout.plotHeight) return 'time-scale';
+	if (inPlotX && y >= layout.plotHeight && y < layout.plotHeight + (layout.rsiHeight ?? 0))
+		return 'rsi';
+	if (inPlotX && y >= layout.plotHeight + (layout.rsiHeight ?? 0)) return 'time-scale';
 	return 'corner';
 }
 
@@ -98,10 +100,10 @@ export function attachChartInteractions(
 			canvas.style.cursor = 'ns-resize';
 		} else if (zone === 'time-scale') {
 			canvas.style.cursor = 'ew-resize';
-		} else if (zone === 'plot') {
+		} else if (zone === 'plot' || zone === 'rsi') {
 			if (dragging) {
 				canvas.style.cursor = 'grabbing';
-			} else if (point && controller.getActiveTool() === 'pointer') {
+			} else if (zone === 'plot' && point && controller.getActiveTool() === 'pointer') {
 				const hit = controller.hitTestDrawing(point.x, point.y);
 				if (hit?.kind === 'handle') {
 					canvas.style.cursor = getHandleCursor(hit.handle);
@@ -282,6 +284,8 @@ export function attachChartInteractions(
 
 			if (dragZone === 'plot') {
 				controller.panByPixels(dx, dy);
+			} else if (dragZone === 'rsi') {
+				controller.panByPixels(dx);
 			} else if (dragZone === 'price-scale') {
 				controller.scalePriceByDrag(dy);
 			} else if (dragZone === 'time-scale') {
