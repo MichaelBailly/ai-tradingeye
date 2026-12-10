@@ -1,0 +1,115 @@
+import type { Drawing, DrawingDraft, DrawingTool } from '#lib/types/drawings.ts';
+import type { Candle, Timeframe } from '#lib/types/market.ts';
+import type { TimezoneMode } from './timezone';
+
+export interface ChartLayout {
+	width: number;
+	height: number;
+	plotWidth: number;
+	plotHeight: number;
+	priceScaleWidth: number;
+	timeScaleHeight: number;
+}
+
+export interface Viewport {
+	/** Fractional Candle slot index aligned with the right edge of the plot area */
+	rightIndex: number;
+	/** Horizontal pixels per Candle slot */
+	candleStep: number;
+}
+
+export interface ViewportIndexSlice {
+	startIndex: number;
+	endIndex: number;
+}
+
+export type PriceScaleMode = 'linear' | 'log';
+
+export interface PriceScaleState {
+	mode: PriceScaleMode;
+	autoFit: boolean;
+	min: number;
+	max: number;
+}
+
+export interface TimeTick {
+	index: number;
+	x: number;
+	openTime: number;
+	label: string;
+}
+
+export interface PriceTick {
+	price: number;
+	y: number;
+	label: string;
+}
+
+export interface CrosshairState {
+	candleIndex: number;
+	candle: Candle;
+	x: number;
+	y: number;
+	price: number;
+	priceLabel: string;
+	timeLabel: string;
+}
+
+export interface LastPriceState {
+	price: number;
+	y: number;
+	isBullish: boolean;
+	priceLabel: string;
+	countdownLabel: string;
+	isVisible: boolean;
+}
+
+export interface ChartRenderState {
+	candles: readonly Candle[];
+	timeframe: Timeframe;
+	drawings: readonly Drawing[];
+	draftDrawing: DrawingDraft | null;
+	selectedDrawingId: string | null;
+	activeTool: DrawingTool;
+	layout: ChartLayout;
+	viewport: Viewport;
+	viewportRange: ViewportIndexSlice;
+	priceScale: PriceScaleState;
+	priceTicks: PriceTick[];
+	timeTicks: TimeTick[];
+	crosshair: CrosshairState | null;
+	lastPrice: LastPriceState | null;
+	timezone: TimezoneMode;
+}
+
+export interface ChartTheme {
+	background: string;
+	gridLine: string;
+	axisBorder: string;
+	axisText: string;
+	bullish: string;
+	bearish: string;
+	bullishVolume: string;
+	bearishVolume: string;
+	crosshairLine: string;
+	crosshairPillBg: string;
+	crosshairPillText: string;
+	fontFamily: string;
+	fontSize: number;
+}
+
+export const DEFAULT_CHART_THEME: ChartTheme = {
+	background: '#131722',
+	gridLine: 'rgba(42, 46, 57, 0.55)',
+	axisBorder: '#2a2e39',
+	axisText: '#787b86',
+	bullish: '#26a69a',
+	bearish: '#ef5350',
+	bullishVolume: 'rgba(38, 166, 154, 0.32)',
+	bearishVolume: 'rgba(239, 83, 80, 0.32)',
+	crosshairLine: 'rgba(149, 152, 161, 0.7)',
+	crosshairPillBg: '#363a45',
+	crosshairPillText: '#f0f3fa',
+	fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+	fontSize: 11
+};

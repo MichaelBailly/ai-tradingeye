@@ -1,0 +1,563 @@
+<script lang="ts">
+	import { ChartController } from '#lib/chart/controller.ts';
+	import type { RectangleGeometry } from '#lib/chart/drawings.ts';
+	import { attachChartInteractions } from '#lib/chart/interactions.ts';
+	import { formatCandleCountdown } from '#lib/chart/lastPrice.ts';
+	import {
+		loadDefaultRectangleStyle,
+		loadPriceScalePreferences,
+		saveDefaultRectangleStyle,
+		savePriceScalePreferences
+	} from '#lib/chart/preferences.ts';
+	import { formatPrice } from '#lib/chart/priceScale.ts';
+	import { renderChart } from '#lib/chart/renderer.ts';
+	import type { TimezoneMode } from '#lib/chart/timezone.ts';
+	import type { ChartRenderState, PriceScaleMode } from '#lib/chart/types.ts';
+	import type {
+		Drawing,
+		DrawingTool,
+		RectangleDraft,
+		RectangleDrawing,
+		RectanglePoints,
+		RectangleStyle
+	} from '#lib/types/drawings.ts';
+	import OhlcvLegend from './OhlcvLegend.svelte';
+	import RectangleFloatingToolbar from './RectangleFloatingToolbar.svelte';
+	import RectangleSettingsModal from './RectangleSettingsModal.svelte';
+	import type { Candle, Timeframe } from '#lib/types/market.ts';
+
+	interface Props {
+		candles: Candle[];
+		pair: string;
+		timeframe: Timeframe;
+		priceDecimals?: number;
+		stale?: boolean;
+		timezone?: TimezoneMode;
+		drawings?: Drawing[];
+		selectedDrawingId?: string | null;
+		activeTool?: DrawingTool;
+		defaultRectangleStyle?: RectangleStyle;
+		onActiveToolChange?: (tool: DrawingTool) => void;
+		onSelectedDrawingChange?: (drawingId: string | null) => void;
+		onCreateDrawing?: (draft: RectangleDraft) => void;
+		onUpdateDrawingPoints?: (drawingId: string, points: RectanglePoints) => void;
+		onUpdateDrawingStyle?: (drawingId: string, style: RectangleStyle) => void;
+		onDeleteDrawing?: (drawingId: string) => void;
+		onOpenSettings?: (drawingId: string) => void;
+		controller?: ChartController;
+	}
+
+	let {
+		candles,
+		pair,
+		timeframe,
+		priceDecimals = undefined,
+		stale = false,
+		timezone = 'local',
+		drawings = [],
+		selectedDrawingId = undefined,
+		activeTool = 'pointer',
+		defaultRectangleStyle = undefined,
+		onActiveToolChange = undefined,
+		onSelectedDrawingChange = undefined,
+		onCreateDrawing = undefined,
+		onUpdateDrawingPoints = undefined,
+		onUpdateDrawingStyle = undefined,
+		onDeleteDrawing = undefined,
+		onOpenSettings = undefined,
+		controller = new ChartController()
+	}: Props = $props();
+
+	let containerEl: HTMLDivElement | undefined = $state();
+	let canvasEl: HTMLCanvasElement | undefined = $state();
+	let autoFit = $state(true);
+	let priceScaleMode: PriceScaleMode = $state('linear');
+	let hoveredCandleIndex: number | null = $state(null);
+	let nowMs = $state(Date.now());
+	let selectedRectangle = $state<RectangleDrawing | null>(null);
+	let selectedGeometry = $state<RectangleGeometry | null>(null);
+	let settingsDrawingId = $state<string | null>(null);
+	let settingsRectangle = $state<RectangleDrawing | null>(null);
+	let plotBounds = $state<{ width: number; height: number }>({ width: 0, height: 0 });
+
+	const STYLE_COMMIT_DEBOUNCE_MS = 150;
+	let pendingStyleTimer: ReturnType<typeof setTimeout> | null = null;
+	let pendingStyleCommit: { id: string; style: RectangleStyle } | null = null;
+
+	function flushPendingStyleCommit(): void {
+		if (pendingStyleTimer !== null) {
+			clearTimeout(pendingStyleTimer);
+			pendingStyleTimer = null;
+		}
+		if (pendingStyleCommit !== null) {
+			const pending = pendingStyleCommit;
+			pendingStyleCommit = null;
+			onUpdateDrawingStyle?.(pending.id, pending.style);
+		}
+	}
+
+	function handlePreviewDrawingStyle(drawingId: string, style: RectangleStyle): void {
+		controller.updateDrawingStyle(drawingId, style);
+		controller.setDefaultRectangleStyle(style);
+		saveDefaultRectangleStyle(style);
+		if (pendingStyleCommit && pendingStyleCommit.id !== drawingId) {
+			flushPendingStyleCommit();
+		}
+		pendingStyleCommit = { id: drawingId, style: { ...style } };
+		if (pendingStyleTimer !== null) {
+			clearTimeout(pendingStyleTimer);
+		}
+		pendingStyleTimer = setTimeout(() => {
+			flushPendingStyleCommit();
+		}, STYLE_COMMIT_DEBOUNCE_MS);
+	}
+
+	function handleCommitDrawingStyle(drawingId: string, style: RectangleStyle): void {
+		controller.updateDrawingStyle(drawingId, style);
+		controller.setDefaultRectangleStyle(style);
+		saveDefaultRectangleStyle(style);
+		if (pendingStyleTimer !== null) {
+			clearTimeout(pendingStyleTimer);
+			pendingStyleTimer = null;
+		}
+		pendingStyleCommit = null;
+		onUpdateDrawingStyle?.(drawingId, { ...style });
+	}
+
+	function handleCommitDrawingPoints(drawingId: string, points: RectanglePoints): void {
+		controller.updateDrawingPoints(drawingId, points);
+		onUpdateDrawingPoints?.(drawingId, [{ ...points[0] }, { ...points[1] }]);
+	}
+
+	function handleOpenSettings(drawingId: string): void {
+		const found = controller.getRenderState().drawings.find((d) => d.id === drawingId);
+		if (found && found.type === 'rectangle') {
+			settingsDrawingId = drawingId;
+			settingsRectangle = found;
+		}
+		onOpenSettings?.(drawingId);
+	}
+
+	function handleCloseSettings(): void {
+		flushPendingStyleCommit();
+		settingsDrawingId = null;
+		settingsRectangle = null;
+	}
+
+	const hoveredCandle = $derived(
+		hoveredCandleIndex !== null && hoveredCandleIndex >= 0 && hoveredCandleIndex < candles.length
+			? candles[hoveredCandleIndex]
+			: null
+	);
+	const latestCandle = $derived(candles.length > 0 ? candles[candles.length - 1] : null);
+	const legendCandle = $derived(hoveredCandle ?? latestCandle);
+	const lastPriceLabel = $derived(
+		latestCandle ? formatPrice(latestCandle.close, priceDecimals) : ''
+	);
+	const countdownLabel = $derived(
+		latestCandle ? formatCandleCountdown(timeframe, nowMs, latestCandle.openTime) : ''
+	);
+
+	let previousPair: string | undefined;
+	let previousTimeframe: Timeframe | undefined;
+	let hasInitializedCandles = false;
+
+	$effect(() => {
+		const saved = loadPriceScalePreferences();
+		controller.setAutoFit(saved.autoFit);
+		controller.setPriceScaleMode(saved.mode);
+		autoFit = saved.autoFit;
+		priceScaleMode = saved.mode;
+	});
+
+	$effect(() => {
+		if (defaultRectangleStyle) {
+			controller.setDefaultRectangleStyle(defaultRectangleStyle);
+		} else {
+			controller.setDefaultRectangleStyle(loadDefaultRectangleStyle());
+		}
+	});
+
+	$effect(() => {
+		const nextCandles = candles;
+		const nextPair = pair;
+		const nextTimeframe = timeframe;
+
+		if (previousPair === undefined || previousPair !== nextPair || !hasInitializedCandles) {
+			controller.setCandles(nextCandles);
+			hoveredCandleIndex = null;
+			if (previousPair !== undefined && previousPair !== nextPair) {
+				settingsDrawingId = null;
+				settingsRectangle = null;
+			}
+		} else if (previousTimeframe !== nextTimeframe) {
+			controller.switchCandlesForTimeframe(nextCandles, nextTimeframe);
+			hoveredCandleIndex = null;
+		} else {
+			controller.updateCandlesLive(nextCandles);
+		}
+
+		previousPair = nextPair;
+		previousTimeframe = nextTimeframe;
+		hasInitializedCandles = nextCandles.length > 0;
+	});
+
+	$effect(() => {
+		const tick = () => {
+			const now = Date.now();
+			nowMs = now;
+			controller.setNowMs(now);
+		};
+		tick();
+		const interval = setInterval(tick, 1000);
+		return () => {
+			clearInterval(interval);
+		};
+	});
+
+	$effect(() => {
+		controller.setPriceDecimals(priceDecimals);
+	});
+
+	$effect(() => {
+		controller.setTimeframe(timeframe);
+	});
+
+	$effect(() => {
+		controller.setTimezone(timezone);
+	});
+
+	$effect(() => {
+		controller.setDrawings(drawings);
+	});
+
+	$effect(() => {
+		if (selectedDrawingId !== undefined) {
+			controller.setSelectedDrawingId(selectedDrawingId);
+		}
+	});
+
+	$effect(() => {
+		controller.setActiveTool(activeTool);
+	});
+
+	function handlePointerMove(event: PointerEvent): void {
+		const canvas = canvasEl;
+		if (!canvas) return;
+		const rect = canvas.getBoundingClientRect();
+		const x = event.clientX - rect.left;
+		const y = event.clientY - rect.top;
+		controller.setCrosshairPointer(x, y);
+		const renderState = controller.getRenderState();
+		hoveredCandleIndex = renderState.crosshair?.candleIndex ?? null;
+	}
+
+	function handlePointerLeave(): void {
+		controller.clearCrosshair();
+		hoveredCandleIndex = null;
+	}
+
+	$effect(() => {
+		const container = containerEl;
+		const canvas = canvasEl;
+		if (!container || !canvas) return;
+
+		let cssWidth = 0;
+		let cssHeight = 0;
+		let dpr = Math.max(1, window.devicePixelRatio || 1);
+		let rafId: number | null = null;
+		let lastFrameTime: number | null = null;
+
+		const syncPriceScaleControls = (state: ChartRenderState) => {
+			const { priceScale } = state;
+			if (priceScale.autoFit !== autoFit || priceScale.mode !== priceScaleMode) {
+				autoFit = priceScale.autoFit;
+				priceScaleMode = priceScale.mode;
+				savePriceScalePreferences({
+					autoFit: priceScale.autoFit,
+					mode: priceScale.mode
+				});
+			}
+		};
+
+		const syncDrawingOverlays = (state: ChartRenderState) => {
+			const { layout } = state;
+			if (plotBounds.width !== layout.plotWidth || plotBounds.height !== layout.plotHeight) {
+				plotBounds = { width: layout.plotWidth, height: layout.plotHeight };
+			}
+
+			const selectedId = state.selectedDrawingId;
+			if (pendingStyleCommit && pendingStyleCommit.id !== selectedId) {
+				flushPendingStyleCommit();
+			}
+
+			if (settingsDrawingId !== null) {
+				const foundSettings = state.drawings.find((d) => d.id === settingsDrawingId);
+				if (!foundSettings || foundSettings.type !== 'rectangle') {
+					settingsDrawingId = null;
+					settingsRectangle = null;
+				} else {
+					settingsRectangle = foundSettings;
+				}
+			}
+
+			if (selectedId === null) {
+				if (selectedRectangle !== null) selectedRectangle = null;
+				if (selectedGeometry !== null) selectedGeometry = null;
+				return;
+			}
+
+			const found = state.drawings.find((d) => d.id === selectedId);
+			if (!found || found.type !== 'rectangle') {
+				if (selectedRectangle !== null) selectedRectangle = null;
+				if (selectedGeometry !== null) selectedGeometry = null;
+				return;
+			}
+
+			const geom = controller.getDrawingGeometry(found.id);
+			selectedRectangle = found;
+			selectedGeometry = geom;
+		};
+
+		const syncUiFromController = () => {
+			const state = controller.getRenderState();
+			syncPriceScaleControls(state);
+			syncDrawingOverlays(state);
+		};
+
+		const syncCanvasSize = (width: number, height: number) => {
+			cssWidth = Math.max(0, Math.floor(width));
+			cssHeight = Math.max(0, Math.floor(height));
+			dpr = Math.max(1, window.devicePixelRatio || 1);
+
+			const backingWidth = Math.round(cssWidth * dpr);
+			const backingHeight = Math.round(cssHeight * dpr);
+			if (canvas.width !== backingWidth || canvas.height !== backingHeight) {
+				canvas.width = backingWidth;
+				canvas.height = backingHeight;
+				controller.markDirty();
+			}
+			controller.resize(cssWidth, cssHeight);
+		};
+
+		const drawFrame = (now: number) => {
+			rafId = null;
+
+			const dtMs = lastFrameTime !== null ? now - lastFrameTime : 16;
+			lastFrameTime = now;
+
+			const animating = controller.stepAnimation(dtMs);
+			syncUiFromController();
+
+			if (controller.consumeDirty() && cssWidth > 0 && cssHeight > 0) {
+				const ctx = canvas.getContext('2d');
+				if (ctx) {
+					ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+					renderChart(ctx, controller.getRenderState());
+				}
+			}
+
+			if (animating || controller.hasActiveAnimation()) {
+				scheduleDraw();
+			} else {
+				lastFrameTime = null;
+			}
+		};
+
+		const scheduleDraw = () => {
+			if (rafId !== null) return;
+			rafId = requestAnimationFrame(drawFrame);
+		};
+
+		const unsubscribe = controller.subscribe(() => {
+			syncUiFromController();
+			scheduleDraw();
+		});
+
+		const detachInteractions = attachChartInteractions(canvas, controller, {
+			onCreateDrawing: (draft) => onCreateDrawing?.(draft),
+			onActiveToolChange: (tool) => onActiveToolChange?.(tool),
+			onSelectedDrawingChange: (id) => onSelectedDrawingChange?.(id),
+			onUpdateDrawingPoints: (id, points) => onUpdateDrawingPoints?.(id, points),
+			onDeleteDrawing: (id) => onDeleteDrawing?.(id),
+			onOpenSettings: (id) => handleOpenSettings(id)
+		});
+
+		const observer = new ResizeObserver((entries) => {
+			const entry = entries[0];
+			if (!entry) return;
+			syncCanvasSize(entry.contentRect.width, entry.contentRect.height);
+			scheduleDraw();
+		});
+		observer.observe(container);
+
+		const rect = container.getBoundingClientRect();
+		syncCanvasSize(rect.width, rect.height);
+		scheduleDraw();
+
+		return () => {
+			flushPendingStyleCommit();
+			detachInteractions();
+			unsubscribe();
+			observer.disconnect();
+			if (rafId !== null) {
+				cancelAnimationFrame(rafId);
+			}
+		};
+	});
+
+	function handleToggleAuto() {
+		controller.toggleAutoFit();
+	}
+
+	function handleToggleLog() {
+		controller.togglePriceScaleMode();
+	}
+</script>
+
+<div
+	bind:this={containerEl}
+	class="chart-container relative h-full w-full overflow-hidden bg-[#131722] select-none"
+	data-pair={pair}
+	data-timeframe={timeframe}
+	data-price-decimals={priceDecimals ?? ''}
+	data-stale={stale ? 'true' : 'false'}
+	data-last-price={lastPriceLabel}
+	data-countdown={countdownLabel}
+	data-drawing-count={drawings.length}
+>
+	<OhlcvLegend {pair} {timeframe} candle={legendCandle} {priceDecimals} />
+	<canvas
+		bind:this={canvasEl}
+		data-testid="candlestick-canvas"
+		aria-label="{pair} {timeframe} candlestick chart"
+		class="chart-canvas absolute inset-0 block h-full w-full cursor-crosshair touch-none"
+		onpointermove={handlePointerMove}
+		onpointerleave={handlePointerLeave}
+	></canvas>
+
+	{#if selectedRectangle && selectedGeometry && plotBounds.width > 0 && plotBounds.height > 0}
+		<RectangleFloatingToolbar
+			drawing={selectedRectangle}
+			geometry={selectedGeometry}
+			plotWidth={plotBounds.width}
+			plotHeight={plotBounds.height}
+			onPreviewStyle={(style: RectangleStyle) => {
+				if (selectedRectangle) {
+					handlePreviewDrawingStyle(selectedRectangle.id, style);
+				}
+			}}
+			onCommitStyle={(style: RectangleStyle) => {
+				if (selectedRectangle) {
+					handleCommitDrawingStyle(selectedRectangle.id, style);
+				}
+			}}
+			onDelete={() => {
+				if (selectedRectangle) {
+					const id = selectedRectangle.id;
+					if (pendingStyleTimer !== null) {
+						clearTimeout(pendingStyleTimer);
+						pendingStyleTimer = null;
+					}
+					pendingStyleCommit = null;
+					controller.setSelectedDrawingId(null);
+					onSelectedDrawingChange?.(null);
+					onDeleteDrawing?.(id);
+				}
+			}}
+			onOpenSettings={() => {
+				if (selectedRectangle) {
+					handleOpenSettings(selectedRectangle.id);
+				}
+			}}
+		/>
+	{/if}
+
+	{#if settingsRectangle}
+		<RectangleSettingsModal
+			drawing={settingsRectangle}
+			{timezone}
+			{priceDecimals}
+			onPreviewStyle={(style: RectangleStyle) => {
+				if (settingsRectangle) {
+					handlePreviewDrawingStyle(settingsRectangle.id, style);
+				}
+			}}
+			onCommitStyle={(style: RectangleStyle) => {
+				if (settingsRectangle) {
+					handleCommitDrawingStyle(settingsRectangle.id, style);
+				}
+			}}
+			onCommitPoints={(points: RectanglePoints) => {
+				if (settingsRectangle) {
+					handleCommitDrawingPoints(settingsRectangle.id, points);
+				}
+			}}
+			onClose={handleCloseSettings}
+		/>
+	{/if}
+
+	<div
+		class="price-scale-controls absolute right-0 bottom-0 z-10 flex h-[28px] min-w-[76px] items-center justify-center gap-1 border-t border-l border-[#2a2e39] bg-[#131722] px-1"
+		role="group"
+		aria-label="Price Scale controls"
+	>
+		<button
+			type="button"
+			data-testid="toggle-auto"
+			aria-pressed={autoFit}
+			title="Toggle auto-fit Price Scale"
+			onclick={handleToggleAuto}
+			class="rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors {autoFit
+				? 'bg-[#2962ff]/25 text-[#5b9cf6]'
+				: 'text-[#787b86] hover:bg-[#1e222d] hover:text-[#d1d4dc]'}"
+		>
+			Auto
+		</button>
+		<button
+			type="button"
+			data-testid="toggle-log"
+			aria-pressed={priceScaleMode === 'log'}
+			title="Toggle logarithmic Price Scale"
+			onclick={handleToggleLog}
+			class="rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors {priceScaleMode ===
+			'log'
+				? 'bg-[#2962ff]/25 text-[#5b9cf6]'
+				: 'text-[#787b86] hover:bg-[#1e222d] hover:text-[#d1d4dc]'}"
+		>
+			Log
+		</button>
+	</div>
+</div>
+
+<style>
+	.chart-container {
+		position: relative;
+		width: 100%;
+		height: 100%;
+		overflow: hidden;
+		background-color: #131722;
+	}
+
+	.chart-canvas {
+		position: absolute;
+		inset: 0;
+		display: block;
+		width: 100%;
+		height: 100%;
+		touch-action: none;
+	}
+
+	.price-scale-controls {
+		position: absolute;
+		right: 0;
+		bottom: 0;
+		z-index: 10;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 28px;
+		min-width: 76px;
+		background-color: #131722;
+	}
+</style>
