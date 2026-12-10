@@ -225,6 +225,18 @@ it('updates latest RSI through live replacement, rollover and Pair/Timeframe cha
 	}
 });
 
+it('updates the visible label, warmup and latest readout when length changes', async () => {
+	const mounted = await render(CandlestickChart, {
+		props: { candles, pair: 'BTC/USD', timeframe: '1D', rsiEnabled: true }
+	});
+	await mounted.rerender({ rsiLength: 500 });
+	await expect
+		.element(page.getByTestId('rsi-readout'))
+		.toHaveTextContent('RSI (500) — Forming Insufficient history');
+	await mounted.rerender({ rsiLength: 1 });
+	await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (1) 100.00 Forming');
+});
+
 it('selects the same Candle in either pane, shows warmup gaps, and restores latest RSI on leave', async () => {
 	const host = document.createElement('div');
 	host.style.cssText = 'width:900px;height:500px';

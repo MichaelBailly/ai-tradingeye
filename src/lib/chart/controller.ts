@@ -29,7 +29,7 @@ import {
 	type DrawingGeometry,
 	type DrawingHandleId
 } from './drawings';
-import { calculateRsi } from './rsi';
+import { calculateRsi, isValidRsiLength } from './rsi';
 import { resolveLastPrice } from './lastPrice';
 import {
 	computePriceTicks,
@@ -105,6 +105,14 @@ type DrawingDragState = DrawingMoveDragState | DrawingResizeDragState;
 export class ChartController {
 	private candles: Candle[] = [];
 	private rsiEnabled = false;
+	private rsiLength = 14;
+
+	setRsiLength(length: number): void {
+		if (!isValidRsiLength(length) || length === this.rsiLength) return;
+		this.rsiLength = length;
+		this.rsiValues = calculateRsi(this.candles, length);
+		this.markDirty();
+	}
 	private rsiValues: (number | null)[] = [];
 
 	setRsiEnabled(enabled: boolean): void {
@@ -173,7 +181,7 @@ export class ChartController {
 
 	setCandles(candles: Candle[]): void {
 		this.candles = candles;
-		this.rsiValues = calculateRsi(candles, 14);
+		this.rsiValues = calculateRsi(candles, this.rsiLength);
 		this.zoomAnimation = null;
 		this.centerPriceOnLastCandle = true;
 		const lastIndex = Math.max(0, this.candles.length - 1);
@@ -214,7 +222,7 @@ export class ChartController {
 		const isViewingRecent = this.viewport.rightIndex >= oldLastIndex - 1;
 
 		this.candles = candles;
-		this.rsiValues = calculateRsi(candles, 14);
+		this.rsiValues = calculateRsi(candles, this.rsiLength);
 		this.zoomAnimation = null;
 		this.clearInitialFraming();
 
@@ -251,7 +259,7 @@ export class ChartController {
 		const isViewingRightEdge = this.viewport.rightIndex >= oldLastIndex - 1;
 
 		this.candles = candles;
-		this.rsiValues = calculateRsi(candles, 14);
+		this.rsiValues = calculateRsi(candles, this.rsiLength);
 		if (addedSlots > 0 && isViewingRightEdge) {
 			this.viewport = {
 				...this.viewport,
@@ -947,7 +955,7 @@ export class ChartController {
 
 		return {
 			candles: this.candles,
-			rsi: this.rsiEnabled ? { length: 14, values: this.rsiValues } : null,
+			rsi: this.rsiEnabled ? { length: this.rsiLength, values: this.rsiValues } : null,
 			timeframe: this.timeframe,
 			drawings: this.drawings,
 			priceDecimals: this.priceDecimals,
