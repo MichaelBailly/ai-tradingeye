@@ -36,6 +36,18 @@ _Avoid_: X-axis, horizontal axis
 A user-created geometric annotation anchored to a **Pair** by UTC timestamp and price, visible across all **Timeframes** of that **Pair**.
 _Avoid_: Annotation, overlay, shape, object
 
+**Indicator**:
+A chart study derived from **Candle** price or volume data for a **Pair** and **Timeframe**, displayed alongside price or in a separate pane.
+_Avoid_: Signal, Drawing
+
+**Relative Strength Index (RSI)**:
+A momentum **Indicator** ranging from 0 to 100 that compares smoothed gains and losses in **Candle** closing prices using Wilder’s method.
+_Avoid_: Relative strength, Stochastic RSI
+
+**RSI Pane**:
+A chart region below the price chart that displays the **Relative Strength Index (RSI)** on a 0–100 scale and shares the chart’s **Time Scale**.
+_Avoid_: RSI overlay, RSI window
+
 **Rectangle**:
 A two-point **Drawing** defined by opposite price-and-time corners, rendered with configurable border and fill styling.
 _Avoid_: Box, zone, range
