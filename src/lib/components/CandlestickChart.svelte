@@ -343,22 +343,6 @@
 		};
 	}
 
-	function handlePointerMove(event: PointerEvent): void {
-		const canvas = canvasEl;
-		if (!canvas) return;
-		const rect = canvas.getBoundingClientRect();
-		const x = event.clientX - rect.left;
-		const y = event.clientY - rect.top;
-		controller.setCrosshairPointer(x, y);
-		const renderState = controller.getRenderState();
-		hoveredCandleIndex = renderState.crosshair?.candleIndex ?? null;
-	}
-
-	function handlePointerLeave(): void {
-		controller.clearCrosshair();
-		hoveredCandleIndex = null;
-	}
-
 	$effect(attachCanvas);
 	function attachCanvas() {
 		const container = containerEl;
@@ -605,8 +589,6 @@
 		data-testid="candlestick-canvas"
 		aria-label="{pair} {timeframe} candlestick chart"
 		class="chart-canvas absolute inset-0 block h-full w-full cursor-crosshair touch-none"
-		onpointermove={handlePointerMove}
-		onpointerleave={handlePointerLeave}
 	></canvas>
 
 	{#if bollinger.enabled}

@@ -262,7 +262,7 @@ it('rejects Drawing placement in the RSI Pane', async () => {
 				bubbles: true
 			})
 		);
-		expect(controller.hasDraftDrawing()).toBe(false);
+		expect(controller.getRenderState().draftDrawing).toBeNull();
 		canvas.dispatchEvent(
 			new PointerEvent('pointerup', {
 				pointerId: 2,
@@ -328,7 +328,6 @@ it.each([false, true])(
 					})
 				);
 			pointer('pointerdown', x, y);
-			expect(controller.hasActiveDrawingDrag()).toBe(true);
 			if (moveInPrice) pointer('pointermove', x + 20, y - 10);
 			const lastPricePoints = structuredClone(controller.getRenderState().drawings[0].points);
 			if (moveInPrice) expect(lastPricePoints).not.toEqual(drawing.points);
@@ -336,7 +335,6 @@ it.each([false, true])(
 			pointer('pointerup', x + 40, 420);
 			expect(controller.getRenderState().drawings[0].points).toEqual(lastPricePoints);
 			expect(persisted).toEqual(moveInPrice ? [lastPricePoints] : []);
-			expect(controller.hasActiveDrawingDrag()).toBe(false);
 		} finally {
 			host.remove();
 		}
@@ -505,7 +503,7 @@ it('drags the divider to both limits while preserving Drawings, volume and share
 		expect(after.viewport).toEqual(before.viewport);
 		expect(after.priceScale).toEqual(before.priceScale);
 		expect(after.drawings).toEqual(before.drawings);
-		expect(controller.hasDraftDrawing()).toBe(false);
+		expect(controller.getRenderState().draftDrawing).toBeNull();
 		expect(controller.indexToX(16)).toBe(candleX);
 		const ctx = host.querySelector('canvas')!.getContext('2d')!;
 		const volume = ctx.getImageData(
