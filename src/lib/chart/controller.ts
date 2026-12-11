@@ -3,19 +3,8 @@ import {
 	type InteractionCommand,
 	type InteractionResult
 } from './chartInteraction';
-import { normalizeRsiAppearance, RSI_APPEARANCE_ELEMENTS } from '#lib/indicators/appearance.ts';
-import {
-	DEFAULT_RSI_PATTERN_SETTINGS,
-	isValidAppliedRsiSettings,
-	type AppliedIndicatorSettings
-} from '#lib/indicators/appliedSettings.ts';
-import {
-	calculateBollinger,
-	isValidBollingerLength,
-	isValidBollingerMultiplier,
-	type BollingerSettings,
-	type BollingerValue
-} from './bollinger';
+import type { AppliedIndicatorSettings } from '#lib/indicators/appliedSettings.ts';
+import { IndicatorStudyEngine } from '#lib/chart/indicatorStudyEngine.ts';
 import {
 	DEFAULT_RECTANGLE_STYLE,
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
@@ -48,14 +37,6 @@ import {
 	type DrawingHandleId
 } from './drawings';
 import { DEFAULT_RSI_PANE_HEIGHT, clampRsiPaneHeight } from './rsiPaneHeight';
-import { calculateRsi, DEFAULT_RSI_THRESHOLDS } from './rsi';
-import {
-	confirmedRsiTurningPoints,
-	regularRsiDivergences,
-	rsiFailureSwings,
-	type RsiDivergence,
-	type RsiFailureSwing
-} from './rsiPatterns';
 import { resolveLastPrice } from './lastPrice';
 import {
 	computePriceTicks,
@@ -136,95 +117,14 @@ export class ChartController {
 	}
 
 	private candles: Candle[] = [];
-	private bollingerEnabled = false;
-	private bollingerSettings: BollingerSettings = { length: 20, multiplier: 2 };
-	private bollingerValues: (BollingerValue | null)[] = [];
-
-	private rsiEnabled = false;
+	private studies = new IndicatorStudyEngine();
 	private rsiHeightFraction = DEFAULT_RSI_PANE_HEIGHT;
-	private rsiLength = 14;
-	private rsiThresholds = DEFAULT_RSI_THRESHOLDS;
-	private rsiAppearance = normalizeRsiAppearance(undefined);
-	private rsiSwingStrength = DEFAULT_RSI_PATTERN_SETTINGS.swingStrength;
-	private rsiMaxPatternSpan = DEFAULT_RSI_PATTERN_SETTINGS.maxPatternSpan;
-	private divergenceEnabled = DEFAULT_RSI_PATTERN_SETTINGS.divergenceEnabled;
-	private failureSwingsEnabled = DEFAULT_RSI_PATTERN_SETTINGS.failureSwingsEnabled;
-	private rsiFailureSwings: RsiFailureSwing[] = [];
-	private rsiDivergences: RsiDivergence[] = [];
-	private rsiValues: (number | null)[] = [];
 
-	applyIndicatorSettings({ rsi, bollinger }: AppliedIndicatorSettings): void {
-		if (
-			!isValidAppliedRsiSettings(rsi) ||
-			!isValidBollingerLength(bollinger.length) ||
-			!isValidBollingerMultiplier(bollinger.multiplier)
-		)
-			return;
-
-		const thresholds = rsi.thresholds ?? DEFAULT_RSI_THRESHOLDS;
-		const thresholdsChanged =
-			thresholds.lower !== this.rsiThresholds.lower ||
-			thresholds.upper !== this.rsiThresholds.upper;
-		const appearance = normalizeRsiAppearance(rsi.appearance);
-		const appearanceChanged = RSI_APPEARANCE_ELEMENTS.some(
-			(key) =>
-				appearance[key].color !== this.rsiAppearance[key].color ||
-				appearance[key].transparency !== this.rsiAppearance[key].transparency
-		);
-		const swingStrength = rsi.swingStrength ?? DEFAULT_RSI_PATTERN_SETTINGS.swingStrength;
-		const maxPatternSpan = rsi.maxPatternSpan ?? DEFAULT_RSI_PATTERN_SETTINGS.maxPatternSpan;
-		const divergenceEnabled =
-			rsi.divergenceEnabled ?? DEFAULT_RSI_PATTERN_SETTINGS.divergenceEnabled;
-		const failureSwingsEnabled =
-			rsi.failureSwingsEnabled ?? DEFAULT_RSI_PATTERN_SETTINGS.failureSwingsEnabled;
-		const patternsChanged =
-			swingStrength !== this.rsiSwingStrength || maxPatternSpan !== this.rsiMaxPatternSpan;
-		const rsiLengthChanged = rsi.length !== this.rsiLength;
-		const bandsChanged =
-			bollinger.length !== this.bollingerSettings.length ||
-			bollinger.multiplier !== this.bollingerSettings.multiplier;
-		const rsiVisibilityChanged = rsi.enabled !== this.rsiEnabled;
-		if (
-			!thresholdsChanged &&
-			!appearanceChanged &&
-			!patternsChanged &&
-			divergenceEnabled === this.divergenceEnabled &&
-			failureSwingsEnabled === this.failureSwingsEnabled &&
-			!rsiLengthChanged &&
-			!bandsChanged &&
-			!rsiVisibilityChanged &&
-			bollinger.enabled === this.bollingerEnabled
-		)
-			return;
-
-		this.rsiThresholds = { ...thresholds };
-		this.rsiAppearance = appearance;
-		this.rsiEnabled = rsi.enabled;
-		this.rsiLength = rsi.length;
-		this.rsiSwingStrength = swingStrength;
-		this.rsiMaxPatternSpan = maxPatternSpan;
-		this.divergenceEnabled = divergenceEnabled;
-		this.failureSwingsEnabled = failureSwingsEnabled;
-		this.bollingerEnabled = bollinger.enabled;
-		this.bollingerSettings = { length: bollinger.length, multiplier: bollinger.multiplier };
-		if (rsiLengthChanged) this.rsiValues = calculateRsi(this.candles, this.rsiLength);
-		if (rsiLengthChanged || patternsChanged || thresholdsChanged) this.recalculateRsiPatterns();
-		if (bandsChanged)
-			this.bollingerValues = calculateBollinger(this.candles, this.bollingerSettings);
-		if (rsiVisibilityChanged) this.updatePaneLayout();
+	applyIndicatorSettings(settings: AppliedIndicatorSettings): void {
+		const wasRsiVisible = this.studies.isRsiVisible;
+		if (!this.studies.applySettings(settings)) return;
+		if (wasRsiVisible !== this.studies.isRsiVisible) this.updatePaneLayout();
 		this.markDirty();
-	}
-
-	private recalculateRsiPatterns(): void {
-		const turns = confirmedRsiTurningPoints(this.candles, this.rsiValues, this.rsiSwingStrength);
-		this.rsiFailureSwings = rsiFailureSwings(
-			this.candles,
-			this.rsiValues,
-			turns,
-			this.rsiThresholds,
-			this.rsiMaxPatternSpan
-		);
-		this.rsiDivergences = regularRsiDivergences(this.candles, turns, this.rsiMaxPatternSpan);
 	}
 
 	setRsiHeightFraction(fraction: number): void {
@@ -296,9 +196,7 @@ export class ChartController {
 
 	setCandles(candles: Candle[]): void {
 		this.candles = candles;
-		this.rsiValues = calculateRsi(candles, this.rsiLength);
-		this.recalculateRsiPatterns();
-		this.bollingerValues = calculateBollinger(candles, this.bollingerSettings);
+		this.studies.setCandles(candles);
 		this.zoomAnimation = null;
 		this.centerPriceOnLastCandle = true;
 		const lastIndex = Math.max(0, this.candles.length - 1);
@@ -339,9 +237,7 @@ export class ChartController {
 		const isViewingRecent = this.viewport.rightIndex >= oldLastIndex - 1;
 
 		this.candles = candles;
-		this.rsiValues = calculateRsi(candles, this.rsiLength);
-		this.recalculateRsiPatterns();
-		this.bollingerValues = calculateBollinger(candles, this.bollingerSettings);
+		this.studies.setCandles(candles);
 		this.zoomAnimation = null;
 		this.clearInitialFraming();
 
@@ -378,9 +274,7 @@ export class ChartController {
 		const isViewingRightEdge = this.viewport.rightIndex >= oldLastIndex - 1;
 
 		this.candles = candles;
-		this.rsiValues = calculateRsi(candles, this.rsiLength);
-		this.recalculateRsiPatterns();
-		this.bollingerValues = calculateBollinger(candles, this.bollingerSettings);
+		this.studies.setCandles(candles);
 		if (addedSlots > 0 && isViewingRightEdge) {
 			this.viewport = {
 				...this.viewport,
@@ -507,7 +401,7 @@ export class ChartController {
 	}
 
 	hitTestDrawing(x: number, y: number, options?: HitTestDrawingsOptions): DrawingHitResult | null {
-		if (this.rsiEnabled && y >= this.layout.plotHeight) return null;
+		if (this.studies.isRsiVisible && y >= this.layout.plotHeight) return null;
 		return hitTestDrawings(
 			x,
 			y,
@@ -569,7 +463,7 @@ export class ChartController {
 	updateDrawingDrag(x: number, y: number): boolean {
 		const drag = this.activeDrawingDrag;
 		if (!drag) return false;
-		if (this.rsiEnabled && y >= this.layout.plotHeight) return false;
+		if (this.studies.isRsiVisible && y >= this.layout.plotHeight) return false;
 
 		let nextPoints: Drawing['points'];
 
@@ -649,7 +543,7 @@ export class ChartController {
 	}
 
 	pixelToDrawingPoint(x: number, y: number): DrawingPoint | null {
-		if (this.rsiEnabled && y >= this.layout.plotHeight) return null;
+		if (this.studies.isRsiVisible && y >= this.layout.plotHeight) return null;
 		if (this.candles.length === 0 || this.layout.plotWidth <= 0 || this.layout.plotHeight <= 0) {
 			return null;
 		}
@@ -753,7 +647,7 @@ export class ChartController {
 
 	private updatePaneLayout(): void {
 		const availableHeight = Math.max(0, this.layout.height - this.layout.timeScaleHeight);
-		const rsiHeight = this.rsiEnabled
+		const rsiHeight = this.studies.isRsiVisible
 			? Math.min(availableHeight, this.layout.height * this.rsiHeightFraction)
 			: 0;
 		this.layout = { ...this.layout, plotHeight: availableHeight - rsiHeight, rsiHeight };
@@ -1098,21 +992,8 @@ export class ChartController {
 
 		return {
 			candles: this.candles,
-			bollinger: this.bollingerEnabled
-				? { ...this.bollingerSettings, values: this.bollingerValues }
-				: null,
-			rsi: this.rsiEnabled
-				? {
-						thresholds: this.rsiThresholds,
-						length: this.rsiLength,
-						values: this.rsiValues,
-						appearance: this.rsiAppearance,
-						failureSwings: this.rsiFailureSwings,
-						failureSwingsEnabled: this.failureSwingsEnabled,
-						divergences: this.rsiDivergences,
-						divergenceEnabled: this.divergenceEnabled
-					}
-				: null,
+			bollinger: this.studies.bollinger,
+			rsi: this.studies.rsi,
 			timeframe: this.timeframe,
 			drawings: this.drawings,
 			priceDecimals: this.priceDecimals,
@@ -1137,17 +1018,7 @@ export class ChartController {
 	}
 
 	private fitCurrentPriceRange(viewportRange: ViewportIndexSlice): { min: number; max: number } {
-		const fitCandles = this.bollingerEnabled
-			? this.candles.map((candle, index) => {
-					if (index < viewportRange.startIndex || index > viewportRange.endIndex) return candle;
-					const bands = this.bollingerValues[index];
-					if (!bands) return candle;
-					const prices = [candle.low, candle.high, bands.lower, bands.middle, bands.upper].filter(
-						(price) => this.priceScale.mode !== 'log' || price > 0
-					);
-					return { ...candle, low: Math.min(...prices), high: Math.max(...prices) };
-				})
-			: this.candles;
+		const fitCandles = this.studies.candlesWithVisibleBounds(viewportRange, this.priceScale.mode);
 
 		if (this.centerPriceOnLastCandle && this.candles.length > 0) {
 			const lastCandle = this.candles[this.candles.length - 1];
