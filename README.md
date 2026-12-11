@@ -49,12 +49,16 @@ npm run preview
 
 ## Testing & Verification
 
-Run linting, typechecking, and unit/component tests:
+Install Chromium once (used by both Playwright E2E and Vitest browser tests; reinstall after upgrading Playwright):
 
 ```sh
-npm run lint
-npm run check
-npm run test:unit -- --run
+npm run test:e2e:install -- --with-deps chromium
+```
+
+Run cached lint, typechecking, and unit/component tests:
+
+```sh
+npm run verify
 ```
 
 Run targeted Vitest suites:
@@ -67,7 +71,7 @@ npm run test:unit -- --run --project server src/lib/server/...
 npm run test:unit -- --run --project client src/lib/components/...
 ```
 
-Run Playwright end-to-end tests:
+Run Playwright end-to-end tests separately (builds and starts its own server with in-memory SQLite; set `PLAYWRIGHT_PORT=4180` for parallel worktrees — the server fails if the port is already occupied):
 
 ```sh
 npm run test:e2e
@@ -78,6 +82,8 @@ Run formatting:
 ```sh
 npm run format
 ```
+
+Commits run staged-file formatting followed by the full `verify` checks. GitHub Actions also runs E2E tests on pull requests.
 
 ## Documentation
 

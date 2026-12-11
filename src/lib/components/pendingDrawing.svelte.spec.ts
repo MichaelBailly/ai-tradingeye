@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { get } from 'svelte/store';
 import { ChartController } from '#lib/chart/controller.ts';
@@ -223,6 +223,8 @@ it.each([
 		editing.select('saved');
 		await paint();
 		const drawing = get(editing).drawings[0];
+		// Freeze only debounce timers; keep animation frames available for rendering.
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		editing.previewStyle(
 			'saved',
 			drawing.type === 'rectangle'
@@ -242,10 +244,11 @@ it.each([
 		await paint();
 		expect(get(editing)).toMatchObject({ drawings: [], selectedDrawingId: null });
 		expect(controller.getSelectedDrawingId()).toBeNull();
-		await new Promise((resolve) => setTimeout(resolve, 180));
+		await vi.advanceTimersByTimeAsync(150);
 		expect(updates).toEqual([]);
 		expect(deletions).toEqual(['saved']);
 	} finally {
+		vi.useRealTimers();
 		await mounted.unmount();
 		host.remove();
 	}

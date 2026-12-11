@@ -11,10 +11,10 @@
 
 Always invoke Vitest through `npm run test:unit -- ...` or `./node_modules/.bin/vitest` (bare `npx vitest` can hang on an interactive install prompt or resolve a different version).
 
-- **Full local verification**: `npm run lint && npm run check && npm run test:unit -- --run`
+- **Full local verification**: `npm run verify` (runs cached `lint`, `check`, and `test:unit -- --run`)
 - **Targeted server/unit tests (Node)**: `npm run test:unit -- --run --project server <path>`
 - **Targeted component/browser tests (Chromium)**: `npm run test:unit -- --run --project client <path>`
-- **End-to-end tests (Playwright)**: `npm run test:e2e`
+- **End-to-end tests (Playwright)**: `npm run test:e2e` (set `PLAYWRIGHT_PORT` for parallel worktrees; install browser once with `npm run test:e2e:install -- --with-deps chromium`)
 - **Format**: `npm run format`
 
 ## Repo Gotchas
