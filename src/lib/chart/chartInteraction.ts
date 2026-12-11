@@ -1,4 +1,5 @@
 import type { Drawing, DrawingDraft, DrawingTool } from '#lib/types/drawings.ts';
+import { createDrawingDraft, updateDrawingDraft } from '#lib/chart/drawings.ts';
 import { DrawingInteractionBridge } from './drawingInteractionBridge';
 import type { ChartController } from './controller';
 import type { ChartLayout } from './types';
@@ -52,6 +53,19 @@ export interface InteractionResult {
 /** DOM-independent gesture state. ChartController supplies navigation/projection operations. */
 export class ChartInteraction {
 	private readonly drawings: DrawingInteractionBridge;
+	private draft: DrawingDraft | null = null;
+
+	get draftDrawing(): DrawingDraft | null {
+		return this.draft;
+	}
+
+	cancelPlacement(): boolean {
+		if (!this.draft) return false;
+		this.draft = null;
+		this.controller.markDirty();
+		return true;
+	}
+
 	private pointers = new Map<number, Point>();
 	private primaryPointerId: number | null = null;
 	private dragZone: ChartHitZone | null = null;
@@ -63,7 +77,10 @@ export class ChartInteraction {
 		return { distance: Math.hypot(b.x - a.x, b.y - a.y), midX: (a.x + b.x) / 2 };
 	}
 
-	constructor(private readonly controller: ChartController) {
+	constructor(
+		private readonly controller: ChartController,
+		private readonly defaultStyle: (type: Exclude<DrawingTool, 'pointer'>) => DrawingDraft['style']
+	) {
 		this.drawings = new DrawingInteractionBridge(controller);
 	}
 
@@ -86,6 +103,7 @@ export class ChartInteraction {
 			this.primaryPointerId = null;
 			this.dragZone = null;
 			this.lastPinch = null;
+			this.cancelPlacement();
 			this.drawings.pointerEnd(true, effects);
 			// Listener reattachment must preserve a stationary hover across Svelte updates.
 			return { effects };
@@ -96,6 +114,11 @@ export class ChartInteraction {
 		}
 		if (command.type === 'keydown') {
 			const effects: InteractionEffect[] = [];
+			if (command.key === 'Escape' && this.cancelPlacement()) {
+				this.primaryPointerId = null;
+				this.dragZone = null;
+				return { effects: [{ type: 'prevent-default' }] };
+			}
 			const drawingResult = this.drawings.keyDown(command.key, effects);
 			if (drawingResult) {
 				if (drawingResult === 'cancel-drag') this.primaryPointerId = null;
@@ -164,6 +187,19 @@ export class ChartInteraction {
 				const effects: InteractionEffect[] = [
 					{ type: 'capture-pointer', pointerId: command.pointerId }
 				];
+				const tool = this.controller.getActiveTool();
+				if (this.pointers.size === 1 && zone === 'plot' && tool !== 'pointer') {
+					const point = this.controller.pixelToDrawingPoint(command.x, command.y);
+					if (point) {
+						if (this.controller.setSelectedDrawingId(null))
+							effects.push({ type: 'select-drawing', drawingId: null });
+						this.draft = createDrawingDraft(tool, point, this.defaultStyle(tool));
+						this.primaryPointerId = command.pointerId;
+						this.dragZone = null;
+						this.controller.markDirty();
+						return { cursor: 'crosshair', effects };
+					}
+				}
 				if (
 					this.pointers.size === 1 &&
 					this.drawings.pointerDown(command.x, command.y, zone, effects)
@@ -178,6 +214,7 @@ export class ChartInteraction {
 					this.dragZone = zone;
 				}
 				if (this.pointers.size === 2) {
+					this.cancelPlacement();
 					this.drawings.cancelForPinch();
 					this.primaryPointerId = null;
 					this.dragZone = null;
@@ -199,6 +236,14 @@ export class ChartInteraction {
 						if (Math.abs(dx) > 0.01) this.controller.panByPixels(dx);
 					}
 					this.lastPinch = next;
+					return { effects: [] };
+				}
+				if (this.draft && command.pointerId === this.primaryPointerId) {
+					const point = this.controller.pixelToDrawingPoint(command.x, command.y);
+					if (point) {
+						this.draft = updateDrawingDraft(this.draft, point);
+						this.controller.markDirty();
+					}
 					return { effects: [] };
 				}
 				if (
@@ -236,6 +281,21 @@ export class ChartInteraction {
 				this.pointers.delete(command.pointerId);
 				if (this.pointers.size < 2) this.lastPinch = null;
 				if (command.pointerId === this.primaryPointerId || this.pointers.size === 0) {
+					if (this.draft && command.pointerId === this.primaryPointerId) {
+						const point =
+							command.type === 'pointerup'
+								? this.controller.pixelToDrawingPoint(command.x, command.y)
+								: null;
+						const committed = point ? updateDrawingDraft(this.draft, point) : null;
+						this.cancelPlacement();
+						if (committed) {
+							this.controller.setActiveTool('pointer');
+							effects.push(
+								{ type: 'active-tool', tool: 'pointer' },
+								{ type: 'create-drawing', draft: committed }
+							);
+						}
+					}
 					this.drawings.pointerEnd(command.type === 'pointercancel', effects);
 					this.primaryPointerId = null;
 					this.dragZone = null;

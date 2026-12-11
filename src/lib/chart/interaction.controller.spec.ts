@@ -327,42 +327,49 @@ describe('ChartController normalized interactions', () => {
 		expect(controller.getRenderState().viewport).toEqual(viewport);
 	});
 
-	it('keeps the Drawing bridge compatible with placement and outward effects', () => {
-		const controller = chart();
-		controller.setActiveTool('rectangle');
-		controller.interact({
-			type: 'pointerdown',
-			pointerId: 1,
-			pointerType: 'mouse',
-			button: 0,
-			x: 300,
-			y: 200
-		});
-		controller.interact({ type: 'pointerup', pointerId: 1, x: 300, y: 200 });
-		controller.interact({
-			type: 'pointermove',
-			pointerId: 1,
-			pointerType: 'mouse',
-			x: 400,
-			y: 300
-		});
-		expect(controller.hasDraftDrawing()).toBe(true);
-		const result = controller.interact({
-			type: 'pointerdown',
-			pointerId: 1,
-			pointerType: 'mouse',
-			button: 0,
-			x: 400,
-			y: 300
-		});
-		expect(result.effects).toEqual([
-			{ type: 'capture-pointer', pointerId: 1 },
-			{ type: 'active-tool', tool: 'pointer' },
-			{ type: 'create-drawing', draft: expect.objectContaining({ type: 'rectangle' }) }
-		]);
-		expect(controller.hasDraftDrawing()).toBe(false);
-		expect(controller.getActiveTool()).toBe('pointer');
-	});
+	it.each(['rectangle', 'fibonacci_retracement'] as const)(
+		'places a %s preview and commits once on pointer release',
+		(type) => {
+			const controller = chart();
+			controller.setActiveTool(type);
+			controller.interact({
+				type: 'pointerdown',
+				pointerId: 1,
+				pointerType: 'mouse',
+				button: 0,
+				x: 300,
+				y: 200
+			});
+			controller.interact({
+				type: 'pointermove',
+				pointerId: 1,
+				pointerType: 'mouse',
+				x: 400,
+				y: 300
+			});
+			expect(controller.getRenderState().draftDrawing).toMatchObject({ type });
+			const result = controller.interact({ type: 'pointerup', pointerId: 1, x: 420, y: 320 });
+			expect(result.effects).toEqual([
+				{ type: 'release-pointer', pointerId: 1 },
+				{ type: 'active-tool', tool: 'pointer' },
+				{
+					type: 'create-drawing',
+					draft: expect.objectContaining({
+						type,
+						points: [
+							controller.pixelToDrawingPoint(300, 200),
+							controller.pixelToDrawingPoint(420, 320)
+						]
+					})
+				}
+			]);
+			expect(controller.getRenderState().draftDrawing).toBeNull();
+			expect(controller.getActiveTool()).toBe('pointer');
+			expect(
+				controller.interact({ type: 'pointerup', pointerId: 1, x: 420, y: 320 }).effects
+			).toEqual([{ type: 'release-pointer', pointerId: 1 }]);
+		}
+	);
 
 	it('reverts a Drawing move before pinch and keeps selection/settings/delete effects working', () => {
 		const controller = chart();

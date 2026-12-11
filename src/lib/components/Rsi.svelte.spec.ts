@@ -262,7 +262,7 @@ it('rejects Drawing placement in the RSI Pane', async () => {
 				bubbles: true
 			})
 		);
-		expect(controller.hasDraftDrawing()).toBe(false);
+		expect(controller.getRenderState().draftDrawing).toBeNull();
 		canvas.dispatchEvent(
 			new PointerEvent('pointerup', {
 				pointerId: 2,
@@ -505,7 +505,7 @@ it('drags the divider to both limits while preserving Drawings, volume and share
 		expect(after.viewport).toEqual(before.viewport);
 		expect(after.priceScale).toEqual(before.priceScale);
 		expect(after.drawings).toEqual(before.drawings);
-		expect(controller.hasDraftDrawing()).toBe(false);
+		expect(controller.getRenderState().draftDrawing).toBeNull();
 		expect(controller.indexToX(16)).toBe(candleX);
 		const ctx = host.querySelector('canvas')!.getContext('2d')!;
 		const volume = ctx.getImageData(

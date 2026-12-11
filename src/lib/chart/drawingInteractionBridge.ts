@@ -3,8 +3,8 @@ import type { ChartHitZone, InteractionEffect } from './chartInteraction';
 import { getHandleCursor, type DrawingHandleId } from './drawings';
 
 /**
- * Transitional bridge for #76, removed by the Drawing migrations (#77/#78).
- * Drawing geometry/draft/drag data stays in ChartController. This bridge only
+ * Transitional bridge for #76, removed by the Drawing migrations (#78).
+ * Drawing geometry and manipulation drag data stay in ChartController. This bridge only
  * translates gestures into the legacy Drawing calls and outward effects.
  * It owns no pointers, primary pointer, navigation drag zone, or pinch metrics.
  */
@@ -22,16 +22,7 @@ export class DrawingInteractionBridge {
 	pointerDown(x: number, y: number, zone: ChartHitZone, effects: InteractionEffect[]): boolean {
 		this.drag = null;
 		if (zone !== 'plot') return false;
-		if (this.controller.getActiveTool() !== 'pointer') {
-			this.select(null, effects);
-			if (!this.controller.hasDraftDrawing()) this.controller.startDrawingPlacement(x, y);
-			else {
-				const draft = this.controller.commitDrawingPlacement(x, y);
-				if (draft)
-					effects.push({ type: 'active-tool', tool: 'pointer' }, { type: 'create-drawing', draft });
-			}
-			return true;
-		}
+		if (this.controller.getActiveTool() !== 'pointer') return false;
 		const hit = this.controller.hitTestDrawing(x, y);
 		if (hit?.kind === 'handle') {
 			this.controller.startDrawingResize(hit.drawingId, hit.handle);
@@ -49,10 +40,6 @@ export class DrawingInteractionBridge {
 	}
 
 	pointerMove(x: number, y: number, isPrimary: boolean): boolean {
-		if (this.controller.hasDraftDrawing()) {
-			this.controller.updateDrawingPlacement(x, y);
-			return true;
-		}
 		if (this.drag && isPrimary) {
 			this.controller.updateDrawingDrag(x, y);
 			return true;
@@ -78,13 +65,11 @@ export class DrawingInteractionBridge {
 
 	cancelForPinch(): void {
 		this.controller.cancelDrawingDrag();
-		this.controller.cancelDrawingPlacement();
 		this.drag = null;
 	}
 
 	keyDown(key: string, effects: InteractionEffect[]): 'handled' | 'cancel-drag' | null {
 		if (key === 'Escape') {
-			if (this.controller.cancelDrawingPlacement()) return 'handled';
 			if (this.controller.cancelDrawingDrag()) {
 				this.drag = null;
 				return 'cancel-drag';
