@@ -21,11 +21,11 @@ Always invoke Vitest through `npm run test:unit -- ...` or `./node_modules/.bin/
 
 Single canonical workflow for all implementation, spec, and documentation runs:
 
-- **Feature branches**: Create a feature branch from `origin/main` for every change; never commit directly to `main`.
-- **Incremental commits**: Commit logical slices early during multi-file work so progress is preserved across interruptions. Leave the working tree clean on handoff—at the end of `$grill-with-docs`, commit `GLOSSARY.md` and `docs/adr/*` updates cleanly as `docs:` commits.
-- **PRs & issue closure**: Open a PR targeting `main` with `Closes #<n>` in the PR body so GitHub closes issues on merge; never manually close GitHub issues for unmerged local branches. If `gh pr edit` hits a GraphQL error, update the PR via REST instead (`gh api -X PATCH repos/MichaelBailly/ai-tradingeye/pulls/<pr> -f body=...`).
+- **Feature branches**: Create a feature branch from `origin/main` for every change; keep `main` free of direct commits.
+- **Incremental commits**: Commit logical slices early during multi-file work so progress is preserved across interruptions, and leave the working tree clean on handoff.
+- **PRs & issue closure**: Open a PR targeting `main` with `Closes #<n>` in the PR body so GitHub closes issues on merge; leave issues open until merged. If `gh pr edit` hits a GraphQL error, update the PR via REST instead (`gh api -X PATCH repos/{owner}/{repo}/pulls/<pr> -f body=...`).
 - **Final verification**: Run `npm run verify` on every branch, and run `npm run test:e2e` on the final integration branch before reporting completion.
-- **Worktree & branch cleanup**: Remove temporary worktrees (including read-only review worktrees) when a thread finishes, and run `npm run worktree:prune` (supports `--dry-run` and `--force`) to prune merged worktrees and local branches.
+- **Worktree & branch cleanup**: Remove temporary worktrees (including read-only review worktrees) when a thread finishes, and run `npm run worktree:prune` to prune merged worktrees and local branches.
 
 ## Repo Gotchas
 

@@ -8,7 +8,7 @@ You have been provided a spec. This spec should have tickets associated with it,
 
 The issue tracker should have been provided to you. If not, tell the user to run `/setup-matt-pocock-skills`.
 
-The goal is the entire spec implemented on a single **integration branch** (following `AGENTS.md` → **Git & GitHub Workflow**), opened as a PR with `Closes #<n>` so GitHub closes the spec and tickets on merge. Never commit directly to `main` and never manually close GitHub issues for unmerged local branches.
+The goal is the entire spec implemented on a single **integration branch** and opened as a PR targeting `main`, following `AGENTS.md` → **Git & GitHub Workflow** for branching, commits, verification, PR/issue closure, and cleanup.
 
 The tickets are not a list of steps. They are a **task graph** with blocking relationships between them. This means there is always a **frontier** of tickets which are ready to be grabbed.
 
@@ -29,7 +29,7 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 4. Use a fresh **implementer subagent** for each ticket, each in its own worktree on its own branch. Each implementer subagent:
    - confirms its worktree is based on the integration branch before starting, and resets onto it if not;
    - calls the Skill tool with `tdd` to build the ticket;
-   - commits logical slices early during multi-file work and leaves its working tree clean;
+   - commits logical slices early and leaves its working tree clean;
    - merges the integration branch tip into its own branch before reporting done
 
 5. Once an **implementer subagent** completes, merge its work to the integration branch with a **merger subagent**.
@@ -38,6 +38,6 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 7. Once all tickets are complete, call the Skill tool with `code-review` on the integration branch. Fix all issues raised by the code review in a single fresh **implementer subagent**, then run `npm run verify` and `npm run test:e2e` on the final integration branch before reporting completion.
 
-8. Push the integration branch, rewrite the PR body (keeping all `Closes #<n>` references), post the code review's reports on it, and mark it ready for review. If `gh pr edit` hits a GraphQL error, update the PR via `gh api -X PATCH repos/MichaelBailly/ai-tradingeye/pulls/<pr> -f body=...`. Never manually close GitHub issues for an unmerged branch.
+8. Push the integration branch, update the PR body (keeping all `Closes #<n>` references), post the code review's reports on it, and mark it ready for review.
 
-9. Clean up all temporary worktrees (implementer and read-only review worktrees) and run `npm run worktree:prune` to remove merged worktrees and local branches.
+9. Clean up all temporary worktrees (implementer and read-only review worktrees) and run `npm run worktree:prune`.

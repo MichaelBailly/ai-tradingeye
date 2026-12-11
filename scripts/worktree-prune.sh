@@ -72,11 +72,13 @@ fi
 # 1. Remove stale linked worktrees already merged into BASE_REF.
 removed_worktrees=0
 skipped_worktrees=0
+declare -A dry_run_freed_branches=()
 
 process_worktree() {
 	local wt_path="$1"
 	local wt_head="$2"
 	local wt_branch="$3"
+	local wt_label="$wt_path (${wt_branch:-detached})"
 
 	if [[ -z "$wt_path" ]]; then
 		return 0
@@ -92,7 +94,7 @@ process_worktree() {
 	fi
 
 	if [[ -z "$wt_head" ]] || ! git merge-base --is-ancestor "$wt_head" "$BASE_REF"; then
-		echo "[worktree-prune] Skip unmerged worktree: $wt_path (${wt_branch:-detached})"
+		echo "[worktree-prune] Skip unmerged worktree: $wt_label"
 		skipped_worktrees=$((skipped_worktrees + 1))
 		return 0
 	fi
@@ -100,20 +102,23 @@ process_worktree() {
 	local dirty
 	dirty="$(git -C "$wt_path" status --porcelain)"
 	if [[ -n "$dirty" && "$FORCE" == false ]]; then
-		echo "[worktree-prune] Skip dirty merged worktree (re-run with --force): $wt_path (${wt_branch:-detached})"
+		echo "[worktree-prune] Skip dirty merged worktree (re-run with --force): $wt_label"
 		skipped_worktrees=$((skipped_worktrees + 1))
 		return 0
 	fi
 
 	if [[ "$DRY_RUN" == true ]]; then
-		echo "[worktree-prune] Would remove worktree: $wt_path (${wt_branch:-detached})"
+		echo "[worktree-prune] Would remove worktree: $wt_label"
+		if [[ -n "$wt_branch" ]]; then
+			dry_run_freed_branches["$wt_branch"]=1
+		fi
 	else
 		if [[ "$FORCE" == true ]]; then
 			git worktree remove --force "$wt_path"
 		else
 			git worktree remove "$wt_path"
 		fi
-		echo "[worktree-prune] Removed worktree: $wt_path (${wt_branch:-detached})"
+		echo "[worktree-prune] Removed worktree: $wt_label"
 	fi
 	removed_worktrees=$((removed_worktrees + 1))
 }
@@ -146,11 +151,19 @@ process_worktree "$wt_path" "$wt_head" "$wt_branch"
 # 2. Delete local branches already merged into BASE_REF (excluding main/master and checked-out branches).
 deleted_branches=0
 while IFS= read -r raw_line; do
-	# Skip currently checked-out branch (*) and branches checked out in any remaining worktree (+).
-	if [[ "$raw_line" == "* "* || "$raw_line" == "+ "* ]]; then
+	# Skip currently checked-out branch (*).
+	if [[ "$raw_line" == "* "* ]]; then
 		continue
 	fi
-	branch="${raw_line#  }"
+	if [[ "$raw_line" == "+ "* ]]; then
+		branch="${raw_line#+ }"
+		# In dry-run mode, include branches whose worktrees would have been removed in step 1.
+		if [[ "$DRY_RUN" != true || -z "${dry_run_freed_branches[$branch]+x}" ]]; then
+			continue
+		fi
+	else
+		branch="${raw_line#  }"
+	fi
 	if [[ -z "$branch" || "$branch" == "main" || "$branch" == "master" ]]; then
 		continue
 	fi
