@@ -497,17 +497,30 @@ export class ChartInteraction {
 			return { effects: [] };
 		}
 		if (command.type === 'keydown') {
+			const pointer =
+				this.primaryPointerId === null ? undefined : this.pointers.get(this.primaryPointerId);
 			const effects: InteractionEffect[] = [];
 			if (command.key === 'Escape' && this.cancelPlacement()) {
 				this.primaryPointerId = null;
 				this.dragZone = null;
-				return { effects: [{ type: 'prevent-default' }] };
+				return { cursor: 'crosshair', effects: [{ type: 'prevent-default' }] };
 			}
 			const drawingResult = this.keyDown(command.key, effects);
 			if (drawingResult) {
-				if (drawingResult === 'cancel-drag') this.primaryPointerId = null;
+				if (drawingResult === 'cancel-drag') {
+					this.primaryPointerId = null;
+					this.dragZone = null;
+				}
 				effects.unshift({ type: 'prevent-default' });
-				return { effects };
+				return {
+					cursor: pointer
+						? this.cursor(
+								hitTestZone(pointer.x, pointer.y, this.getProjectionContext().layout),
+								pointer
+							)
+						: undefined,
+					effects
+				};
 			}
 			const centerX = this.controller.getRenderState().layout.plotWidth / 2;
 			switch (command.key) {
@@ -603,7 +616,7 @@ export class ChartInteraction {
 				}
 				return this.pointers.size === 1
 					? { cursor: this.cursor(zone, command, this.dragZone !== null), effects }
-					: { effects };
+					: { cursor: 'crosshair', effects };
 			}
 			case 'pointermove': {
 				this.controller.setCrosshairPointer(command.x, command.y);
@@ -645,7 +658,8 @@ export class ChartInteraction {
 					}
 					return { effects: [] };
 				}
-				return this.pointers.size === 0 && command.pointerType === 'mouse'
+				return (this.pointers.size === 0 || (this.primaryPointerId === null && !this.lastPinch)) &&
+					command.pointerType === 'mouse'
 					? { cursor: this.cursor(zone, command), effects: [] }
 					: { effects: [] };
 			}
