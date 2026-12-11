@@ -30,7 +30,14 @@ export function renderChart(
 	if (width <= 0 || height <= 0) return;
 
 	// 1. Background
-	ctx.fillStyle = theme.background;
+	if (theme.backgroundGradient) {
+		const gradient = ctx.createLinearGradient(0, 0, 0, height);
+		gradient.addColorStop(0, theme.backgroundGradient.top);
+		gradient.addColorStop(1, theme.backgroundGradient.bottom);
+		ctx.fillStyle = gradient;
+	} else {
+		ctx.fillStyle = theme.background;
+	}
 	ctx.fillRect(0, 0, width, height);
 
 	// 2. Plot area (clipped)

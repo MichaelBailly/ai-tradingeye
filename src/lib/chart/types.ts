@@ -102,8 +102,14 @@ export interface ChartRenderState {
 	timezone: TimezoneMode;
 }
 
+export interface ChartBackgroundGradient {
+	readonly top: string;
+	readonly bottom: string;
+}
+
 export interface ChartTheme {
 	background: string;
+	backgroundGradient?: ChartBackgroundGradient | null;
 	gridLine: string;
 	axisBorder: string;
 	axisText: string;

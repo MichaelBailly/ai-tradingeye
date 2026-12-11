@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { DEFAULT_BACKGROUND_APPEARANCE } from '#lib/chart/appearance.ts';
+	import { hexToRgba } from '#lib/chart/drawings.ts';
 	import { formatPrice } from '#lib/chart/priceScale.ts';
 	import type { Candle, Timeframe } from '#lib/types/market.ts';
 
@@ -7,9 +9,16 @@
 		timeframe: Timeframe;
 		candle: Candle | null;
 		priceDecimals?: number;
+		backdropColor?: string;
 	}
 
-	let { pair, timeframe, candle, priceDecimals = undefined }: Props = $props();
+	let {
+		pair,
+		timeframe,
+		candle,
+		priceDecimals = undefined,
+		backdropColor = DEFAULT_BACKGROUND_APPEARANCE.solidColor
+	}: Props = $props();
 
 	function formatVolume(volume: number): string {
 		if (volume >= 1_000_000_000) return `${(volume / 1_000_000_000).toFixed(2)}B`;
@@ -27,11 +36,13 @@
 
 	const isBullish = $derived(candle ? candle.close >= candle.open : true);
 	const valueColorClass = $derived(isBullish ? 'text-[#26a69a]' : 'text-[#ef5350]');
+	const legendBackdropStyle = $derived(hexToRgba(backdropColor, 0.75));
 </script>
 
 <div
 	data-testid="ohlcv-legend"
-	class="pointer-events-none absolute top-2 left-3 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 rounded bg-[#131722]/75 px-2 py-1 font-mono text-xs tabular-nums backdrop-blur-[2px]"
+	style:background-color={legendBackdropStyle}
+	class="pointer-events-none absolute top-2 left-3 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 rounded px-2 py-1 font-mono text-xs tabular-nums backdrop-blur-[2px]"
 >
 	<span class="font-sans font-semibold text-white" data-testid="legend-pair">{pair}</span>
 	<span class="font-sans text-[#787b86]" data-testid="legend-timeframe">{timeframe}</span>
