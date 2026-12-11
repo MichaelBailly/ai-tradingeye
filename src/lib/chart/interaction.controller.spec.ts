@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ChartController } from './controller';
-import { indexToTimestamp } from './drawings';
+import { ChartController } from '#lib/chart/controller.ts';
+import { indexToTimestamp } from '#lib/chart/drawings.ts';
 
 import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
 import {

@@ -1,10 +1,10 @@
 import type { Drawing, DrawingTool, DrawingDraft } from '#lib/types/drawings.ts';
 import { shouldSuppressChartShortcuts } from '#lib/utils/keyboard.ts';
-import type { ChartController } from './controller';
-import type { InteractionCommand, InteractionResult } from './chartInteraction';
+import type { ChartController } from '#lib/chart/controller.ts';
+import type { InteractionCommand, InteractionResult } from '#lib/chart/chartInteraction.ts';
 
 // Preserve the existing import location for callers while hit testing lives in the pure module.
-export { hitTestZone, type ChartHitZone } from './chartInteraction';
+export { hitTestZone, type ChartHitZone } from '#lib/chart/chartInteraction.ts';
 
 export interface ChartInteractionOptions {
 	keyboardTarget?: Window | HTMLElement | null;

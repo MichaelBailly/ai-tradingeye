@@ -2,7 +2,7 @@ import {
 	ChartInteraction,
 	type InteractionCommand,
 	type InteractionResult
-} from './chartInteraction';
+} from '#lib/chart/chartInteraction.ts';
 import type { AppliedIndicatorSettings } from '#lib/indicators/appliedSettings.ts';
 import { IndicatorStudyEngine } from '#lib/chart/indicatorStudyEngine.ts';
 import {
@@ -15,7 +15,7 @@ import {
 	type FibonacciRetracementStyle
 } from '#lib/types/drawings.ts';
 import type { Candle, Timeframe } from '#lib/types/market.ts';
-import { type DrawingGeometry } from './drawings';
+import { type DrawingGeometry } from '#lib/chart/drawings.ts';
 import { ViewportModel } from '#lib/chart/viewportModel.ts';
 import type { TimezoneMode } from '#lib/chart/timezone.ts';
 import type { ChartRenderState, PriceScaleMode, Viewport } from '#lib/chart/types.ts';

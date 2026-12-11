@@ -24,8 +24,8 @@ import {
 	type DrawingHandleId
 } from '#lib/chart/drawings.ts';
 
-import type { ChartController } from './controller';
-import type { ChartLayout } from './types';
+import type { ChartController } from '#lib/chart/controller.ts';
+import type { ChartLayout } from '#lib/chart/types.ts';
 
 export type ChartHitZone = 'plot' | 'rsi' | 'price-scale' | 'time-scale' | 'corner';
 

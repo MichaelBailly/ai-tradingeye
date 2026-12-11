@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ChartController } from './controller';
-import { attachChartInteractions } from './interactions';
+import { ChartController } from '#lib/chart/controller.ts';
+import { attachChartInteractions } from '#lib/chart/interactions.ts';
 
 describe('chart browser interaction adapter', () => {
 	it('translates local pointer coordinates and applies cursor and capture effects', () => {
