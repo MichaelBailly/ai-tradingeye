@@ -6,12 +6,6 @@
 
 - **Node & Package Manager**: `npm`, Node pinned in `.nvmrc` (Node 26; `.npmrc` enforces `engine-strict=true`). Run `nvm use` before `npm ci` rather than bypassing `engine-strict`.
 - **Worktree Bootstrap**: Run `bash scripts/worktree-setup.sh` if a worktree is missing `node_modules` or `.env` (runs automatically on new T3 Code worktrees).
-- **Key Seams**:
-  - `src/lib/chart/`: Canvas 2D renderer, viewport/price/time scales, chart appearance, and drawing/indicator geometry.
-  - `src/lib/components/`: Svelte 5 UI controls, toolbars, popovers, and settings dialogs.
-  - `src/lib/drawings/` & `src/lib/indicators/`: Domain models, templates, RSI/Bollinger calculations, and settings validation.
-  - `src/lib/server/`: SQLite/Drizzle persistence (`db/factory.ts`, `db/schema.ts`), Kraken client, and server loaders.
-  - `src/routes/`: Main chart page (`+page.svelte`, `+page.server.ts`) and REST API routes (`api/candles`, `api/pairs`, `api/drawings`, `api/drawing-templates`).
 
 ## Verification Commands
 
