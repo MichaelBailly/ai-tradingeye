@@ -1123,21 +1123,20 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await page.getByRole('button', { name: 'Rectangle tool (Alt+R)', exact: true }).click();
 		await new Promise((resolve) => requestAnimationFrame(resolve));
 		const bounds = canvas.getBoundingClientRect();
-		for (const [pointerId, x, y] of [
-			[61, 220, 140],
-			[62, 360, 250]
-		]) {
-			for (const event of ['pointerdown', 'pointerup']) {
-				canvas.dispatchEvent(
-					new PointerEvent(event, {
-						pointerId,
-						button: 0,
-						clientX: bounds.left + x,
-						clientY: bounds.top + y,
-						bubbles: true
-					})
-				);
-			}
+		for (const [type, x, y] of [
+			['pointerdown', 220, 140],
+			['pointermove', 360, 250],
+			['pointerup', 360, 250]
+		] as const) {
+			canvas.dispatchEvent(
+				new PointerEvent(type, {
+					pointerId: 61,
+					button: 0,
+					clientX: bounds.left + x,
+					clientY: bounds.top + y,
+					bubbles: true
+				})
+			);
 		}
 		await expect.poll(() => installation.placements.length).toBe(1);
 		expect(installation.placements[0].style).toEqual({
