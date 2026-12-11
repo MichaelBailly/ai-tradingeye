@@ -1,14 +1,17 @@
 <script lang="ts">
+	import { createChartAppearanceSettings } from '#lib/chart/appearance.ts';
 	import { createIndicatorSettings } from '#lib/indicators/settings.ts';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import CandlestickChart from '#lib/components/CandlestickChart.svelte';
+	import ChartSettingsModal from '#lib/components/ChartSettingsModal.svelte';
 	import ConnectionStatusBadge from '#lib/components/ConnectionStatusBadge.svelte';
 	import DrawingToolbar from '#lib/components/DrawingToolbar.svelte';
 	import IndicatorsMenu from '#lib/components/IndicatorsMenu.svelte';
 	import PairSwitcher from '#lib/components/PairSwitcher.svelte';
+	import SettingsGearIcon from '#lib/components/SettingsGearIcon.svelte';
 	import TimeframeSelector from '#lib/components/TimeframeSelector.svelte';
 	import TimezoneToggle from '#lib/components/TimezoneToggle.svelte';
 	import {
@@ -35,9 +38,14 @@
 	let { data }: PageProps = $props();
 
 	let timezone: TimezoneMode = $state('local');
+	let chartSettingsOpen = $state(false);
 	const settings = createIndicatorSettings();
+	const chartAppearance = createChartAppearanceSettings();
 
-	onMount(settings.restore);
+	onMount(() => {
+		settings.restore();
+		chartAppearance.restore();
+	});
 
 	interface ClientChartState {
 		selectedPair: string;
@@ -313,7 +321,7 @@
 	}
 </script>
 
-<div class="flex h-full w-full flex-col bg-[#131722] text-[#d1d4dc]">
+<div class="relative flex h-full w-full flex-col bg-[#131722] text-[#d1d4dc]">
 	<header
 		class="flex h-11 shrink-0 items-center justify-between border-b border-[#2a2e39] px-3 text-sm"
 	>
@@ -344,6 +352,22 @@
 		</div>
 
 		<div class="flex items-center gap-2 text-xs">
+			<button
+				type="button"
+				data-testid="chart-settings-btn"
+				aria-label="Chart Settings"
+				title="Chart Settings"
+				aria-haspopup="dialog"
+				aria-expanded={chartSettingsOpen}
+				onclick={() => {
+					chartSettingsOpen = !chartSettingsOpen;
+				}}
+				class="inline-flex h-7 w-7 items-center justify-center rounded border transition-colors focus-visible:border-[#2962ff] focus-visible:outline-none {chartSettingsOpen
+					? 'border-[#2962ff] bg-[#2a2e39] text-white'
+					: 'border-[#2a2e39] bg-[#1e222d] text-[#d1d4dc] hover:border-[#363a45] hover:bg-[#2a2e39] hover:text-white'}"
+			>
+				<SettingsGearIcon />
+			</button>
 			<ConnectionStatusBadge status={headerStatus} error={activeError} />
 		</div>
 	</header>
@@ -391,6 +415,7 @@
 			{:else}
 				<CandlestickChart
 					candles={activeCandles}
+					chartAppearance={$chartAppearance}
 					indicatorSettings={$settings}
 					onBollingerLengthChange={settings.setBollingerLength}
 					onBollingerMultiplierChange={settings.setBollingerMultiplier}
@@ -426,4 +451,15 @@
 			<TimezoneToggle bind:value={timezone} />
 		</div>
 	</footer>
+
+	{#if chartSettingsOpen}
+		<ChartSettingsModal
+			appearance={$chartAppearance}
+			actions={chartAppearance}
+			onReset={chartAppearance.reset}
+			onClose={() => {
+				chartSettingsOpen = false;
+			}}
+		/>
+	{/if}
 </div>

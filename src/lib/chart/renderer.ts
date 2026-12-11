@@ -30,7 +30,14 @@ export function renderChart(
 	if (width <= 0 || height <= 0) return;
 
 	// 1. Background
-	ctx.fillStyle = theme.background;
+	if (theme.backgroundGradient) {
+		const gradient = ctx.createLinearGradient(0, 0, 0, height);
+		gradient.addColorStop(0, theme.backgroundGradient.top);
+		gradient.addColorStop(1, theme.backgroundGradient.bottom);
+		ctx.fillStyle = gradient;
+	} else {
+		ctx.fillStyle = theme.background;
+	}
 	ctx.fillRect(0, 0, width, height);
 
 	// 2. Plot area (clipped)
@@ -40,20 +47,31 @@ export function renderChart(
 	ctx.clip();
 
 	// 2a. Grid lines
-	ctx.strokeStyle = theme.gridLine;
+	const horizontalGridLine =
+		theme.horizontalGridLine !== undefined ? theme.horizontalGridLine : theme.gridLine;
+	const verticalGridLine =
+		theme.verticalGridLine !== undefined ? theme.verticalGridLine : theme.gridLine;
 	ctx.lineWidth = 1;
-	ctx.beginPath();
-	for (const tick of priceTicks) {
-		const y = snapPixel(tick.y);
-		ctx.moveTo(0, y);
-		ctx.lineTo(plotWidth, y);
+	if (horizontalGridLine) {
+		ctx.strokeStyle = horizontalGridLine;
+		ctx.beginPath();
+		for (const tick of priceTicks) {
+			const y = snapPixel(tick.y);
+			ctx.moveTo(0, y);
+			ctx.lineTo(plotWidth, y);
+		}
+		ctx.stroke();
 	}
-	for (const tick of timeTicks) {
-		const x = snapPixel(tick.x);
-		ctx.moveTo(x, 0);
-		ctx.lineTo(x, plotHeight);
+	if (verticalGridLine) {
+		ctx.strokeStyle = verticalGridLine;
+		ctx.beginPath();
+		for (const tick of timeTicks) {
+			const x = snapPixel(tick.x);
+			ctx.moveTo(x, 0);
+			ctx.lineTo(x, plotHeight);
+		}
+		ctx.stroke();
 	}
-	ctx.stroke();
 
 	// 2b. Semi-transparent volume histogram in the bottom ~18% of the plot area
 	drawVolumeOverlay(ctx, candles, viewportRange, viewport, layout, theme);
@@ -67,6 +85,15 @@ export function renderChart(
 	if (candles.length > 0 && viewportRange.endIndex >= viewportRange.startIndex) {
 		const bodyWidth = Math.max(1, Math.floor(viewport.candleStep * 0.7));
 		const halfBody = bodyWidth / 2;
+		const defaultCandlePart = {
+			enabled: true,
+			bullish: theme.bullish,
+			bearish: theme.bearish
+		};
+		const bodyStyle = theme.candles?.body ?? defaultCandlePart;
+		const borderStyle = theme.candles?.border ?? defaultCandlePart;
+		const wickStyle = theme.candles?.wick ?? defaultCandlePart;
+		const shouldDrawBorder = borderStyle.enabled && (!bodyStyle.enabled || bodyWidth >= 3);
 
 		for (let i = viewportRange.startIndex; i <= viewportRange.endIndex; i++) {
 			const candle = candles[i];
@@ -103,27 +130,48 @@ export function renderChart(
 			);
 
 			const isBullish = candle.close >= candle.open;
-			const color = isBullish ? theme.bullish : theme.bearish;
+			const bodyLeft = Math.round(centerX - halfBody);
+			const bodyTop = Math.round(Math.min(openY, closeY));
+			const bodyHeight = Math.max(1, Math.round(Math.abs(closeY - openY)));
+			const bodyBottom = bodyTop + bodyHeight;
+			const highPx = Math.round(highY);
+			const lowPx = Math.round(lowY);
 
-			// Wick
-			const wickX = snapPixel(centerX);
-			ctx.strokeStyle = color;
-			ctx.lineWidth = 1;
-			ctx.beginPath();
-			ctx.moveTo(wickX, Math.round(highY));
-			ctx.lineTo(wickX, Math.round(lowY));
-			ctx.stroke();
+			// Split upper and lower wicks so disabling Body leaves a clean hollow interior
+			if (wickStyle.enabled) {
+				const wickX = snapPixel(centerX);
+				ctx.strokeStyle = isBullish ? wickStyle.bullish : wickStyle.bearish;
+				ctx.lineWidth = 1;
+				ctx.beginPath();
+				if (highPx < bodyTop) {
+					ctx.moveTo(wickX, highPx);
+					ctx.lineTo(wickX, bodyTop);
+				}
+				if (lowPx > bodyBottom) {
+					ctx.moveTo(wickX, bodyBottom);
+					ctx.lineTo(wickX, lowPx);
+				}
+				ctx.stroke();
+			}
 
-			// Body
-			const bodyTop = Math.min(openY, closeY);
-			const bodyHeight = Math.max(1, Math.abs(closeY - openY));
-			ctx.fillStyle = color;
-			ctx.fillRect(
-				Math.round(centerX - halfBody),
-				Math.round(bodyTop),
-				bodyWidth,
-				Math.round(bodyHeight)
-			);
+			// Filled Body
+			if (bodyStyle.enabled) {
+				ctx.fillStyle = isBullish ? bodyStyle.bullish : bodyStyle.bearish;
+				ctx.fillRect(bodyLeft, bodyTop, bodyWidth, bodyHeight);
+			}
+
+			// 1px pixel-aligned inner Border (steps aside over filled Body when bodyWidth < 3px)
+			if (shouldDrawBorder) {
+				const borderColor = isBullish ? borderStyle.bullish : borderStyle.bearish;
+				if (bodyWidth >= 2 && bodyHeight >= 2) {
+					ctx.strokeStyle = borderColor;
+					ctx.lineWidth = 1;
+					ctx.strokeRect(bodyLeft + 0.5, bodyTop + 0.5, bodyWidth - 1, bodyHeight - 1);
+				} else {
+					ctx.fillStyle = borderColor;
+					ctx.fillRect(bodyLeft, bodyTop, bodyWidth, bodyHeight);
+				}
+			}
 		}
 	}
 
@@ -190,6 +238,27 @@ function drawRsiPane(
 	ctx.moveTo(0, snapPixel(top + height));
 	ctx.lineTo(layout.width, snapPixel(top + height));
 	ctx.stroke();
+
+	// Vertical time grid lines extend through the RSI Pane; horizontal price grid lines never do.
+	const verticalGridLine =
+		theme.verticalGridLine !== undefined ? theme.verticalGridLine : theme.gridLine;
+	if (verticalGridLine) {
+		ctx.save();
+		ctx.beginPath();
+		ctx.rect(0, top, layout.plotWidth, height);
+		ctx.clip();
+		ctx.strokeStyle = verticalGridLine;
+		ctx.lineWidth = 1;
+		ctx.setLineDash([]);
+		ctx.beginPath();
+		for (const tick of state.timeTicks) {
+			const x = snapPixel(tick.x);
+			ctx.moveTo(x, top);
+			ctx.lineTo(x, top + height);
+		}
+		ctx.stroke();
+		ctx.restore();
+	}
 	ctx.fillStyle = appearanceColor(rsi.appearance.shade);
 	const { lower, upper } = rsi.thresholds;
 	ctx.fillRect(0, yFor(upper), layout.plotWidth, (height * (upper - lower)) / 100);

@@ -102,15 +102,40 @@ export interface ChartRenderState {
 	timezone: TimezoneMode;
 }
 
+export interface ChartBackgroundGradient {
+	readonly top: string;
+	readonly bottom: string;
+}
+
+export interface CandlePartAppearance {
+	readonly enabled: boolean;
+	readonly bullish: string;
+	readonly bearish: string;
+}
+
+export interface CandlesAppearance {
+	readonly body: CandlePartAppearance;
+	readonly border: CandlePartAppearance;
+	readonly wick: CandlePartAppearance;
+}
+
 export interface ChartTheme {
 	background: string;
+	backgroundGradient?: ChartBackgroundGradient | null;
 	gridLine: string;
+	verticalGridLine?: string | null;
+	horizontalGridLine?: string | null;
 	axisBorder: string;
 	axisText: string;
 	bullish: string;
 	bearish: string;
 	bullishVolume: string;
 	bearishVolume: string;
+	candles?: CandlesAppearance;
+	lastPriceBullishText?: string;
+	lastPriceBullishCountdownText?: string;
+	lastPriceBearishText?: string;
+	lastPriceBearishCountdownText?: string;
 	crosshairLine: string;
 	crosshairPillBg: string;
 	crosshairPillText: string;

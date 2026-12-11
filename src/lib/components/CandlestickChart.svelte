@@ -1,4 +1,11 @@
 <script lang="ts">
+	import {
+		DEFAULT_CHART_APPEARANCE,
+		deriveChartTheme,
+		getEffectiveBottomBackgroundColor,
+		getEffectiveTopBackgroundColor,
+		type ChartAppearance
+	} from '#lib/chart/appearance.ts';
 	import type { RsiThresholds } from '#lib/chart/rsi.ts';
 	import type { RsiAppearance, IndicatorElementAppearance } from '#lib/indicators/appearance.ts';
 	import { get } from 'svelte/store';
@@ -53,6 +60,7 @@
 		timeframe: Timeframe;
 		priceDecimals?: number;
 		stale?: boolean;
+		chartAppearance?: ChartAppearance;
 		indicatorSettings?: AppliedIndicatorSettings;
 		onBollingerLengthChange?: (length: number) => void;
 		onBollingerMultiplierChange?: (multiplier: number) => void;
@@ -90,6 +98,7 @@
 		timeframe,
 		priceDecimals = undefined,
 		stale = false,
+		chartAppearance = DEFAULT_CHART_APPEARANCE,
 		indicatorSettings = DEFAULT_APPLIED_INDICATOR_SETTINGS,
 		onBollingerLengthChange = undefined,
 		onBollingerMultiplierChange = undefined,
@@ -177,6 +186,19 @@
 		settingsDrawing?.type === 'fibonacci_retracement' ? settingsDrawing : null
 	);
 	let plotBounds = $state<{ width: number; height: number }>({ width: 0, height: 0 });
+	const chartTheme = $derived(deriveChartTheme(chartAppearance));
+	const effectiveTopBg = $derived(getEffectiveTopBackgroundColor(chartAppearance));
+	const effectiveBottomBg = $derived(getEffectiveBottomBackgroundColor(chartAppearance));
+	const containerBackground = $derived(
+		chartTheme.backgroundGradient
+			? `linear-gradient(to bottom, ${chartTheme.backgroundGradient.top}, ${chartTheme.backgroundGradient.bottom})`
+			: chartTheme.background
+	);
+
+	$effect(() => {
+		void chartTheme;
+		controller.markDirty();
+	});
 
 	function handlePreviewDrawingStyle(id: string, style: Drawing['style']): void {
 		editing.previewStyle(id, style);
@@ -417,7 +439,7 @@
 				const ctx = canvas.getContext('2d');
 				if (ctx) {
 					ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-					renderChart(ctx, controller.getRenderState());
+					renderChart(ctx, controller.getRenderState(), chartTheme);
 				}
 			}
 
@@ -559,7 +581,8 @@
 
 <div
 	{@attach captureContainer}
-	class="chart-container relative h-full w-full overflow-hidden bg-[#131722] select-none"
+	style:background={containerBackground}
+	class="chart-container relative h-full w-full overflow-hidden select-none"
 	data-pair={pair}
 	data-timeframe={timeframe}
 	data-price-decimals={priceDecimals ?? ''}
@@ -568,7 +591,15 @@
 	data-countdown={countdownLabel}
 	data-drawing-count={$editing.drawings.length}
 >
-	<OhlcvLegend {pair} {timeframe} candle={legendCandle} {priceDecimals} />
+	<OhlcvLegend
+		{pair}
+		{timeframe}
+		candle={legendCandle}
+		{priceDecimals}
+		backdropColor={effectiveTopBg}
+		bullishColor={chartAppearance.candles.body.bullish}
+		bearishColor={chartAppearance.candles.body.bearish}
+	/>
 	<canvas
 		{@attach captureCanvas}
 		data-testid="candlestick-canvas"
@@ -794,7 +825,8 @@
 	{/if}
 
 	<div
-		class="price-scale-controls absolute right-0 bottom-0 z-10 flex h-[28px] min-w-[76px] items-center justify-center gap-1 border-t border-l border-[#2a2e39] bg-[#131722] px-1"
+		style:background-color={effectiveBottomBg}
+		class="price-scale-controls absolute right-0 bottom-0 z-10 flex h-[28px] min-w-[76px] items-center justify-center gap-1 border-t border-l border-[#2a2e39] px-1"
 		role="group"
 		aria-label="Price Scale controls"
 	>

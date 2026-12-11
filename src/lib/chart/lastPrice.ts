@@ -115,18 +115,24 @@ export function drawLastPriceBadge(
 		Math.min(layout.plotHeight - badgeHeight, Math.round(lastPrice.y - badgeHeight / 2))
 	);
 	const bgColor = lastPrice.isBullish ? theme.bullish : theme.bearish;
+	const priceTextColor = lastPrice.isBullish
+		? (theme.lastPriceBullishText ?? '#ffffff')
+		: (theme.lastPriceBearishText ?? '#ffffff');
+	const countdownTextColor = lastPrice.isBullish
+		? (theme.lastPriceBullishCountdownText ?? 'rgba(255, 255, 255, 0.9)')
+		: (theme.lastPriceBearishCountdownText ?? 'rgba(255, 255, 255, 0.9)');
 
 	ctx.save();
 	ctx.fillStyle = bgColor;
 	ctx.fillRect(badgeX, badgeY, badgeWidth, badgeHeight);
 
-	ctx.fillStyle = '#ffffff';
+	ctx.fillStyle = priceTextColor;
 	ctx.font = `600 ${theme.fontSize}px ${theme.fontFamily}`;
 	ctx.textAlign = 'left';
 	ctx.textBaseline = 'middle';
 	ctx.fillText(lastPrice.priceLabel, layout.plotWidth + 6, badgeY + 10);
 
-	ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+	ctx.fillStyle = countdownTextColor;
 	ctx.font = `${Math.max(9, theme.fontSize - 1)}px ${theme.fontFamily}`;
 	ctx.fillText(lastPrice.countdownLabel, layout.plotWidth + 6, badgeY + 23);
 
