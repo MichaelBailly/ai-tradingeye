@@ -155,10 +155,16 @@ while IFS= read -r raw_line; do
 		continue
 	fi
 
+	if ! git merge-base --is-ancestor "refs/heads/$branch" "$BASE_REF"; then
+		continue
+	fi
+
 	if [[ "$DRY_RUN" == true ]]; then
 		echo "[worktree-prune] Would delete merged branch: $branch"
 	else
-		git branch -d "$branch" >/dev/null
+		# Safe to use -D: we verified the branch tip is already an ancestor of BASE_REF,
+		# whereas `git branch -d` fails if an old upstream tracking branch lags behind.
+		git branch -D "$branch" >/dev/null
 		echo "[worktree-prune] Deleted merged branch: $branch"
 	fi
 	deleted_branches=$((deleted_branches + 1))
