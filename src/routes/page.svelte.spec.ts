@@ -4290,9 +4290,9 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				host.querySelector('[data-testid="tool-fibonacci-retracement"]') as HTMLButtonElement
 			).click();
 			await new Promise((r) => requestAnimationFrame(r));
-			click(230, 160);
+			pointer('pointerdown', 230, 160);
 			pointer('pointermove', 430, 360);
-			click(430, 360);
+			pointer('pointerup', 430, 360);
 			await expect.poll(() => saved?.type).toBe('fibonacci_retracement');
 			const original = saved!.points;
 			click(290, 160);
@@ -4486,9 +4486,9 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		};
 		(host.querySelector('[data-testid="tool-fibonacci-retracement"]') as HTMLButtonElement).click();
 		await new Promise((r) => requestAnimationFrame(r));
-		click(230, 160);
+		pointer('pointerdown', 230, 160);
 		pointer('pointermove', 430, 360);
-		click(430, 360);
+		pointer('pointerup', 430, 360);
 		await expect.poll(() => saved?.type).toBe('fibonacci_retracement');
 		await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 		return {
@@ -4829,19 +4829,16 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 						bubbles: true
 					})
 				);
-			const click = (x: number, y: number) => {
-				pointer('pointerdown', x, y);
-				pointer('pointerup', x, y);
-			};
+
 			(
 				host.querySelector(
 					`[data-testid="tool-${type === 'rectangle' ? 'rectangle' : 'fibonacci-retracement'}"]`
 				) as HTMLButtonElement
 			).click();
 			await new Promise((r) => requestAnimationFrame(r));
-			click(230, 160);
+			pointer('pointerdown', 230, 160);
 			pointer('pointermove', 430, 360);
-			click(430, 360);
+			pointer('pointerup', 430, 360);
 			await expect.poll(() => saved?.type).toBe(type);
 			await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 			canvas.dispatchEvent(
@@ -4928,9 +4925,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				.click();
 			await new Promise((r) => requestAnimationFrame(r));
 			pointer('pointerdown', 230, 160);
-			pointer('pointerup', 230, 160);
 			pointer('pointermove', 430, 360);
-			pointer('pointerdown', 430, 360);
 			pointer('pointerup', 430, 360);
 			await expect.poll(() => creates).toBe(1);
 			canvas.dispatchEvent(
