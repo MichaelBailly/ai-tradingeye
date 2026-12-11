@@ -22,6 +22,7 @@ interface Channel {
 	pair: string;
 	intervalMinutes: number;
 	listeners: Set<LiveHubSubscriber>;
+	rejected?: boolean;
 	latest?: LiveOhlcUpdate;
 	cancelTeardown?: () => void;
 }
@@ -47,7 +48,9 @@ export function createKrakenLiveHub(
 		if (status === next) return;
 		status = next;
 		for (const channel of channels.values()) {
-			for (const listener of channel.listeners) listener.onStatusChange(status);
+			if (!channel.rejected) {
+				for (const listener of channel.listeners) listener.onStatusChange(status);
+			}
 		}
 	}
 	function reconnect() {
@@ -63,7 +66,7 @@ export function createKrakenLiveHub(
 	}
 
 	function send(channel: Channel, method: 'subscribe' | 'unsubscribe' = 'subscribe') {
-		if (socket?.readyState !== 1) return;
+		if (socket?.readyState !== 1 || channel.rejected) return;
 		socket.send(
 			JSON.stringify({
 				method,
@@ -111,8 +114,25 @@ export function createKrakenLiveHub(
 				typeof event.data !== 'string'
 			)
 				return;
+			let message;
+			try {
+				message = JSON.parse(event.data);
+			} catch {
+				return;
+			}
+			if (message?.method === 'subscribe' && message.success === false) {
+				const result = message.result;
+				if (result?.channel !== 'ohlc') return;
+				const channel = channels.get(JSON.stringify([result.symbol, result.interval]));
+				if (channel && !channel.rejected) {
+					channel.rejected = true;
+					for (const listener of channel.listeners) listener.onStatusChange('stale');
+				}
+				return;
+			}
 			const updates = parseKrakenWsOhlcMessage(event.data);
 			for (const channel of channels.values()) {
+				if (channel.rejected) continue;
 				const matching = updates.filter(
 					(update) =>
 						update.pair === channel.pair && update.intervalMinutes === channel.intervalMinutes
@@ -152,7 +172,7 @@ export function createKrakenLiveHub(
 			channel.cancelTeardown?.();
 			channel.cancelTeardown = undefined;
 			channel.listeners.add(registration);
-			subscriber.onStatusChange(status);
+			subscriber.onStatusChange(channel.rejected ? 'stale' : status);
 			if (channel.latest) subscriber.onUpdate([channel.latest]);
 			if (!socket && !cancelReconnect) openSocket();
 			let active = true;

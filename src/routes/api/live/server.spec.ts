@@ -352,3 +352,49 @@ it('keeps SSE streams open through exponential reconnects, escalates after three
 	expect(sockets[8].readyState).toBe(3);
 	expect(sockets).toHaveLength(9);
 });
+
+it('isolates a rejected Pair and interval, keeps it stale across recovery, and allows a fresh subscription after teardown', async () => {
+	const { get, sockets } = setup();
+	const rejected = get('?pair=ETH/USD&tf=1H').body!.getReader();
+	const healthy = get('?pair=ETH/USD&tf=4H').body!.getReader();
+	await rejected.read();
+	await healthy.read();
+	sockets[0].open();
+	await rejected.read();
+	await healthy.read();
+	sockets[0].emit('message', {
+		data: JSON.stringify({
+			method: 'subscribe',
+			success: false,
+			result: { channel: 'ohlc', symbol: 'ETH/USD', interval: 60 },
+			error: 'Unsupported pair'
+		})
+	});
+	vi.advanceTimersByTime(15_000);
+	expect(await readFrame(rejected)).toBe('event: status\ndata: "stale"\n\n');
+	expect(await readFrame(healthy)).toBe(': keepalive\n\n');
+	await rejected.read(); // keepalive
+	const late = get('?pair=ETH/USD&tf=1H').body!.getReader();
+	expect(await readFrame(late)).toBe('event: status\ndata: "stale"\n\n');
+	expect(sockets[0].sent).toHaveLength(2);
+	sockets[0].close();
+	expect(await readFrame(healthy)).toBe('event: status\ndata: "reconnecting"\n\n');
+	vi.advanceTimersByTime(1_000);
+	sockets[1].open();
+	expect(await readFrame(healthy)).toBe('event: status\ndata: "live"\n\n');
+	expect(sockets[1].sent).toHaveLength(1);
+	expect(sockets[1].sent[0]).toMatchObject({ params: { symbol: ['ETH/USD'], interval: 240 } });
+	sockets[1].emit('message', { data: ohlcFrame('ETH/USD', 240) });
+	expect(await readFrame(healthy)).toContain('"intervalMinutes":240');
+	vi.advanceTimersByTime(14_000);
+	expect(await readFrame(rejected)).toBe(': keepalive\n\n');
+	await Promise.all([rejected.cancel(), late.cancel()]);
+	vi.advanceTimersByTime(5_000);
+	const fresh = get('?pair=ETH/USD&tf=1H').body!.getReader();
+	expect(await readFrame(fresh)).toBe('event: status\ndata: "live"\n\n');
+	expect(sockets[1].sent.at(-1)).toMatchObject({
+		method: 'subscribe',
+		params: { symbol: ['ETH/USD'], interval: 60 }
+	});
+	await Promise.all([fresh.cancel(), healthy.cancel()]);
+});
