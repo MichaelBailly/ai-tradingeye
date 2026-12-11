@@ -201,6 +201,7 @@ export class ChartController {
 		if (bandsChanged)
 			this.bollingerValues = calculateBollinger(this.candles, this.bollingerSettings);
 		if (rsiVisibilityChanged) this.updatePaneLayout();
+		this.updateAutoPriceScale();
 		this.markDirty();
 	}
 
@@ -1038,15 +1039,6 @@ export class ChartController {
 			this.layout.plotWidth,
 			this.candles.length
 		);
-
-		if (this.priceScale.autoFit) {
-			const fitted = this.fitCurrentPriceRange(viewportRange);
-			this.priceScale = {
-				...this.priceScale,
-				min: fitted.min,
-				max: fitted.max
-			};
-		}
 
 		const priceTicks = computePriceTicks(
 			this.priceScale.min,
