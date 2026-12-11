@@ -32,6 +32,10 @@ _Avoid_: Y-axis, vertical scale
 The slot-based horizontal mapping from sequential **Candle** indices to screen position, displaying UTC-aligned timestamps in either local or UTC time.
 _Avoid_: X-axis, horizontal axis
 
+**Chart Appearance**:
+The remembered visual styling of the chart canvas — background, grid lines, and **Candles** — shared across all **Pairs** and **Timeframes**.
+_Avoid_: Chart theme, color scheme, skin
+
 **Drawing**:
 A user-created geometric annotation anchored to a **Pair** by UTC timestamp and price, visible across all **Timeframes** of that **Pair**.
 _Avoid_: Annotation, overlay, shape, object
