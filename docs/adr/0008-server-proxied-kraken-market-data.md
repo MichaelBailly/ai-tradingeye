@@ -1,0 +1,18 @@
+# Server-Proxied Kraken Market Data with Synthesized Monthly Candles
+
+We source all cryptocurrency market data exclusively from Kraken's public APIs, with all external connections originating from the SvelteKit server. The server proxies and caches REST `/0/public/OHLC` and `/0/public/AssetPairs` in SQLite, while a single shared server-side Kraken WebSocket v2 (`wss://ws.kraken.com/v2`) hub maintains reference-counted subscriptions and streams live **Forming Candle** updates to browsers over same-origin SSE (`GET /api/live?pair=<Pair>&tf=<Timeframe>`). Because Kraken does not offer a native monthly **Timeframe**, `1M` **Candles** are synthesized by aggregating `1D` **Candles** into UTC calendar months.
+
+## Considered Options
+
+- **Direct browser-to-Kraken WebSocket (previous approach)**: We originally connected browsers directly to `wss://ws.kraken.com/v2` to avoid stateful server connection management, and dropped it because all connections to external systems should happen on the server rather than from the browser.
+- **Inbound WebSocket server (browser ↔ SvelteKit server)**: Rejected because `@sveltejs/adapter-node` does not natively support WebSocket upgrade routes and would require a custom Node HTTP server, an extra WebSocket server dependency, and Vite dev/preview upgrade hooks; SSE works natively across `vite dev`, `vite preview`, and production Node builds with zero extra runtime dependencies.
+- **Per-client upstream Kraken WebSocket**: Rejected to avoid multiplying upstream Kraken connections across open browser tabs.
+- **Multi-provider backfill (e.g., Binance or CryptoCompare) or Kraken CSV archives**: Rejected to keep the data model single-source and zero-config (no API keys or bulk import pipeline).
+- **Persisting live updates to SQLite or rolling up `1M` on the server**: Rejected so the live hub remains a pure, database-decoupled relay; REST `/api/candles` remains the sole writer of closed **Candles** to SQLite, and the browser continues to roll incoming `1D` live updates into the current UTC month's **Forming Candle** on top of the REST `1M` baseline.
+
+## Consequences
+
+- Initial historical depth per **Pair** remains bounded by Kraken's 720-candle REST cap (30 days on `1H`, 120 days on `4H`, ~2 years on `1D`, ~13.8 years on `1W`, and ~24 months on synthesized `1M`), growing forward as SQLite caches closed **Candles** over time.
+- `GET /api/live` accepts canonical **Timeframes** (`1H`, `4H`, `1D`, `1W`, `1M`), maps `1M` to Kraken's `1D` (`1440`) channel server-side, validates `pair` and `tf` (HTTP 400 on invalid input), and sends periodic SSE comment keepalives with `X-Accel-Buffering: no`.
+- The hub connects to Kraken lazily on the first subscriber, caches the latest live update per active `(pair, interval)` subscription to replay immediately to late-joining clients, waits a short grace period before unsubscribing after the last subscriber leaves, and closes the upstream socket once zero active subscriptions remain.
+- During upstream Kraken outages, the server keeps SSE connections open and emits explicit `status` events (`live` | `reconnecting` | `stale`); the browser displays the worse of the browser↔server and server↔Kraken hops (`stale` > `reconnecting` > `live`, with `>= 3` failed reconnect attempts → `stale` on either hop). Per-subscription Kraken rejections (`success: false`) mark only that subscription's clients `stale` without disrupting other healthy **Pairs**.
