@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createKrakenLiveHub } from '#lib/server/kraken/liveHub.ts';
 import { handleGetLive } from './handler';
 
@@ -45,6 +45,59 @@ function setup() {
 			handleGetLive(new URL(`http://localhost/api/live${query}`), signal, hub)
 	};
 }
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => {
+	vi.clearAllTimers();
+	vi.useRealTimers();
+});
+
+function ohlcFrame(pair = 'BTC/USD', interval = 60, close = 110) {
+	return JSON.stringify({
+		channel: 'ohlc',
+		type: 'update',
+		data: [
+			{
+				symbol: pair,
+				interval,
+				interval_begin: '2024-01-01T00:00:00Z',
+				open: 100,
+				high: 120,
+				low: 90,
+				close,
+				volume: 5
+			}
+		]
+	});
+}
+
+async function readFrame(reader: ReadableStreamDefaultReader<Uint8Array>) {
+	return new TextDecoder().decode((await reader.read()).value);
+}
+
+it('replays the latest Forming Candle only to a late subscriber of the same channel', async () => {
+	const { get, sockets } = setup();
+	const first = get('?tf=1H').body!.getReader();
+	await first.read();
+	sockets[0].open();
+	await first.read();
+	sockets[0].emit('message', { data: ohlcFrame() });
+	await first.read();
+	sockets[0].emit('message', { data: ohlcFrame('BTC/USD', 60, 115) });
+	const latest = await readFrame(first);
+	const late = get('?tf=1H').body!.getReader();
+	expect(await readFrame(late)).toBe('event: status\ndata: "live"\n\n');
+	// The keepalive provides a bounded observation if replay is missing.
+	vi.advanceTimersByTime(15_000);
+	expect(await readFrame(late)).toBe(latest);
+	expect(latest).toContain('"close":115');
+	const other = get('?tf=4H').body!.getReader();
+	await other.read();
+	vi.advanceTimersByTime(15_000);
+	expect(await readFrame(other)).toBe(': keepalive\n\n');
+	expect(sockets[0].sent).toHaveLength(2);
+	await Promise.all([first.cancel(), late.cancel(), other.cancel()]);
+});
 
 describe('GET /api/live handler', () => {
 	afterEach(() => {

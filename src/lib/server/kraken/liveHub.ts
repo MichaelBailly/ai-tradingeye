@@ -21,6 +21,7 @@ interface Channel {
 	pair: string;
 	intervalMinutes: number;
 	listeners: Set<LiveHubSubscriber>;
+	latest?: LiveOhlcUpdate;
 }
 
 export function createKrakenLiveHub(
@@ -74,7 +75,13 @@ export function createKrakenLiveHub(
 					(update) =>
 						update.pair === channel.pair && update.intervalMinutes === channel.intervalMinutes
 				);
-				if (matching.length) for (const listener of channel.listeners) listener.onUpdate(matching);
+				if (matching.length) {
+					for (const update of matching) {
+						if (!channel.latest || update.openTime >= channel.latest.openTime)
+							channel.latest = update;
+					}
+					for (const listener of channel.listeners) listener.onUpdate(matching);
+				}
 			}
 		});
 	}
@@ -94,6 +101,7 @@ export function createKrakenLiveHub(
 			};
 			channel.listeners.add(registration);
 			subscriber.onStatusChange(status);
+			if (channel.latest) subscriber.onUpdate([channel.latest]);
 			if (!socket) openSocket();
 			let active = true;
 			return () => {
