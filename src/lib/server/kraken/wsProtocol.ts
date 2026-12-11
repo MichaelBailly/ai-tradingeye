@@ -2,8 +2,6 @@ import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 
 export const KRAKEN_WS_URL = 'wss://ws.kraken.com/v2';
 
-const WS_OPEN = 1;
-
 export interface WebSocketLike {
 	readonly readyState: number;
 	send(data: string): void;
