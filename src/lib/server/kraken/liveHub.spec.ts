@@ -1,6 +1,12 @@
 import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createKrakenLiveHub } from './liveHub.ts';
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => {
+	vi.clearAllTimers();
+	vi.useRealTimers();
+});
 
 class FakeWebSocket {
 	readyState = 0;
@@ -156,6 +162,7 @@ it('isolates Pair and interval channels on one socket and releases only the last
 	expect(eth.map((update) => [update.pair, update.intervalMinutes])).toEqual([['ETH/USD', 60]]);
 	leaveSame();
 	leaveSame();
+	vi.advanceTimersByTime(5_000);
 	expect(sockets[0].sent).toHaveLength(4);
 	expect(sockets[0].sent[3]).toEqual({
 		method: 'unsubscribe',
@@ -207,5 +214,6 @@ it('counts registrations independently even when they share the same callbacks',
 	expect(updates).toHaveLength(1);
 	expect(sockets[0].sent).toHaveLength(1);
 	leaveSecond();
+	vi.advanceTimersByTime(5_000);
 	expect(sockets[0].sent).toHaveLength(2);
 });

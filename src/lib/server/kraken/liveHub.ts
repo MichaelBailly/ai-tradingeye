@@ -22,6 +22,7 @@ interface Channel {
 	intervalMinutes: number;
 	listeners: Set<LiveHubSubscriber>;
 	latest?: LiveOhlcUpdate;
+	cancelTeardown?: () => void;
 }
 
 export function createKrakenLiveHub(
@@ -46,22 +47,26 @@ export function createKrakenLiveHub(
 		);
 	}
 	function openSocket() {
-		socket = factory(KRAKEN_WS_URL);
-		socket.addEventListener('open', () => {
+		const ws = factory(KRAKEN_WS_URL);
+		socket = ws;
+		ws.addEventListener('open', () => {
+			if (socket !== ws) return;
 			status = 'live';
 			for (const channel of channels.values()) {
 				send(channel);
 				for (const listener of channel.listeners) listener.onStatusChange(status);
 			}
 		});
-		socket.addEventListener('close', () => {
+		ws.addEventListener('close', () => {
+			if (socket !== ws) return;
 			if (status === 'reconnecting') return;
 			status = 'reconnecting';
 			for (const channel of channels.values()) {
 				for (const listener of channel.listeners) listener.onStatusChange(status);
 			}
 		});
-		socket.addEventListener('message', (event) => {
+		ws.addEventListener('message', (event) => {
+			if (socket !== ws) return;
 			if (
 				typeof event !== 'object' ||
 				event === null ||
@@ -99,6 +104,8 @@ export function createKrakenLiveHub(
 				onUpdate: (updates) => subscriber.onUpdate(updates),
 				onStatusChange: (next) => subscriber.onStatusChange(next)
 			};
+			channel.cancelTeardown?.();
+			channel.cancelTeardown = undefined;
 			channel.listeners.add(registration);
 			subscriber.onStatusChange(status);
 			if (channel.latest) subscriber.onUpdate([channel.latest]);
@@ -109,8 +116,17 @@ export function createKrakenLiveHub(
 				active = false;
 				channel.listeners.delete(registration);
 				if (channel.listeners.size === 0) {
-					send(channel, 'unsubscribe');
-					channels.delete(key);
+					const timer = setTimeout(() => {
+						send(channel, 'unsubscribe');
+						channels.delete(key);
+						if (channels.size === 0) {
+							const idle = socket;
+							socket = null;
+							status = 'reconnecting';
+							idle?.close(1000, 'No live subscribers');
+						}
+					}, 5_000);
+					channel.cancelTeardown = () => clearTimeout(timer);
 				}
 			};
 		}

@@ -257,3 +257,42 @@ it.each(['abort', 'cancel'])(
 		}
 	}
 );
+
+it('retains a channel during a 5s grace period, then clears its cache and closes the idle socket', async () => {
+	const { get, sockets } = setup();
+	const first = get('?tf=1H').body!.getReader();
+	await first.read();
+	sockets[0].open();
+	await first.read();
+	sockets[0].emit('message', { data: ohlcFrame() });
+	const latest = await readFrame(first);
+	await first.cancel();
+	vi.advanceTimersByTime(4_999);
+	expect(sockets[0].sent).toHaveLength(1);
+	expect(sockets[0].readyState).toBe(1);
+	const replacement = get('?tf=1H').body!.getReader();
+	await replacement.read();
+	expect(await readFrame(replacement)).toBe(latest);
+	vi.advanceTimersByTime(1);
+	expect(sockets[0].sent).toHaveLength(1);
+	await replacement.cancel();
+	vi.advanceTimersByTime(5_000);
+	expect(sockets[0].sent).toEqual([
+		{
+			method: 'subscribe',
+			params: { channel: 'ohlc', symbol: ['BTC/USD'], interval: 60, snapshot: true }
+		},
+		{ method: 'unsubscribe', params: { channel: 'ohlc', symbol: ['BTC/USD'], interval: 60 } }
+	]);
+	expect(sockets[0].readyState).toBe(3);
+	vi.advanceTimersByTime(60_000);
+	expect(sockets).toHaveLength(1);
+	const fresh = get('?tf=1H').body!.getReader();
+	expect(await readFrame(fresh)).toBe('event: status\ndata: "reconnecting"\n\n');
+	expect(sockets).toHaveLength(2);
+	sockets[1].open();
+	await fresh.read();
+	vi.advanceTimersByTime(15_000);
+	expect(await readFrame(fresh)).toBe(': keepalive\n\n');
+	await fresh.cancel();
+});
