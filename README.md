@@ -1,54 +1,86 @@
-# sv
+# ai-tradingeye
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+A single-chart cryptocurrency price viewer built with SvelteKit, Svelte 5, TypeScript, Tailwind CSS, Drizzle ORM (`better-sqlite3`), and a custom Canvas 2D renderer. It displays OHLCV candlesticks from Kraken across multiple timeframes with real-time updates, indicators (Bollinger Bands, RSI), interactive drawings and drawing templates, and chart appearance customization.
 
-## Creating a project
+## Prerequisites
 
-If you're seeing this, you've probably already done this step. Congrats!
-
-```sh
-# create a new project
-npx sv create my-app
-```
-
-To recreate this project with the same configuration:
+- **Node.js**: Version pinned in `.nvmrc` (Node 26; `.npmrc` sets `engine-strict=true`).
 
 ```sh
-# recreate this project
-npx sv@1.7.1 create --template minimal --types ts --add prettier eslint vitest="usages:unit,component" playwright="demo:yes" tailwindcss="plugins:typography,forms" devtools="plugins:rolldown,vite,vitest" sveltekit-adapter="adapter:node" ai-tools="ide:claude-code,gemini,other+delivery:plugin+tools:mcp,svelte-code-writer,svelte-core-bestpractices,svelte-file-editor+mcpSetup:local+agentsMd:yes+optInSkills:none" --install npm ai-tradingeye
+nvm use
 ```
 
-## Adding features
+## Setup
 
-Add features to your project with `sv add`:
+1. Create your local environment file from `.env.example`:
 
 ```sh
-npx sv add
+cp .env.example .env
 ```
 
-For example, to add Tailwind CSS:
+Default `.env` configuration:
+
+```env
+DATABASE_URL=local.db
+```
+
+SQLite tables are created automatically on startup (`src/lib/server/db/factory.ts`).
+
+2. Install dependencies:
 
 ```sh
-npx sv add tailwindcss
+npm ci
 ```
 
-## Developing
+> **Git worktrees**: Run `bash scripts/worktree-setup.sh` to bootstrap `.env`, `node_modules`, and `.svelte-kit` automatically.
 
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
+## Development
 
 ```sh
 npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
 ```
 
-## Building
-
-To create a production version of your app:
+Build and preview a production bundle:
 
 ```sh
 npm run build
+npm run preview
 ```
 
-You can preview the production build with `npm run preview`.
+## Testing & Verification
+
+Run linting, typechecking, and unit/component tests:
+
+```sh
+npm run lint
+npm run check
+npm run test:unit -- --run
+```
+
+Run targeted Vitest suites:
+
+```sh
+# Node/server unit tests
+npm run test:unit -- --run --project server src/lib/server/...
+
+# Browser/component tests (Chromium via Playwright)
+npm run test:unit -- --run --project client src/lib/components/...
+```
+
+Run Playwright end-to-end tests:
+
+```sh
+npm run test:e2e
+```
+
+Run formatting:
+
+```sh
+npm run format
+```
+
+## Documentation
+
+- Domain vocabulary: [`GLOSSARY.md`](./GLOSSARY.md)
+- Architecture decisions: [`docs/adr/`](./docs/adr/)
+- Agent instructions and repo conventions: [`AGENTS.md`](./AGENTS.md)
