@@ -14,7 +14,7 @@
 	import SettingsGearIcon from '#lib/components/SettingsGearIcon.svelte';
 	import TimeframeSelector from '#lib/components/TimeframeSelector.svelte';
 	import TimezoneToggle from '#lib/components/TimezoneToggle.svelte';
-	import { createKrakenLiveClient } from '#lib/live/krakenWs.ts';
+	import { createSseLiveClient } from '#lib/live/sse.ts';
 	import { createMarketDataSession } from '#lib/market/session.ts';
 	import { createHttpMarketData } from '#lib/market/http.ts';
 	import type { DrawingTool } from '#lib/types/drawings.ts';
@@ -33,7 +33,7 @@
 
 	const market = createMarketDataSession(initialMarketData(), {
 		http: createHttpMarketData(),
-		createLiveClient: createKrakenLiveClient
+		createLiveClient: createSseLiveClient
 	});
 	function initialMarketData() {
 		return data;

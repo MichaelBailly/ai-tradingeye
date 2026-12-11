@@ -1,5 +1,7 @@
 # Kraken-Only Market Data with Synthesized Monthly Candles
 
+The direct browser WebSocket transport decision below is superseded by [ADR-0008](0008-server-proxied-kraken-market-data.md). Kraken-only sourcing and monthly synthesis remain in effect.
+
 We will source all cryptocurrency market data exclusively from Kraken's public APIs: the SvelteKit server proxies and caches REST `/0/public/OHLC` and `/0/public/AssetPairs` in SQLite, while the browser connects directly to Kraken WebSocket v2 (`wss://ws.kraken.com/v2`) for real-time updates to the forming candle. Because Kraken does not offer a native monthly interval, `1M` candles are synthesized by aggregating `1D` candles into UTC calendar months.
 
 ## Considered Options

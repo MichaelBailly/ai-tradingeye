@@ -3,11 +3,11 @@ import { page, userEvent } from 'vitest/browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import {
-	configureKrakenWsDefaults,
-	resetKrakenWsDefaults,
-	type WebSocketFactory,
-	type WebSocketLike
-} from '#lib/live/krakenWs.ts';
+	configureSseDefaults,
+	resetSseDefaults,
+	type EventSourceFactory,
+	type EventSourceLike
+} from '#lib/live/sse.ts';
 import {
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	DEFAULT_RECTANGLE_STYLE
@@ -34,23 +34,18 @@ vi.mock('$app/navigation', () => ({
 
 const RSI_STORAGE_KEY = 'tradingeye:rsi';
 
-class FakeBrowserWebSocket implements WebSocketLike {
+class FakeBrowserEventSource implements EventSourceLike {
 	readyState = 0;
 	readonly url: string;
-	readonly sent: string[] = [];
 	private listeners = new Map<string, Set<(event: unknown) => void>>();
 
 	constructor(url: string) {
 		this.url = url;
 	}
 
-	send(data: string): void {
-		this.sent.push(data);
-	}
-
 	close(): void {
 		this.readyState = 3;
-		this.emit('close', {});
+		this.emit('error', {});
 	}
 
 	addEventListener(type: string, listener: (event: unknown) => void): void {
@@ -71,14 +66,16 @@ class FakeBrowserWebSocket implements WebSocketLike {
 		this.emit('open', {});
 	}
 
-	pushMessage(payload: unknown): void {
-		const data = typeof payload === 'string' ? payload : JSON.stringify(payload);
-		this.emit('message', { data });
+	emitStatus(status: string): void {
+		this.emit('status', { data: JSON.stringify(status) });
+	}
+	pushUpdates(updates: unknown): void {
+		this.emit('ohlc', { data: JSON.stringify(updates) });
 	}
 
 	drop(): void {
 		this.readyState = 3;
-		this.emit('close', {});
+		this.emit('error', {});
 	}
 
 	private emit(type: string, event: unknown): void {
@@ -88,17 +85,17 @@ class FakeBrowserWebSocket implements WebSocketLike {
 	}
 }
 
-function createFakeWsHarness(): {
-	sockets: FakeBrowserWebSocket[];
-	webSocketFactory: WebSocketFactory;
+function createFakeSseHarness(): {
+	streams: FakeBrowserEventSource[];
+	eventSourceFactory: EventSourceFactory;
 } {
-	const sockets: FakeBrowserWebSocket[] = [];
-	const webSocketFactory: WebSocketFactory = (url) => {
-		const ws = new FakeBrowserWebSocket(url);
-		sockets.push(ws);
+	const streams: FakeBrowserEventSource[] = [];
+	const eventSourceFactory: EventSourceFactory = (url) => {
+		const ws = new FakeBrowserEventSource(url);
+		streams.push(ws);
 		return ws;
 	};
-	return { sockets, webSocketFactory };
+	return { streams, eventSourceFactory };
 }
 
 function makeCandles(stepSeconds: number, count = 30): Candle[] {
@@ -173,7 +170,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 	const originalUrl = window.location.href;
 
 	afterEach(() => {
-		resetKrakenWsDefaults();
+		resetSseDefaults();
 		localStorage.removeItem(RSI_STORAGE_KEY);
 		localStorage.removeItem('tradingeye:bollinger');
 		localStorage.removeItem('tradingeye:rectangle-style');
@@ -345,7 +342,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			}
 			return Response.json({ error: 'Unexpected request' }, { status: 404 });
 		});
-		configureKrakenWsDefaults({ webSocketFactory: createFakeWsHarness().webSocketFactory });
+		configureSseDefaults({ eventSourceFactory: createFakeSseHarness().eventSourceFactory });
 		async function mount(
 			id = 'source',
 			pair = 'BTC/USD',
@@ -1641,8 +1638,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 	);
 
 	it('toggles Bollinger Bands independently of RSI and restores applied settings globally', async () => {
-		const { webSocketFactory } = createFakeWsHarness();
-		configureKrakenWsDefaults({ webSocketFactory });
+		const { eventSourceFactory } = createFakeSseHarness();
+		configureSseDefaults({ eventSourceFactory });
 		const host = document.createElement('div');
 		host.style.cssText = 'width:1000px;height:700px';
 		document.body.appendChild(host);
@@ -1771,8 +1768,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		async (_, stored, enabled, length) => {
 			if (stored === null) localStorage.removeItem(RSI_STORAGE_KEY);
 			else localStorage.setItem(RSI_STORAGE_KEY, stored);
-			const { webSocketFactory } = createFakeWsHarness();
-			configureKrakenWsDefaults({ webSocketFactory });
+			const { eventSourceFactory } = createFakeSseHarness();
+			configureSseDefaults({ eventSourceFactory });
 			const host = document.createElement('div');
 			document.body.appendChild(host);
 			hosts.push(host);
@@ -1903,8 +1900,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 
 	it('remembers applied RSI settings across toggles and a remount on another Pair and Timeframe', async () => {
 		localStorage.removeItem(RSI_STORAGE_KEY);
-		const { webSocketFactory } = createFakeWsHarness();
-		configureKrakenWsDefaults({ webSocketFactory });
+		const { eventSourceFactory } = createFakeSseHarness();
+		configureSseDefaults({ eventSourceFactory });
 		const host = document.createElement('div');
 		document.body.appendChild(host);
 		hosts.push(host);
@@ -2141,8 +2138,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		document.body.appendChild(host);
 		hosts.push(host);
 
-		const { webSocketFactory } = createFakeWsHarness();
-		configureKrakenWsDefaults({ webSocketFactory });
+		const { eventSourceFactory } = createFakeSseHarness();
+		configureSseDefaults({ eventSourceFactory });
 
 		await render(Page, {
 			target: host,
@@ -2231,7 +2228,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				)
 			);
 		});
-		configureKrakenWsDefaults({ webSocketFactory: createFakeWsHarness().webSocketFactory });
+		configureSseDefaults({ eventSourceFactory: createFakeSseHarness().eventSourceFactory });
 		const host = document.createElement('div');
 		host.style.cssText = 'width:1000px;height:700px';
 		document.body.appendChild(host);
@@ -2366,8 +2363,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		host.style.height = '600px';
 		document.body.appendChild(host);
 		hosts.push(host);
-		const ws = createFakeWsHarness();
-		configureKrakenWsDefaults({ webSocketFactory: ws.webSocketFactory });
+		const ws = createFakeSseHarness();
+		configureSseDefaults({ eventSourceFactory: ws.eventSourceFactory });
 		const mounted = await render(Page, {
 			target: host,
 			props: {
@@ -2405,8 +2402,9 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 					finish = resolve;
 				})
 		);
-		const { host, sockets } = await mountMarketPage();
-		sockets[0].open();
+		const { host, streams } = await mountMarketPage();
+		streams[0].open();
+		streams[0].emitStatus('live');
 		await page.getByTestId('timeframe-btn-4H').click();
 		await expect.element(page.getByTestId('timeframe-loading')).toBeVisible();
 		expect(host.querySelector('.chart-container')?.getAttribute('data-timeframe')).toBe('1D');
@@ -2427,6 +2425,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect
 			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-timeframe'))
 			.toBe('4H');
+		streams.at(-1)!.open();
+		streams.at(-1)!.emitStatus('live');
 		await expect
 			.element(page.getByTestId('connection-status'))
 			.toHaveAttribute('data-status', 'live');
@@ -2553,8 +2553,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		document.body.appendChild(host);
 		hosts.push(host);
 
-		const { webSocketFactory } = createFakeWsHarness();
-		configureKrakenWsDefaults({ webSocketFactory });
+		const { eventSourceFactory } = createFakeSseHarness();
+		configureSseDefaults({ eventSourceFactory });
 
 		await render(Page, {
 			target: host,
@@ -2646,8 +2646,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			);
 		});
 
-		const { webSocketFactory } = createFakeWsHarness();
-		configureKrakenWsDefaults({ webSocketFactory });
+		const { eventSourceFactory } = createFakeSseHarness();
+		configureSseDefaults({ eventSourceFactory });
 
 		await render(Page, {
 			target: host,
@@ -2751,8 +2751,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				)
 			);
 		});
-		const { sockets, webSocketFactory } = createFakeWsHarness();
-		configureKrakenWsDefaults({ webSocketFactory });
+		const { streams, eventSourceFactory } = createFakeSseHarness();
+		configureSseDefaults({ eventSourceFactory });
 		const host = document.createElement('div');
 		host.style.cssText = 'width:1000px;height:700px';
 		document.body.appendChild(host);
@@ -2799,24 +2799,21 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			return { divergence: divergence > 0, failure: failure > 0, highlight: highlight > 0 };
 		};
 		await expect.poll(colors).toEqual({ divergence: true, failure: false, highlight: true });
-		sockets[0].open();
+		streams[0].open();
+		streams[0].emitStatus('live');
 		const tick = (index: number, close: number) =>
-			sockets[0].pushMessage({
-				channel: 'ohlc',
-				type: 'update',
-				data: [
-					{
-						symbol: 'BTC/USD',
-						interval: 1440,
-						interval_begin: new Date((1704067200 + index * 86400) * 1000).toISOString(),
-						open: close,
-						close,
-						high: close + 1,
-						low: close - 1,
-						volume: 100
-					}
-				]
-			});
+			streams[0].pushUpdates([
+				{
+					pair: 'BTC/USD',
+					intervalMinutes: 1440,
+					openTime: 1704067200 + index * 86400,
+					open: close,
+					close,
+					high: close + 1,
+					low: close - 1,
+					volume: 100
+				}
+			]);
 		// Provisional replacement still cannot complete the pattern.
 		tick(7, 100);
 		await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (2) 83.93');
@@ -2899,8 +2896,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		document.body.appendChild(host);
 		hosts.push(host);
 
-		const { webSocketFactory } = createFakeWsHarness();
-		configureKrakenWsDefaults({ webSocketFactory });
+		const { eventSourceFactory } = createFakeSseHarness();
+		configureSseDefaults({ eventSourceFactory });
 
 		await render(Page, {
 			target: host,
@@ -3020,8 +3017,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		document.body.appendChild(host);
 		hosts.push(host);
 
-		const { webSocketFactory } = createFakeWsHarness();
-		configureKrakenWsDefaults({ webSocketFactory });
+		const { eventSourceFactory } = createFakeSseHarness();
+		configureSseDefaults({ eventSourceFactory });
 
 		const mounted = await render(Page, {
 			target: host,
@@ -3281,8 +3278,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		document.body.appendChild(host);
 		hosts.push(host);
 
-		const { webSocketFactory } = createFakeWsHarness();
-		configureKrakenWsDefaults({ webSocketFactory });
+		const { eventSourceFactory } = createFakeSseHarness();
+		configureSseDefaults({ eventSourceFactory });
 
 		await render(Page, {
 			target: host,
@@ -3334,8 +3331,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		'publishes Candles independently of delayed %s while isolating the destination Pair',
 		async (delayed) => {
 			window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');
-			const { webSocketFactory } = createFakeWsHarness();
-			configureKrakenWsDefaults({ webSocketFactory });
+			const { eventSourceFactory } = createFakeSseHarness();
+			configureSseDefaults({ eventSourceFactory });
 			let release!: () => void;
 			const gate = new Promise<void>((resolve) => {
 				release = resolve;
@@ -3469,8 +3466,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		document.body.appendChild(host);
 		hosts.push(host);
 
-		const { webSocketFactory } = createFakeWsHarness();
-		configureKrakenWsDefaults({ webSocketFactory });
+		const { eventSourceFactory } = createFakeSseHarness();
+		configureSseDefaults({ eventSourceFactory });
 
 		await render(Page, {
 			target: host,
@@ -3628,8 +3625,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		document.body.appendChild(host1);
 		hosts.push(host1);
 
-		const { webSocketFactory } = createFakeWsHarness();
-		configureKrakenWsDefaults({ webSocketFactory });
+		const { eventSourceFactory } = createFakeSseHarness();
+		configureSseDefaults({ eventSourceFactory });
 
 		try {
 			const mounted1 = await render(Page, {
@@ -3884,8 +3881,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		document.body.appendChild(host);
 		hosts.push(host);
 
-		const { webSocketFactory } = createFakeWsHarness();
-		configureKrakenWsDefaults({ webSocketFactory });
+		const { eventSourceFactory } = createFakeSseHarness();
+		configureSseDefaults({ eventSourceFactory });
 
 		try {
 			await render(Page, {
@@ -4137,7 +4134,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			host.style.height = '600px';
 			document.body.appendChild(host);
 			hosts.push(host);
-			configureKrakenWsDefaults({ webSocketFactory: createFakeWsHarness().webSocketFactory });
+			configureSseDefaults({ eventSourceFactory: createFakeSseHarness().eventSourceFactory });
 			await render(Page, {
 				target: host,
 				props: {
@@ -4335,7 +4332,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		host.style.height = '600px';
 		document.body.appendChild(host);
 		hosts.push(host);
-		configureKrakenWsDefaults({ webSocketFactory: createFakeWsHarness().webSocketFactory });
+		configureSseDefaults({ eventSourceFactory: createFakeSseHarness().eventSourceFactory });
 		const mounted = await render(Page, {
 			target: host,
 			props: {
@@ -4680,7 +4677,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				}
 				return Promise.resolve(new Response('{}'));
 			});
-			configureKrakenWsDefaults({ webSocketFactory: createFakeWsHarness().webSocketFactory });
+			configureSseDefaults({ eventSourceFactory: createFakeSseHarness().eventSourceFactory });
 			const host = document.createElement('div');
 			host.style.width = '1000px';
 			host.style.height = '600px';
@@ -4770,7 +4767,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				if (init?.method === 'PATCH') updates++;
 				return Promise.resolve(new Response('{}'));
 			});
-			configureKrakenWsDefaults({ webSocketFactory: createFakeWsHarness().webSocketFactory });
+			configureSseDefaults({ eventSourceFactory: createFakeSseHarness().eventSourceFactory });
 			const host = document.createElement('div');
 			host.style.cssText = 'width:1000px;height:600px';
 			document.body.append(host);
@@ -4842,8 +4839,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 	it('persists Reset defaults for Bollinger Bands and RSI Indicator Preferences across remount', async () => {
 		localStorage.removeItem('tradingeye:bollinger');
 		localStorage.removeItem(RSI_STORAGE_KEY);
-		const { webSocketFactory } = createFakeWsHarness();
-		configureKrakenWsDefaults({ webSocketFactory });
+		const { eventSourceFactory } = createFakeSseHarness();
+		configureSseDefaults({ eventSourceFactory });
 		const host = document.createElement('div');
 		document.body.appendChild(host);
 		hosts.push(host);

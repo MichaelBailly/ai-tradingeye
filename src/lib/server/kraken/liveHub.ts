@@ -4,7 +4,7 @@ import {
 	type ReconnectScheduler,
 	type WebSocketFactory,
 	type WebSocketLike
-} from '#lib/live/krakenWs.ts';
+} from './wsProtocol.ts';
 import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 
 export type LiveHubStatus = 'live' | 'reconnecting' | 'stale';

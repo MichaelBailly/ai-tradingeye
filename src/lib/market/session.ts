@@ -12,7 +12,7 @@ import type {
 	PairsResponse,
 	Timeframe
 } from '#lib/types/market.ts';
-import type { KrakenLiveClient, KrakenLiveClientOptions } from '#lib/live/krakenWs.ts';
+import type { LiveClient, LiveClientCallbacks } from '#lib/live/client.ts';
 
 export interface MarketSelection {
 	pair: string;
@@ -54,9 +54,7 @@ export interface MarketDataHttp {
 }
 export interface MarketDataAdapters {
 	http: MarketDataHttp;
-	createLiveClient(
-		options: Pick<KrakenLiveClientOptions, 'onUpdate' | 'onStatusChange'>
-	): KrakenLiveClient;
+	createLiveClient(options: Pick<LiveClientCallbacks, 'onUpdate' | 'onStatusChange'>): LiveClient;
 }
 
 /** One page's market state. Construction and subscription never start I/O. */
@@ -83,7 +81,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 	let catalogRequest: AbortController | null = null;
 	let candleRequest: AbortController | null = null;
 	let disposed = false;
-	let liveClient: KrakenLiveClient | null = null;
+	let liveClient: LiveClient | null = null;
 	const listeners = new Set<(value: MarketDataSnapshot) => void>();
 	function wirePair(snapshot = state) {
 		return (

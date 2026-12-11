@@ -4,11 +4,11 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { CHART_APPEARANCE_STORAGE_KEY } from '#lib/chart/appearance.ts';
 import {
-	configureKrakenWsDefaults,
-	resetKrakenWsDefaults,
-	type WebSocketFactory,
-	type WebSocketLike
-} from '#lib/live/krakenWs.ts';
+	configureSseDefaults,
+	resetSseDefaults,
+	type EventSourceFactory,
+	type EventSourceLike
+} from '#lib/live/sse.ts';
 import type { Candle, Pair } from '#lib/types/market.ts';
 import Page from './+page.svelte';
 
@@ -18,17 +18,12 @@ vi.mock('$app/navigation', () => ({
 	goto: vi.fn(() => Promise.reject(new Error('Router is not initialized')))
 }));
 
-class FakeBrowserWebSocket implements WebSocketLike {
+class FakeBrowserEventSource implements EventSourceLike {
 	readyState = 0;
 	readonly url: string;
-	readonly sent: string[] = [];
 
 	constructor(url: string) {
 		this.url = url;
-	}
-
-	send(data: string): void {
-		this.sent.push(data);
 	}
 
 	close(): void {
@@ -39,8 +34,8 @@ class FakeBrowserWebSocket implements WebSocketLike {
 	removeEventListener(): void {}
 }
 
-function createFakeWsFactory(): WebSocketFactory {
-	return (url) => new FakeBrowserWebSocket(url);
+function createFakeSseFactory(): EventSourceFactory {
+	return (url) => new FakeBrowserEventSource(url);
 }
 
 function makeCandles(stepSeconds = 86400, count = 40): Candle[] {
@@ -111,7 +106,7 @@ describe('+page.svelte Chart Appearance', () => {
 	const originalUrl = window.location.href;
 
 	afterEach(() => {
-		resetKrakenWsDefaults();
+		resetSseDefaults();
 		localStorage.removeItem(CHART_APPEARANCE_STORAGE_KEY);
 		localStorage.removeItem('tradingeye:rsi');
 		localStorage.removeItem('tradingeye:bollinger');
@@ -125,7 +120,7 @@ describe('+page.svelte Chart Appearance', () => {
 	});
 
 	async function mountPage(candles: Candle[] = makeCandles()) {
-		configureKrakenWsDefaults({ webSocketFactory: createFakeWsFactory() });
+		configureSseDefaults({ eventSourceFactory: createFakeSseFactory() });
 		const host = document.createElement('div');
 		host.style.cssText = 'width:1000px;height:600px';
 		document.body.appendChild(host);
