@@ -23,14 +23,43 @@ export function handleGetLive(url: URL, signal: AbortSignal, hub: KrakenLiveHub)
 		);
 	}
 	const encoder = new TextEncoder();
+	let stopped = false;
+	let unsubscribe: (() => void) | undefined;
+	let keepalive: ReturnType<typeof setInterval> | undefined;
+	let streamController: ReadableStreamDefaultController<Uint8Array>;
+
+	function cleanup() {
+		if (stopped) return;
+		stopped = true;
+		clearInterval(keepalive);
+		signal.removeEventListener('abort', onAbort);
+		unsubscribe?.();
+	}
+	function onAbort() {
+		if (stopped) return;
+		cleanup();
+		streamController.close();
+	}
 	const body = new ReadableStream<Uint8Array>({
 		start(controller) {
-			hub.subscribe(pair, KRAKEN_INTERVAL_MINUTES[tf === '1M' ? '1D' : tf], {
-				onStatusChange: (status) =>
-					controller.enqueue(encoder.encode(`event: status\ndata: ${JSON.stringify(status)}\n\n`)),
-				onUpdate: () => {}
+			streamController = controller;
+			if (signal.aborted) {
+				onAbort();
+				return;
+			}
+			signal.addEventListener('abort', onAbort, { once: true });
+			const emit = (frame: string) => {
+				if (!stopped) controller.enqueue(encoder.encode(frame));
+			};
+			keepalive = setInterval(() => emit(': keepalive\n\n'), 15_000);
+			unsubscribe = hub.subscribe(pair, KRAKEN_INTERVAL_MINUTES[tf === '1M' ? '1D' : tf], {
+				onStatusChange: (status) => emit(`event: status\ndata: ${JSON.stringify(status)}\n\n`),
+				onUpdate: (updates) => emit(`event: ohlc\ndata: ${JSON.stringify(updates)}\n\n`)
 			});
-		}
+			// A synchronous hub callback may have triggered request cancellation.
+			if (stopped) unsubscribe();
+		},
+		cancel: cleanup
 	});
 	return new Response(body, {
 		headers: {

@@ -100,3 +100,107 @@ it('streams immediate upstream status with SSE headers and the default Pair and 
 		await reader.cancel();
 	}
 });
+
+it.each([
+	['1H', 60],
+	['4H', 240],
+	['1D', 1440],
+	['1W', 10080],
+	['1M', 1440]
+])(
+	'normalizes the Pair and streams OHLC batches for %s using Kraken interval %i',
+	async (tf, interval) => {
+		const { get, sockets } = setup();
+		const response = get(`?pair=%20eth-usd%20&tf=%20${tf.toLowerCase()}%20`);
+		const reader = response.body!.getReader();
+		try {
+			await reader.read();
+			sockets[0].open();
+			await reader.read();
+			expect(sockets[0].sent).toEqual([
+				{
+					method: 'subscribe',
+					params: { channel: 'ohlc', symbol: ['ETH/USD'], interval, snapshot: true }
+				}
+			]);
+			sockets[0].emit('message', {
+				data: JSON.stringify({
+					channel: 'ohlc',
+					type: 'update',
+					data: [
+						{
+							symbol: 'ETH/USD',
+							interval,
+							interval_begin: '2024-01-01T00:00:00Z',
+							open: 100,
+							high: 120,
+							low: 90,
+							close: 110,
+							volume: 5
+						}
+					]
+				})
+			});
+			expect(new TextDecoder().decode((await reader.read()).value)).toBe(
+				`event: ohlc\ndata: [{"pair":"ETH/USD","intervalMinutes":${interval},"openTime":1704067200,"open":100,"high":120,"low":90,"close":110,"volume":5}]\n\n`
+			);
+		} finally {
+			await reader.cancel();
+		}
+	}
+);
+
+it('sends periodic keepalive comments while the connection is idle', async () => {
+	vi.useFakeTimers();
+	const { get } = setup();
+	const reader = get().body!.getReader();
+	try {
+		await reader.read();
+		for (let i = 0; i < 2; i++) {
+			vi.advanceTimersByTime(15_000);
+			expect(new TextDecoder().decode((await reader.read()).value)).toBe(': keepalive\n\n');
+		}
+	} finally {
+		await reader.cancel();
+		vi.useRealTimers();
+	}
+});
+
+it.each(['abort', 'cancel'])(
+	'releases only the disconnected SSE client on %s and stops delivering frames',
+	async (method) => {
+		vi.useFakeTimers();
+		const { get, sockets } = setup();
+		const aborter = new AbortController();
+		const first = get('', aborter.signal).body!.getReader();
+		const second = get().body!.getReader();
+		try {
+			await first.read();
+			await second.read();
+			sockets[0].open();
+			await first.read();
+			await second.read();
+			if (method === 'abort') aborter.abort();
+			else await first.cancel();
+			expect(await first.read()).toEqual({ value: undefined, done: true });
+			expect(sockets[0].sent).toHaveLength(1);
+			vi.advanceTimersByTime(15_000);
+			expect(new TextDecoder().decode((await second.read()).value)).toBe(': keepalive\n\n');
+			await second.cancel();
+			aborter.abort();
+			vi.advanceTimersByTime(60_000);
+			sockets[0].close();
+			expect(sockets[0].sent).toEqual([
+				{
+					method: 'subscribe',
+					params: { channel: 'ohlc', symbol: ['BTC/USD'], interval: 1440, snapshot: true }
+				},
+				{ method: 'unsubscribe', params: { channel: 'ohlc', symbol: ['BTC/USD'], interval: 1440 } }
+			]);
+		} finally {
+			await first.cancel();
+			await second.cancel();
+			vi.useRealTimers();
+		}
+	}
+);
