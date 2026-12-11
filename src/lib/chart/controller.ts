@@ -1,3 +1,8 @@
+import {
+	ChartInteraction,
+	type InteractionCommand,
+	type InteractionResult
+} from './chartInteraction';
 import { normalizeRsiAppearance, RSI_APPEARANCE_ELEMENTS } from '#lib/indicators/appearance.ts';
 import {
 	DEFAULT_RSI_PATTERN_SETTINGS,
@@ -124,6 +129,12 @@ interface DrawingResizeDragState {
 type DrawingDragState = DrawingMoveDragState | DrawingResizeDragState;
 
 export class ChartController {
+	private readonly interaction = new ChartInteraction(this);
+
+	interact(command: InteractionCommand): InteractionResult {
+		return this.interaction.handle(command);
+	}
+
 	private candles: Candle[] = [];
 	private bollingerEnabled = false;
 	private bollingerSettings: BollingerSettings = { length: 20, multiplier: 2 };
