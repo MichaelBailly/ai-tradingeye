@@ -28,6 +28,10 @@ interface Channel {
 	cancelTeardown?: () => void;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null;
+}
+
 export function createKrakenLiveHub(
 	options: { webSocketFactory?: WebSocketFactory; scheduleTimer?: ReconnectScheduler } = {}
 ): KrakenLiveHub {
@@ -119,19 +123,20 @@ export function createKrakenLiveHub(
 				typeof event.data !== 'string'
 			)
 				return;
-			let message;
+			let message: unknown;
 			try {
 				message = JSON.parse(event.data);
 			} catch {
 				return;
 			}
-			if (message?.method === 'subscribe' && message.success === false) {
+			if (isRecord(message) && message.method === 'subscribe' && message.success === false) {
 				const result = message.result;
+				const requestId = message.req_id;
 				// Failed acknowledgements may omit result; req_id still identifies the channel.
 				const channel =
-					typeof message.req_id === 'number'
-						? [...channels.values()].find((item) => item.requestId === message.req_id)
-						: result?.channel === 'ohlc'
+					typeof requestId === 'number'
+						? [...channels.values()].find((item) => item.requestId === requestId)
+						: isRecord(result) && result.channel === 'ohlc'
 							? channels.get(JSON.stringify([result.symbol, result.interval]))
 							: undefined;
 				if (channel && !channel.rejected) {
@@ -193,6 +198,9 @@ export function createKrakenLiveHub(
 				if (channel.listeners.size === 0) {
 					channel.cancelTeardown = scheduleTimer(() => {
 						send(channel, 'unsubscribe');
+						channel.latest = undefined;
+						channel.requestId = undefined;
+						channel.cancelTeardown = undefined;
 						channels.delete(key);
 						if (channels.size === 0) {
 							cancelReconnect?.();
