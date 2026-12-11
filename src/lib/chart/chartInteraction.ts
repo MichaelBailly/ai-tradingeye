@@ -239,6 +239,7 @@ export class ChartInteraction {
 					return { effects: [] };
 				}
 				if (this.draft && command.pointerId === this.primaryPointerId) {
+					this.pointers.set(command.pointerId, command);
 					const point = this.controller.pixelToDrawingPoint(command.x, command.y);
 					if (point) {
 						this.draft = updateDrawingDraft(this.draft, point);

@@ -384,6 +384,14 @@ describe('ChartController normalized interactions', () => {
 				x: 300,
 				y: 200
 			});
+			if (cancel === 'pinch')
+				controller.interact({
+					type: 'pointermove',
+					pointerId: 1,
+					pointerType: 'touch',
+					x: 400,
+					y: 200
+				});
 			const cancelled =
 				cancel === 'Escape'
 					? controller.interact({ type: 'keydown', key: 'Escape' })
@@ -409,7 +417,7 @@ describe('ChartController normalized interactions', () => {
 					x: 600,
 					y: 200
 				});
-				expect(controller.getRenderState().viewport.candleStep).toBe(15);
+				expect(controller.getRenderState().viewport.candleStep).toBe(20);
 			}
 			for (const pointerId of [1, 2]) {
 				expect(
