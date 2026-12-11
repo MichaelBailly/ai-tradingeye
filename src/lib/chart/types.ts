@@ -123,6 +123,8 @@ export interface ChartTheme {
 	background: string;
 	backgroundGradient?: ChartBackgroundGradient | null;
 	gridLine: string;
+	verticalGridLine?: string | null;
+	horizontalGridLine?: string | null;
 	axisBorder: string;
 	axisText: string;
 	bullish: string;

@@ -16,6 +16,7 @@
 		valueTestId?: string;
 		onValueInput: (value: number) => void;
 		onValueChange?: (value: number) => void;
+		disabled?: boolean;
 	}
 
 	let {
@@ -34,14 +35,19 @@
 		sliderTestId = undefined,
 		valueTestId = undefined,
 		onValueInput,
-		onValueChange = undefined
+		onValueChange = undefined,
+		disabled = false
 	}: Props = $props();
 
 	const roundedValue = $derived(Math.round(value));
 	const resolvedColorLabel = $derived(colorLabel ?? `${label} color`);
 </script>
 
-<div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 sm:grid-cols-[132px_1fr]">
+<div
+	class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 transition-opacity sm:grid-cols-[132px_1fr] {disabled
+		? 'opacity-45'
+		: ''}"
+>
 	{#if id}
 		<label for={id} class="truncate text-xs text-[#d1d4dc]">{label}</label>
 	{:else}
@@ -52,17 +58,21 @@
 			<input
 				id={id && showColor ? id : undefined}
 				type="color"
+				{disabled}
 				data-testid={colorTestId}
 				aria-label={resolvedColorLabel}
 				value={color}
 				oninput={(event) => onColorInput?.(event.currentTarget.value)}
 				onchange={(event) => onColorChange?.(event.currentTarget.value)}
-				class="h-6 w-6 shrink-0 cursor-pointer rounded border border-[#363a45] bg-transparent p-0"
+				class="h-6 w-6 shrink-0 rounded border border-[#363a45] bg-transparent p-0 {disabled
+					? 'cursor-not-allowed'
+					: 'cursor-pointer'}"
 			/>
 		{/if}
 		<input
 			id={id && !showColor ? id : undefined}
 			type="range"
+			{disabled}
 			{min}
 			{max}
 			step="1"
@@ -71,7 +81,9 @@
 			value={roundedValue}
 			oninput={(event) => onValueInput(Number(event.currentTarget.value))}
 			onchange={(event) => onValueChange?.(Number(event.currentTarget.value))}
-			class="h-1.5 min-w-0 flex-1 cursor-pointer accent-[#2962ff]"
+			class="h-1.5 min-w-0 flex-1 accent-[#2962ff] {disabled
+				? 'cursor-not-allowed'
+				: 'cursor-pointer'}"
 		/>
 		<span
 			data-testid={valueTestId}

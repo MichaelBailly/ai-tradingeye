@@ -63,6 +63,7 @@ describe('Chart Appearance settings', () => {
 				gradientTopColor: '#112233',
 				gradientBottomColor: '#ddeeff'
 			},
+			grid: DEFAULT_CHART_APPEARANCE.grid,
 			candles: DEFAULT_CANDLES_APPEARANCE
 		});
 		expect(storage.getItem(CHART_APPEARANCE_STORAGE_KEY)).toBe(stored);
@@ -247,6 +248,159 @@ describe('Chart Appearance settings', () => {
 			top: '#aa0000',
 			bottom: '#0000aa'
 		});
+	});
+
+	it('defaults grid appearance to mode both with #2a2e39 at 55% opacity for both axes', () => {
+		const settings = createChartAppearanceSettings(memoryStorage());
+		expect(get(settings).grid).toEqual({
+			mode: 'both',
+			vertical: { color: '#2a2e39', opacity: 55 },
+			horizontal: { color: '#2a2e39', opacity: 55 }
+		});
+	});
+
+	it.each([
+		[
+			null,
+			{
+				mode: 'both',
+				vertical: { color: '#2a2e39', opacity: 55 },
+				horizontal: { color: '#2a2e39', opacity: 55 }
+			}
+		],
+		[
+			JSON.stringify({
+				grid: {
+					mode: 'vertical',
+					vertical: { color: '#AABBCC', opacity: 80 },
+					horizontal: { color: '#112233', opacity: 25 }
+				}
+			}),
+			{
+				mode: 'vertical',
+				vertical: { color: '#aabbcc', opacity: 80 },
+				horizontal: { color: '#112233', opacity: 25 }
+			}
+		],
+		[
+			JSON.stringify({
+				grid: {
+					mode: 'diagonal',
+					vertical: { color: '#ff0000', opacity: 120 },
+					horizontal: { color: 'bad', opacity: 0 }
+				}
+			}),
+			{
+				mode: 'both',
+				vertical: { color: '#ff0000', opacity: 55 },
+				horizontal: { color: '#2a2e39', opacity: 0 }
+			}
+		],
+		[
+			JSON.stringify({
+				grid: {
+					mode: 'none',
+					vertical: { color: '#00ff00', opacity: -5 },
+					horizontal: { color: '#0000ff', opacity: '50' }
+				}
+			}),
+			{
+				mode: 'none',
+				vertical: { color: '#00ff00', opacity: 55 },
+				horizontal: { color: '#0000ff', opacity: 55 }
+			}
+		]
+	] as const)(
+		'recovers grid appearance field-by-field from stored payload %s',
+		(stored, expectedGrid) => {
+			const storage = memoryStorage(stored);
+			const settings = createChartAppearanceSettings(storage);
+			settings.restore();
+			expect(get(settings).grid).toEqual(expectedGrid);
+			expect(storage.getItem(CHART_APPEARANCE_STORAGE_KEY)).toBe(stored);
+		}
+	);
+
+	it('updates grid visibility mode, colors, and opacities immediately, preserves axis values across mode switches, and rejects invalid inputs', () => {
+		const storage = memoryStorage();
+		const settings = createChartAppearanceSettings(storage);
+		settings.restore();
+
+		expect(settings.setVerticalGridColor('#FF00AA')).toBe(true);
+		expect(settings.setVerticalGridOpacity(90)).toBe(true);
+		expect(settings.setHorizontalGridColor('#00AAFF')).toBe(true);
+		expect(settings.setHorizontalGridOpacity(30)).toBe(true);
+		expect(settings.setGridMode('vertical')).toBe(true);
+
+		expect(get(settings).grid).toEqual({
+			mode: 'vertical',
+			vertical: { color: '#ff00aa', opacity: 90 },
+			horizontal: { color: '#00aaff', opacity: 30 }
+		});
+		expect(JSON.parse(storage.getItem(CHART_APPEARANCE_STORAGE_KEY)!)).toEqual(get(settings));
+
+		// Switching to none and back to both retains saved colors and opacities
+		expect(settings.setGridMode('none')).toBe(true);
+		expect(settings.setGridMode('both')).toBe(true);
+		expect(get(settings).grid).toEqual({
+			mode: 'both',
+			vertical: { color: '#ff00aa', opacity: 90 },
+			horizontal: { color: '#00aaff', opacity: 30 }
+		});
+
+		const beforeInvalid = storage.getItem(CHART_APPEARANCE_STORAGE_KEY);
+		expect(settings.setGridMode('diagonal')).toBe(false);
+		expect(settings.setVerticalGridColor('#123')).toBe(false);
+		expect(settings.setHorizontalGridColor('blue')).toBe(false);
+		expect(settings.setVerticalGridOpacity(-1)).toBe(false);
+		expect(settings.setVerticalGridOpacity(101)).toBe(false);
+		expect(settings.setHorizontalGridOpacity(Number.NaN)).toBe(false);
+		expect(settings.setHorizontalGridOpacity('50')).toBe(false);
+
+		expect(storage.getItem(CHART_APPEARANCE_STORAGE_KEY)).toBe(beforeInvalid);
+
+		// Reset restores grid defaults too
+		settings.reset();
+		expect(get(settings).grid).toEqual({
+			mode: 'both',
+			vertical: { color: '#2a2e39', opacity: 55 },
+			horizontal: { color: '#2a2e39', opacity: 55 }
+		});
+	});
+
+	it('derives verticalGridLine and horizontalGridLine in ChartTheme according to grid visibility mode, color, and opacity', () => {
+		const baseGrid = {
+			vertical: { color: '#ff0000', opacity: 80 },
+			horizontal: { color: '#00ff00', opacity: 40 }
+		};
+
+		const bothTheme = deriveChartTheme({
+			...DEFAULT_CHART_APPEARANCE,
+			grid: { mode: 'both', ...baseGrid }
+		});
+		expect(bothTheme.verticalGridLine).toBe('rgba(255, 0, 0, 0.8)');
+		expect(bothTheme.horizontalGridLine).toBe('rgba(0, 255, 0, 0.4)');
+
+		const verticalOnlyTheme = deriveChartTheme({
+			...DEFAULT_CHART_APPEARANCE,
+			grid: { mode: 'vertical', ...baseGrid }
+		});
+		expect(verticalOnlyTheme.verticalGridLine).toBe('rgba(255, 0, 0, 0.8)');
+		expect(verticalOnlyTheme.horizontalGridLine).toBeNull();
+
+		const horizontalOnlyTheme = deriveChartTheme({
+			...DEFAULT_CHART_APPEARANCE,
+			grid: { mode: 'horizontal', ...baseGrid }
+		});
+		expect(horizontalOnlyTheme.verticalGridLine).toBeNull();
+		expect(horizontalOnlyTheme.horizontalGridLine).toBe('rgba(0, 255, 0, 0.4)');
+
+		const noneTheme = deriveChartTheme({
+			...DEFAULT_CHART_APPEARANCE,
+			grid: { mode: 'none', ...baseGrid }
+		});
+		expect(noneTheme.verticalGridLine).toBeNull();
+		expect(noneTheme.horizontalGridLine).toBeNull();
 	});
 
 	it('defaults Candle Body, Border, and Wick to enabled with #26a69a bullish and #ef5350 bearish', () => {

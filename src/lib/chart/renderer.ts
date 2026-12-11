@@ -47,20 +47,31 @@ export function renderChart(
 	ctx.clip();
 
 	// 2a. Grid lines
-	ctx.strokeStyle = theme.gridLine;
+	const horizontalGridLine =
+		theme.horizontalGridLine !== undefined ? theme.horizontalGridLine : theme.gridLine;
+	const verticalGridLine =
+		theme.verticalGridLine !== undefined ? theme.verticalGridLine : theme.gridLine;
 	ctx.lineWidth = 1;
-	ctx.beginPath();
-	for (const tick of priceTicks) {
-		const y = snapPixel(tick.y);
-		ctx.moveTo(0, y);
-		ctx.lineTo(plotWidth, y);
+	if (horizontalGridLine) {
+		ctx.strokeStyle = horizontalGridLine;
+		ctx.beginPath();
+		for (const tick of priceTicks) {
+			const y = snapPixel(tick.y);
+			ctx.moveTo(0, y);
+			ctx.lineTo(plotWidth, y);
+		}
+		ctx.stroke();
 	}
-	for (const tick of timeTicks) {
-		const x = snapPixel(tick.x);
-		ctx.moveTo(x, 0);
-		ctx.lineTo(x, plotHeight);
+	if (verticalGridLine) {
+		ctx.strokeStyle = verticalGridLine;
+		ctx.beginPath();
+		for (const tick of timeTicks) {
+			const x = snapPixel(tick.x);
+			ctx.moveTo(x, 0);
+			ctx.lineTo(x, plotHeight);
+		}
+		ctx.stroke();
 	}
-	ctx.stroke();
 
 	// 2b. Semi-transparent volume histogram in the bottom ~18% of the plot area
 	drawVolumeOverlay(ctx, candles, viewportRange, viewport, layout, theme);
@@ -234,6 +245,27 @@ function drawRsiPane(
 	ctx.moveTo(0, snapPixel(top + height));
 	ctx.lineTo(layout.width, snapPixel(top + height));
 	ctx.stroke();
+
+	// Vertical time grid lines extend through the RSI Pane; horizontal price grid lines never do.
+	const verticalGridLine =
+		theme.verticalGridLine !== undefined ? theme.verticalGridLine : theme.gridLine;
+	if (verticalGridLine) {
+		ctx.save();
+		ctx.beginPath();
+		ctx.rect(0, top, layout.plotWidth, height);
+		ctx.clip();
+		ctx.strokeStyle = verticalGridLine;
+		ctx.lineWidth = 1;
+		ctx.setLineDash([]);
+		ctx.beginPath();
+		for (const tick of state.timeTicks) {
+			const x = snapPixel(tick.x);
+			ctx.moveTo(x, top);
+			ctx.lineTo(x, top + height);
+		}
+		ctx.stroke();
+		ctx.restore();
+	}
 	ctx.fillStyle = appearanceColor(rsi.appearance.shade);
 	const { lower, upper } = rsi.thresholds;
 	ctx.fillRect(0, yFor(upper), layout.plotWidth, (height * (upper - lower)) / 100);

@@ -24,8 +24,22 @@ export interface BackgroundAppearance {
 export type CandlePartAppearance = ChartCandlePartTheme;
 export type CandlesAppearance = ChartCandlesTheme;
 
+export type GridVisibilityMode = 'both' | 'vertical' | 'horizontal' | 'none';
+
+export interface GridAxisAppearance {
+	readonly color: string;
+	readonly opacity: number;
+}
+
+export interface GridAppearance {
+	readonly mode: GridVisibilityMode;
+	readonly vertical: GridAxisAppearance;
+	readonly horizontal: GridAxisAppearance;
+}
+
 export interface ChartAppearance {
 	readonly background: BackgroundAppearance;
+	readonly grid: GridAppearance;
 	readonly candles: CandlesAppearance;
 }
 
@@ -34,6 +48,17 @@ export const DEFAULT_BACKGROUND_APPEARANCE: BackgroundAppearance = {
 	solidColor: '#131722',
 	gradientTopColor: '#131722',
 	gradientBottomColor: '#1e222d'
+};
+
+export const DEFAULT_GRID_AXIS_APPEARANCE: GridAxisAppearance = {
+	color: '#2a2e39',
+	opacity: 55
+};
+
+export const DEFAULT_GRID_APPEARANCE: GridAppearance = {
+	mode: 'both',
+	vertical: { ...DEFAULT_GRID_AXIS_APPEARANCE },
+	horizontal: { ...DEFAULT_GRID_AXIS_APPEARANCE }
 };
 
 export const DEFAULT_CANDLE_PART_APPEARANCE: CandlePartAppearance = {
@@ -50,6 +75,7 @@ export const DEFAULT_CANDLES_APPEARANCE: CandlesAppearance = {
 
 export const DEFAULT_CHART_APPEARANCE: ChartAppearance = {
 	background: DEFAULT_BACKGROUND_APPEARANCE,
+	grid: DEFAULT_GRID_APPEARANCE,
 	candles: DEFAULT_CANDLES_APPEARANCE
 };
 
@@ -62,6 +88,14 @@ export function isValidHexColor(value: unknown): value is string {
 
 export function isValidBackgroundMode(value: unknown): value is BackgroundMode {
 	return value === 'solid' || value === 'gradient';
+}
+
+export function isValidGridVisibilityMode(value: unknown): value is GridVisibilityMode {
+	return value === 'both' || value === 'vertical' || value === 'horizontal' || value === 'none';
+}
+
+export function isValidOpacity(value: unknown): value is number {
+	return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100;
 }
 
 export function isValidCandlePart(value: unknown): value is CandlePart {
@@ -100,6 +134,25 @@ function normalizeBackgroundAppearance(value: unknown): BackgroundAppearance {
 	};
 }
 
+function normalizeGridAxisAppearance(value: unknown): GridAxisAppearance {
+	const candidate = asRecord(value);
+	return {
+		color: normalizeColor(candidate.color, DEFAULT_GRID_AXIS_APPEARANCE.color),
+		opacity: isValidOpacity(candidate.opacity)
+			? candidate.opacity
+			: DEFAULT_GRID_AXIS_APPEARANCE.opacity
+	};
+}
+
+function normalizeGridAppearance(value: unknown): GridAppearance {
+	const candidate = asRecord(value);
+	return {
+		mode: isValidGridVisibilityMode(candidate.mode) ? candidate.mode : DEFAULT_GRID_APPEARANCE.mode,
+		vertical: normalizeGridAxisAppearance(candidate.vertical),
+		horizontal: normalizeGridAxisAppearance(candidate.horizontal)
+	};
+}
+
 function normalizeCandlePartAppearance(
 	value: unknown,
 	fallback: CandlePartAppearance
@@ -126,6 +179,7 @@ export function normalizeChartAppearance(value: unknown): ChartAppearance {
 	const candidate = asRecord(value);
 	return {
 		background: normalizeBackgroundAppearance(candidate.background),
+		grid: normalizeGridAppearance(candidate.grid),
 		candles: normalizeCandlesAppearance(candidate.candles)
 	};
 }
@@ -163,6 +217,14 @@ export function getLastPriceBadgeInk(backgroundHex: string): BadgeInkColors {
 	};
 }
 
+function hexOpacityToRgba(hex: string, opacityPercent: number): string {
+	const r = Number.parseInt(hex.slice(1, 3), 16);
+	const g = Number.parseInt(hex.slice(3, 5), 16);
+	const b = Number.parseInt(hex.slice(5, 7), 16);
+	const alpha = Number((opacityPercent / 100).toFixed(4));
+	return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
 export function getEffectiveTopBackgroundColor(appearance: ChartAppearance): string {
 	return appearance.background.mode === 'gradient'
 		? appearance.background.gradientTopColor
@@ -176,6 +238,9 @@ export function getEffectiveBottomBackgroundColor(appearance: ChartAppearance): 
 }
 
 export function deriveChartTheme(appearance: ChartAppearance): ChartTheme {
+	const { mode, vertical, horizontal } = appearance.grid;
+	const showVertical = mode === 'both' || mode === 'vertical';
+	const showHorizontal = mode === 'both' || mode === 'horizontal';
 	const bullishBody = appearance.candles.body.bullish;
 	const bearishBody = appearance.candles.body.bearish;
 	const bullishInk = getLastPriceBadgeInk(bullishBody);
@@ -191,6 +256,10 @@ export function deriveChartTheme(appearance: ChartAppearance): ChartTheme {
 						bottom: appearance.background.gradientBottomColor
 					}
 				: null,
+		verticalGridLine: showVertical ? hexOpacityToRgba(vertical.color, vertical.opacity) : null,
+		horizontalGridLine: showHorizontal
+			? hexOpacityToRgba(horizontal.color, horizontal.opacity)
+			: null,
 		bullish: bullishBody,
 		bearish: bearishBody,
 		bullishVolume: hexToRgba(bullishBody, VOLUME_OPACITY),
@@ -252,6 +321,24 @@ export function createChartAppearanceSettings(storage?: StorageLike | null) {
 		saveChartAppearance(next, storage);
 	}
 
+	function updateGrid(patch: Partial<GridAppearance>): void {
+		const previous = get(state);
+		const next: ChartAppearance = {
+			...previous,
+			grid: { ...previous.grid, ...patch }
+		};
+		state.set(next);
+		saveChartAppearance(next, storage);
+	}
+
+	function updateGridAxis(
+		axis: 'vertical' | 'horizontal',
+		patch: Partial<GridAxisAppearance>
+	): void {
+		const previous = get(state);
+		updateGrid({ [axis]: { ...previous.grid[axis], ...patch } });
+	}
+
 	function updateCandlePart(part: CandlePart, patch: Partial<CandlePartAppearance>): void {
 		const previous = get(state);
 		const next: ChartAppearance = {
@@ -264,7 +351,6 @@ export function createChartAppearanceSettings(storage?: StorageLike | null) {
 		state.set(next);
 		saveChartAppearance(next, storage);
 	}
-
 	return {
 		subscribe: state.subscribe,
 		setBackgroundMode(this: void, mode: unknown): boolean {
@@ -285,6 +371,31 @@ export function createChartAppearanceSettings(storage?: StorageLike | null) {
 		setGradientBottomColor(this: void, color: unknown): boolean {
 			if (!isValidHexColor(color)) return false;
 			updateBackground({ gradientBottomColor: color.toLowerCase() });
+			return true;
+		},
+		setGridMode(this: void, mode: unknown): boolean {
+			if (!isValidGridVisibilityMode(mode)) return false;
+			updateGrid({ mode });
+			return true;
+		},
+		setVerticalGridColor(this: void, color: unknown): boolean {
+			if (!isValidHexColor(color)) return false;
+			updateGridAxis('vertical', { color: color.toLowerCase() });
+			return true;
+		},
+		setVerticalGridOpacity(this: void, opacity: unknown): boolean {
+			if (!isValidOpacity(opacity)) return false;
+			updateGridAxis('vertical', { opacity });
+			return true;
+		},
+		setHorizontalGridColor(this: void, color: unknown): boolean {
+			if (!isValidHexColor(color)) return false;
+			updateGridAxis('horizontal', { color: color.toLowerCase() });
+			return true;
+		},
+		setHorizontalGridOpacity(this: void, opacity: unknown): boolean {
+			if (!isValidOpacity(opacity)) return false;
+			updateGridAxis('horizontal', { opacity });
 			return true;
 		},
 		setCandlePartEnabled(this: void, part: unknown, enabled: unknown): boolean {
