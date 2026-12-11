@@ -24,6 +24,7 @@ export function createSseLiveClient(options: SseLiveClientOptions): LiveClient {
 		});
 	let cancelReconnect: (() => void) | null = null;
 	let failedAttempts = 0;
+	let generation = 0;
 	let activeUrl: string | null = null;
 	let detach: (() => void) | null = null;
 	let stream: EventSourceLike | null = null;
@@ -67,30 +68,44 @@ export function createSseLiveClient(options: SseLiveClientOptions): LiveClient {
 		stream = null;
 	}
 	function onError() {
+		const failedGeneration = generation;
+		const url = activeUrl;
+		if (!url) return;
 		closeStream();
 		failedAttempts += 1;
 		linkStatus = failedAttempts >= 3 ? 'stale' : 'reconnecting';
-		publish();
-		const url = activeUrl;
 		const delay = Math.min(
 			30000,
 			(options.initialBackoffMs ?? defaultInitialBackoffMs) * 2 ** (failedAttempts - 1)
 		);
+		publish();
+		if (generation !== failedGeneration) return;
 		cancelReconnect = schedule(() => {
+			if (generation !== failedGeneration) return;
 			cancelReconnect = null;
-			if (activeUrl === url && activeUrl) openStream();
+			openStream();
 		}, delay);
 	}
 	function openStream() {
+		const openingGeneration = generation;
+		const url = activeUrl;
+		if (!url) return;
+		closeStream();
 		upstreamStatus = 'reconnecting';
 		publish();
+		if (generation !== openingGeneration) return;
+		let current: EventSourceLike;
 		try {
-			stream = factory(activeUrl!);
+			current = factory(url);
 		} catch {
-			onError();
+			if (generation === openingGeneration) onError();
 			return;
 		}
-		const current = stream;
+		if (generation !== openingGeneration) {
+			current.close();
+			return;
+		}
+		stream = current;
 		const listeners = { open: onOpen, status: onStatus, ohlc: onOhlc, error: onError };
 		const registered = Object.entries(listeners).map(([type, listener]) => {
 			const guarded = (event: unknown) => {
@@ -104,6 +119,7 @@ export function createSseLiveClient(options: SseLiveClientOptions): LiveClient {
 		};
 	}
 	function disconnect() {
+		generation += 1;
 		activeUrl = null;
 		cancelReconnect?.();
 		cancelReconnect = null;
@@ -113,9 +129,10 @@ export function createSseLiveClient(options: SseLiveClientOptions): LiveClient {
 		disconnect();
 		failedAttempts = 0;
 		linkStatus = upstreamStatus = status = 'reconnecting';
-		options.onStatusChange?.(status);
 		activeUrl = `/api/live?${new URLSearchParams({ pair, tf: timeframe })}`;
-		openStream();
+		const subscribedGeneration = generation;
+		options.onStatusChange?.(status);
+		if (generation === subscribedGeneration) openStream();
 	}
 	return { connect: subscribe, subscribe, disconnect, getStatus: () => status };
 }

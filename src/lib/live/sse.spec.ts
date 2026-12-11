@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createSseLiveClient, type EventSourceLike } from './sse.ts';
 import type { LiveOhlcUpdate } from './formingCandle.ts';
+import type { ConnectionStatus } from '#lib/types/market.ts';
 
 class FakeEventSource implements EventSourceLike {
 	closed = false;
@@ -22,10 +23,11 @@ class FakeEventSource implements EventSourceLike {
 			listener({ data: JSON.stringify(payload) });
 	}
 }
-function harness() {
+function harness(onStatusChange?: (status: ConnectionStatus) => void) {
 	const streams: FakeEventSource[] = [];
 	const updates: LiveOhlcUpdate[][] = [];
 	const client = createSseLiveClient({
+		onStatusChange,
 		eventSourceFactory: (url) => {
 			const stream = new FakeEventSource(url);
 			streams.push(stream);
@@ -132,4 +134,53 @@ it('ignores malformed SSE payloads and delivers only valid OHLC entries', () => 
 		streams[0].emit('ohlc', payload);
 	expect(updates).toEqual([]);
 	client.disconnect();
+});
+
+it.each(['ETH/USD', 'BTC/USD'])(
+	'keeps only the replacement stream when an error status callback subscribes to %s',
+	(pair) => {
+		vi.useFakeTimers();
+		let switchOnError = false;
+		const { client, streams } = harness((status) => {
+			if (switchOnError && status === 'reconnecting') {
+				switchOnError = false;
+				client.subscribe(pair, '1H');
+			}
+		});
+		client.connect('BTC/USD', '1H');
+		streams[0].emit('open');
+		streams[0].emit('status', 'live');
+		switchOnError = true;
+		streams[0].emit('error');
+		vi.advanceTimersByTime(60000);
+		expect(streams.map((stream) => stream.url)).toEqual([
+			'/api/live?pair=BTC%2FUSD&tf=1H',
+			`/api/live?pair=${encodeURIComponent(pair)}&tf=1H`
+		]);
+		expect(streams[0].closed).toBe(true);
+		expect(streams[1].closed).toBe(false);
+		streams[1].emit('open');
+		streams[1].emit('status', 'live');
+		expect(client.getStatus()).toBe('live');
+		client.disconnect();
+		expect(streams.every((stream) => stream.closed)).toBe(true);
+	}
+);
+
+it('leaves no retry or stream when an error status callback disconnects', () => {
+	vi.useFakeTimers();
+	let disconnectOnError = false;
+	const { client, streams } = harness((status) => {
+		if (disconnectOnError && status === 'reconnecting') client.disconnect();
+	});
+	client.connect('BTC/USD', '1H');
+	streams[0].emit('open');
+	streams[0].emit('status', 'live');
+	disconnectOnError = true;
+	streams[0].emit('error');
+	expect(vi.getTimerCount()).toBe(0);
+	vi.advanceTimersByTime(60000);
+	expect(streams).toHaveLength(1);
+	expect(streams[0].closed).toBe(true);
+	expect([...streams[0].listeners.values()].every((listeners) => listeners.size === 0)).toBe(true);
 });
