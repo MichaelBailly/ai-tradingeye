@@ -41,3 +41,34 @@ it('applies both Indicators together and retains hidden parameters across series
 	expect(controller.getRenderState().bollinger).toBeNull();
 	expect(controller.getRenderState().layout.rsiHeight).toBe(applied.layout.rsiHeight);
 });
+
+it('changes RSI Thresholds without replacing RSI, Bollinger Bands or Regular RSI Divergence results', () => {
+	const controller = new ChartController();
+	controller.setCandles(
+		[100, 102, 104, 102, 104, 103.5, 105.5, 106].map((close, i) => ({
+			openTime: 1704067200 + i * 86400,
+			open: close,
+			high: close + 1,
+			low: i === 3 ? 90 : i === 5 ? 80 : close - 1,
+			close,
+			volume: 100,
+			isClosed: i < 7
+		}))
+	);
+	const settings = {
+		rsi: { enabled: true, length: 2 },
+		bollinger: { enabled: true, length: 3, multiplier: 2 }
+	};
+	controller.applyIndicatorSettings(settings);
+	const before = controller.getRenderState();
+	expect(before.rsi!.divergences).toHaveLength(1);
+	controller.applyIndicatorSettings({
+		...settings,
+		rsi: { ...settings.rsi, thresholds: { lower: 20, upper: 80 } }
+	});
+	const after = controller.getRenderState();
+	expect(after.rsi!.values).toBe(before.rsi!.values);
+	expect(after.bollinger!.values).toBe(before.bollinger!.values);
+	expect(after.rsi!.divergences).toBe(before.rsi!.divergences);
+	expect(after.rsi!.failureSwings).not.toBe(before.rsi!.failureSwings);
+});
