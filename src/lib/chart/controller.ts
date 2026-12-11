@@ -13,16 +13,13 @@ import {
 	type DrawingDraft,
 	type DrawingPoint,
 	type DrawingTool,
-	type DrawingType,
 	type UpdateDrawingInput,
 	type RectangleStyle,
 	type FibonacciRetracementStyle
 } from '#lib/types/drawings.ts';
 import type { Candle, Timeframe } from '#lib/types/market.ts';
 import {
-	createDrawingDraft,
 	moveDrawingPoints,
-	updateDrawingDraft,
 	resizeDrawingPoints,
 	hitTestDrawings,
 	indexToTimestamp,
@@ -69,7 +66,9 @@ interface DrawingResizeDragState {
 type DrawingDragState = DrawingMoveDragState | DrawingResizeDragState;
 
 export class ChartController {
-	private readonly interaction = new ChartInteraction(this);
+	private readonly interaction = new ChartInteraction(this, (type) =>
+		this.getDefaultDrawingStyle(type)
+	);
 
 	interact(command: InteractionCommand): InteractionResult {
 		return this.interaction.handle(command);
@@ -99,7 +98,6 @@ export class ChartController {
 	private selectedDrawingId: string | null = null;
 	private activeDrawingDrag: DrawingDragState | null = null;
 	private activeTool: DrawingTool = 'pointer';
-	private draftDrawing: DrawingDraft | null = null;
 	private dirty = true;
 	private listeners = new Set<() => void>();
 
@@ -388,19 +386,16 @@ export class ChartController {
 	}
 
 	setActiveTool(tool: DrawingTool): void {
-		if (this.activeTool === tool && (tool !== 'pointer' || this.draftDrawing === null)) return;
+		if (this.activeTool === tool && (tool !== 'pointer' || this.interaction.draftDrawing === null))
+			return;
 		this.activeTool = tool;
-		if (this.draftDrawing?.type !== tool) this.draftDrawing = null;
+		if (this.interaction.draftDrawing?.type !== tool) this.interaction.cancelPlacement();
 		if (tool !== 'pointer') this.selectedDrawingId = null;
 		this.markDirty();
 	}
 
 	getActiveTool(): DrawingTool {
 		return this.activeTool;
-	}
-
-	hasDraftDrawing(): boolean {
-		return this.draftDrawing !== null;
 	}
 
 	pixelToDrawingPoint(x: number, y: number): DrawingPoint | null {
@@ -434,56 +429,13 @@ export class ChartController {
 		return { ...this.defaultRectangleStyle };
 	}
 
-	private getDefaultDrawingStyle(type: DrawingType): DrawingDraft['style'] {
+	private getDefaultDrawingStyle(type: Exclude<DrawingTool, 'pointer'>): DrawingDraft['style'] {
 		switch (type) {
 			case 'fibonacci_retracement':
 				return structuredClone(this.defaultFibonacciStyle);
 			case 'rectangle':
 				return this.getDefaultRectangleStyle();
 		}
-	}
-
-	startDrawingPlacement(x: number, y: number, style?: DrawingDraft['style']): boolean {
-		if (this.activeTool === 'pointer') return false;
-		const point = this.pixelToDrawingPoint(x, y);
-		if (!point) return false;
-
-		this.draftDrawing = createDrawingDraft(
-			this.activeTool,
-			point,
-			style ?? this.getDefaultDrawingStyle(this.activeTool)
-		);
-		this.markDirty();
-		return true;
-	}
-
-	updateDrawingPlacement(x: number, y: number): boolean {
-		if (!this.draftDrawing) return false;
-		const point = this.pixelToDrawingPoint(x, y);
-		if (!point) return false;
-
-		this.draftDrawing = updateDrawingDraft(this.draftDrawing, point);
-		this.markDirty();
-		return true;
-	}
-
-	commitDrawingPlacement(x: number, y: number): DrawingDraft | null {
-		if (!this.draftDrawing) return null;
-		const point = this.pixelToDrawingPoint(x, y);
-		if (!point) return null;
-
-		const committed = updateDrawingDraft(this.draftDrawing, point);
-		this.draftDrawing = null;
-		this.activeTool = 'pointer';
-		this.markDirty();
-		return committed;
-	}
-
-	cancelDrawingPlacement(): boolean {
-		if (!this.draftDrawing) return false;
-		this.draftDrawing = null;
-		this.markDirty();
-		return true;
 	}
 
 	resize(width: number, height: number): void {
@@ -575,7 +527,7 @@ export class ChartController {
 			bollinger: this.studies.bollinger,
 			rsi: this.studies.rsi,
 			drawings: this.drawings,
-			draftDrawing: this.draftDrawing,
+			draftDrawing: this.interaction.draftDrawing,
 			selectedDrawingId: this.selectedDrawingId,
 			activeTool: this.activeTool
 		});

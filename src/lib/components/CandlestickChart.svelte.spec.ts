@@ -1188,7 +1188,7 @@ describe('CandlestickChart.svelte', () => {
 		}
 	});
 
-	it('creates a Rectangle with click-click preview, future-slot snapping, exact price, auto-return to Pointer, and Escape cancel', async () => {
+	it('creates a Rectangle with pointer-drag preview, future-slot snapping, exact price, auto-return to Pointer, and Escape cancel', async () => {
 		const host = document.createElement('div');
 		host.style.width = '900px';
 		host.style.height = '500px';
@@ -1235,17 +1235,9 @@ describe('CandlestickChart.svelte', () => {
 					bubbles: true
 				})
 			);
-			canvas.dispatchEvent(
-				new PointerEvent('pointerup', {
-					pointerId: 1,
-					button: 0,
-					clientX: rect.left + x1,
-					clientY: rect.top + y1,
-					bubbles: true
-				})
-			);
+
 			await nextPaint();
-			expect(controller.hasDraftDrawing()).toBe(true);
+			expect(controller.getRenderState().draftDrawing).not.toBeNull();
 
 			// Move pointer -> live preview updates
 			const xMid = controller.indexToX(36);
@@ -1264,8 +1256,16 @@ describe('CandlestickChart.svelte', () => {
 			// Escape cancels mid-placement
 			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 			await nextPaint();
-			expect(controller.hasDraftDrawing()).toBe(false);
+			expect(controller.getRenderState().draftDrawing).toBeNull();
 			expect(created).toHaveLength(0);
+			canvas.dispatchEvent(
+				new PointerEvent('pointerup', {
+					pointerId: 1,
+					clientX: rect.left + xMid,
+					clientY: rect.top + yMid,
+					bubbles: true
+				})
+			);
 
 			// Now place a real Rectangle extending into future slot (lastIndex + 3)
 			const futureSlot = candles.length - 1 + 3;
@@ -1283,15 +1283,7 @@ describe('CandlestickChart.svelte', () => {
 					bubbles: true
 				})
 			);
-			canvas.dispatchEvent(
-				new PointerEvent('pointerup', {
-					pointerId: 2,
-					button: 0,
-					clientX: rect.left + x1,
-					clientY: rect.top + y1,
-					bubbles: true
-				})
-			);
+
 			canvas.dispatchEvent(
 				new PointerEvent('pointermove', {
 					pointerId: 2,
@@ -1300,18 +1292,10 @@ describe('CandlestickChart.svelte', () => {
 					bubbles: true
 				})
 			);
-			canvas.dispatchEvent(
-				new PointerEvent('pointerdown', {
-					pointerId: 3,
-					button: 0,
-					clientX: rect.left + x2,
-					clientY: rect.top + y2,
-					bubbles: true
-				})
-			);
+
 			canvas.dispatchEvent(
 				new PointerEvent('pointerup', {
-					pointerId: 3,
+					pointerId: 2,
 					button: 0,
 					clientX: rect.left + x2,
 					clientY: rect.top + y2,
@@ -1320,7 +1304,7 @@ describe('CandlestickChart.svelte', () => {
 			);
 			await nextPaint();
 
-			expect(controller.hasDraftDrawing()).toBe(false);
+			expect(controller.getRenderState().draftDrawing).toBeNull();
 			expect(controller.getActiveTool()).toBe('pointer');
 			expect(toolChanges).toContain('pointer');
 			expect(created).toHaveLength(1);
@@ -2137,18 +2121,9 @@ describe('CandlestickChart.svelte', () => {
 			const canvas = host2.querySelector('canvas')!;
 			const rect = canvas.getBoundingClientRect();
 
-			// First click starts draft -> live draft preview inherits saved sticky style
+			// Pointer down starts draft -> live draft preview inherits saved sticky style
 			canvas.dispatchEvent(
 				new PointerEvent('pointerdown', {
-					pointerId: 30,
-					button: 0,
-					clientX: rect.left + 200,
-					clientY: rect.top + 150,
-					bubbles: true
-				})
-			);
-			canvas.dispatchEvent(
-				new PointerEvent('pointerup', {
 					pointerId: 30,
 					button: 0,
 					clientX: rect.left + 200,
@@ -2175,19 +2150,10 @@ describe('CandlestickChart.svelte', () => {
 			};
 			expect(controller2.getRenderState().draftDrawing?.style).toEqual(expectedStyle);
 
-			// Second click commits Rectangle with inherited sticky style
-			canvas.dispatchEvent(
-				new PointerEvent('pointerdown', {
-					pointerId: 31,
-					button: 0,
-					clientX: rect.left + 320,
-					clientY: rect.top + 260,
-					bubbles: true
-				})
-			);
+			// Pointer release commits Rectangle with inherited sticky style
 			canvas.dispatchEvent(
 				new PointerEvent('pointerup', {
-					pointerId: 31,
+					pointerId: 30,
 					button: 0,
 					clientX: rect.left + 320,
 					clientY: rect.top + 260,

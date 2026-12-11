@@ -88,28 +88,54 @@ describe('Fibonacci Retracement controller projection', () => {
 		controller.setActiveTool('fibonacci_retracement');
 		const x1 = controller.indexToX(11) + 1;
 		const y1 = controller.priceToY(123.456);
-		expect(controller.startDrawingPlacement(x1, y1)).toBe(true);
+		controller.interact({
+			type: 'pointerdown',
+			pointerId: 1,
+			pointerType: 'mouse',
+			button: 0,
+			x: x1,
+			y: y1
+		});
 		expect(controller.getRenderState().draftDrawing).toMatchObject({
 			points: [
 				{ time: 1705017600, price: expect.closeTo(123.456) as unknown },
 				{ time: 1705017600, price: expect.closeTo(123.456) as unknown }
 			]
 		});
-		expect(controller.cancelDrawingPlacement()).toBe(true);
+		expect(controller.interact({ type: 'keydown', key: 'Escape' }).effects).toEqual([
+			{ type: 'prevent-default' }
+		]);
+		controller.interact({ type: 'pointerup', pointerId: 1, x: x1, y: y1 });
 		expect(controller.getActiveTool()).toBe('fibonacci_retracement');
-		expect(controller.hasDraftDrawing()).toBe(false);
-		controller.startDrawingPlacement(x1, y1);
-		controller.updateDrawingPlacement(controller.indexToX(12), controller.priceToY(321.987));
+		expect(controller.getRenderState().draftDrawing).toBeNull();
+		controller.interact({
+			type: 'pointerdown',
+			pointerId: 1,
+			pointerType: 'mouse',
+			button: 0,
+			x: x1,
+			y: y1
+		});
+		controller.interact({
+			type: 'pointermove',
+			pointerId: 1,
+			pointerType: 'mouse',
+			x: controller.indexToX(12),
+			y: controller.priceToY(321.987)
+		});
 		expect(controller.getRenderState().draftDrawing).toMatchObject({
 			points: [
 				{ time: 1705017600, price: expect.closeTo(123.456) as unknown },
 				{ time: 1705104000, price: expect.closeTo(321.987) as unknown }
 			]
 		});
-		const committed = controller.commitDrawingPlacement(
-			controller.indexToX(12),
-			controller.priceToY(321.987)
-		);
+		const result = controller.interact({
+			type: 'pointerup',
+			pointerId: 1,
+			x: controller.indexToX(12),
+			y: controller.priceToY(321.987)
+		});
+		const committed = result.effects.find((effect) => effect.type === 'create-drawing')?.draft;
 		expect(committed).toMatchObject({
 			type: 'fibonacci_retracement',
 			points: [
@@ -118,7 +144,7 @@ describe('Fibonacci Retracement controller projection', () => {
 			]
 		});
 		expect(controller.getActiveTool()).toBe('pointer');
-		expect(controller.hasDraftDrawing()).toBe(false);
+		expect(controller.getRenderState().draftDrawing).toBeNull();
 	});
 });
 
