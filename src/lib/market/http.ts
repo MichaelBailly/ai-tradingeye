@@ -1,5 +1,5 @@
 import { formatPairForUrl } from '#lib/types/market.ts';
-import type { MarketDataHttp } from './session.ts';
+import type { MarketDataHttp } from '#lib/market/session.ts';
 
 /** Transport for the existing REST endpoints; the session owns request validity. */
 export function createHttpMarketData(

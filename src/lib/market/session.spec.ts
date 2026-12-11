@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { KrakenLiveClientOptions } from '#lib/live/krakenWs.ts';
-import { createMarketDataSession, type MarketDataHttp, type MarketDataSeed } from './session.ts';
+import {
+	createMarketDataSession,
+	type MarketDataHttp,
+	type MarketDataSeed
+} from '#lib/market/session.ts';
 import type { Candle } from '#lib/types/market.ts';
 
 const candles: Candle[] = [
@@ -50,7 +54,7 @@ function harness(seed: MarketDataSeed = initial) {
 		return live;
 	});
 	const session = createMarketDataSession(seed, { http, createLiveClient });
-	let snapshot!: import('./session.ts').MarketDataSnapshot;
+	let snapshot!: import('#lib/market/session.ts').MarketDataSnapshot;
 	session.subscribe((value) => {
 		snapshot = value;
 	});
