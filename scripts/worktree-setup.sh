@@ -86,7 +86,8 @@ if [[ ! -e "$WORKTREE_ROOT/node_modules" ]]; then
 fi
 
 # 3. Sync SvelteKit generated files so TypeScript, Vite, and Vitest work immediately.
+# Run sync directly: prepare also installs Husky, which may be absent from shared dependencies.
 if [[ -x "$WORKTREE_ROOT/node_modules/.bin/svelte-kit" ]]; then
-	(cd "$WORKTREE_ROOT" && npm run prepare >/dev/null)
+	(cd "$WORKTREE_ROOT" && ./node_modules/.bin/svelte-kit sync)
 	echo "[worktree-setup] Synced .svelte-kit"
 fi
