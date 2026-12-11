@@ -1,10 +1,8 @@
 <script lang="ts">
 	import type {
-		BackgroundMode,
 		CandlePart,
-		CandleSide,
 		ChartAppearance,
-		GridVisibilityMode
+		ChartAppearanceActions
 	} from '#lib/chart/appearance.ts';
 	import ColorSliderRow from './ColorSliderRow.svelte';
 	import SegmentedControl from './SegmentedControl.svelte';
@@ -12,37 +10,12 @@
 
 	interface Props {
 		appearance: ChartAppearance;
-		onBackgroundModeChange: (mode: BackgroundMode) => void;
-		onSolidColorChange: (color: string) => void;
-		onGradientTopColorChange: (color: string) => void;
-		onGradientBottomColorChange: (color: string) => void;
-		onGridModeChange: (mode: GridVisibilityMode) => void;
-		onVerticalGridColorChange: (color: string) => void;
-		onVerticalGridOpacityChange: (opacity: number) => void;
-		onHorizontalGridColorChange: (color: string) => void;
-		onHorizontalGridOpacityChange: (opacity: number) => void;
-		onCandlePartEnabledChange: (part: CandlePart, enabled: boolean) => void;
-		onCandlePartColorChange: (part: CandlePart, side: CandleSide, color: string) => void;
+		actions: ChartAppearanceActions;
 		onReset?: () => void;
 		onClose: () => void;
 	}
 
-	let {
-		appearance,
-		onBackgroundModeChange,
-		onSolidColorChange,
-		onGradientTopColorChange,
-		onGradientBottomColorChange,
-		onGridModeChange,
-		onVerticalGridColorChange,
-		onVerticalGridOpacityChange,
-		onHorizontalGridColorChange,
-		onHorizontalGridOpacityChange,
-		onCandlePartEnabledChange,
-		onCandlePartColorChange,
-		onReset = undefined,
-		onClose
-	}: Props = $props();
+	let { appearance, actions, onReset = undefined, onClose }: Props = $props();
 
 	const TABS: readonly SettingsTab[] = [
 		{ id: 'canvas', label: 'Canvas' },
@@ -80,6 +53,33 @@
 	);
 </script>
 
+{#snippet colorPickerRow(
+	id: string,
+	label: string,
+	ariaLabel: string,
+	value: string,
+	onChange: (color: string) => void
+)}
+	<div class="flex items-center justify-between gap-3">
+		<label for={id} class="text-xs text-[#d1d4dc]">{label}</label>
+		<div class="flex items-center gap-2">
+			<input
+				{id}
+				type="color"
+				data-testid={id}
+				aria-label={ariaLabel}
+				{value}
+				oninput={(event) => onChange(event.currentTarget.value)}
+				onchange={(event) => onChange(event.currentTarget.value)}
+				class="h-7 w-9 cursor-pointer rounded border border-[#363a45] bg-[#131722] p-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5b9cf6]"
+			/>
+			<span class="w-16 font-mono text-[11px] text-[#787b86]">
+				{value}
+			</span>
+		</div>
+	</div>
+{/snippet}
+
 <SettingsDialog
 	title="Chart Settings"
 	titleId="chart-settings-title"
@@ -109,71 +109,34 @@
 					label="Background mode"
 					options={BACKGROUND_MODE_OPTIONS}
 					value={appearance.background.mode}
-					onChange={onBackgroundModeChange}
+					onChange={actions.setBackgroundMode}
 				/>
 			</div>
 
 			{#if appearance.background.mode === 'solid'}
-				<div class="flex items-center justify-between gap-3">
-					<label for="chart-bg-solid-color" class="text-xs text-[#d1d4dc]">
-						Background color
-					</label>
-					<div class="flex items-center gap-2">
-						<input
-							id="chart-bg-solid-color"
-							type="color"
-							data-testid="chart-bg-solid-color"
-							aria-label="Background color"
-							value={appearance.background.solidColor}
-							oninput={(event) => onSolidColorChange(event.currentTarget.value)}
-							onchange={(event) => onSolidColorChange(event.currentTarget.value)}
-							class="h-7 w-9 cursor-pointer rounded border border-[#363a45] bg-[#131722] p-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5b9cf6]"
-						/>
-						<span class="w-16 font-mono text-[11px] text-[#787b86]">
-							{appearance.background.solidColor}
-						</span>
-					</div>
-				</div>
+				{@render colorPickerRow(
+					'chart-bg-solid-color',
+					'Background color',
+					'Background color',
+					appearance.background.solidColor,
+					actions.setSolidColor
+				)}
 			{:else}
 				<div class="space-y-2.5">
-					<div class="flex items-center justify-between gap-3">
-						<label for="chart-bg-gradient-top" class="text-xs text-[#d1d4dc]">Top color</label>
-						<div class="flex items-center gap-2">
-							<input
-								id="chart-bg-gradient-top"
-								type="color"
-								data-testid="chart-bg-gradient-top"
-								aria-label="Top background color"
-								value={appearance.background.gradientTopColor}
-								oninput={(event) => onGradientTopColorChange(event.currentTarget.value)}
-								onchange={(event) => onGradientTopColorChange(event.currentTarget.value)}
-								class="h-7 w-9 cursor-pointer rounded border border-[#363a45] bg-[#131722] p-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5b9cf6]"
-							/>
-							<span class="w-16 font-mono text-[11px] text-[#787b86]">
-								{appearance.background.gradientTopColor}
-							</span>
-						</div>
-					</div>
-					<div class="flex items-center justify-between gap-3">
-						<label for="chart-bg-gradient-bottom" class="text-xs text-[#d1d4dc]">
-							Bottom color
-						</label>
-						<div class="flex items-center gap-2">
-							<input
-								id="chart-bg-gradient-bottom"
-								type="color"
-								data-testid="chart-bg-gradient-bottom"
-								aria-label="Bottom background color"
-								value={appearance.background.gradientBottomColor}
-								oninput={(event) => onGradientBottomColorChange(event.currentTarget.value)}
-								onchange={(event) => onGradientBottomColorChange(event.currentTarget.value)}
-								class="h-7 w-9 cursor-pointer rounded border border-[#363a45] bg-[#131722] p-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5b9cf6]"
-							/>
-							<span class="w-16 font-mono text-[11px] text-[#787b86]">
-								{appearance.background.gradientBottomColor}
-							</span>
-						</div>
-					</div>
+					{@render colorPickerRow(
+						'chart-bg-gradient-top',
+						'Top color',
+						'Top background color',
+						appearance.background.gradientTopColor,
+						actions.setGradientTopColor
+					)}
+					{@render colorPickerRow(
+						'chart-bg-gradient-bottom',
+						'Bottom color',
+						'Bottom background color',
+						appearance.background.gradientBottomColor,
+						actions.setGradientBottomColor
+					)}
 				</div>
 			{/if}
 		</section>
@@ -185,7 +148,7 @@
 					label="Grid visibility"
 					options={GRID_MODE_OPTIONS}
 					value={appearance.grid.mode}
-					onChange={onGridModeChange}
+					onChange={actions.setGridMode}
 				/>
 			</div>
 
@@ -196,14 +159,14 @@
 					color={appearance.grid.vertical.color}
 					colorLabel="Vertical grid line color"
 					colorTestId="chart-grid-vertical-color"
-					onColorInput={onVerticalGridColorChange}
-					onColorChange={onVerticalGridColorChange}
+					onColorInput={actions.setVerticalGridColor}
+					onColorChange={actions.setVerticalGridColor}
 					value={appearance.grid.vertical.opacity}
 					sliderLabel="Vertical grid line opacity"
 					sliderTestId="chart-grid-vertical-opacity"
 					valueTestId="chart-grid-vertical-opacity-value"
-					onValueInput={onVerticalGridOpacityChange}
-					onValueChange={onVerticalGridOpacityChange}
+					onValueInput={actions.setVerticalGridOpacity}
+					onValueChange={actions.setVerticalGridOpacity}
 					disabled={!verticalGridEnabled}
 				/>
 				<ColorSliderRow
@@ -212,14 +175,14 @@
 					color={appearance.grid.horizontal.color}
 					colorLabel="Horizontal grid line color"
 					colorTestId="chart-grid-horizontal-color"
-					onColorInput={onHorizontalGridColorChange}
-					onColorChange={onHorizontalGridColorChange}
+					onColorInput={actions.setHorizontalGridColor}
+					onColorChange={actions.setHorizontalGridColor}
 					value={appearance.grid.horizontal.opacity}
 					sliderLabel="Horizontal grid line opacity"
 					sliderTestId="chart-grid-horizontal-opacity"
 					valueTestId="chart-grid-horizontal-opacity-value"
-					onValueInput={onHorizontalGridOpacityChange}
-					onValueChange={onHorizontalGridOpacityChange}
+					onValueInput={actions.setHorizontalGridOpacity}
+					onValueChange={actions.setHorizontalGridOpacity}
 					disabled={!horizontalGridEnabled}
 				/>
 			</div>
@@ -248,7 +211,8 @@
 							type="checkbox"
 							data-testid="candle-{part.id}-enabled"
 							checked={config.enabled}
-							onchange={(event) => onCandlePartEnabledChange(part.id, event.currentTarget.checked)}
+							onchange={(event) =>
+								actions.setCandlePartEnabled(part.id, event.currentTarget.checked)}
 							class="rounded border-[#363a45] bg-[#131722] accent-[#2962ff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5b9cf6]"
 						/>
 						<span>{part.label}</span>
@@ -261,9 +225,9 @@
 						disabled={!config.enabled}
 						value={config.bullish}
 						oninput={(event) =>
-							onCandlePartColorChange(part.id, 'bullish', event.currentTarget.value)}
+							actions.setCandlePartColor(part.id, 'bullish', event.currentTarget.value)}
 						onchange={(event) =>
-							onCandlePartColorChange(part.id, 'bullish', event.currentTarget.value)}
+							actions.setCandlePartColor(part.id, 'bullish', event.currentTarget.value)}
 						class="h-7 w-9 cursor-pointer rounded border border-[#363a45] bg-[#131722] p-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5b9cf6] disabled:cursor-not-allowed disabled:opacity-40"
 					/>
 
@@ -274,9 +238,9 @@
 						disabled={!config.enabled}
 						value={config.bearish}
 						oninput={(event) =>
-							onCandlePartColorChange(part.id, 'bearish', event.currentTarget.value)}
+							actions.setCandlePartColor(part.id, 'bearish', event.currentTarget.value)}
 						onchange={(event) =>
-							onCandlePartColorChange(part.id, 'bearish', event.currentTarget.value)}
+							actions.setCandlePartColor(part.id, 'bearish', event.currentTarget.value)}
 						class="h-7 w-9 cursor-pointer rounded border border-[#363a45] bg-[#131722] p-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5b9cf6] disabled:cursor-not-allowed disabled:opacity-40"
 					/>
 				</div>

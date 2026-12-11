@@ -3,10 +3,12 @@ import { hexToRgba } from './drawings';
 import type { StorageLike } from './preferences';
 import {
 	DEFAULT_CHART_THEME,
-	type ChartCandlePartTheme,
-	type ChartCandlesTheme,
+	type CandlePartAppearance,
+	type CandlesAppearance,
 	type ChartTheme
 } from './types';
+
+export type { CandlePartAppearance, CandlesAppearance };
 
 export const CHART_APPEARANCE_STORAGE_KEY = 'tradingeye:chart-appearance';
 
@@ -21,8 +23,19 @@ export interface BackgroundAppearance {
 	readonly gradientBottomColor: string;
 }
 
-export type CandlePartAppearance = ChartCandlePartTheme;
-export type CandlesAppearance = ChartCandlesTheme;
+export interface ChartAppearanceActions {
+	readonly setBackgroundMode: (mode: BackgroundMode) => void;
+	readonly setSolidColor: (color: string) => void;
+	readonly setGradientTopColor: (color: string) => void;
+	readonly setGradientBottomColor: (color: string) => void;
+	readonly setGridMode: (mode: GridVisibilityMode) => void;
+	readonly setVerticalGridColor: (color: string) => void;
+	readonly setVerticalGridOpacity: (opacity: number) => void;
+	readonly setHorizontalGridColor: (color: string) => void;
+	readonly setHorizontalGridOpacity: (opacity: number) => void;
+	readonly setCandlePartEnabled: (part: CandlePart, enabled: boolean) => void;
+	readonly setCandlePartColor: (part: CandlePart, side: CandleSide, color: string) => void;
+}
 
 export type GridVisibilityMode = 'both' | 'vertical' | 'horizontal' | 'none';
 
@@ -218,11 +231,7 @@ export function getLastPriceBadgeInk(backgroundHex: string): BadgeInkColors {
 }
 
 function hexOpacityToRgba(hex: string, opacityPercent: number): string {
-	const r = Number.parseInt(hex.slice(1, 3), 16);
-	const g = Number.parseInt(hex.slice(3, 5), 16);
-	const b = Number.parseInt(hex.slice(5, 7), 16);
-	const alpha = Number((opacityPercent / 100).toFixed(4));
-	return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+	return hexToRgba(hex, Number((opacityPercent / 100).toFixed(4)));
 }
 
 export function getEffectiveTopBackgroundColor(appearance: ChartAppearance): string {

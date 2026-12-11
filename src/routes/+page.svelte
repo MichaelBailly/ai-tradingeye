@@ -455,17 +455,7 @@
 	{#if chartSettingsOpen}
 		<ChartSettingsModal
 			appearance={$chartAppearance}
-			onBackgroundModeChange={chartAppearance.setBackgroundMode}
-			onSolidColorChange={chartAppearance.setSolidColor}
-			onGradientTopColorChange={chartAppearance.setGradientTopColor}
-			onGradientBottomColorChange={chartAppearance.setGradientBottomColor}
-			onGridModeChange={chartAppearance.setGridMode}
-			onVerticalGridColorChange={chartAppearance.setVerticalGridColor}
-			onVerticalGridOpacityChange={chartAppearance.setVerticalGridOpacity}
-			onHorizontalGridColorChange={chartAppearance.setHorizontalGridColor}
-			onHorizontalGridOpacityChange={chartAppearance.setHorizontalGridOpacity}
-			onCandlePartEnabledChange={chartAppearance.setCandlePartEnabled}
-			onCandlePartColorChange={chartAppearance.setCandlePartColor}
+			actions={chartAppearance}
 			onReset={chartAppearance.reset}
 			onClose={() => {
 				chartSettingsOpen = false;

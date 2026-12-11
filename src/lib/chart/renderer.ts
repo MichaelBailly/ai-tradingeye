@@ -85,21 +85,14 @@ export function renderChart(
 	if (candles.length > 0 && viewportRange.endIndex >= viewportRange.startIndex) {
 		const bodyWidth = Math.max(1, Math.floor(viewport.candleStep * 0.7));
 		const halfBody = bodyWidth / 2;
-		const bodyStyle = theme.candles?.body ?? {
+		const defaultCandlePart = {
 			enabled: true,
 			bullish: theme.bullish,
 			bearish: theme.bearish
 		};
-		const borderStyle = theme.candles?.border ?? {
-			enabled: true,
-			bullish: theme.bullish,
-			bearish: theme.bearish
-		};
-		const wickStyle = theme.candles?.wick ?? {
-			enabled: true,
-			bullish: theme.bullish,
-			bearish: theme.bearish
-		};
+		const bodyStyle = theme.candles?.body ?? defaultCandlePart;
+		const borderStyle = theme.candles?.border ?? defaultCandlePart;
+		const wickStyle = theme.candles?.wick ?? defaultCandlePart;
 		const shouldDrawBorder = borderStyle.enabled && (!bodyStyle.enabled || bodyWidth >= 3);
 
 		for (let i = viewportRange.startIndex; i <= viewportRange.endIndex; i++) {
