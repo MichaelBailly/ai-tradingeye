@@ -1,6 +1,6 @@
 import type { ConnectionStatus, Timeframe } from '#lib/types/market.ts';
-import type { LiveClient, LiveClientCallbacks } from './client.ts';
-import type { LiveOhlcUpdate } from './formingCandle.ts';
+import type { LiveClient, LiveClientCallbacks } from '#lib/live/client.ts';
+import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 
 export interface EventSourceLike {
 	close(): void;

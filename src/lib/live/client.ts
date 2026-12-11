@@ -1,5 +1,5 @@
 import type { ConnectionStatus, Timeframe } from '#lib/types/market.ts';
-import type { LiveOhlcUpdate } from './formingCandle.ts';
+import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 
 export interface LiveClientCallbacks {
 	onUpdate(updates: LiveOhlcUpdate[]): void;

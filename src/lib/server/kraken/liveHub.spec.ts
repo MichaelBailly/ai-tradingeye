@@ -1,6 +1,6 @@
 import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createKrakenLiveHub } from './liveHub.ts';
+import { createKrakenLiveHub } from '#lib/server/kraken/liveHub.ts';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {

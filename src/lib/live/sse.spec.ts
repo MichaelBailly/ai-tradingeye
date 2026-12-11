@@ -1,38 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { createSseLiveClient, type EventSourceLike } from './sse.ts';
-import type { LiveOhlcUpdate } from './formingCandle.ts';
+import { createSseLiveClient } from '#lib/live/sse.ts';
+import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
+import { createFakeSseHarness } from '#lib/testing/fakeEventSource.ts';
 import type { ConnectionStatus } from '#lib/types/market.ts';
 
-class FakeEventSource implements EventSourceLike {
-	closed = false;
-	listeners = new Map<string, Set<(event: unknown) => void>>();
-	constructor(readonly url: string) {}
-	addEventListener(type: string, listener: (event: unknown) => void) {
-		const listeners = this.listeners.get(type) ?? new Set();
-		listeners.add(listener);
-		this.listeners.set(type, listeners);
-	}
-	removeEventListener(type: string, listener: (event: unknown) => void) {
-		this.listeners.get(type)?.delete(listener);
-	}
-	close() {
-		this.closed = true;
-	}
-	emit(type: string, payload?: unknown) {
-		for (const listener of this.listeners.get(type) ?? [])
-			listener({ data: JSON.stringify(payload) });
-	}
-}
 function harness(onStatusChange?: (status: ConnectionStatus) => void) {
-	const streams: FakeEventSource[] = [];
+	const { streams, eventSourceFactory } = createFakeSseHarness();
 	const updates: LiveOhlcUpdate[][] = [];
 	const client = createSseLiveClient({
 		onStatusChange,
-		eventSourceFactory: (url) => {
-			const stream = new FakeEventSource(url);
-			streams.push(stream);
-			return stream;
-		},
+		eventSourceFactory,
 		onUpdate: (batch) => updates.push(batch)
 	});
 	return { client, streams, updates };

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { parseKrakenWsOhlcMessage } from './wsProtocol.ts';
+import { parseKrakenWsOhlcMessage } from '#lib/server/kraken/wsProtocol.ts';
 it('parses ohlc snapshot and update frames and ignores heartbeat, status, and acks', () => {
 	expect(parseKrakenWsOhlcMessage(JSON.stringify({ channel: 'heartbeat' }))).toEqual([]);
 	expect(

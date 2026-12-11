@@ -2,12 +2,8 @@ import './layout.css';
 import { page, userEvent } from 'vitest/browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import {
-	configureSseDefaults,
-	resetSseDefaults,
-	type EventSourceFactory,
-	type EventSourceLike
-} from '#lib/live/sse.ts';
+import { configureSseDefaults, resetSseDefaults } from '#lib/live/sse.ts';
+import { createFakeSseHarness } from '#lib/testing/fakeEventSource.ts';
 import {
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	DEFAULT_RECTANGLE_STYLE
@@ -33,70 +29,6 @@ vi.mock('$app/navigation', () => ({
 }));
 
 const RSI_STORAGE_KEY = 'tradingeye:rsi';
-
-class FakeBrowserEventSource implements EventSourceLike {
-	readyState = 0;
-	readonly url: string;
-	private listeners = new Map<string, Set<(event: unknown) => void>>();
-
-	constructor(url: string) {
-		this.url = url;
-	}
-
-	close(): void {
-		this.readyState = 3;
-		this.emit('error', {});
-	}
-
-	addEventListener(type: string, listener: (event: unknown) => void): void {
-		let set = this.listeners.get(type);
-		if (!set) {
-			set = new Set();
-			this.listeners.set(type, set);
-		}
-		set.add(listener);
-	}
-
-	removeEventListener(type: string, listener: (event: unknown) => void): void {
-		this.listeners.get(type)?.delete(listener);
-	}
-
-	open(): void {
-		this.readyState = 1;
-		this.emit('open', {});
-	}
-
-	emitStatus(status: string): void {
-		this.emit('status', { data: JSON.stringify(status) });
-	}
-	pushUpdates(updates: unknown): void {
-		this.emit('ohlc', { data: JSON.stringify(updates) });
-	}
-
-	drop(): void {
-		this.readyState = 3;
-		this.emit('error', {});
-	}
-
-	private emit(type: string, event: unknown): void {
-		for (const listener of this.listeners.get(type) ?? []) {
-			listener(event);
-		}
-	}
-}
-
-function createFakeSseHarness(): {
-	streams: FakeBrowserEventSource[];
-	eventSourceFactory: EventSourceFactory;
-} {
-	const streams: FakeBrowserEventSource[] = [];
-	const eventSourceFactory: EventSourceFactory = (url) => {
-		const ws = new FakeBrowserEventSource(url);
-		streams.push(ws);
-		return ws;
-	};
-	return { streams, eventSourceFactory };
-}
 
 function makeCandles(stepSeconds: number, count = 30): Candle[] {
 	const baseTime = 1704067200;
@@ -2363,8 +2295,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		host.style.height = '600px';
 		document.body.appendChild(host);
 		hosts.push(host);
-		const ws = createFakeSseHarness();
-		configureSseDefaults({ eventSourceFactory: ws.eventSourceFactory });
+		const sse = createFakeSseHarness();
+		configureSseDefaults({ eventSourceFactory: sse.eventSourceFactory });
 		const mounted = await render(Page, {
 			target: host,
 			props: {
@@ -2383,7 +2315,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				form: undefined
 			}
 		});
-		return { host, ...ws, ...mounted };
+		return { host, ...sse, ...mounted };
 	}
 
 	async function choosePair(search: string) {
