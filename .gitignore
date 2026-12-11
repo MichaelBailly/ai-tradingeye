@@ -32,3 +32,8 @@ test-results
 
 # ESLint cache
 .eslintcache
+
+# Ticket publisher progress
+*.published.json
+*.published.json.tmp
+*.published.json.lock

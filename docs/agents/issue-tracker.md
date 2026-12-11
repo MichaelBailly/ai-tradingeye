@@ -18,6 +18,10 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
 
 File issues only into the user's own repo. Never file into `mattpocock/skills` (the repo these skills come from) unless the user owns it. In a fork, `gh` can default to the upstream parent, so before the first `gh issue create` of a session, check the target with `gh repo view --json nameWithOwner` and confirm it with the user if it is not their repo.
 
+## Publishing ticket manifests
+
+For batches, use [`scripts/publish-tickets.mjs`](../../scripts/README.md) with a JSON/YAML manifest instead of one-off scripts. This helper requires native sub-issues and dependencies so a successful run guarantees those relationships exist. If a native API is unavailable, it stops with GitHub's error and saves progress; use the manual body-text fallbacks above only when publishing outside the helper.
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
