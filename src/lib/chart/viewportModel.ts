@@ -1,5 +1,4 @@
 import type { Candle, Timeframe } from '#lib/types/market.ts';
-import type { BollingerValue } from '#lib/chart/bollinger.ts';
 import { resolveCrosshair, type CrosshairPointer } from '#lib/chart/crosshair.ts';
 import { resolveLastPrice } from '#lib/chart/lastPrice.ts';
 import { DEFAULT_RSI_PANE_HEIGHT, clampRsiPaneHeight } from '#lib/chart/rsiPaneHeight.ts';
@@ -92,7 +91,6 @@ export class ViewportModel {
 	private _candles: Candle[] = [];
 	private rsiEnabled = false;
 	private rsiHeightFraction = DEFAULT_RSI_PANE_HEIGHT;
-	private bollingerValues: readonly (BollingerValue | null)[] = [];
 	private zoomAnimation: { targetCandleStep: number; anchorX: number } | null = null;
 	private centerPriceOnLastCandle = false;
 	private pendingInitialPriceFit = false;
@@ -117,11 +115,16 @@ export class ViewportModel {
 		return this._timeframe;
 	}
 
-	constructor(private readonly markDirty: () => void) {}
+	constructor(
+		private readonly markDirty: () => void,
+		private readonly candlesWithVisibleBounds: (
+			range: ViewportIndexSlice,
+			mode: PriceScaleMode
+		) => readonly Candle[]
+	) {}
 
-	setStudies(rsiEnabled: boolean, bounds: readonly (BollingerValue | null)[]): void {
+	refreshStudies(rsiEnabled: boolean): void {
 		this.rsiEnabled = rsiEnabled;
-		this.bollingerValues = bounds;
 		this.updatePaneLayout();
 		this.updateAutoPriceScale();
 	}
@@ -136,9 +139,8 @@ export class ViewportModel {
 		this.markDirty();
 	}
 
-	setCandles(candles: Candle[], bounds: readonly (BollingerValue | null)[] = []): void {
+	setCandles(candles: Candle[]): void {
 		this._candles = candles;
-		this.bollingerValues = bounds;
 		this.zoomAnimation = null;
 		this.centerPriceOnLastCandle = true;
 		const lastIndex = Math.max(0, this._candles.length - 1);
@@ -165,17 +167,13 @@ export class ViewportModel {
 		this.markDirty();
 	}
 
-	switchCandlesForTimeframe(
-		candles: Candle[],
-		timeframe?: Timeframe,
-		bounds: readonly (BollingerValue | null)[] = []
-	): void {
+	switchCandlesForTimeframe(candles: Candle[], timeframe?: Timeframe): void {
 		if (timeframe) {
 			this._timeframe = timeframe;
 		}
 		const oldCandles = this._candles;
 		if (oldCandles.length === 0 || candles.length === 0) {
-			this.setCandles(candles, bounds);
+			this.setCandles(candles);
 			return;
 		}
 
@@ -183,7 +181,6 @@ export class ViewportModel {
 		const isViewingRecent = this._viewport.rightIndex >= oldLastIndex - 1;
 
 		this._candles = candles;
-		this.bollingerValues = bounds;
 		this.zoomAnimation = null;
 		this.clearInitialFraming();
 
@@ -214,9 +211,9 @@ export class ViewportModel {
 		this.markDirty();
 	}
 
-	updateCandlesLive(candles: Candle[], bounds: readonly (BollingerValue | null)[] = []): void {
+	updateCandlesLive(candles: Candle[]): void {
 		if (this._candles.length === 0) {
-			this.setCandles(candles, bounds);
+			this.setCandles(candles);
 			return;
 		}
 		const oldLastIndex = this._candles.length - 1;
@@ -224,7 +221,6 @@ export class ViewportModel {
 		const isViewingRightEdge = this._viewport.rightIndex >= oldLastIndex - 1;
 
 		this._candles = candles;
-		this.bollingerValues = bounds;
 		if (addedSlots > 0 && isViewingRightEdge) {
 			this._viewport = {
 				...this._viewport,
@@ -654,18 +650,7 @@ export class ViewportModel {
 	}
 
 	private fitCurrentPriceRange(viewportRange: ViewportIndexSlice): { min: number; max: number } {
-		const fitCandles =
-			this.bollingerValues.length > 0
-				? this._candles.map((candle, index) => {
-						if (index < viewportRange.startIndex || index > viewportRange.endIndex) return candle;
-						const bands = this.bollingerValues[index];
-						if (!bands) return candle;
-						const prices = [candle.low, candle.high, bands.lower, bands.middle, bands.upper].filter(
-							(price) => this._priceScale.mode !== 'log' || price > 0
-						);
-						return { ...candle, low: Math.min(...prices), high: Math.max(...prices) };
-					})
-				: this._candles;
+		const fitCandles = this.candlesWithVisibleBounds(viewportRange, this._priceScale.mode);
 
 		if (this.centerPriceOnLastCandle && this._candles.length > 0) {
 			const lastCandle = this._candles[this._candles.length - 1];

@@ -1,16 +1,5 @@
-import { normalizeRsiAppearance, RSI_APPEARANCE_ELEMENTS } from '#lib/indicators/appearance.ts';
-import {
-	DEFAULT_RSI_PATTERN_SETTINGS,
-	isValidAppliedRsiSettings,
-	type AppliedIndicatorSettings
-} from '#lib/indicators/appliedSettings.ts';
-import {
-	calculateBollinger,
-	isValidBollingerLength,
-	isValidBollingerMultiplier,
-	type BollingerSettings,
-	type BollingerValue
-} from './bollinger';
+import type { AppliedIndicatorSettings } from '#lib/indicators/appliedSettings.ts';
+import { IndicatorStudyEngine } from '#lib/chart/indicatorStudyEngine.ts';
 import {
 	DEFAULT_RECTANGLE_STYLE,
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
@@ -41,14 +30,6 @@ import {
 	type DrawingGeometry,
 	type DrawingHandleId
 } from './drawings';
-import { calculateRsi, DEFAULT_RSI_THRESHOLDS } from './rsi';
-import {
-	confirmedRsiTurningPoints,
-	regularRsiDivergences,
-	rsiFailureSwings,
-	type RsiDivergence,
-	type RsiFailureSwing
-} from './rsiPatterns';
 import { ViewportModel } from '#lib/chart/viewportModel.ts';
 import type { TimezoneMode } from '#lib/chart/timezone.ts';
 import type { ChartRenderState, PriceScaleMode, Viewport } from '#lib/chart/types.ts';
@@ -83,95 +64,16 @@ interface DrawingResizeDragState {
 type DrawingDragState = DrawingMoveDragState | DrawingResizeDragState;
 
 export class ChartController {
-	private readonly model = new ViewportModel(() => this.markDirty());
-	private bollingerEnabled = false;
-	private bollingerSettings: BollingerSettings = { length: 20, multiplier: 2 };
-	private bollingerValues: (BollingerValue | null)[] = [];
+	private readonly studies = new IndicatorStudyEngine();
+	private readonly model = new ViewportModel(
+		() => this.markDirty(),
+		(range, mode) => this.studies.candlesWithVisibleBounds(range, mode)
+	);
 
-	private rsiEnabled = false;
-	private rsiLength = 14;
-	private rsiThresholds = DEFAULT_RSI_THRESHOLDS;
-	private rsiAppearance = normalizeRsiAppearance(undefined);
-	private rsiSwingStrength = DEFAULT_RSI_PATTERN_SETTINGS.swingStrength;
-	private rsiMaxPatternSpan = DEFAULT_RSI_PATTERN_SETTINGS.maxPatternSpan;
-	private divergenceEnabled = DEFAULT_RSI_PATTERN_SETTINGS.divergenceEnabled;
-	private failureSwingsEnabled = DEFAULT_RSI_PATTERN_SETTINGS.failureSwingsEnabled;
-	private rsiFailureSwings: RsiFailureSwing[] = [];
-	private rsiDivergences: RsiDivergence[] = [];
-	private rsiValues: (number | null)[] = [];
-
-	applyIndicatorSettings({ rsi, bollinger }: AppliedIndicatorSettings): void {
-		if (
-			!isValidAppliedRsiSettings(rsi) ||
-			!isValidBollingerLength(bollinger.length) ||
-			!isValidBollingerMultiplier(bollinger.multiplier)
-		)
-			return;
-
-		const thresholds = rsi.thresholds ?? DEFAULT_RSI_THRESHOLDS;
-		const thresholdsChanged =
-			thresholds.lower !== this.rsiThresholds.lower ||
-			thresholds.upper !== this.rsiThresholds.upper;
-		const appearance = normalizeRsiAppearance(rsi.appearance);
-		const appearanceChanged = RSI_APPEARANCE_ELEMENTS.some(
-			(key) =>
-				appearance[key].color !== this.rsiAppearance[key].color ||
-				appearance[key].transparency !== this.rsiAppearance[key].transparency
-		);
-		const swingStrength = rsi.swingStrength ?? DEFAULT_RSI_PATTERN_SETTINGS.swingStrength;
-		const maxPatternSpan = rsi.maxPatternSpan ?? DEFAULT_RSI_PATTERN_SETTINGS.maxPatternSpan;
-		const divergenceEnabled =
-			rsi.divergenceEnabled ?? DEFAULT_RSI_PATTERN_SETTINGS.divergenceEnabled;
-		const failureSwingsEnabled =
-			rsi.failureSwingsEnabled ?? DEFAULT_RSI_PATTERN_SETTINGS.failureSwingsEnabled;
-		const patternsChanged =
-			swingStrength !== this.rsiSwingStrength || maxPatternSpan !== this.rsiMaxPatternSpan;
-		const rsiLengthChanged = rsi.length !== this.rsiLength;
-		const bandsChanged =
-			bollinger.length !== this.bollingerSettings.length ||
-			bollinger.multiplier !== this.bollingerSettings.multiplier;
-		const rsiVisibilityChanged = rsi.enabled !== this.rsiEnabled;
-		if (
-			!thresholdsChanged &&
-			!appearanceChanged &&
-			!patternsChanged &&
-			divergenceEnabled === this.divergenceEnabled &&
-			failureSwingsEnabled === this.failureSwingsEnabled &&
-			!rsiLengthChanged &&
-			!bandsChanged &&
-			!rsiVisibilityChanged &&
-			bollinger.enabled === this.bollingerEnabled
-		)
-			return;
-
-		this.rsiThresholds = { ...thresholds };
-		this.rsiAppearance = appearance;
-		this.rsiEnabled = rsi.enabled;
-		this.rsiLength = rsi.length;
-		this.rsiSwingStrength = swingStrength;
-		this.rsiMaxPatternSpan = maxPatternSpan;
-		this.divergenceEnabled = divergenceEnabled;
-		this.failureSwingsEnabled = failureSwingsEnabled;
-		this.bollingerEnabled = bollinger.enabled;
-		this.bollingerSettings = { length: bollinger.length, multiplier: bollinger.multiplier };
-		if (rsiLengthChanged) this.rsiValues = calculateRsi(this.model.candles, this.rsiLength);
-		if (rsiLengthChanged || patternsChanged || thresholdsChanged) this.recalculateRsiPatterns();
-		if (bandsChanged)
-			this.bollingerValues = calculateBollinger(this.model.candles, this.bollingerSettings);
-		this.model.setStudies(this.rsiEnabled, this.bollingerEnabled ? this.bollingerValues : []);
+	applyIndicatorSettings(settings: AppliedIndicatorSettings): void {
+		if (!this.studies.applySettings(settings)) return;
+		this.model.refreshStudies(this.studies.isRsiVisible);
 		this.markDirty();
-	}
-
-	private recalculateRsiPatterns(candles = this.model.candles): void {
-		const turns = confirmedRsiTurningPoints(candles, this.rsiValues, this.rsiSwingStrength);
-		this.rsiFailureSwings = rsiFailureSwings(
-			candles,
-			this.rsiValues,
-			turns,
-			this.rsiThresholds,
-			this.rsiMaxPatternSpan
-		);
-		this.rsiDivergences = regularRsiDivergences(candles, turns, this.rsiMaxPatternSpan);
 	}
 
 	setRsiHeightFraction(fraction: number): void {
@@ -211,10 +113,8 @@ export class ChartController {
 	}
 
 	setCandles(candles: Candle[]): void {
-		this.rsiValues = calculateRsi(candles, this.rsiLength);
-		this.recalculateRsiPatterns(candles);
-		this.bollingerValues = calculateBollinger(candles, this.bollingerSettings);
-		this.model.setCandles(candles, this.bollingerEnabled ? this.bollingerValues : []);
+		this.studies.setCandles(candles);
+		this.model.setCandles(candles);
 	}
 
 	setViewport(partial: Partial<Viewport>): void {
@@ -222,21 +122,13 @@ export class ChartController {
 	}
 
 	switchCandlesForTimeframe(candles: Candle[], timeframe?: Timeframe): void {
-		this.rsiValues = calculateRsi(candles, this.rsiLength);
-		this.recalculateRsiPatterns(candles);
-		this.bollingerValues = calculateBollinger(candles, this.bollingerSettings);
-		this.model.switchCandlesForTimeframe(
-			candles,
-			timeframe,
-			this.bollingerEnabled ? this.bollingerValues : []
-		);
+		this.studies.setCandles(candles);
+		this.model.switchCandlesForTimeframe(candles, timeframe);
 	}
 
 	updateCandlesLive(candles: Candle[]): void {
-		this.rsiValues = calculateRsi(candles, this.rsiLength);
-		this.recalculateRsiPatterns(candles);
-		this.bollingerValues = calculateBollinger(candles, this.bollingerSettings);
-		this.model.updateCandlesLive(candles, this.bollingerEnabled ? this.bollingerValues : []);
+		this.studies.setCandles(candles);
+		this.model.updateCandlesLive(candles);
 	}
 
 	setNowMs(nowMs: number): void {
@@ -343,7 +235,7 @@ export class ChartController {
 	}
 
 	hitTestDrawing(x: number, y: number, options?: HitTestDrawingsOptions): DrawingHitResult | null {
-		if (this.rsiEnabled && y >= this.model.layout.plotHeight) return null;
+		if (this.studies.isRsiVisible && y >= this.model.layout.plotHeight) return null;
 		return hitTestDrawings(
 			x,
 			y,
@@ -421,7 +313,7 @@ export class ChartController {
 	updateDrawingDrag(x: number, y: number): boolean {
 		const drag = this.activeDrawingDrag;
 		if (!drag) return false;
-		if (this.rsiEnabled && y >= this.model.layout.plotHeight) return false;
+		if (this.studies.isRsiVisible && y >= this.model.layout.plotHeight) return false;
 
 		let nextPoints: Drawing['points'];
 
@@ -501,7 +393,7 @@ export class ChartController {
 	}
 
 	pixelToDrawingPoint(x: number, y: number): DrawingPoint | null {
-		if (this.rsiEnabled && y >= this.model.layout.plotHeight) return null;
+		if (this.studies.isRsiVisible && y >= this.model.layout.plotHeight) return null;
 		if (
 			this.model.candles.length === 0 ||
 			this.model.layout.plotWidth <= 0 ||
@@ -669,21 +561,8 @@ export class ChartController {
 
 	getRenderState(): ChartRenderState {
 		return this.model.getRenderState({
-			bollinger: this.bollingerEnabled
-				? { ...this.bollingerSettings, values: this.bollingerValues }
-				: null,
-			rsi: this.rsiEnabled
-				? {
-						thresholds: this.rsiThresholds,
-						length: this.rsiLength,
-						values: this.rsiValues,
-						appearance: this.rsiAppearance,
-						failureSwings: this.rsiFailureSwings,
-						failureSwingsEnabled: this.failureSwingsEnabled,
-						divergences: this.rsiDivergences,
-						divergenceEnabled: this.divergenceEnabled
-					}
-				: null,
+			bollinger: this.studies.bollinger,
+			rsi: this.studies.rsi,
 			drawings: this.drawings,
 			draftDrawing: this.draftDrawing,
 			selectedDrawingId: this.selectedDrawingId,
