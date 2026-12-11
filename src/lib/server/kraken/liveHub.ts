@@ -1,4 +1,9 @@
-import { KRAKEN_WS_URL, type WebSocketFactory } from '#lib/live/krakenWs.ts';
+import {
+	KRAKEN_WS_URL,
+	parseKrakenWsOhlcMessage,
+	type WebSocketFactory,
+	type WebSocketLike
+} from '#lib/live/krakenWs.ts';
 import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 
 export type LiveHubStatus = 'live' | 'reconnecting';
@@ -12,29 +17,82 @@ export interface KrakenLiveHub {
 	subscribe(pair: string, intervalMinutes: number, subscriber: LiveHubSubscriber): () => void;
 }
 
+interface Channel {
+	pair: string;
+	intervalMinutes: number;
+	listeners: Set<LiveHubSubscriber>;
+}
+
 export function createKrakenLiveHub(
 	options: { webSocketFactory?: WebSocketFactory } = {}
 ): KrakenLiveHub {
 	const factory = options.webSocketFactory ?? ((url) => new WebSocket(url));
+	const channels = new Map<string, Channel>();
+	let socket: WebSocketLike | null = null;
+	let status: LiveHubStatus = 'reconnecting';
+	function send(channel: Channel, method: 'subscribe' | 'unsubscribe' = 'subscribe') {
+		if (socket?.readyState !== 1) return;
+		socket.send(
+			JSON.stringify({
+				method,
+				params: {
+					channel: 'ohlc',
+					symbol: [channel.pair],
+					interval: channel.intervalMinutes,
+					...(method === 'subscribe' ? { snapshot: true } : {})
+				}
+			})
+		);
+	}
+	function openSocket() {
+		socket = factory(KRAKEN_WS_URL);
+		socket.addEventListener('open', () => {
+			status = 'live';
+			for (const channel of channels.values()) {
+				send(channel);
+				for (const listener of channel.listeners) listener.onStatusChange(status);
+			}
+		});
+		socket.addEventListener('message', (event) => {
+			if (
+				typeof event !== 'object' ||
+				event === null ||
+				!('data' in event) ||
+				typeof event.data !== 'string'
+			)
+				return;
+			const updates = parseKrakenWsOhlcMessage(event.data);
+			for (const channel of channels.values()) {
+				const matching = updates.filter(
+					(update) =>
+						update.pair === channel.pair && update.intervalMinutes === channel.intervalMinutes
+				);
+				if (matching.length) for (const listener of channel.listeners) listener.onUpdate(matching);
+			}
+		});
+	}
 	return {
 		subscribe(pair, intervalMinutes, subscriber) {
-			subscriber.onStatusChange('reconnecting');
-			const socket = factory(KRAKEN_WS_URL);
-			socket.addEventListener('open', () => {
-				subscriber.onStatusChange('live');
-				socket.send(
-					JSON.stringify({
-						method: 'subscribe',
-						params: {
-							channel: 'ohlc',
-							symbol: [pair],
-							interval: intervalMinutes,
-							snapshot: true
-						}
-					})
-				);
-			});
-			return () => {};
+			const key = JSON.stringify([pair, intervalMinutes]);
+			let channel = channels.get(key);
+			if (!channel) {
+				channel = { pair, intervalMinutes, listeners: new Set() };
+				channels.set(key, channel);
+				send(channel);
+			}
+			channel.listeners.add(subscriber);
+			subscriber.onStatusChange(status);
+			if (!socket) openSocket();
+			let active = true;
+			return () => {
+				if (!active) return;
+				active = false;
+				channel.listeners.delete(subscriber);
+				if (channel.listeners.size === 0) {
+					send(channel, 'unsubscribe');
+					channels.delete(key);
+				}
+			};
 		}
 	};
 }

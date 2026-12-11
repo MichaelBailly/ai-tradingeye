@@ -1,3 +1,4 @@
+import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 import { describe, expect, it } from 'vitest';
 import { createKrakenLiveHub } from './liveHub.ts';
 
@@ -68,4 +69,98 @@ describe('shared Kraken live hub', () => {
 			}
 		]);
 	});
+});
+
+function frame(pair = 'BTC/USD', interval = 60, type = 'update') {
+	return {
+		channel: 'ohlc',
+		type,
+		data: [
+			{
+				symbol: pair,
+				interval,
+				interval_begin: '2024-01-01T01:00:00Z',
+				open: 100,
+				high: 120,
+				low: 90,
+				close: 110,
+				volume: 5
+			}
+		]
+	};
+}
+
+it('shares a channel and fans normalized snapshot and update batches to every listener', () => {
+	const { hub, sockets } = setup();
+	const first: LiveOhlcUpdate[] = [],
+		second: LiveOhlcUpdate[] = [];
+	hub.subscribe('BTC/USD', 60, {
+		onUpdate: (batch) => first.push(...batch),
+		onStatusChange: () => {}
+	});
+	sockets[0].open();
+	const statuses: string[] = [];
+	hub.subscribe('BTC/USD', 60, {
+		onUpdate: (batch) => second.push(...batch),
+		onStatusChange: (status) => statuses.push(status)
+	});
+	expect(sockets).toHaveLength(1);
+	expect(sockets[0].sent).toHaveLength(1);
+	expect(statuses).toEqual(['live']);
+	for (const type of ['snapshot', 'update'])
+		sockets[0].emit('message', { data: JSON.stringify(frame('BTC/USD', 60, type)) });
+	const expected = {
+		pair: 'BTC/USD',
+		intervalMinutes: 60,
+		openTime: 1704070800,
+		open: 100,
+		high: 120,
+		low: 90,
+		close: 110,
+		volume: 5
+	};
+	expect(first).toEqual([expected, expected]);
+	expect(second).toEqual([expected, expected]);
+});
+
+it('isolates Pair and interval channels on one socket and releases only the last listener', () => {
+	const { hub, sockets } = setup();
+	const first: LiveOhlcUpdate[] = [],
+		same: LiveOhlcUpdate[] = [],
+		daily: LiveOhlcUpdate[] = [],
+		eth: LiveOhlcUpdate[] = [];
+	const listen = (updates: LiveOhlcUpdate[]) => ({
+		onUpdate: (batch: LiveOhlcUpdate[]) => updates.push(...batch),
+		onStatusChange: () => {}
+	});
+	const leaveFirst = hub.subscribe('BTC/USD', 60, listen(first));
+	const leaveSame = hub.subscribe('BTC/USD', 60, listen(same));
+	hub.subscribe('BTC/USD', 1440, listen(daily));
+	sockets[0].open();
+	hub.subscribe('ETH/USD', 60, listen(eth));
+	expect(sockets).toHaveLength(1);
+	expect(sockets[0].sent).toHaveLength(3);
+	leaveFirst();
+	leaveFirst();
+	expect(sockets[0].sent).toHaveLength(3);
+	sockets[0].emit('message', {
+		data: JSON.stringify({
+			channel: 'ohlc',
+			type: 'update',
+			data: [...frame().data, ...frame('BTC/USD', 1440).data, ...frame('ETH/USD').data]
+		})
+	});
+	expect(first).toEqual([]);
+	expect(same.map((update) => [update.pair, update.intervalMinutes])).toEqual([['BTC/USD', 60]]);
+	expect(daily.map((update) => [update.pair, update.intervalMinutes])).toEqual([['BTC/USD', 1440]]);
+	expect(eth.map((update) => [update.pair, update.intervalMinutes])).toEqual([['ETH/USD', 60]]);
+	leaveSame();
+	leaveSame();
+	expect(sockets[0].sent).toHaveLength(4);
+	expect(sockets[0].sent[3]).toEqual({
+		method: 'unsubscribe',
+		params: { channel: 'ohlc', symbol: ['BTC/USD'], interval: 60 }
+	});
+	sockets[0].emit('message', { data: JSON.stringify(frame()) });
+	expect(same).toHaveLength(1);
 });
