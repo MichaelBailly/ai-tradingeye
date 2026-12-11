@@ -2,7 +2,14 @@
 
 - **Language**: TypeScript
 - **Package Manager**: npm
+- **Node Version**: pinned in `.nvmrc` (Node 26; `.npmrc` sets `engine-strict=true`)
 - **Add-ons**: prettier, eslint, vitest, playwright, tailwindcss, devtools, sveltekit-adapter, drizzle, ai-tools
+
+## Development & Testing
+
+- **Running Vitest**: Never run bare `npx vitest` (it can hang on an interactive install prompt when `node_modules` is missing or resolve a different version). Always use `npm run test:unit -- --run` (or `npm run test:unit -- <args>`) or `./node_modules/.bin/vitest`.
+- **Node & `npm ci`**: Use the Node version pinned in `.nvmrc` (`nvm use`) so `npm ci` succeeds with `engine-strict=true` — do not bypass with `--engine-strict=false`.
+- **Worktree bootstrap**: Run `bash scripts/worktree-setup.sh` if a worktree is missing `node_modules` or `.env` (automatically triggered on new T3 Code worktrees).
 
 ---
 
