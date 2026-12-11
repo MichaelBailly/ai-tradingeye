@@ -107,6 +107,18 @@ export interface ChartBackgroundGradient {
 	readonly bottom: string;
 }
 
+export interface ChartCandlePartTheme {
+	readonly enabled: boolean;
+	readonly bullish: string;
+	readonly bearish: string;
+}
+
+export interface ChartCandlesTheme {
+	readonly body: ChartCandlePartTheme;
+	readonly border: ChartCandlePartTheme;
+	readonly wick: ChartCandlePartTheme;
+}
+
 export interface ChartTheme {
 	background: string;
 	backgroundGradient?: ChartBackgroundGradient | null;
@@ -117,6 +129,11 @@ export interface ChartTheme {
 	bearish: string;
 	bullishVolume: string;
 	bearishVolume: string;
+	candles?: ChartCandlesTheme;
+	lastPriceBullishText?: string;
+	lastPriceBullishCountdownText?: string;
+	lastPriceBearishText?: string;
+	lastPriceBearishCountdownText?: string;
 	crosshairLine: string;
 	crosshairPillBg: string;
 	crosshairPillText: string;

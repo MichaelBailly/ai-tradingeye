@@ -597,6 +597,8 @@
 		candle={legendCandle}
 		{priceDecimals}
 		backdropColor={effectiveTopBg}
+		bullishColor={chartAppearance.candles.body.bullish}
+		bearishColor={chartAppearance.candles.body.bearish}
 	/>
 	<canvas
 		{@attach captureCanvas}

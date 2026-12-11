@@ -403,6 +403,18 @@ describe('+page.svelte Chart Appearance', () => {
 		setColorInput(solidInput, '#1b2c3d');
 		await nextPaint();
 
+		// Also customize Candle Body bullish color on Candles tab
+		const candlesTab = first.host.querySelector<HTMLButtonElement>(
+			'[role="tab"][id$="-tab-candles"]'
+		)!;
+		await userEvent.click(candlesTab);
+		await nextPaint();
+		const bodyBullish = first.host.querySelector<HTMLInputElement>(
+			'[data-testid="candle-body-bullish"]'
+		)!;
+		setColorInput(bodyBullish, '#14b8a6');
+		await nextPaint();
+
 		// Close dialog
 		await page.getByRole('button', { name: 'Done' }).click();
 		await nextPaint();
@@ -444,6 +456,10 @@ describe('+page.svelte Chart Appearance', () => {
 			'[data-testid="candlestick-canvas"]'
 		) as HTMLCanvasElement;
 		expect(sampleCanvasPixel(reloadedCanvas, 12, 12).slice(0, 3)).toEqual([27, 44, 61]);
+		expect(
+			getComputedStyle(second.host.querySelector('[data-testid="legend-close"]') as HTMLElement)
+				.color
+		).toBe('rgb(20, 184, 166)');
 
 		// Open Chart Settings and click Reset defaults
 		const reloadedGear = second.host.querySelector(
@@ -468,5 +484,477 @@ describe('+page.svelte Chart Appearance', () => {
 				solidColor: '#131722'
 			}
 		});
+	});
+
+	it('renders independent Candle Body, Border, and split Wick colors, hollow interiors when Body is off, synchronized volume, and auto-contrast last-price badge', async () => {
+		const candles: Candle[] = [
+			{
+				openTime: 1704067200,
+				open: 100,
+				high: 135,
+				low: 80,
+				close: 120,
+				volume: 500,
+				isClosed: true
+			},
+			{
+				openTime: 1704153600,
+				open: 125,
+				high: 140,
+				low: 85,
+				close: 95,
+				volume: 500,
+				isClosed: true
+			},
+			{
+				openTime: 1704240000,
+				open: 110,
+				high: 130,
+				low: 90,
+				close: 110,
+				volume: 500,
+				isClosed: true
+			},
+			{
+				openTime: 1704326400,
+				open: 105,
+				high: 138,
+				low: 88,
+				close: 128,
+				volume: 500,
+				isClosed: false
+			}
+		];
+
+		localStorage.setItem(
+			CHART_APPEARANCE_STORAGE_KEY,
+			JSON.stringify({
+				background: { mode: 'solid', solidColor: '#131722' },
+				candles: {
+					body: { enabled: false, bullish: '#00ff88', bearish: '#ff00aa' },
+					border: { enabled: true, bullish: '#0066ff', bearish: '#ff8800' },
+					wick: { enabled: true, bullish: '#00ffff', bearish: '#ffff00' }
+				}
+			})
+		);
+
+		const { host } = await mountPage(candles);
+		const canvas = host.querySelector('[data-testid="candlestick-canvas"]') as HTMLCanvasElement;
+		const ctx = canvas.getContext('2d')!;
+		const rect = canvas.getBoundingClientRect();
+		const dpr = Math.max(1, window.devicePixelRatio || 1);
+		const plotW = Math.floor((rect.width - 72) * dpr);
+		const plotH = Math.floor((rect.height - 28) * dpr);
+		const upperPlotH = Math.floor(plotH * 0.78);
+		const img = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+
+		const matchesRgb = (
+			px: number,
+			py: number,
+			target: [number, number, number],
+			tol = 12
+		): boolean => {
+			const idx = (py * canvas.width + px) * 4;
+			return (
+				Math.abs(img[idx] - target[0]) <= tol &&
+				Math.abs(img[idx + 1] - target[1]) <= tol &&
+				Math.abs(img[idx + 2] - target[2]) <= tol
+			);
+		};
+
+		let bodyFillCount = 0;
+		let bullishBorderCount = 0;
+		let bearishBorderCount = 0;
+		let bullishWickCount = 0;
+		let bearishWickCount = 0;
+		let minBullBorderX = Infinity;
+		let maxBullBorderX = -Infinity;
+		let minBullBorderY = Infinity;
+		let maxBullBorderY = -Infinity;
+
+		for (let y = 0; y < upperPlotH; y++) {
+			for (let x = 0; x < plotW; x++) {
+				if (matchesRgb(x, y, [0, 255, 136]) || matchesRgb(x, y, [255, 0, 170])) {
+					bodyFillCount++;
+				}
+				if (matchesRgb(x, y, [0, 102, 255])) {
+					bullishBorderCount++;
+					if (x < minBullBorderX) minBullBorderX = x;
+					if (x > maxBullBorderX) maxBullBorderX = x;
+					if (y < minBullBorderY) minBullBorderY = y;
+					if (y > maxBullBorderY) maxBullBorderY = y;
+				}
+				if (matchesRgb(x, y, [255, 136, 0])) bearishBorderCount++;
+				if (matchesRgb(x, y, [0, 255, 255])) bullishWickCount++;
+				if (matchesRgb(x, y, [255, 255, 0])) bearishWickCount++;
+			}
+		}
+
+		// Body is disabled, so no solid body fill in the candle region (ignore dashed last-price line)
+		expect(bullishBorderCount).toBeGreaterThan(20);
+		expect(bearishBorderCount).toBeGreaterThan(20);
+		expect(bullishWickCount).toBeGreaterThan(10);
+		expect(bearishWickCount).toBeGreaterThan(10);
+		// Hollow interior of the rightmost bullish candle border must be pure background (#131722), not wick or body
+		const rightCandleMidX = Math.round(maxBullBorderX - 4 * dpr);
+		const rightCandleMidY = Math.round((minBullBorderY + maxBullBorderY) / 2);
+		expect(matchesRgb(rightCandleMidX, rightCandleMidY, [19, 23, 34], 4)).toBe(true);
+		// Volume bar in bottom 18% band still uses configured bullish body color at 32% opacity over #131722:
+		// R: 19*0.68 = 13, G: 23*0.68 + 255*0.32 = 97, B: 34*0.68 + 136*0.32 = 67
+		let volumeBullishPixels = 0;
+		for (let y = Math.floor(plotH * 0.86); y < plotH - 2; y++) {
+			for (let x = 0; x < plotW; x++) {
+				if (matchesRgb(x, y, [13, 97, 67], 10)) volumeBullishPixels++;
+			}
+		}
+		expect(volumeBullishPixels).toBeGreaterThan(20);
+		expect(bodyFillCount).toBeLessThan(plotW); // only the 1px dashed last-price line if present
+
+		// Last-price badge in right Price Scale gutter uses bullish body color (#00ff88) with dark ink (#131722)
+		let badgeBgPixels = 0;
+		let badgeDarkInkPixels = 0;
+		for (let y = 0; y < plotH; y++) {
+			for (let x = plotW + 2; x < canvas.width - 2; x++) {
+				if (matchesRgb(x, y, [0, 255, 136], 10)) badgeBgPixels++;
+			}
+		}
+		expect(badgeBgPixels).toBeGreaterThan(100);
+		// Inside the badge region, dark ink text pixels should appear (luminance > 0.4 -> #131722)
+		for (let y = 0; y < plotH; y++) {
+			let rowHasBadgeBg = false;
+			for (let x = plotW + 2; x < canvas.width - 2; x++) {
+				if (matchesRgb(x, y, [0, 255, 136], 10)) {
+					rowHasBadgeBg = true;
+					break;
+				}
+			}
+			if (!rowHasBadgeBg) continue;
+			for (let x = plotW + 4; x < canvas.width - 4; x++) {
+				const idx = (y * canvas.width + x) * 4;
+				// Dark ink blended on #00ff88 has green < 140 and red < 60
+				if (img[idx] < 60 && img[idx + 1] < 140 && img[idx + 2] < 90) {
+					badgeDarkInkPixels++;
+				}
+			}
+		}
+		expect(badgeDarkInkPixels).toBeGreaterThan(10);
+
+		// OHLCV legend bullish values follow configured Body bullish color even when Body toggle is off
+		for (const testId of [
+			'legend-open',
+			'legend-high',
+			'legend-low',
+			'legend-close',
+			'legend-change'
+		]) {
+			const el = host.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
+			expect(getComputedStyle(el).color).toBe('rgb(0, 255, 136)');
+		}
+	});
+
+	it('lets traders toggle and color Body, Border, and Wick live from the Candles tab, dims disabled pickers while retaining colors, and resets together with Canvas', async () => {
+		const candles: Candle[] = [
+			{
+				openTime: 1704067200,
+				open: 100,
+				high: 135,
+				low: 80,
+				close: 120,
+				volume: 500,
+				isClosed: true
+			},
+			{
+				openTime: 1704153600,
+				open: 125,
+				high: 140,
+				low: 85,
+				close: 95,
+				volume: 500,
+				isClosed: false
+			}
+		];
+
+		const { host } = await mountPage(candles);
+		const gearBtn = host.querySelector(
+			'header [data-testid="chart-settings-btn"]'
+		) as HTMLButtonElement;
+		gearBtn.click();
+		await nextPaint();
+
+		// Switch to Candles tab
+		const candlesTab = host.querySelector<HTMLButtonElement>('[role="tab"][id$="-tab-candles"]')!;
+		await userEvent.click(candlesTab);
+		await nextPaint();
+
+		for (const part of ['body', 'border', 'wick'] as const) {
+			const toggle = host.querySelector<HTMLInputElement>(`[data-testid="candle-${part}-enabled"]`);
+			const bullish = host.querySelector<HTMLInputElement>(
+				`[data-testid="candle-${part}-bullish"]`
+			);
+			const bearish = host.querySelector<HTMLInputElement>(
+				`[data-testid="candle-${part}-bearish"]`
+			);
+			expect(toggle?.checked).toBe(true);
+			expect(bullish?.value).toBe('#26a69a');
+			expect(bearish?.value).toBe('#ef5350');
+			expect(bullish?.disabled).toBe(false);
+			expect(bearish?.disabled).toBe(false);
+		}
+
+		// Customize colors
+		const bodyBullish = host.querySelector<HTMLInputElement>(
+			'[data-testid="candle-body-bullish"]'
+		)!;
+		const bodyBearish = host.querySelector<HTMLInputElement>(
+			'[data-testid="candle-body-bearish"]'
+		)!;
+		const borderBearish = host.querySelector<HTMLInputElement>(
+			'[data-testid="candle-border-bearish"]'
+		)!;
+		const wickBearish = host.querySelector<HTMLInputElement>(
+			'[data-testid="candle-wick-bearish"]'
+		)!;
+		setColorInput(bodyBullish, '#10b981');
+		setColorInput(bodyBearish, '#facc15');
+		setColorInput(borderBearish, '#3b82f6');
+		setColorInput(wickBearish, '#ec4899');
+		await nextPaint();
+
+		// Last candle is bearish, so OHLCV legend follows configured bearish Body color (#facc15 -> rgb(250, 204, 21))
+		const legendClose = host.querySelector('[data-testid="legend-close"]') as HTMLElement;
+		expect(getComputedStyle(legendClose).color).toBe('rgb(250, 204, 21)');
+
+		// Uncheck all three toggles: pickers become disabled while retaining saved values
+		for (const part of ['body', 'border', 'wick'] as const) {
+			const toggle = host.querySelector<HTMLInputElement>(
+				`[data-testid="candle-${part}-enabled"]`
+			)!;
+			await userEvent.click(toggle);
+			await nextPaint();
+			expect(toggle.checked).toBe(false);
+			expect(
+				host.querySelector<HTMLInputElement>(`[data-testid="candle-${part}-bullish"]`)?.disabled
+			).toBe(true);
+			expect(
+				host.querySelector<HTMLInputElement>(`[data-testid="candle-${part}-bearish"]`)?.disabled
+			).toBe(true);
+		}
+
+		// Even with Body disabled, OHLCV legend keeps configured bearish Body color
+		expect(getComputedStyle(legendClose).color).toBe('rgb(250, 204, 21)');
+
+		// Re-enable Body: saved colors are preserved
+		const bodyToggle = host.querySelector<HTMLInputElement>('[data-testid="candle-body-enabled"]')!;
+		await userEvent.click(bodyToggle);
+		await nextPaint();
+		expect(bodyBullish.disabled).toBe(false);
+		expect(bodyBullish.value).toBe('#10b981');
+		expect(bodyBearish.value).toBe('#facc15');
+
+		// Reset defaults restores both Candles and Canvas settings together
+		await page.getByRole('button', { name: 'Reset defaults' }).click();
+		await nextPaint();
+		expect(bodyBullish.value).toBe('#26a69a');
+		expect(bodyBearish.value).toBe('#ef5350');
+		expect(
+			host.querySelector<HTMLInputElement>('[data-testid="candle-border-enabled"]')?.checked
+		).toBe(true);
+		expect(
+			host.querySelector<HTMLInputElement>('[data-testid="candle-wick-enabled"]')?.checked
+		).toBe(true);
+		expect(getComputedStyle(legendClose).color).toBe('rgb(239, 83, 80)');
+	});
+
+	it('skips inner 1px border over filled Body when zoomed out below 3px bodyWidth, but keeps Border visible when Body is disabled', async () => {
+		const denseCandles: Candle[] = Array.from({ length: 450 }, (_, i) => {
+			const base = 100 + (i % 10);
+			return {
+				openTime: 1704067200 + i * 3600,
+				open: base,
+				high: base + 12,
+				low: base - 12,
+				close: base + 8,
+				volume: 100,
+				isClosed: i < 449
+			};
+		});
+
+		localStorage.setItem(
+			CHART_APPEARANCE_STORAGE_KEY,
+			JSON.stringify({
+				background: { mode: 'solid', solidColor: '#131722' },
+				candles: {
+					body: { enabled: true, bullish: '#00ff00', bearish: '#ff00ff' },
+					border: { enabled: true, bullish: '#0000ff', bearish: '#ff8800' },
+					wick: { enabled: false, bullish: '#00ffff', bearish: '#ffff00' }
+				}
+			})
+		);
+
+		const { host } = await mountPage(denseCandles);
+		const canvas = host.querySelector('[data-testid="candlestick-canvas"]') as HTMLCanvasElement;
+		const rect = canvas.getBoundingClientRect();
+
+		// Zoom far out via wheel events so candleStep drops below 4px (bodyWidth < 3px)
+		for (let i = 0; i < 12; i++) {
+			canvas.dispatchEvent(
+				new WheelEvent('wheel', {
+					deltaY: 600,
+					clientX: rect.left + rect.width * 0.5,
+					clientY: rect.top + rect.height * 0.5,
+					bubbles: true,
+					cancelable: true
+				})
+			);
+		}
+		await new Promise((resolve) => setTimeout(resolve, 350));
+		await nextPaint();
+
+		const countPlotColor = (target: [number, number, number]): number => {
+			const ctx = canvas.getContext('2d')!;
+			const dpr = Math.max(1, window.devicePixelRatio || 1);
+			const plotW = Math.floor((rect.width - 72) * dpr);
+			const upperPlotH = Math.floor((rect.height - 28) * 0.78 * dpr);
+			const img = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+			let count = 0;
+			for (let y = 0; y < upperPlotH; y++) {
+				for (let x = 0; x < plotW; x++) {
+					const idx = (y * canvas.width + x) * 4;
+					if (
+						Math.abs(img[idx] - target[0]) <= 12 &&
+						Math.abs(img[idx + 1] - target[1]) <= 12 &&
+						Math.abs(img[idx + 2] - target[2]) <= 12
+					) {
+						count++;
+					}
+				}
+			}
+			return count;
+		};
+
+		// With Body and Border both enabled at bodyWidth < 3px, Body renders and inner Border steps aside
+		expect(countPlotColor([0, 255, 0])).toBeGreaterThan(200);
+		expect(countPlotColor([0, 0, 255])).toBe(0);
+
+		// Open Chart Settings -> Candles tab and disable Body: Border now renders so narrow candles stay visible
+		const gearBtn = host.querySelector(
+			'header [data-testid="chart-settings-btn"]'
+		) as HTMLButtonElement;
+		gearBtn.click();
+		await nextPaint();
+		const candlesTab = host.querySelector<HTMLButtonElement>('[role="tab"][id$="-tab-candles"]')!;
+		await userEvent.click(candlesTab);
+		await nextPaint();
+		const bodyToggle = host.querySelector<HTMLInputElement>('[data-testid="candle-body-enabled"]')!;
+		await userEvent.click(bodyToggle);
+		await nextPaint();
+
+		expect(countPlotColor([0, 0, 255])).toBeGreaterThan(200);
+	});
+
+	it('colors flat/doji Candles and Forming Candles with bullish colors and switches last-price badge text to light ink on dark custom colors', async () => {
+		const dojiCandles: Candle[] = [
+			{
+				openTime: 1704067200,
+				open: 100,
+				high: 120,
+				low: 80,
+				close: 100,
+				volume: 500,
+				isClosed: true
+			},
+			{
+				openTime: 1704153600,
+				open: 100,
+				high: 120,
+				low: 80,
+				close: 100,
+				volume: 500,
+				isClosed: false
+			}
+		];
+
+		localStorage.setItem(
+			CHART_APPEARANCE_STORAGE_KEY,
+			JSON.stringify({
+				background: { mode: 'solid', solidColor: '#131722' },
+				candles: {
+					body: { enabled: true, bullish: '#1d4ed8', bearish: '#ff00aa' },
+					border: { enabled: true, bullish: '#1d4ed8', bearish: '#ff8800' },
+					wick: { enabled: true, bullish: '#00ffff', bearish: '#ffff00' }
+				}
+			})
+		);
+
+		const { host } = await mountPage(dojiCandles);
+		const canvas = host.querySelector('[data-testid="candlestick-canvas"]') as HTMLCanvasElement;
+		const ctx = canvas.getContext('2d')!;
+		const rect = canvas.getBoundingClientRect();
+		const dpr = Math.max(1, window.devicePixelRatio || 1);
+		const plotW = Math.floor((rect.width - 72) * dpr);
+		const plotH = Math.floor((rect.height - 28) * dpr);
+		const upperPlotH = Math.floor(plotH * 0.78);
+		const img = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+
+		let bullishPixels = 0;
+		let bearishPixels = 0;
+		for (let y = 0; y < upperPlotH; y++) {
+			for (let x = 0; x < plotW; x++) {
+				const idx = (y * canvas.width + x) * 4;
+				// Bullish body/border (#1d4ed8 = 29, 78, 216) or bullish wick (#00ffff = 0, 255, 255)
+				if (
+					(Math.abs(img[idx] - 29) <= 12 &&
+						Math.abs(img[idx + 1] - 78) <= 12 &&
+						Math.abs(img[idx + 2] - 216) <= 12) ||
+					(Math.abs(img[idx] - 0) <= 12 &&
+						Math.abs(img[idx + 1] - 255) <= 12 &&
+						Math.abs(img[idx + 2] - 255) <= 12)
+				) {
+					bullishPixels++;
+				}
+				// Bearish body/border/wick must not appear on flat/doji candles
+				if (
+					(Math.abs(img[idx] - 255) <= 12 &&
+						Math.abs(img[idx + 1] - 0) <= 12 &&
+						Math.abs(img[idx + 2] - 170) <= 12) ||
+					(Math.abs(img[idx] - 255) <= 12 &&
+						Math.abs(img[idx + 1] - 255) <= 12 &&
+						Math.abs(img[idx + 2] - 0) <= 12)
+				) {
+					bearishPixels++;
+				}
+			}
+		}
+		expect(bullishPixels).toBeGreaterThan(20);
+		expect(bearishPixels).toBe(0);
+
+		// Last-price badge with dark blue #1d4ed8 background uses light/white ink text pixels
+		let lightInkPixels = 0;
+		for (let y = 0; y < plotH; y++) {
+			let rowHasBadgeBg = false;
+			for (let x = plotW + 2; x < canvas.width - 2; x++) {
+				const idx = (y * canvas.width + x) * 4;
+				if (
+					Math.abs(img[idx] - 29) <= 12 &&
+					Math.abs(img[idx + 1] - 78) <= 12 &&
+					Math.abs(img[idx + 2] - 216) <= 12
+				) {
+					rowHasBadgeBg = true;
+					break;
+				}
+			}
+			if (!rowHasBadgeBg) continue;
+			for (let x = plotW + 4; x < canvas.width - 4; x++) {
+				const idx = (y * canvas.width + x) * 4;
+				if (img[idx] > 180 && img[idx + 1] > 180 && img[idx + 2] > 200) {
+					lightInkPixels++;
+				}
+			}
+		}
+		expect(lightInkPixels).toBeGreaterThan(10);
+
+		// OHLCV legend for flat/doji candle uses bullish body color (#1d4ed8 -> rgb(29, 78, 216))
+		const legendClose = host.querySelector('[data-testid="legend-close"]') as HTMLElement;
+		expect(getComputedStyle(legendClose).color).toBe('rgb(29, 78, 216)');
 	});
 });

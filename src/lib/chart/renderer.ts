@@ -74,6 +74,22 @@ export function renderChart(
 	if (candles.length > 0 && viewportRange.endIndex >= viewportRange.startIndex) {
 		const bodyWidth = Math.max(1, Math.floor(viewport.candleStep * 0.7));
 		const halfBody = bodyWidth / 2;
+		const bodyStyle = theme.candles?.body ?? {
+			enabled: true,
+			bullish: theme.bullish,
+			bearish: theme.bearish
+		};
+		const borderStyle = theme.candles?.border ?? {
+			enabled: true,
+			bullish: theme.bullish,
+			bearish: theme.bearish
+		};
+		const wickStyle = theme.candles?.wick ?? {
+			enabled: true,
+			bullish: theme.bullish,
+			bearish: theme.bearish
+		};
+		const shouldDrawBorder = borderStyle.enabled && (!bodyStyle.enabled || bodyWidth >= 3);
 
 		for (let i = viewportRange.startIndex; i <= viewportRange.endIndex; i++) {
 			const candle = candles[i];
@@ -110,27 +126,48 @@ export function renderChart(
 			);
 
 			const isBullish = candle.close >= candle.open;
-			const color = isBullish ? theme.bullish : theme.bearish;
+			const bodyLeft = Math.round(centerX - halfBody);
+			const bodyTop = Math.round(Math.min(openY, closeY));
+			const bodyHeight = Math.max(1, Math.round(Math.abs(closeY - openY)));
+			const bodyBottom = bodyTop + bodyHeight;
+			const highPx = Math.round(highY);
+			const lowPx = Math.round(lowY);
 
-			// Wick
-			const wickX = snapPixel(centerX);
-			ctx.strokeStyle = color;
-			ctx.lineWidth = 1;
-			ctx.beginPath();
-			ctx.moveTo(wickX, Math.round(highY));
-			ctx.lineTo(wickX, Math.round(lowY));
-			ctx.stroke();
+			// Split upper and lower wicks so disabling Body leaves a clean hollow interior
+			if (wickStyle.enabled) {
+				const wickX = snapPixel(centerX);
+				ctx.strokeStyle = isBullish ? wickStyle.bullish : wickStyle.bearish;
+				ctx.lineWidth = 1;
+				ctx.beginPath();
+				if (highPx < bodyTop) {
+					ctx.moveTo(wickX, highPx);
+					ctx.lineTo(wickX, bodyTop);
+				}
+				if (lowPx > bodyBottom) {
+					ctx.moveTo(wickX, bodyBottom);
+					ctx.lineTo(wickX, lowPx);
+				}
+				ctx.stroke();
+			}
 
-			// Body
-			const bodyTop = Math.min(openY, closeY);
-			const bodyHeight = Math.max(1, Math.abs(closeY - openY));
-			ctx.fillStyle = color;
-			ctx.fillRect(
-				Math.round(centerX - halfBody),
-				Math.round(bodyTop),
-				bodyWidth,
-				Math.round(bodyHeight)
-			);
+			// Filled Body
+			if (bodyStyle.enabled) {
+				ctx.fillStyle = isBullish ? bodyStyle.bullish : bodyStyle.bearish;
+				ctx.fillRect(bodyLeft, bodyTop, bodyWidth, bodyHeight);
+			}
+
+			// 1px pixel-aligned inner Border (steps aside over filled Body when bodyWidth < 3px)
+			if (shouldDrawBorder) {
+				const borderColor = isBullish ? borderStyle.bullish : borderStyle.bearish;
+				if (bodyWidth >= 2 && bodyHeight >= 2) {
+					ctx.strokeStyle = borderColor;
+					ctx.lineWidth = 1;
+					ctx.strokeRect(bodyLeft + 0.5, bodyTop + 0.5, bodyWidth - 1, bodyHeight - 1);
+				} else {
+					ctx.fillStyle = borderColor;
+					ctx.fillRect(bodyLeft, bodyTop, bodyWidth, bodyHeight);
+				}
+			}
 		}
 	}
 

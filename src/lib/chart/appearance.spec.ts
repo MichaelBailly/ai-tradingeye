@@ -3,10 +3,13 @@ import { describe, expect, it } from 'vitest';
 import {
 	CHART_APPEARANCE_STORAGE_KEY,
 	createChartAppearanceSettings,
+	DEFAULT_CANDLES_APPEARANCE,
 	DEFAULT_CHART_APPEARANCE,
 	deriveChartTheme,
 	getEffectiveBottomBackgroundColor,
-	getEffectiveTopBackgroundColor
+	getEffectiveTopBackgroundColor,
+	getLastPriceBadgeInk,
+	getRelativeLuminance
 } from './appearance';
 import type { StorageLike } from './preferences';
 
@@ -59,7 +62,8 @@ describe('Chart Appearance settings', () => {
 				solidColor: '#aabbcc',
 				gradientTopColor: '#112233',
 				gradientBottomColor: '#ddeeff'
-			}
+			},
+			candles: DEFAULT_CANDLES_APPEARANCE
 		});
 		expect(storage.getItem(CHART_APPEARANCE_STORAGE_KEY)).toBe(stored);
 
@@ -212,6 +216,7 @@ describe('Chart Appearance settings', () => {
 
 	it('derives effective top/bottom background colors and ChartTheme for solid and gradient modes', () => {
 		const solidAppearance = {
+			...DEFAULT_CHART_APPEARANCE,
 			background: {
 				mode: 'solid' as const,
 				solidColor: '#112233',
@@ -226,6 +231,7 @@ describe('Chart Appearance settings', () => {
 		expect(solidTheme.backgroundGradient).toBeNull();
 
 		const gradientAppearance = {
+			...DEFAULT_CHART_APPEARANCE,
 			background: {
 				mode: 'gradient' as const,
 				solidColor: '#112233',
@@ -241,5 +247,112 @@ describe('Chart Appearance settings', () => {
 			top: '#aa0000',
 			bottom: '#0000aa'
 		});
+	});
+
+	it('defaults Candle Body, Border, and Wick to enabled with #26a69a bullish and #ef5350 bearish', () => {
+		const settings = createChartAppearanceSettings(memoryStorage());
+		expect(get(settings).candles).toEqual({
+			body: { enabled: true, bullish: '#26a69a', bearish: '#ef5350' },
+			border: { enabled: true, bullish: '#26a69a', bearish: '#ef5350' },
+			wick: { enabled: true, bullish: '#26a69a', bearish: '#ef5350' }
+		});
+	});
+
+	it('recovers Candle appearance fields independently from partial or malformed stored payloads', () => {
+		const stored = JSON.stringify({
+			candles: {
+				body: { enabled: false, bullish: '#00AAFF', bearish: 'invalid' },
+				border: { enabled: 'yes', bullish: '#123', bearish: '#FF8800' },
+				wick: null
+			}
+		});
+		const storage = memoryStorage(stored);
+		const settings = createChartAppearanceSettings(storage);
+		settings.restore();
+
+		expect(get(settings).candles).toEqual({
+			body: { enabled: false, bullish: '#00aaff', bearish: '#ef5350' },
+			border: { enabled: true, bullish: '#26a69a', bearish: '#ff8800' },
+			wick: { enabled: true, bullish: '#26a69a', bearish: '#ef5350' }
+		});
+		expect(storage.getItem(CHART_APPEARANCE_STORAGE_KEY)).toBe(stored);
+	});
+
+	it('updates Candle part toggles and colors, retains colors when disabled, rejects invalid inputs, and resets with Canvas settings', () => {
+		const storage = memoryStorage();
+		const settings = createChartAppearanceSettings(storage);
+		settings.restore();
+
+		expect(settings.setCandlePartColor('body', 'bullish', '#10B981')).toBe(true);
+		expect(settings.setCandlePartColor('body', 'bearish', '#F43F5E')).toBe(true);
+		expect(settings.setCandlePartColor('border', 'bullish', '#0EA5E9')).toBe(true);
+		expect(settings.setCandlePartColor('wick', 'bearish', '#F59E0B')).toBe(true);
+		expect(settings.setCandlePartEnabled('body', false)).toBe(true);
+
+		expect(get(settings).candles.body).toEqual({
+			enabled: false,
+			bullish: '#10b981',
+			bearish: '#f43f5e'
+		});
+
+		// Re-enabling retains saved colors
+		expect(settings.setCandlePartEnabled('body', true)).toBe(true);
+		expect(get(settings).candles.body).toEqual({
+			enabled: true,
+			bullish: '#10b981',
+			bearish: '#f43f5e'
+		});
+
+		const persistedBeforeInvalid = storage.getItem(CHART_APPEARANCE_STORAGE_KEY);
+		expect(settings.setCandlePartEnabled('shadow', false)).toBe(false);
+		expect(settings.setCandlePartEnabled('body', 'false')).toBe(false);
+		expect(settings.setCandlePartColor('body', 'neutral', '#ffffff')).toBe(false);
+		expect(settings.setCandlePartColor('wick', 'bullish', 'not-hex')).toBe(false);
+		expect(storage.getItem(CHART_APPEARANCE_STORAGE_KEY)).toBe(persistedBeforeInvalid);
+
+		settings.setSolidColor('#223344');
+		settings.reset();
+		expect(get(settings)).toEqual(DEFAULT_CHART_APPEARANCE);
+	});
+
+	it('derives volume at 32% opacity and last-price colors from configured Body colors even when Body is disabled', () => {
+		const appearance = {
+			...DEFAULT_CHART_APPEARANCE,
+			candles: {
+				body: { enabled: false, bullish: '#00ff88', bearish: '#ff0066' },
+				border: { enabled: true, bullish: '#112233', bearish: '#445566' },
+				wick: { enabled: true, bullish: '#778899', bearish: '#aabbcc' }
+			}
+		};
+
+		const theme = deriveChartTheme(appearance);
+		expect(theme.bullish).toBe('#00ff88');
+		expect(theme.bearish).toBe('#ff0066');
+		expect(theme.bullishVolume).toBe('rgba(0, 255, 136, 0.32)');
+		expect(theme.bearishVolume).toBe('rgba(255, 0, 102, 0.32)');
+		expect(theme.candles).toEqual(appearance.candles);
+		// Bright green #00ff88 gets dark ink; vivid dark-ish pink #ff0066 gets light ink
+		expect(theme.lastPriceBullishText).toBe('#131722');
+		expect(theme.lastPriceBearishText).toBe('#ffffff');
+	});
+
+	it('selects dark or light last-price badge ink based on relative luminance', () => {
+		expect(getRelativeLuminance('#000000')).toBeCloseTo(0, 5);
+		expect(getRelativeLuminance('#ffffff')).toBeCloseTo(1, 5);
+
+		// Default candle colors keep light (white) ink
+		expect(getLastPriceBadgeInk('#26a69a').primary).toBe('#ffffff');
+		expect(getLastPriceBadgeInk('#ef5350').primary).toBe('#ffffff');
+		expect(getLastPriceBadgeInk('#131722').primary).toBe('#ffffff');
+		expect(getLastPriceBadgeInk('#1d4ed8').primary).toBe('#ffffff');
+
+		// Bright and pastel colors switch to dark ink for legibility
+		expect(getLastPriceBadgeInk('#ffffff').primary).toBe('#131722');
+		expect(getLastPriceBadgeInk('#ffff00').primary).toBe('#131722');
+		expect(getLastPriceBadgeInk('#facc15').primary).toBe('#131722');
+		expect(getLastPriceBadgeInk('#a5f3fc').primary).toBe('#131722');
+		expect(getLastPriceBadgeInk('#4ade80').primary).toBe('#131722');
+		expect(getLastPriceBadgeInk('#ffff00').secondary).toBe('rgba(19, 23, 34, 0.85)');
+		expect(getLastPriceBadgeInk('#26a69a').secondary).toBe('rgba(255, 255, 255, 0.9)');
 	});
 });

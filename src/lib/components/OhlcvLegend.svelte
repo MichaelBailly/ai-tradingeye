@@ -1,5 +1,8 @@
 <script lang="ts">
-	import { DEFAULT_BACKGROUND_APPEARANCE } from '#lib/chart/appearance.ts';
+	import {
+		DEFAULT_BACKGROUND_APPEARANCE,
+		DEFAULT_CANDLES_APPEARANCE
+	} from '#lib/chart/appearance.ts';
 	import { hexToRgba } from '#lib/chart/drawings.ts';
 	import { formatPrice } from '#lib/chart/priceScale.ts';
 	import type { Candle, Timeframe } from '#lib/types/market.ts';
@@ -10,6 +13,8 @@
 		candle: Candle | null;
 		priceDecimals?: number;
 		backdropColor?: string;
+		bullishColor?: string;
+		bearishColor?: string;
 	}
 
 	let {
@@ -17,7 +22,9 @@
 		timeframe,
 		candle,
 		priceDecimals = undefined,
-		backdropColor = DEFAULT_BACKGROUND_APPEARANCE.solidColor
+		backdropColor = DEFAULT_BACKGROUND_APPEARANCE.solidColor,
+		bullishColor = DEFAULT_CANDLES_APPEARANCE.body.bullish,
+		bearishColor = DEFAULT_CANDLES_APPEARANCE.body.bearish
 	}: Props = $props();
 
 	function formatVolume(volume: number): string {
@@ -35,7 +42,7 @@
 	}
 
 	const isBullish = $derived(candle ? candle.close >= candle.open : true);
-	const valueColorClass = $derived(isBullish ? 'text-[#26a69a]' : 'text-[#ef5350]');
+	const valueColor = $derived(isBullish ? bullishColor : bearishColor);
 	const legendBackdropStyle = $derived(hexToRgba(backdropColor, 0.75));
 </script>
 
@@ -50,29 +57,29 @@
 	{#if candle}
 		<span class="text-[#787b86]">
 			O
-			<span class={valueColorClass} data-testid="legend-open">
+			<span style:color={valueColor} data-testid="legend-open">
 				{formatPrice(candle.open, priceDecimals)}
 			</span>
 		</span>
 		<span class="text-[#787b86]">
 			H
-			<span class={valueColorClass} data-testid="legend-high">
+			<span style:color={valueColor} data-testid="legend-high">
 				{formatPrice(candle.high, priceDecimals)}
 			</span>
 		</span>
 		<span class="text-[#787b86]">
 			L
-			<span class={valueColorClass} data-testid="legend-low">
+			<span style:color={valueColor} data-testid="legend-low">
 				{formatPrice(candle.low, priceDecimals)}
 			</span>
 		</span>
 		<span class="text-[#787b86]">
 			C
-			<span class={valueColorClass} data-testid="legend-close">
+			<span style:color={valueColor} data-testid="legend-close">
 				{formatPrice(candle.close, priceDecimals)}
 			</span>
 		</span>
-		<span class={valueColorClass} data-testid="legend-change">
+		<span style:color={valueColor} data-testid="legend-change">
 			{formatPercentChange(candle.open, candle.close)}
 		</span>
 		<span class="text-[#787b86]">

@@ -459,6 +459,8 @@
 			onSolidColorChange={chartAppearance.setSolidColor}
 			onGradientTopColorChange={chartAppearance.setGradientTopColor}
 			onGradientBottomColorChange={chartAppearance.setGradientBottomColor}
+			onCandlePartEnabledChange={chartAppearance.setCandlePartEnabled}
+			onCandlePartColorChange={chartAppearance.setCandlePartColor}
 			onReset={chartAppearance.reset}
 			onClose={() => {
 				chartSettingsOpen = false;
