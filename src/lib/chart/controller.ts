@@ -34,8 +34,27 @@ export class ChartController {
 		this.getDefaultDrawingStyle(type)
 	);
 
-	interact(command: InteractionCommand): InteractionResult {
-		return this.interaction.handle(command);
+	private interactionDepth = 0;
+	private notificationPending = false;
+
+	interact(
+		command: InteractionCommand,
+		deliver?: (result: InteractionResult) => void
+	): InteractionResult {
+		// Effects can synchronously publish Drawing updates. Deliver them before subscribers
+		// observe selection changes, so deletion discards pending edits before deselection.
+		this.interactionDepth++;
+		try {
+			const result = this.interaction.handle(command);
+			deliver?.(result);
+			return result;
+		} finally {
+			this.interactionDepth--;
+			if (this.interactionDepth === 0 && this.notificationPending) {
+				this.notificationPending = false;
+				this.markDirty();
+			}
+		}
 	}
 
 	private readonly studies = new IndicatorStudyEngine();
@@ -70,6 +89,10 @@ export class ChartController {
 
 	markDirty(): void {
 		this.dirty = true;
+		if (this.interactionDepth > 0) {
+			this.notificationPending = true;
+			return;
+		}
 		for (const listener of this.listeners) {
 			listener();
 		}

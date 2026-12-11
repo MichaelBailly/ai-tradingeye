@@ -621,6 +621,23 @@ describe('ChartController normalized interactions', () => {
 			controller.interact({ type: 'pointerup', pointerId: 1, x: 340, y: 270 }).effects
 		).toEqual([{ type: 'release-pointer', pointerId: 1 }]);
 	});
+
+	it('delivers deletion effects before publishing deselection to synchronous subscribers', () => {
+		const { controller } = drawingChart('rectangle');
+		const notifications: string[] = [];
+		controller.subscribe(() => {
+			if (controller.getSelectedDrawingId() === null) notifications.push('deselected');
+		});
+		controller.interact({ type: 'keydown', key: 'Delete' }, (result) => {
+			for (const effect of result.effects)
+				if (effect.type === 'delete-drawing') {
+					notifications.push('deleted');
+					controller.setDrawings([]);
+				}
+		});
+		expect(notifications).toEqual(['deleted', 'deselected']);
+		expect(controller.getSelectedDrawingId()).toBeNull();
+	});
 	it('keeps RSI Pane navigation active when Escape only deselects a Drawing', () => {
 		const controller = chart();
 		controller.applyIndicatorSettings({

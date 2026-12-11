@@ -71,7 +71,7 @@ export function attachChartInteractions(
 		}
 	};
 	const dispatch = (command: InteractionCommand, event?: Event) =>
-		apply(controller.interact(command), event);
+		controller.interact(command, (result) => apply(result, event));
 	const onPointerDown = (event: PointerEvent) =>
 		dispatch(
 			{
