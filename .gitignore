@@ -29,3 +29,6 @@ test-results
 *.db
 *.db-wal
 *.db-shm
+
+# ESLint cache
+.eslintcache

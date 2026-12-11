@@ -38,8 +38,11 @@ export default defineConfig(
 		}
 	},
 	{
-		// Override or add rule settings here, such as:
-		// 'svelte/button-has-type': 'error'
-		rules: {}
+		files: ['**/*.spec.ts'],
+		rules: {
+			// Vitest asymmetric matchers such as expect.closeTo() return any.
+			'@typescript-eslint/no-unsafe-assignment': 'off',
+			'@typescript-eslint/no-unsafe-return': 'off'
+		}
 	}
 );

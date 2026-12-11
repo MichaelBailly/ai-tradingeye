@@ -19,12 +19,14 @@ export default defineConfig({
 		})
 	],
 	test: {
+		maxWorkers: 2,
 		expect: { requireAssertions: true },
 		projects: [
 			{
 				extends: './vite.config.ts',
 				test: {
 					name: 'client',
+					testTimeout: 30_000,
 					browser: {
 						enabled: true,
 						provider: playwright(),
