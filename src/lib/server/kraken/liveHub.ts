@@ -23,6 +23,7 @@ interface Channel {
 	intervalMinutes: number;
 	listeners: Set<LiveHubSubscriber>;
 	rejected?: boolean;
+	requestId?: number;
 	latest?: LiveOhlcUpdate;
 	cancelTeardown?: () => void;
 }
@@ -41,6 +42,7 @@ export function createKrakenLiveHub(
 	let socket: WebSocketLike | null = null;
 	let status: LiveHubStatus = 'reconnecting';
 	let failedAttempts = 0;
+	let nextRequestId = 0;
 	let cancelReconnect: (() => void) | undefined;
 	let detachSocket: (() => void) | undefined;
 
@@ -59,7 +61,7 @@ export function createKrakenLiveHub(
 		cancelReconnect = scheduleTimer(
 			() => {
 				cancelReconnect = undefined;
-				openSocket();
+				openSocket(true);
 			},
 			Math.min(30_000, 1_000 * 2 ** failedAttempts)
 		);
@@ -67,9 +69,11 @@ export function createKrakenLiveHub(
 
 	function send(channel: Channel, method: 'subscribe' | 'unsubscribe' = 'subscribe') {
 		if (socket?.readyState !== 1 || channel.rejected) return;
+		if (method === 'subscribe') channel.requestId = ++nextRequestId;
 		socket.send(
 			JSON.stringify({
 				method,
+				...(method === 'subscribe' ? { req_id: channel.requestId } : {}),
 				params: {
 					channel: 'ohlc',
 					symbol: [channel.pair],
@@ -79,12 +83,12 @@ export function createKrakenLiveHub(
 			})
 		);
 	}
-	function openSocket() {
+	function openSocket(isReconnect = false) {
 		let ws: WebSocketLike;
 		try {
 			ws = factory(KRAKEN_WS_URL);
 		} catch {
-			failedAttempts += 1;
+			if (isReconnect) failedAttempts += 1;
 			reconnect();
 			return;
 		}
@@ -102,7 +106,8 @@ export function createKrakenLiveHub(
 			detachSocket?.();
 			detachSocket = undefined;
 			socket = null;
-			if (!opened) failedAttempts += 1;
+			for (const channel of channels.values()) channel.requestId = undefined;
+			if (!opened && isReconnect) failedAttempts += 1;
 			reconnect();
 		};
 		const onMessage = (event: unknown) => {
@@ -122,8 +127,13 @@ export function createKrakenLiveHub(
 			}
 			if (message?.method === 'subscribe' && message.success === false) {
 				const result = message.result;
-				if (result?.channel !== 'ohlc') return;
-				const channel = channels.get(JSON.stringify([result.symbol, result.interval]));
+				// Failed acknowledgements may omit result; req_id still identifies the channel.
+				const channel =
+					typeof message.req_id === 'number'
+						? [...channels.values()].find((item) => item.requestId === message.req_id)
+						: result?.channel === 'ohlc'
+							? channels.get(JSON.stringify([result.symbol, result.interval]))
+							: undefined;
 				if (channel && !channel.rejected) {
 					channel.rejected = true;
 					for (const listener of channel.listeners) listener.onStatusChange('stale');

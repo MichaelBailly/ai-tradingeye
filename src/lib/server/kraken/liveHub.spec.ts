@@ -66,6 +66,7 @@ describe('shared Kraken live hub', () => {
 		expect(sockets[0].sent).toEqual([
 			{
 				method: 'subscribe',
+				req_id: expect.any(Number),
 				params: {
 					channel: 'ohlc',
 					symbol: ['BTC/USD'],

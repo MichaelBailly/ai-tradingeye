@@ -146,6 +146,7 @@ it('streams immediate upstream status with SSE headers and the default Pair and 
 		expect(sockets[0].sent).toEqual([
 			{
 				method: 'subscribe',
+				req_id: expect.any(Number),
 				params: { channel: 'ohlc', symbol: ['BTC/USD'], interval: 1440, snapshot: true }
 			}
 		]);
@@ -173,6 +174,7 @@ it.each([
 			expect(sockets[0].sent).toEqual([
 				{
 					method: 'subscribe',
+					req_id: expect.any(Number),
 					params: { channel: 'ohlc', symbol: ['ETH/USD'], interval, snapshot: true }
 				}
 			]);
@@ -246,6 +248,7 @@ it.each(['abort', 'cancel'])(
 			expect(sockets[0].sent).toEqual([
 				{
 					method: 'subscribe',
+					req_id: expect.any(Number),
 					params: { channel: 'ohlc', symbol: ['BTC/USD'], interval: 1440, snapshot: true }
 				},
 				{ method: 'unsubscribe', params: { channel: 'ohlc', symbol: ['BTC/USD'], interval: 1440 } }
@@ -280,6 +283,7 @@ it('retains a channel during a 5s grace period, then clears its cache and closes
 	expect(sockets[0].sent).toEqual([
 		{
 			method: 'subscribe',
+			req_id: expect.any(Number),
 			params: { channel: 'ohlc', symbol: ['BTC/USD'], interval: 60, snapshot: true }
 		},
 		{ method: 'unsubscribe', params: { channel: 'ohlc', symbol: ['BTC/USD'], interval: 60 } }
@@ -332,10 +336,12 @@ it('keeps SSE streams open through exponential reconnects, escalates after three
 	expect(sockets[7].sent).toEqual([
 		{
 			method: 'subscribe',
+			req_id: expect.any(Number),
 			params: { channel: 'ohlc', symbol: ['BTC/USD'], interval: 60, snapshot: true }
 		},
 		{
 			method: 'subscribe',
+			req_id: expect.any(Number),
 			params: { channel: 'ohlc', symbol: ['ETH/USD'], interval: 240, snapshot: true }
 		}
 	]);
@@ -394,7 +400,82 @@ it('isolates a rejected Pair and interval, keeps it stale across recovery, and a
 	expect(await readFrame(fresh)).toBe('event: status\ndata: "live"\n\n');
 	expect(sockets[1].sent.at(-1)).toMatchObject({
 		method: 'subscribe',
+		req_id: expect.any(Number),
 		params: { symbol: ['ETH/USD'], interval: 60 }
 	});
 	await Promise.all([fresh.cancel(), healthy.cancel()]);
+});
+
+it('correlates rejection acknowledgements without a result to the original subscription request', async () => {
+	const { get, sockets } = setup();
+	const rejected = get('?pair=BAD/USD&tf=1H').body!.getReader();
+	const healthy = get('?tf=1H').body!.getReader();
+	await rejected.read();
+	await healthy.read();
+	sockets[0].open();
+	await rejected.read();
+	await healthy.read();
+	const request = sockets[0].sent[0] as { req_id: number };
+	expect(request.req_id).toEqual(expect.any(Number));
+	for (const message of [
+		{ method: 'unsubscribe', success: false, req_id: request.req_id },
+		{ method: 'subscribe', success: false, req_id: -1 },
+		{ method: 'subscribe', success: false }
+	])
+		sockets[0].emit('message', { data: JSON.stringify(message) });
+	vi.advanceTimersByTime(15_000);
+	expect(await readFrame(rejected)).toBe(': keepalive\n\n');
+	sockets[0].emit('message', {
+		data: JSON.stringify({
+			method: 'subscribe',
+			success: false,
+			req_id: request.req_id,
+			error: 'Currency pair not supported'
+		})
+	});
+	expect(await readFrame(rejected)).toBe('event: status\ndata: "stale"\n\n');
+	expect(await readFrame(healthy)).toBe(': keepalive\n\n');
+	await Promise.all([rejected.cancel(), healthy.cancel()]);
+});
+
+it('retries an initial connection failure after 1s and cancels pending recovery when the final SSE client leaves', async () => {
+	const sockets: FakeWebSocket[] = [];
+	let attempts = 0;
+	const hub = createKrakenLiveHub({
+		webSocketFactory: (url) => {
+			attempts += 1;
+			if (attempts === 1) throw new Error('Network unavailable');
+			const socket = new FakeWebSocket(url);
+			sockets.push(socket);
+			return socket;
+		}
+	});
+	const get = () =>
+		handleGetLive(
+			new URL('http://localhost/api/live'),
+			new AbortController().signal,
+			hub
+		).body!.getReader();
+	const reader = get();
+	expect(await readFrame(reader)).toBe('event: status\ndata: "reconnecting"\n\n');
+	vi.advanceTimersByTime(999);
+	expect(sockets).toHaveLength(0);
+	vi.advanceTimersByTime(1);
+	expect(sockets).toHaveLength(1);
+	// Three failed reconnects leave the next retry outside the teardown grace period.
+	sockets[0].close();
+	vi.advanceTimersByTime(2_000);
+	sockets[1].close();
+	vi.advanceTimersByTime(4_000);
+	sockets[2].close();
+	expect(await readFrame(reader)).toBe('event: status\ndata: "stale"\n\n');
+	await reader.cancel();
+	vi.advanceTimersByTime(60_000);
+	expect(attempts).toBe(4);
+	const fresh = get();
+	expect(await readFrame(fresh)).toBe('event: status\ndata: "reconnecting"\n\n');
+	expect(sockets).toHaveLength(4);
+	sockets[3].open();
+	expect(await readFrame(fresh)).toBe('event: status\ndata: "live"\n\n');
+	await fresh.cancel();
 });
