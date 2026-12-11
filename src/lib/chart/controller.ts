@@ -25,7 +25,6 @@ import {
 	type FibonacciRetracementStyle
 } from '#lib/types/drawings.ts';
 import type { Candle, Timeframe } from '#lib/types/market.ts';
-import { resolveCrosshair, type CrosshairPointer } from './crosshair';
 import {
 	createDrawingDraft,
 	moveDrawingPoints,
@@ -42,7 +41,6 @@ import {
 	type DrawingGeometry,
 	type DrawingHandleId
 } from './drawings';
-import { DEFAULT_RSI_PANE_HEIGHT, clampRsiPaneHeight } from './rsiPaneHeight';
 import { calculateRsi, DEFAULT_RSI_THRESHOLDS } from './rsi';
 import {
 	confirmedRsiTurningPoints,
@@ -51,57 +49,18 @@ import {
 	type RsiDivergence,
 	type RsiFailureSwing
 } from './rsiPatterns';
-import { resolveLastPrice } from './lastPrice';
-import {
-	computePriceTicks,
-	fitPriceRange,
-	fitPriceRangeCenteredOnPrice,
-	priceToY,
-	yToPrice
-} from './priceScale';
-import { computeTimeTicks, getVisibleIndexRange, indexToX, xToIndex } from './timeScale';
-import type { TimezoneMode } from './timezone';
-import type {
-	ChartLayout,
-	ChartRenderState,
-	PriceScaleMode,
-	PriceScaleState,
-	Viewport,
-	ViewportIndexSlice
-} from './types';
+import { ViewportModel } from '#lib/chart/viewportModel.ts';
+import type { TimezoneMode } from '#lib/chart/timezone.ts';
+import type { ChartRenderState, PriceScaleMode, Viewport } from '#lib/chart/types.ts';
 
-function findAnchorIndexForTimestamp(candles: readonly Candle[], targetTimestamp: number): number {
-	if (candles.length === 0) return 0;
-	if (targetTimestamp <= candles[0].openTime) return 0;
-	const lastIdx = candles.length - 1;
-	if (targetTimestamp >= candles[lastIdx].openTime) return lastIdx;
-
-	let lo = 0;
-	let hi = lastIdx;
-	while (lo <= hi) {
-		const mid = (lo + hi) >>> 1;
-		const midTime = candles[mid].openTime;
-		if (midTime === targetTimestamp) return mid;
-		if (midTime < targetTimestamp) {
-			lo = mid + 1;
-		} else {
-			hi = mid - 1;
-		}
-	}
-	return Math.max(0, hi);
-}
-
-export const DEFAULT_RIGHT_OFFSET_SLOTS = 8;
-export const DEFAULT_CANDLE_STEP_PX = 10;
-export const MIN_CANDLE_STEP_PX = 2;
-export const MAX_CANDLE_STEP_PX = 120;
-export const DEFAULT_PRICE_SCALE_WIDTH = 76;
-export const DEFAULT_TIME_SCALE_HEIGHT = 28;
-const ZOOM_DAMPING_TAU_MS = 45;
-
-function clamp(value: number, min: number, max: number): number {
-	return Math.min(max, Math.max(min, value));
-}
+export {
+	DEFAULT_RIGHT_OFFSET_SLOTS,
+	DEFAULT_CANDLE_STEP_PX,
+	MIN_CANDLE_STEP_PX,
+	MAX_CANDLE_STEP_PX,
+	DEFAULT_PRICE_SCALE_WIDTH,
+	DEFAULT_TIME_SCALE_HEIGHT
+} from '#lib/chart/viewportModel.ts';
 
 interface DrawingMoveDragState {
 	kind: 'move';
@@ -124,13 +83,12 @@ interface DrawingResizeDragState {
 type DrawingDragState = DrawingMoveDragState | DrawingResizeDragState;
 
 export class ChartController {
-	private candles: Candle[] = [];
+	private readonly model = new ViewportModel(() => this.markDirty());
 	private bollingerEnabled = false;
 	private bollingerSettings: BollingerSettings = { length: 20, multiplier: 2 };
 	private bollingerValues: (BollingerValue | null)[] = [];
 
 	private rsiEnabled = false;
-	private rsiHeightFraction = DEFAULT_RSI_PANE_HEIGHT;
 	private rsiLength = 14;
 	private rsiThresholds = DEFAULT_RSI_THRESHOLDS;
 	private rsiAppearance = normalizeRsiAppearance(undefined);
@@ -196,59 +154,30 @@ export class ChartController {
 		this.failureSwingsEnabled = failureSwingsEnabled;
 		this.bollingerEnabled = bollinger.enabled;
 		this.bollingerSettings = { length: bollinger.length, multiplier: bollinger.multiplier };
-		if (rsiLengthChanged) this.rsiValues = calculateRsi(this.candles, this.rsiLength);
+		if (rsiLengthChanged) this.rsiValues = calculateRsi(this.model.candles, this.rsiLength);
 		if (rsiLengthChanged || patternsChanged || thresholdsChanged) this.recalculateRsiPatterns();
 		if (bandsChanged)
-			this.bollingerValues = calculateBollinger(this.candles, this.bollingerSettings);
-		if (rsiVisibilityChanged) this.updatePaneLayout();
-		this.updateAutoPriceScale();
+			this.bollingerValues = calculateBollinger(this.model.candles, this.bollingerSettings);
+		this.model.setStudies(this.rsiEnabled, this.bollingerEnabled ? this.bollingerValues : []);
 		this.markDirty();
 	}
 
-	private recalculateRsiPatterns(): void {
-		const turns = confirmedRsiTurningPoints(this.candles, this.rsiValues, this.rsiSwingStrength);
+	private recalculateRsiPatterns(candles = this.model.candles): void {
+		const turns = confirmedRsiTurningPoints(candles, this.rsiValues, this.rsiSwingStrength);
 		this.rsiFailureSwings = rsiFailureSwings(
-			this.candles,
+			candles,
 			this.rsiValues,
 			turns,
 			this.rsiThresholds,
 			this.rsiMaxPatternSpan
 		);
-		this.rsiDivergences = regularRsiDivergences(this.candles, turns, this.rsiMaxPatternSpan);
+		this.rsiDivergences = regularRsiDivergences(candles, turns, this.rsiMaxPatternSpan);
 	}
 
 	setRsiHeightFraction(fraction: number): void {
-		if (!Number.isFinite(fraction)) return;
-		const next = clampRsiPaneHeight(fraction);
-		if (next === this.rsiHeightFraction) return;
-		this.rsiHeightFraction = next;
-		this.updatePaneLayout();
-		this.markDirty();
+		return this.model.setRsiHeightFraction(fraction);
 	}
 
-	private layout: ChartLayout = {
-		width: 0,
-		height: 0,
-		plotWidth: 0,
-		plotHeight: 0,
-		priceScaleWidth: DEFAULT_PRICE_SCALE_WIDTH,
-		timeScaleHeight: DEFAULT_TIME_SCALE_HEIGHT
-	};
-	private viewport: Viewport = {
-		rightIndex: DEFAULT_RIGHT_OFFSET_SLOTS,
-		candleStep: DEFAULT_CANDLE_STEP_PX
-	};
-	private priceScale: PriceScaleState = {
-		mode: 'linear',
-		autoFit: true,
-		min: 0,
-		max: 100
-	};
-	private priceDecimals: number | undefined = undefined;
-	private timezone: TimezoneMode = 'local';
-	private timeframe: Timeframe = '1D';
-	private nowMs: number | null = null;
-	private crosshairPointer: CrosshairPointer | null = null;
 	private drawings: Drawing[] = [];
 	private defaultFibonacciStyle: FibonacciRetracementStyle = structuredClone(
 		DEFAULT_FIBONACCI_RETRACEMENT_STYLE
@@ -260,9 +189,6 @@ export class ChartController {
 	private draftDrawing: DrawingDraft | null = null;
 	private dirty = true;
 	private listeners = new Set<() => void>();
-	private zoomAnimation: { targetCandleStep: number; anchorX: number } | null = null;
-	private centerPriceOnLastCandle = false;
-	private pendingInitialPriceFit = false;
 
 	subscribe(listener: () => void): () => void {
 		this.listeners.add(listener);
@@ -285,136 +211,56 @@ export class ChartController {
 	}
 
 	setCandles(candles: Candle[]): void {
-		this.candles = candles;
 		this.rsiValues = calculateRsi(candles, this.rsiLength);
-		this.recalculateRsiPatterns();
+		this.recalculateRsiPatterns(candles);
 		this.bollingerValues = calculateBollinger(candles, this.bollingerSettings);
-		this.zoomAnimation = null;
-		this.centerPriceOnLastCandle = true;
-		const lastIndex = Math.max(0, this.candles.length - 1);
-		this.viewport = {
-			rightIndex: lastIndex + DEFAULT_RIGHT_OFFSET_SLOTS,
-			candleStep: DEFAULT_CANDLE_STEP_PX
-		};
-		if (this.candles.length > 0 && this.layout.plotWidth <= 0) {
-			this.pendingInitialPriceFit = true;
-		} else {
-			this.pendingInitialPriceFit = false;
-			this.applyFittedPriceRange();
-		}
-		this.markDirty();
+		this.model.setCandles(candles, this.bollingerEnabled ? this.bollingerValues : []);
 	}
 
 	setViewport(partial: Partial<Viewport>): void {
-		this.clearInitialFraming();
-		this.viewport = {
-			...this.viewport,
-			...partial
-		};
-		this.updateAutoPriceScale();
-		this.markDirty();
+		return this.model.setViewport(partial);
 	}
 
 	switchCandlesForTimeframe(candles: Candle[], timeframe?: Timeframe): void {
-		if (timeframe) {
-			this.timeframe = timeframe;
-		}
-		const oldCandles = this.candles;
-		if (oldCandles.length === 0 || candles.length === 0) {
-			this.setCandles(candles);
-			return;
-		}
-
-		const oldLastIndex = oldCandles.length - 1;
-		const isViewingRecent = this.viewport.rightIndex >= oldLastIndex - 1;
-
-		this.candles = candles;
 		this.rsiValues = calculateRsi(candles, this.rsiLength);
-		this.recalculateRsiPatterns();
+		this.recalculateRsiPatterns(candles);
 		this.bollingerValues = calculateBollinger(candles, this.bollingerSettings);
-		this.zoomAnimation = null;
-		this.clearInitialFraming();
-
-		if (isViewingRecent) {
-			const rightOffset = Math.max(0, this.viewport.rightIndex - oldLastIndex);
-			const newLastIndex = candles.length - 1;
-			this.viewport = {
-				...this.viewport,
-				rightIndex: newLastIndex + rightOffset
-			};
-		} else {
-			const centerSlot = xToIndex(this.layout.plotWidth / 2, this.viewport, this.layout.plotWidth);
-			const oldCenterIndex = Math.max(0, Math.min(oldLastIndex, Math.round(centerSlot)));
-			const centerTimestamp = oldCandles[oldCenterIndex].openTime;
-			const newCenterIndex = findAnchorIndexForTimestamp(candles, centerTimestamp);
-			const halfPlotSlots = this.layout.plotWidth / 2 / this.viewport.candleStep;
-			this.viewport = {
-				...this.viewport,
-				rightIndex: newCenterIndex + halfPlotSlots - 0.5
-			};
-		}
-
-		this.updateAutoPriceScale();
-		this.markDirty();
+		this.model.switchCandlesForTimeframe(
+			candles,
+			timeframe,
+			this.bollingerEnabled ? this.bollingerValues : []
+		);
 	}
 
 	updateCandlesLive(candles: Candle[]): void {
-		if (this.candles.length === 0) {
-			this.setCandles(candles);
-			return;
-		}
-		const oldLastIndex = this.candles.length - 1;
-		const addedSlots = candles.length - this.candles.length;
-		const isViewingRightEdge = this.viewport.rightIndex >= oldLastIndex - 1;
-
-		this.candles = candles;
 		this.rsiValues = calculateRsi(candles, this.rsiLength);
-		this.recalculateRsiPatterns();
+		this.recalculateRsiPatterns(candles);
 		this.bollingerValues = calculateBollinger(candles, this.bollingerSettings);
-		if (addedSlots > 0 && isViewingRightEdge) {
-			this.viewport = {
-				...this.viewport,
-				rightIndex: this.viewport.rightIndex + addedSlots
-			};
-		}
-
-		this.updateAutoPriceScale();
-		this.markDirty();
+		this.model.updateCandlesLive(candles, this.bollingerEnabled ? this.bollingerValues : []);
 	}
 
 	setNowMs(nowMs: number): void {
-		if (this.nowMs === nowMs) return;
-		this.nowMs = nowMs;
-		this.markDirty();
+		return this.model.setNowMs(nowMs);
 	}
 
 	setPriceDecimals(decimals: number | undefined): void {
-		if (this.priceDecimals === decimals) return;
-		this.priceDecimals = decimals;
-		this.markDirty();
+		return this.model.setPriceDecimals(decimals);
 	}
 
 	setTimezone(timezone: TimezoneMode): void {
-		if (this.timezone === timezone) return;
-		this.timezone = timezone;
-		this.markDirty();
+		return this.model.setTimezone(timezone);
 	}
 
 	setTimeframe(timeframe: Timeframe): void {
-		if (this.timeframe === timeframe) return;
-		this.timeframe = timeframe;
-		this.markDirty();
+		return this.model.setTimeframe(timeframe);
 	}
 
 	setCrosshairPointer(x: number, y: number): void {
-		this.crosshairPointer = { x, y };
-		this.markDirty();
+		return this.model.setCrosshairPointer(x, y);
 	}
 
 	clearCrosshair(): void {
-		if (this.crosshairPointer === null) return;
-		this.crosshairPointer = null;
-		this.markDirty();
+		return this.model.clearCrosshair();
 	}
 
 	setDrawings(
@@ -465,11 +311,11 @@ export class ChartController {
 
 	private getProjectionContext(): DrawingProjectionContext {
 		return {
-			candles: this.candles,
-			timeframe: this.timeframe,
-			viewport: this.viewport,
-			priceScale: this.priceScale,
-			layout: this.layout
+			candles: this.model.candles,
+			timeframe: this.model.timeframe,
+			viewport: this.model.viewport,
+			priceScale: this.model.priceScale,
+			layout: this.model.layout
 		};
 	}
 
@@ -497,7 +343,7 @@ export class ChartController {
 	}
 
 	hitTestDrawing(x: number, y: number, options?: HitTestDrawingsOptions): DrawingHitResult | null {
-		if (this.rsiEnabled && y >= this.layout.plotHeight) return null;
+		if (this.rsiEnabled && y >= this.model.layout.plotHeight) return null;
 		return hitTestDrawings(
 			x,
 			y,
@@ -515,12 +361,24 @@ export class ChartController {
 	startDrawingMove(drawingId: string, x: number, y: number): boolean {
 		const drawing = this.drawings.find((d) => d.id === drawingId);
 		if (!drawing) return false;
-		if (this.candles.length === 0 || this.layout.plotWidth <= 0 || this.layout.plotHeight <= 0) {
+		if (
+			this.model.candles.length === 0 ||
+			this.model.layout.plotWidth <= 0 ||
+			this.model.layout.plotHeight <= 0
+		) {
 			return false;
 		}
 
-		const slot0 = timestampToIndex(drawing.points[0].time, this.candles, this.timeframe);
-		const slot1 = timestampToIndex(drawing.points[1].time, this.candles, this.timeframe);
+		const slot0 = timestampToIndex(
+			drawing.points[0].time,
+			this.model.candles,
+			this.model.timeframe
+		);
+		const slot1 = timestampToIndex(
+			drawing.points[1].time,
+			this.model.candles,
+			this.model.timeframe
+		);
 		if (slot0 === null || slot1 === null) return false;
 
 		const startSlot = Math.round(this.xToIndex(x));
@@ -542,7 +400,11 @@ export class ChartController {
 	startDrawingResize(drawingId: string, handle: DrawingHandleId): boolean {
 		const drawing = this.drawings.find((d) => d.id === drawingId);
 		if (!drawing) return false;
-		if (this.candles.length === 0 || this.layout.plotWidth <= 0 || this.layout.plotHeight <= 0) {
+		if (
+			this.model.candles.length === 0 ||
+			this.model.layout.plotWidth <= 0 ||
+			this.model.layout.plotHeight <= 0
+		) {
 			return false;
 		}
 
@@ -559,7 +421,7 @@ export class ChartController {
 	updateDrawingDrag(x: number, y: number): boolean {
 		const drag = this.activeDrawingDrag;
 		if (!drag) return false;
-		if (this.rsiEnabled && y >= this.layout.plotHeight) return false;
+		if (this.rsiEnabled && y >= this.model.layout.plotHeight) return false;
 
 		let nextPoints: Drawing['points'];
 
@@ -639,12 +501,16 @@ export class ChartController {
 	}
 
 	pixelToDrawingPoint(x: number, y: number): DrawingPoint | null {
-		if (this.rsiEnabled && y >= this.layout.plotHeight) return null;
-		if (this.candles.length === 0 || this.layout.plotWidth <= 0 || this.layout.plotHeight <= 0) {
+		if (this.rsiEnabled && y >= this.model.layout.plotHeight) return null;
+		if (
+			this.model.candles.length === 0 ||
+			this.model.layout.plotWidth <= 0 ||
+			this.model.layout.plotHeight <= 0
+		) {
 			return null;
 		}
 		const slot = Math.round(this.xToIndex(x));
-		const time = indexToTimestamp(slot, this.candles, this.timeframe);
+		const time = indexToTimestamp(slot, this.model.candles, this.model.timeframe);
 		if (time === null) return null;
 
 		const rawPrice = this.yToPrice(y);
@@ -718,367 +584,91 @@ export class ChartController {
 	}
 
 	resize(width: number, height: number): void {
-		const safeWidth = Math.max(0, width);
-		const safeHeight = Math.max(0, height);
-		if (safeWidth === this.layout.width && safeHeight === this.layout.height) {
-			return;
-		}
-		this.layout = {
-			width: safeWidth,
-			height: safeHeight,
-			plotWidth: Math.max(0, safeWidth - this.layout.priceScaleWidth),
-			plotHeight: Math.max(0, safeHeight - this.layout.timeScaleHeight),
-			priceScaleWidth: this.layout.priceScaleWidth,
-			timeScaleHeight: this.layout.timeScaleHeight
-		};
-		this.updatePaneLayout();
-		if (this.pendingInitialPriceFit && this.layout.plotWidth > 0 && this.candles.length > 0) {
-			this.pendingInitialPriceFit = false;
-			this.applyFittedPriceRange();
-		} else {
-			this.updateAutoPriceScale();
-		}
-		this.markDirty();
-	}
-
-	private updatePaneLayout(): void {
-		const availableHeight = Math.max(0, this.layout.height - this.layout.timeScaleHeight);
-		const rsiHeight = this.rsiEnabled
-			? Math.min(availableHeight, this.layout.height * this.rsiHeightFraction)
-			: 0;
-		this.layout = { ...this.layout, plotHeight: availableHeight - rsiHeight, rsiHeight };
+		return this.model.resize(width, height);
 	}
 
 	resetViewport(): void {
-		this.zoomAnimation = null;
-		this.centerPriceOnLastCandle = true;
-		this.pendingInitialPriceFit = this.candles.length > 0 && this.layout.plotWidth <= 0;
-		const lastIndex = Math.max(0, this.candles.length - 1);
-		this.viewport = {
-			rightIndex: lastIndex + DEFAULT_RIGHT_OFFSET_SLOTS,
-			candleStep: DEFAULT_CANDLE_STEP_PX
-		};
-		this.priceScale = {
-			...this.priceScale,
-			autoFit: true
-		};
-		this.updateAutoPriceScale();
-		this.markDirty();
+		return this.model.resetViewport();
 	}
 
 	panByPixels(deltaX: number, deltaY = 0): void {
-		if (Number.isFinite(deltaY) && deltaY !== 0) {
-			this.panPriceByPixels(deltaY);
-		}
-		if (!Number.isFinite(deltaX) || deltaX === 0 || this.viewport.candleStep <= 0) return;
-		this.panBySlots(-deltaX / this.viewport.candleStep);
+		return this.model.panByPixels(deltaX, deltaY);
 	}
 
 	panPriceByPixels(deltaY: number): void {
-		if (!Number.isFinite(deltaY) || deltaY === 0 || this.layout.plotHeight <= 0) return;
-		const { min, max, mode } = this.priceScale;
-		if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return;
-
-		this.zoomAnimation = null;
-		this.clearInitialFraming();
-
-		if (mode === 'log' && min > 0) {
-			const logMin = Math.log(min);
-			const logMax = Math.log(max);
-			const logSpan = logMax - logMin;
-			let deltaLog = (deltaY / this.layout.plotHeight) * logSpan;
-			const minLog = Math.log(1e-12);
-			const maxLog = 700;
-			if (logMin + deltaLog < minLog) {
-				deltaLog = minLog - logMin;
-			} else if (logMax + deltaLog > maxLog) {
-				deltaLog = maxLog - logMax;
-			}
-			const nextMin = Math.exp(logMin + deltaLog);
-			const nextMax = Math.exp(logMax + deltaLog);
-			if (!Number.isFinite(nextMin) || !Number.isFinite(nextMax) || nextMax <= nextMin) return;
-
-			this.priceScale = {
-				...this.priceScale,
-				autoFit: false,
-				min: nextMin,
-				max: nextMax
-			};
-		} else {
-			const span = max - min;
-			const deltaPrice = (deltaY / this.layout.plotHeight) * span;
-			const nextMin = min + deltaPrice;
-			const nextMax = max + deltaPrice;
-			if (!Number.isFinite(nextMin) || !Number.isFinite(nextMax) || nextMax <= nextMin) return;
-
-			this.priceScale = {
-				...this.priceScale,
-				autoFit: false,
-				min: nextMin,
-				max: nextMax
-			};
-		}
-
-		this.markDirty();
+		return this.model.panPriceByPixels(deltaY);
 	}
 
 	panBySlots(deltaSlots: number): void {
-		if (!Number.isFinite(deltaSlots) || deltaSlots === 0) return;
-		this.zoomAnimation = null;
-		this.clearInitialFraming();
-
-		const nextRightIndex = this.clampRightIndex(this.viewport.rightIndex + deltaSlots);
-		if (nextRightIndex === this.viewport.rightIndex) return;
-
-		this.viewport = {
-			...this.viewport,
-			rightIndex: nextRightIndex
-		};
-		this.updateAutoPriceScale();
-		this.markDirty();
+		return this.model.panBySlots(deltaSlots);
 	}
 
 	zoomAt(factor: number, anchorX: number): void {
-		this.zoomAnimation = null;
-		this.applyZoom(factor, anchorX);
+		return this.model.zoomAt(factor, anchorX);
 	}
 
 	zoomSmoothAt(factor: number, anchorX: number): void {
-		if (!Number.isFinite(factor) || factor <= 0 || this.layout.plotWidth <= 0) return;
-
-		const clampedAnchorX = clamp(anchorX, 0, this.layout.plotWidth);
-		const baseStep = this.zoomAnimation?.targetCandleStep ?? this.viewport.candleStep;
-		const targetCandleStep = clamp(baseStep * factor, MIN_CANDLE_STEP_PX, MAX_CANDLE_STEP_PX);
-
-		if (Math.abs(targetCandleStep - this.viewport.candleStep) < 1e-4) {
-			this.zoomAnimation = null;
-			return;
-		}
-
-		this.zoomAnimation = { targetCandleStep, anchorX: clampedAnchorX };
-		this.markDirty();
+		return this.model.zoomSmoothAt(factor, anchorX);
 	}
 
 	zoomTimeScaleByDrag(deltaX: number): void {
-		if (!Number.isFinite(deltaX) || deltaX === 0 || this.layout.plotWidth <= 0) return;
-		const factor = Math.exp(clamp(deltaX, -400, 400) * 0.006);
-		this.zoomAt(factor, this.layout.plotWidth);
+		return this.model.zoomTimeScaleByDrag(deltaX);
 	}
 
 	scalePriceByDrag(deltaY: number): void {
-		if (!Number.isFinite(deltaY) || deltaY === 0) return;
-		const factor = Math.exp(clamp(deltaY, -400, 400) * 0.005);
-		this.scalePriceByFactor(factor);
+		return this.model.scalePriceByDrag(deltaY);
 	}
 
 	scalePriceByFactor(factor: number): void {
-		if (!Number.isFinite(factor) || factor <= 0 || factor === 1) return;
-		this.clearInitialFraming();
-
-		const safeFactor = clamp(factor, Math.exp(-2), Math.exp(2));
-		const { min, max, mode } = this.priceScale;
-
-		if (mode === 'log' && min > 0 && max > min) {
-			const logMin = Math.log(min);
-			const logMax = Math.log(max);
-			const logMid = (logMin + logMax) / 2;
-			const halfSpan = Math.max(((logMax - logMin) / 2) * safeFactor, 1e-4);
-			this.priceScale = {
-				...this.priceScale,
-				autoFit: false,
-				min: Math.exp(logMid - halfSpan),
-				max: Math.exp(logMid + halfSpan)
-			};
-		} else {
-			const mid = (min + max) / 2;
-			const halfSpan = Math.max(((max - min) / 2) * safeFactor, 1e-6);
-			this.priceScale = {
-				...this.priceScale,
-				autoFit: false,
-				min: mid - halfSpan,
-				max: mid + halfSpan
-			};
-		}
-
-		this.markDirty();
+		return this.model.scalePriceByFactor(factor);
 	}
 
 	setAutoFit(autoFit: boolean): void {
-		if (this.priceScale.autoFit === autoFit) return;
-		this.priceScale = {
-			...this.priceScale,
-			autoFit
-		};
-		if (autoFit) {
-			this.clearInitialFraming();
-			this.updateAutoPriceScale();
-		}
-		this.markDirty();
+		return this.model.setAutoFit(autoFit);
 	}
 
 	toggleAutoFit(): boolean {
-		const next = !this.priceScale.autoFit;
-		this.setAutoFit(next);
-		return next;
+		return this.model.toggleAutoFit();
 	}
 
 	resetPriceScale(): void {
-		this.clearInitialFraming();
-		this.priceScale = {
-			...this.priceScale,
-			autoFit: true
-		};
-		this.updateAutoPriceScale();
-		this.markDirty();
+		return this.model.resetPriceScale();
 	}
 
 	setPriceScaleMode(mode: PriceScaleMode): void {
-		if (this.priceScale.mode === mode) return;
-		this.priceScale = {
-			...this.priceScale,
-			mode
-		};
-		if (this.priceScale.autoFit) {
-			this.updateAutoPriceScale();
-		} else if (mode === 'log' && (this.priceScale.min <= 0 || this.priceScale.max <= 0)) {
-			this.applyFittedPriceRange();
-		}
-		this.markDirty();
+		return this.model.setPriceScaleMode(mode);
 	}
 
 	togglePriceScaleMode(): PriceScaleMode {
-		const next: PriceScaleMode = this.priceScale.mode === 'linear' ? 'log' : 'linear';
-		this.setPriceScaleMode(next);
-		return next;
+		return this.model.togglePriceScaleMode();
 	}
 
 	hasActiveAnimation(): boolean {
-		return this.zoomAnimation !== null;
+		return this.model.hasActiveAnimation();
 	}
 
 	stepAnimation(dtMs: number): boolean {
-		const anim = this.zoomAnimation;
-		if (!anim) return false;
-
-		const safeDt = clamp(Number.isFinite(dtMs) ? dtMs : 16, 1, 100);
-		const currentStep = this.viewport.candleStep;
-		const targetStep = anim.targetCandleStep;
-
-		const logCurrent = Math.log(currentStep);
-		const logTarget = Math.log(targetStep);
-		const alpha = 1 - Math.exp(-safeDt / ZOOM_DAMPING_TAU_MS);
-		const nextLog = logCurrent + (logTarget - logCurrent) * alpha;
-		const nextStep = Math.exp(nextLog);
-
-		if (Math.abs(targetStep - nextStep) < 0.01 || Math.abs(logTarget - nextLog) < 0.001) {
-			this.zoomAnimation = null;
-			this.applyZoom(targetStep / currentStep, anim.anchorX);
-			return false;
-		}
-
-		this.applyZoom(nextStep / currentStep, anim.anchorX);
-		return true;
-	}
-
-	private applyZoom(factor: number, anchorX: number): void {
-		if (!Number.isFinite(factor) || factor <= 0 || this.layout.plotWidth <= 0) return;
-
-		const clampedAnchorX = clamp(anchorX, 0, this.layout.plotWidth);
-		const anchorIndex = xToIndex(clampedAnchorX, this.viewport, this.layout.plotWidth);
-		const nextCandleStep = clamp(
-			this.viewport.candleStep * factor,
-			MIN_CANDLE_STEP_PX,
-			MAX_CANDLE_STEP_PX
-		);
-
-		if (nextCandleStep === this.viewport.candleStep) return;
-
-		this.clearInitialFraming();
-		const nextRightIndex =
-			anchorIndex + (this.layout.plotWidth - clampedAnchorX) / nextCandleStep - 0.5;
-
-		this.viewport = {
-			rightIndex: nextRightIndex,
-			candleStep: nextCandleStep
-		};
-		this.updateAutoPriceScale();
-		this.markDirty();
+		return this.model.stepAnimation(dtMs);
 	}
 
 	indexToX(index: number): number {
-		return indexToX(index, this.viewport, this.layout.plotWidth);
+		return this.model.indexToX(index);
 	}
 
 	xToIndex(x: number): number {
-		return xToIndex(x, this.viewport, this.layout.plotWidth);
+		return this.model.xToIndex(x);
 	}
 
 	priceToY(price: number): number {
-		return priceToY(
-			price,
-			this.priceScale.min,
-			this.priceScale.max,
-			this.layout.plotHeight,
-			this.priceScale.mode
-		);
+		return this.model.priceToY(price);
 	}
 
 	yToPrice(y: number): number {
-		return yToPrice(
-			y,
-			this.priceScale.min,
-			this.priceScale.max,
-			this.layout.plotHeight,
-			this.priceScale.mode
-		);
+		return this.model.yToPrice(y);
 	}
 
 	getRenderState(): ChartRenderState {
-		const viewportRange = getVisibleIndexRange(
-			this.viewport,
-			this.layout.plotWidth,
-			this.candles.length
-		);
-
-		const priceTicks = computePriceTicks(
-			this.priceScale.min,
-			this.priceScale.max,
-			this.layout.plotHeight,
-			48,
-			this.priceScale.mode,
-			this.priceDecimals
-		);
-		const timeTicks = computeTimeTicks(
-			this.candles,
-			viewportRange,
-			this.viewport,
-			this.layout.plotWidth,
-			90,
-			this.timezone,
-			this.timeframe
-		);
-		const crosshair = resolveCrosshair({
-			pointer: this.crosshairPointer,
-			candles: this.candles,
-			viewportRange,
-			viewport: this.viewport,
-			layout: this.layout,
-			yToPrice: (y) => this.yToPrice(y),
-			timezone: this.timezone,
-			timeframe: this.timeframe,
-			priceDecimals: this.priceDecimals
-		});
-		const lastPrice = resolveLastPrice({
-			candles: this.candles,
-			timeframe: this.timeframe,
-			priceScale: this.priceScale,
-			layout: this.layout,
-			nowMs: this.nowMs ?? Date.now(),
-			priceDecimals: this.priceDecimals
-		});
-
-		return {
-			candles: this.candles,
+		return this.model.getRenderState({
 			bollinger: this.bollingerEnabled
 				? { ...this.bollingerSettings, values: this.bollingerValues }
 				: null,
@@ -1094,82 +684,10 @@ export class ChartController {
 						divergenceEnabled: this.divergenceEnabled
 					}
 				: null,
-			timeframe: this.timeframe,
 			drawings: this.drawings,
-			priceDecimals: this.priceDecimals,
 			draftDrawing: this.draftDrawing,
 			selectedDrawingId: this.selectedDrawingId,
-			activeTool: this.activeTool,
-			layout: this.layout,
-			viewport: this.viewport,
-			viewportRange,
-			priceScale: this.priceScale,
-			priceTicks,
-			timeTicks,
-			crosshair,
-			lastPrice,
-			timezone: this.timezone
-		};
-	}
-
-	private clearInitialFraming(): void {
-		this.centerPriceOnLastCandle = false;
-		this.pendingInitialPriceFit = false;
-	}
-
-	private fitCurrentPriceRange(viewportRange: ViewportIndexSlice): { min: number; max: number } {
-		const fitCandles = this.bollingerEnabled
-			? this.candles.map((candle, index) => {
-					if (index < viewportRange.startIndex || index > viewportRange.endIndex) return candle;
-					const bands = this.bollingerValues[index];
-					if (!bands) return candle;
-					const prices = [candle.low, candle.high, bands.lower, bands.middle, bands.upper].filter(
-						(price) => this.priceScale.mode !== 'log' || price > 0
-					);
-					return { ...candle, low: Math.min(...prices), high: Math.max(...prices) };
-				})
-			: this.candles;
-
-		if (this.centerPriceOnLastCandle && this.candles.length > 0) {
-			const lastCandle = this.candles[this.candles.length - 1];
-			return fitPriceRangeCenteredOnPrice(
-				fitCandles,
-				viewportRange,
-				lastCandle.close,
-				0.08,
-				this.priceScale.mode
-			);
-		}
-		return fitPriceRange(fitCandles, viewportRange, 0.08, this.priceScale.mode);
-	}
-
-	private applyFittedPriceRange(): void {
-		const viewportRange = getVisibleIndexRange(
-			this.viewport,
-			this.layout.plotWidth,
-			this.candles.length
-		);
-		const fitted = this.fitCurrentPriceRange(viewportRange);
-		this.priceScale = {
-			...this.priceScale,
-			min: fitted.min,
-			max: fitted.max
-		};
-	}
-
-	private updateAutoPriceScale(): void {
-		if (!this.priceScale.autoFit) return;
-		this.applyFittedPriceRange();
-	}
-
-	private clampRightIndex(rightIndex: number): number {
-		if (this.candles.length === 0) return rightIndex;
-		const visibleSlots =
-			this.layout.plotWidth > 0 && this.viewport.candleStep > 0
-				? this.layout.plotWidth / this.viewport.candleStep
-				: 20;
-		const minRightIndex = 0.5;
-		const maxRightIndex = this.candles.length - 1 + Math.max(20, visibleSlots - 1);
-		return clamp(rightIndex, minRightIndex, maxRightIndex);
+			activeTool: this.activeTool
+		});
 	}
 }
