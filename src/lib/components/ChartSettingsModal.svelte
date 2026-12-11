@@ -1,5 +1,10 @@
 <script lang="ts">
-	import type { BackgroundMode, ChartAppearance } from '#lib/chart/appearance.ts';
+	import type {
+		BackgroundMode,
+		ChartAppearance,
+		GridVisibilityMode
+	} from '#lib/chart/appearance.ts';
+	import ColorSliderRow from './ColorSliderRow.svelte';
 	import SegmentedControl from './SegmentedControl.svelte';
 	import SettingsDialog, { type SettingsTab } from './SettingsDialog.svelte';
 
@@ -9,6 +14,11 @@
 		onSolidColorChange: (color: string) => void;
 		onGradientTopColorChange: (color: string) => void;
 		onGradientBottomColorChange: (color: string) => void;
+		onGridModeChange: (mode: GridVisibilityMode) => void;
+		onVerticalGridColorChange: (color: string) => void;
+		onVerticalGridOpacityChange: (opacity: number) => void;
+		onHorizontalGridColorChange: (color: string) => void;
+		onHorizontalGridOpacityChange: (opacity: number) => void;
 		onReset?: () => void;
 		onClose: () => void;
 	}
@@ -19,6 +29,11 @@
 		onSolidColorChange,
 		onGradientTopColorChange,
 		onGradientBottomColorChange,
+		onGridModeChange,
+		onVerticalGridColorChange,
+		onVerticalGridOpacityChange,
+		onHorizontalGridColorChange,
+		onHorizontalGridOpacityChange,
 		onReset = undefined,
 		onClose
 	}: Props = $props();
@@ -33,7 +48,24 @@
 		{ value: 'gradient' as const, label: 'Vertical gradient', testId: 'chart-bg-mode-gradient' }
 	];
 
+	const GRID_MODE_OPTIONS = [
+		{ value: 'both' as const, label: 'Both', testId: 'chart-grid-mode-both' },
+		{ value: 'vertical' as const, label: 'Vertical only', testId: 'chart-grid-mode-vertical' },
+		{
+			value: 'horizontal' as const,
+			label: 'Horizontal only',
+			testId: 'chart-grid-mode-horizontal'
+		},
+		{ value: 'none' as const, label: 'None', testId: 'chart-grid-mode-none' }
+	];
+
 	let activeTab = $state<'canvas' | 'candles'>('canvas');
+	const verticalGridEnabled = $derived(
+		appearance.grid.mode === 'both' || appearance.grid.mode === 'vertical'
+	);
+	const horizontalGridEnabled = $derived(
+		appearance.grid.mode === 'both' || appearance.grid.mode === 'horizontal'
+	);
 </script>
 
 <SettingsDialog
@@ -132,6 +164,53 @@
 					</div>
 				</div>
 			{/if}
+		</section>
+
+		<section class="space-y-3 border-t border-[#2a2e39] pt-4" aria-label="Grid lines">
+			<div class="space-y-1.5">
+				<span class="block text-xs font-medium text-[#b2b5be]">Grid lines</span>
+				<SegmentedControl
+					label="Grid visibility"
+					options={GRID_MODE_OPTIONS}
+					value={appearance.grid.mode}
+					onChange={onGridModeChange}
+				/>
+			</div>
+
+			<div class="space-y-2.5">
+				<ColorSliderRow
+					id="chart-grid-vertical-color"
+					label="Vertical lines"
+					color={appearance.grid.vertical.color}
+					colorLabel="Vertical grid line color"
+					colorTestId="chart-grid-vertical-color"
+					onColorInput={onVerticalGridColorChange}
+					onColorChange={onVerticalGridColorChange}
+					value={appearance.grid.vertical.opacity}
+					sliderLabel="Vertical grid line opacity"
+					sliderTestId="chart-grid-vertical-opacity"
+					valueTestId="chart-grid-vertical-opacity-value"
+					onValueInput={onVerticalGridOpacityChange}
+					onValueChange={onVerticalGridOpacityChange}
+					disabled={!verticalGridEnabled}
+				/>
+				<ColorSliderRow
+					id="chart-grid-horizontal-color"
+					label="Horizontal lines"
+					color={appearance.grid.horizontal.color}
+					colorLabel="Horizontal grid line color"
+					colorTestId="chart-grid-horizontal-color"
+					onColorInput={onHorizontalGridColorChange}
+					onColorChange={onHorizontalGridColorChange}
+					value={appearance.grid.horizontal.opacity}
+					sliderLabel="Horizontal grid line opacity"
+					sliderTestId="chart-grid-horizontal-opacity"
+					valueTestId="chart-grid-horizontal-opacity-value"
+					onValueInput={onHorizontalGridOpacityChange}
+					onValueChange={onHorizontalGridOpacityChange}
+					disabled={!horizontalGridEnabled}
+				/>
+			</div>
 		</section>
 	</div>
 

@@ -95,6 +95,11 @@ function setColorInput(input: HTMLInputElement, hex: string): void {
 	input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+function setRangeInput(input: HTMLInputElement, value: number): void {
+	input.value = String(value);
+	input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 describe('+page.svelte Chart Appearance', () => {
 	const hosts: HTMLDivElement[] = [];
 	const originalUrl = window.location.href;
@@ -468,5 +473,274 @@ describe('+page.svelte Chart Appearance', () => {
 				solidColor: '#131722'
 			}
 		});
+	});
+
+	it('customizes grid visibility mode, independent vertical/horizontal colors and opacities across main plot and RSI Pane, dims excluded controls while retaining values, persists across reloads, and resets', async () => {
+		localStorage.setItem('tradingeye:rsi', JSON.stringify({ enabled: true, length: 14 }));
+		const first = await mountPage();
+
+		const canvas = first.host.querySelector(
+			'[data-testid="candlestick-canvas"]'
+		) as HTMLCanvasElement;
+		const rect = canvas.getBoundingClientRect();
+
+		const gearBtn = first.host.querySelector(
+			'header [data-testid="chart-settings-btn"]'
+		) as HTMLButtonElement;
+		gearBtn.click();
+		await nextPaint();
+
+		// Use black background so grid line pixels are unambiguous
+		const solidBg = first.host.querySelector(
+			'[data-testid="chart-bg-solid-color"]'
+		) as HTMLInputElement;
+		setColorInput(solidBg, '#000000');
+
+		// Verify default grid controls
+		const modeBoth = first.host.querySelector(
+			'[data-testid="chart-grid-mode-both"]'
+		) as HTMLButtonElement;
+		const modeVertical = first.host.querySelector(
+			'[data-testid="chart-grid-mode-vertical"]'
+		) as HTMLButtonElement;
+		const modeHorizontal = first.host.querySelector(
+			'[data-testid="chart-grid-mode-horizontal"]'
+		) as HTMLButtonElement;
+		const modeNone = first.host.querySelector(
+			'[data-testid="chart-grid-mode-none"]'
+		) as HTMLButtonElement;
+
+		expect(modeBoth?.getAttribute('aria-pressed')).toBe('true');
+		expect(modeVertical).not.toBeNull();
+		expect(modeHorizontal).not.toBeNull();
+		expect(modeNone).not.toBeNull();
+
+		const vColor = first.host.querySelector(
+			'[data-testid="chart-grid-vertical-color"]'
+		) as HTMLInputElement;
+		const vOpacity = first.host.querySelector(
+			'[data-testid="chart-grid-vertical-opacity"]'
+		) as HTMLInputElement;
+		const vOpacityVal = first.host.querySelector(
+			'[data-testid="chart-grid-vertical-opacity-value"]'
+		) as HTMLElement;
+		const hColor = first.host.querySelector(
+			'[data-testid="chart-grid-horizontal-color"]'
+		) as HTMLInputElement;
+		const hOpacity = first.host.querySelector(
+			'[data-testid="chart-grid-horizontal-opacity"]'
+		) as HTMLInputElement;
+		const hOpacityVal = first.host.querySelector(
+			'[data-testid="chart-grid-horizontal-opacity-value"]'
+		) as HTMLElement;
+
+		expect(vColor.value).toBe('#2a2e39');
+		expect(vOpacity.value).toBe('55');
+		expect(vOpacityVal.textContent?.trim()).toBe('55%');
+		expect(hColor.value).toBe('#2a2e39');
+		expect(hOpacity.value).toBe('55');
+		expect(hOpacityVal.textContent?.trim()).toBe('55%');
+		expect(vColor.disabled).toBe(false);
+		expect(hColor.disabled).toBe(false);
+
+		// Set vivid distinct colors at 100% opacity
+		setColorInput(vColor, '#ff0000');
+		setRangeInput(vOpacity, 100);
+		setColorInput(hColor, '#00ff00');
+		setRangeInput(hOpacity, 100);
+		await nextPaint();
+
+		// Locate a red vertical grid line in the top of the main plot (y = 6)
+		let verticalGridX = -1;
+		for (let x = 20; x < rect.width - 90; x++) {
+			const [r, g, b] = sampleCanvasPixel(canvas, x, 6);
+			if (r > 230 && g < 20 && b < 20) {
+				verticalGridX = x;
+				break;
+			}
+		}
+		expect(verticalGridX).toBeGreaterThan(0);
+
+		// Locate a green horizontal grid line on the left side of the main plot (x = 4)
+		let horizontalGridY = -1;
+		for (let y = 20; y < rect.height - 150; y++) {
+			const [r, g, b] = sampleCanvasPixel(canvas, 4, y);
+			if (g > 230 && r < 20 && b < 20) {
+				horizontalGridY = y;
+				break;
+			}
+		}
+		expect(horizontalGridY).toBeGreaterThan(0);
+
+		// Verify vertical grid line extends into the RSI Pane (near bottom of RSI Pane, above Time Scale)
+		// and NO horizontal green grid lines appear in the RSI Pane
+		const rsiBottomY = Math.round(rect.height - 34);
+		const rsiVerticalPixel = sampleCanvasPixel(canvas, verticalGridX, rsiBottomY);
+		expect(rsiVerticalPixel[0]).toBeGreaterThan(220);
+		expect(rsiVerticalPixel[1]).toBeLessThan(20);
+		expect(rsiVerticalPixel[2]).toBeLessThan(20);
+
+		let greenPixelsInRsi = 0;
+		for (let y = Math.round(rect.height - 110); y <= rsiBottomY; y++) {
+			const [r, g, b] = sampleCanvasPixel(canvas, 4, y);
+			if (g > 200 && r < 30 && b < 30) greenPixelsInRsi++;
+		}
+		expect(greenPixelsInRsi).toBe(0);
+
+		// Adjust vertical opacity to 50% -> blended over black (~128, 0, 0) in both panes
+		setRangeInput(vOpacity, 50);
+		await nextPaint();
+		expect(vOpacityVal.textContent?.trim()).toBe('50%');
+		const mainHalfRed = sampleCanvasPixel(canvas, verticalGridX, 6);
+		const rsiHalfRed = sampleCanvasPixel(canvas, verticalGridX, rsiBottomY);
+		expect(mainHalfRed[0]).toBeGreaterThan(110);
+		expect(mainHalfRed[0]).toBeLessThan(145);
+		expect(rsiHalfRed[0]).toBeGreaterThan(110);
+		expect(rsiHalfRed[0]).toBeLessThan(145);
+
+		// Switch to Vertical only -> horizontal controls disabled & dimmed, horizontal grid hidden, vertical stays
+		modeVertical.click();
+		await nextPaint();
+		expect(vColor.disabled).toBe(false);
+		expect(vOpacity.disabled).toBe(false);
+		expect(hColor.disabled).toBe(true);
+		expect(hOpacity.disabled).toBe(true);
+		expect(Number(getComputedStyle(hColor.closest('div.grid')!).opacity)).toBeLessThan(1);
+		expect(Number(getComputedStyle(vColor.closest('div.grid')!).opacity)).toBe(1);
+		expect(sampleCanvasPixel(canvas, 4, horizontalGridY).slice(0, 3)).toEqual([0, 0, 0]);
+		expect(sampleCanvasPixel(canvas, verticalGridX, 6)[0]).toBeGreaterThan(110);
+		expect(sampleCanvasPixel(canvas, verticalGridX, rsiBottomY)[0]).toBeGreaterThan(110);
+
+		// Switch to Horizontal only -> vertical controls disabled & dimmed, horizontal restored with saved color/opacity
+		modeHorizontal.click();
+		await nextPaint();
+		expect(vColor.disabled).toBe(true);
+		expect(vOpacity.disabled).toBe(true);
+		expect(hColor.disabled).toBe(false);
+		expect(hOpacity.disabled).toBe(false);
+		expect(Number(getComputedStyle(vColor.closest('div.grid')!).opacity)).toBeLessThan(1);
+		expect(Number(getComputedStyle(hColor.closest('div.grid')!).opacity)).toBe(1);
+		expect(hColor.value).toBe('#00ff00');
+		expect(hOpacity.value).toBe('100');
+		expect(sampleCanvasPixel(canvas, 4, horizontalGridY)[1]).toBeGreaterThan(230);
+		expect(sampleCanvasPixel(canvas, verticalGridX, 6).slice(0, 3)).toEqual([0, 0, 0]);
+		expect(sampleCanvasPixel(canvas, verticalGridX, rsiBottomY).slice(0, 3)).toEqual([0, 0, 0]);
+
+		// Switch to None -> both axes disabled and hidden
+		modeNone.click();
+		await nextPaint();
+		expect(vColor.disabled).toBe(true);
+		expect(vOpacity.disabled).toBe(true);
+		expect(hColor.disabled).toBe(true);
+		expect(hOpacity.disabled).toBe(true);
+		expect(sampleCanvasPixel(canvas, 4, horizontalGridY).slice(0, 3)).toEqual([0, 0, 0]);
+		expect(sampleCanvasPixel(canvas, verticalGridX, 6).slice(0, 3)).toEqual([0, 0, 0]);
+		expect(sampleCanvasPixel(canvas, verticalGridX, rsiBottomY).slice(0, 3)).toEqual([0, 0, 0]);
+
+		// Switch back to Both -> both axes re-enabled with saved values intact
+		modeBoth.click();
+		await nextPaint();
+		expect(vColor.value).toBe('#ff0000');
+		expect(vOpacity.value).toBe('50');
+		expect(hColor.value).toBe('#00ff00');
+		expect(hOpacity.value).toBe('100');
+
+		// Verify grid preferences persist across Timeframe and Pair switches
+		vi.stubGlobal(
+			'fetch',
+			vi.fn((input: RequestInfo | URL) => {
+				const url =
+					typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+				if (url.startsWith('/api/candles')) {
+					const parsed = new URL(url, window.location.origin);
+					const tf = (parsed.searchParams.get('tf') ?? '1D') as '1H' | '4H' | '1D' | '1W' | '1M';
+					const pair = (parsed.searchParams.get('pair') ?? 'BTC-USD').replace('-', '/');
+					return Promise.resolve(
+						new Response(
+							JSON.stringify({
+								pair,
+								timeframe: tf,
+								candles: makeCandles(3600, 30),
+								stale: false
+							}),
+							{ status: 200, headers: { 'Content-Type': 'application/json' } }
+						)
+					);
+				}
+				return Promise.resolve(new Response(JSON.stringify({ drawings: [] }), { status: 200 }));
+			})
+		);
+
+		await page.getByRole('button', { name: 'Done' }).click();
+		await nextPaint();
+		await page.getByRole('button', { name: '4H', exact: true }).click();
+		await nextPaint();
+		await page.getByRole('button', { name: /BTC\/USD/ }).click();
+		await nextPaint();
+		await page.getByRole('option', { name: /ETH\/USD/ }).click();
+		await nextPaint();
+
+		gearBtn.click();
+		await nextPaint();
+		expect(
+			(first.host.querySelector('[data-testid="chart-grid-vertical-color"]') as HTMLInputElement)
+				.value
+		).toBe('#ff0000');
+		expect(
+			(first.host.querySelector('[data-testid="chart-grid-horizontal-color"]') as HTMLInputElement)
+				.value
+		).toBe('#00ff00');
+
+		// Simulate page reload and verify persistence
+		await first.rendered.unmount();
+		first.host.remove();
+		hosts.pop();
+
+		const second = await mountPage();
+		const reloadedGear = second.host.querySelector(
+			'header [data-testid="chart-settings-btn"]'
+		) as HTMLButtonElement;
+		reloadedGear.click();
+		await nextPaint();
+		expect(
+			(second.host.querySelector('[data-testid="chart-grid-vertical-color"]') as HTMLInputElement)
+				.value
+		).toBe('#ff0000');
+		expect(
+			(second.host.querySelector('[data-testid="chart-grid-vertical-opacity"]') as HTMLInputElement)
+				.value
+		).toBe('50');
+		expect(
+			(second.host.querySelector('[data-testid="chart-grid-horizontal-color"]') as HTMLInputElement)
+				.value
+		).toBe('#00ff00');
+
+		// Reset defaults restores grid settings too
+		await page.getByRole('button', { name: 'Reset defaults' }).click();
+		await nextPaint();
+		expect(
+			(
+				second.host.querySelector('[data-testid="chart-grid-mode-both"]') as HTMLButtonElement
+			).getAttribute('aria-pressed')
+		).toBe('true');
+		expect(
+			(second.host.querySelector('[data-testid="chart-grid-vertical-color"]') as HTMLInputElement)
+				.value
+		).toBe('#2a2e39');
+		expect(
+			(second.host.querySelector('[data-testid="chart-grid-vertical-opacity"]') as HTMLInputElement)
+				.value
+		).toBe('55');
+		expect(
+			(second.host.querySelector('[data-testid="chart-grid-horizontal-color"]') as HTMLInputElement)
+				.value
+		).toBe('#2a2e39');
+		expect(
+			(
+				second.host.querySelector(
+					'[data-testid="chart-grid-horizontal-opacity"]'
+				) as HTMLInputElement
+			).value
+		).toBe('55');
 	});
 });
