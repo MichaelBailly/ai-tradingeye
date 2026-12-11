@@ -135,9 +135,8 @@
 	function syncUrl(pair: string, timeframe: Timeframe): void {
 		void syncChartUrlInBrowser({ pair, timeframe }, (nextUrl) => {
 			const queryIndex = nextUrl.indexOf('?');
-			const query = queryIndex >= 0 ? nextUrl.slice(queryIndex) : '';
-			// eslint-disable-next-line svelte/no-navigation-without-resolve -- query string appended to resolved root path
-			return goto(`${resolve('/')}${query}`, {
+			const query = queryIndex >= 0 ? nextUrl.slice(queryIndex + 1) : '';
+			return goto(resolve(`/?${query}`), {
 				shallow: true,
 				replace: true
 			});
@@ -161,12 +160,15 @@
 		};
 	});
 
-	$effect(() => {
+	// Synchronize the external subscription when the loaded Pair or Timeframe changes.
+	$effect(syncLiveSubscription);
+
+	function syncLiveSubscription() {
 		const wsPair = loadedWsPair;
 		const tf = loadedTimeframe;
 		monthlyTracker = null;
 		liveClient?.subscribe(wsPair, tf);
-	});
+	}
 
 	async function ensurePairsLoaded(): Promise<void> {
 		if (activePairs.length > 0 || loadingPairs) return;

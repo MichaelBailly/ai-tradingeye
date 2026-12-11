@@ -12,6 +12,12 @@ import {
 import type { Candle, Pair } from '#lib/types/market.ts';
 import Page from './+page.svelte';
 
+// These component tests run without an initialized SvelteKit router. Exercise the
+// URL helper's History API fallback without importing the router's global patches.
+vi.mock('$app/navigation', () => ({
+	goto: vi.fn(() => Promise.reject(new Error('Router is not initialized')))
+}));
+
 class FakeBrowserWebSocket implements WebSocketLike {
 	readyState = 0;
 	readonly url: string;

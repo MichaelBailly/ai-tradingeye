@@ -52,3 +52,17 @@ npm run build
 ```
 
 You can preview the production build with `npm run preview`.
+
+## Validation
+
+Use Node.js 24 LTS and install dependencies with `npm ci`. Install Chromium once
+with `npm run test:e2e:install -- --with-deps chromium` (also used by Vitest browser
+tests). Reinstall browsers after upgrading Playwright.
+
+Run `npm run verify` for cached lint, typechecking, and unit/component tests.
+Run `npm run test:e2e` separately for end-to-end tests. E2E builds and starts its own
+server with in-memory SQLite; set `PLAYWRIGHT_PORT=4180` to choose another port for
+parallel worktrees. The server fails if that port is already occupied.
+
+Commits run staged-file formatting followed by the full `verify` checks. GitHub
+Actions also runs E2E tests on pull requests.

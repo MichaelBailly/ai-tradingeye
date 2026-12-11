@@ -26,6 +26,12 @@ import type {
 } from '#lib/types/drawings.ts';
 import type { Candle, CandlesResponse, Pair, Timeframe } from '#lib/types/market.ts';
 import Page from './+page.svelte';
+// These component tests run without an initialized SvelteKit router. Exercise the
+// URL helper's History API fallback without importing the router's global patches.
+vi.mock('$app/navigation', () => ({
+	goto: vi.fn(() => Promise.reject(new Error('Router is not initialized')))
+}));
+
 const RSI_STORAGE_KEY = 'tradingeye:rsi';
 
 class FakeBrowserWebSocket implements WebSocketLike {
@@ -172,6 +178,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		localStorage.removeItem('tradingeye:bollinger');
 		localStorage.removeItem('tradingeye:rectangle-style');
 		localStorage.removeItem('tradingeye:fibonacci-retracement-style');
+		vi.useRealTimers();
 		vi.restoreAllMocks();
 		window.history.replaceState(window.history.state, '', originalUrl);
 		while (hosts.length > 0) {
@@ -4750,6 +4757,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 					?.getAttribute('aria-pressed')
 			).toBe('false');
 			expect(host.querySelector('.chart-container')?.getAttribute('data-drawing-count')).toBe('1');
+			vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 			(host.querySelector('[aria-label="Reverse"]') as HTMLInputElement).click();
 			expect(patches).toHaveLength(0);
 			if (boundary === 'unmount') await mounted.unmount();
@@ -4758,7 +4766,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				host
 					.querySelector('[data-testid="fibonacci-settings-backdrop"]')!
 					.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-			await expect.poll(() => patches).toHaveLength(1);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(patches).toHaveLength(1);
 			expect(patches[0].style).toMatchObject({ reverse: true });
 			if (boundary !== 'unmount')
 				expect(host.querySelector('[data-testid="fibonacci-settings-modal"]')).toBeNull();
@@ -4989,6 +4998,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				})
 			);
 			await expect.element(page.getByRole('button', { name: '4px', exact: true })).toBeVisible();
+			vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 			await page.getByRole('button', { name: '4px', exact: true }).click();
 			expect(updates).toBe(0);
 			finishCreate(new Response('{}', { status: 500 }));
@@ -4997,7 +5007,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				.toContain('Unable to create Drawing.');
 			expect(host.querySelector('[role="dialog"]')).toBeNull();
 			expect(host.querySelector('[role="toolbar"][data-suppress-chart-shortcuts]')).toBeNull();
-			await new Promise((resolve) => setTimeout(resolve, 200));
+			await vi.advanceTimersByTimeAsync(200);
 			expect(creates).toBe(1);
 			expect(updates).toBe(0);
 		}
