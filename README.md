@@ -1,6 +1,6 @@
 # ai-tradingeye
 
-A single-chart cryptocurrency price viewer built with SvelteKit, Svelte 5, TypeScript, Tailwind CSS, Drizzle ORM (`better-sqlite3`), and a custom Canvas 2D renderer. It displays OHLCV candlesticks from Kraken across multiple timeframes with real-time updates, indicators (Bollinger Bands, RSI), interactive drawings and drawing templates, and chart appearance customization.
+A single-chart cryptocurrency price viewer built with SvelteKit, Svelte 5, TypeScript, Tailwind CSS, Drizzle ORM (`better-sqlite3`), and a custom Canvas 2D renderer. It displays OHLCV candles from Kraken across multiple timeframes with real-time updates, indicators (Bollinger Bands, RSI), interactive drawings and drawing templates, and chart appearance customization.
 
 ## Prerequisites
 

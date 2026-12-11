@@ -33,7 +33,7 @@ Always invoke Vitest through `npm run test:unit -- ...` or `./node_modules/.bin/
 
 ## UI Conventions
 
-- **Settings modals**: Compose with `SettingsDialog.svelte` (backdrop dismissal, `Escape`, focus trap via `trapDialogFocus` in `dialogFocus.ts`, `data-suppress-chart-shortcuts="true"`, pointer/wheel event isolation, and standard header/tabs/footer). Reuse `SettingsField.svelte`, `SegmentedControl.svelte`, and `ColorSliderRow.svelte` for form controls.
+- **Settings modals**: Compose with `SettingsDialog.svelte` (backdrop dismissal, `Escape`, focus trap via `trapDialogFocus` in `dialogFocus.ts`, chart shortcut/pointer isolation, and standard header/tabs/footer). Reuse `SettingsField.svelte`, `SegmentedControl.svelte`, and `ColorSliderRow.svelte` for form controls.
 - **Icons**: Reuse `CloseIcon.svelte` and `SettingsGearIcon.svelte` instead of inlining duplicate SVGs.
 - **Popovers & menus**: Dismiss on `Escape` and outside `pointerdown` using `<svelte:window onpointerdown={...} onkeydown={...} />` with `rootEl?.contains(event.target)` (see `src/lib/components/IndicatorsMenu.svelte`).
 - **Chart shortcut & pointer isolation**: Add `data-suppress-chart-shortcuts="true"` and stop pointer/mouse/wheel propagation on overlays and dialogs so chart pan/zoom and shortcuts do not fire underneath.
@@ -51,5 +51,5 @@ When the Svelte MCP server is available in your session, use it for Svelte 5 / S
 ## Agent Skills & Domain Docs
 
 - **Domain vocabulary & ADRs**: Read `GLOSSARY.md` and relevant `docs/adr/` entries before exploring or naming domain concepts. See `docs/agents/domain.md`.
-- **Issue tracker**: Issues and specs live in GitHub Issues (`MichaelBailly/ai-tradingeye`) via `gh`. See `docs/agents/issue-tracker.md`.
-- **Triage labels**: Canonical labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+- **Issue tracker**: Read `docs/agents/issue-tracker.md` before fetching, creating, or updating GitHub issues or specs (`MichaelBailly/ai-tradingeye` via `gh`).
+- **Triage labels**: Read `docs/agents/triage-labels.md` when triaging or applying canonical labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`).
