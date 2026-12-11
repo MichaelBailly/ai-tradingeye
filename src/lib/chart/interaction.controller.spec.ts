@@ -1,8 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { ChartController } from './controller';
+import { indexToTimestamp } from './drawings';
+
 import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
-import { DEFAULT_RECTANGLE_STYLE, type RectangleDrawing } from '#lib/types/drawings.ts';
+import {
+	DEFAULT_RECTANGLE_STYLE,
+	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
+	type Drawing,
+	type RectangleDrawing
+} from '#lib/types/drawings.ts';
 import type { Candle } from '#lib/types/market.ts';
+
+function pointAt(controller: ChartController, x: number, y: number) {
+	const { candles, timeframe } = controller.getRenderState();
+	return {
+		time: indexToTimestamp(Math.round(controller.xToIndex(x)), candles, timeframe)!,
+		price: controller.yToPrice(y)
+	};
+}
 
 function chart(): ChartController {
 	const controller = new ChartController();
@@ -356,10 +371,7 @@ describe('ChartController normalized interactions', () => {
 					type: 'create-drawing',
 					draft: expect.objectContaining({
 						type,
-						points: [
-							controller.pixelToDrawingPoint(300, 200),
-							controller.pixelToDrawingPoint(420, 320)
-						]
+						points: [pointAt(controller, 300, 200), pointAt(controller, 420, 320)]
 					})
 				}
 			]);
@@ -520,10 +532,7 @@ describe('ChartController normalized interactions', () => {
 			id: 'rectangle',
 			pair: 'BTC/USD',
 			type: 'rectangle',
-			points: [
-				controller.pixelToDrawingPoint(300, 200)!,
-				controller.pixelToDrawingPoint(500, 300)!
-			],
+			points: [pointAt(controller, 300, 200), pointAt(controller, 500, 300)],
 			style: { ...DEFAULT_RECTANGLE_STYLE },
 			createdAt: 1,
 			updatedAt: 1
@@ -560,7 +569,6 @@ describe('ChartController normalized interactions', () => {
 			x: 600,
 			y: 200
 		});
-		expect(controller.hasActiveDrawingDrag()).toBe(false);
 		expect(controller.getRenderState().drawings[0].points).toEqual(drawing.points);
 		controller.interact({ type: 'pointercancel', pointerId: 1, x, y });
 		controller.interact({ type: 'pointercancel', pointerId: 2, x: 600, y: 200 });
@@ -571,8 +579,64 @@ describe('ChartController normalized interactions', () => {
 		expect(controller.interact({ type: 'keydown', key: 'Delete' }).effects).toEqual([
 			{ type: 'prevent-default' },
 			{ type: 'delete-drawing', drawingId: drawing.id },
-			{ type: 'select-drawing', drawingId: null, deferred: true }
+			{ type: 'select-drawing', drawingId: null }
 		]);
+	});
+	it('deletes a selected Drawing once and discards an active preview before release', () => {
+		const controller = chart();
+		const drawing: RectangleDrawing = {
+			id: 'delete-me',
+			pair: 'BTC/USD',
+			type: 'rectangle',
+			points: [pointAt(controller, 300, 200), pointAt(controller, 500, 300)],
+			style: { ...DEFAULT_RECTANGLE_STYLE },
+			createdAt: 1,
+			updatedAt: 1
+		};
+		controller.setDrawings([drawing]);
+		controller.interact({
+			type: 'pointerdown',
+			pointerId: 1,
+			pointerType: 'mouse',
+			button: 0,
+			x: 300,
+			y: 250
+		});
+		controller.interact({
+			type: 'pointermove',
+			pointerId: 1,
+			pointerType: 'mouse',
+			x: 340,
+			y: 270
+		});
+		expect(controller.interact({ type: 'keydown', key: 'Delete' }).effects).toEqual([
+			{ type: 'prevent-default' },
+			{ type: 'delete-drawing', drawingId: drawing.id },
+			{ type: 'select-drawing', drawingId: null }
+		]);
+		expect(controller.getSelectedDrawingId()).toBeNull();
+		expect(controller.getRenderState().drawings[0].points).toEqual(drawing.points);
+		expect(controller.interact({ type: 'keydown', key: 'Backspace' }).effects).toEqual([]);
+		expect(
+			controller.interact({ type: 'pointerup', pointerId: 1, x: 340, y: 270 }).effects
+		).toEqual([{ type: 'release-pointer', pointerId: 1 }]);
+	});
+
+	it('delivers deletion effects before publishing deselection to synchronous subscribers', () => {
+		const { controller } = drawingChart('rectangle');
+		const notifications: string[] = [];
+		controller.subscribe(() => {
+			if (controller.getSelectedDrawingId() === null) notifications.push('deselected');
+		});
+		controller.interact({ type: 'keydown', key: 'Delete' }, (result) => {
+			for (const effect of result.effects)
+				if (effect.type === 'delete-drawing') {
+					notifications.push('deleted');
+					controller.setDrawings([]);
+				}
+		});
+		expect(notifications).toEqual(['deleted', 'deselected']);
+		expect(controller.getSelectedDrawingId()).toBeNull();
 	});
 	it('keeps RSI Pane navigation active when Escape only deselects a Drawing', () => {
 		const controller = chart();
@@ -585,10 +649,7 @@ describe('ChartController normalized interactions', () => {
 				id: 'rectangle',
 				pair: 'BTC/USD',
 				type: 'rectangle',
-				points: [
-					controller.pixelToDrawingPoint(300, 200)!,
-					controller.pixelToDrawingPoint(500, 300)!
-				],
+				points: [pointAt(controller, 300, 200), pointAt(controller, 500, 300)],
 				style: { ...DEFAULT_RECTANGLE_STYLE },
 				createdAt: 1,
 				updatedAt: 1
@@ -610,3 +671,159 @@ describe('ChartController normalized interactions', () => {
 		expect(controller.getRenderState().viewport.rightIndex).toBe(202);
 	});
 });
+
+function drawingChart(type: Drawing['type']) {
+	const controller = chart();
+	const drawing = {
+		id: 'temporary',
+		pair: 'BTC/USD',
+		type,
+		points: [pointAt(controller, 300, 200), pointAt(controller, 500, 300)],
+		style:
+			type === 'rectangle'
+				? { ...DEFAULT_RECTANGLE_STYLE }
+				: structuredClone(DEFAULT_FIBONACCI_RETRACEMENT_STYLE),
+		createdAt: 1,
+		updatedAt: 1
+	} as Drawing;
+	controller.setDrawings([drawing]);
+	controller.setSelectedDrawingId(drawing.id);
+	return { controller, drawing };
+}
+function manipulate(controller: ChartController, kind: 'move' | 'resize') {
+	const x = kind === 'move' ? 400 : 300;
+	const y = kind === 'move' ? 250 : 200;
+	const down = controller.interact({
+		type: 'pointerdown',
+		pointerId: 1,
+		pointerType: 'touch',
+		button: 0,
+		x,
+		y
+	});
+	controller.interact({
+		type: 'pointermove',
+		pointerId: 1,
+		pointerType: 'touch',
+		x: x + 40,
+		y: y + 20
+	});
+	return down;
+}
+
+describe.each(['rectangle', 'fibonacci_retracement'] as const)(
+	'%s manipulation commands',
+	(type) => {
+		it.each(['move', 'resize'] as const)(
+			'restores a cancelled %s and immediately resolves its idle cursor',
+			(kind) => {
+				const { controller, drawing } = drawingChart(type);
+				const down = manipulate(controller, kind);
+				expect(down.cursor).toBe(
+					kind === 'move' ? 'grabbing' : type === 'rectangle' ? 'nwse-resize' : 'move'
+				);
+				expect(controller.getRenderState().drawings[0].points).not.toEqual(drawing.points);
+				const cancelled = controller.interact({ type: 'keydown', key: 'Escape' });
+				expect(cancelled.cursor).toBe('move');
+				expect(controller.getRenderState().drawings[0].points).toEqual(drawing.points);
+				expect(controller.getSelectedDrawingId()).toBe(drawing.id);
+				expect(
+					controller.interact({ type: 'pointerup', pointerId: 1, x: 440, y: 270 }).effects
+				).toEqual([{ type: 'release-pointer', pointerId: 1 }]);
+			}
+		);
+		it.each(['move', 'resize'] as const)(
+			'preserves %s previews across background updates and transfers identity for one commit',
+			(kind) => {
+				const { controller, drawing } = drawingChart(type);
+				manipulate(controller, kind);
+				const preview = controller.getRenderState().drawings[0].points;
+				controller.setDrawings([{ ...drawing, updatedAt: 2 }]);
+				expect(controller.getRenderState().drawings[0].points).toEqual(preview);
+				controller.setDrawings([{ ...drawing, id: 'saved', updatedAt: 3 }], {
+					temporaryId: drawing.id,
+					savedId: 'saved'
+				});
+				expect(controller.getSelectedDrawingId()).toBe('saved');
+				expect(controller.getRenderState().drawings[0].points).toEqual(preview);
+				controller.interact({
+					type: 'pointermove',
+					pointerId: 1,
+					pointerType: 'touch',
+					x: kind === 'move' ? 460 : 360,
+					y: kind === 'move' ? 280 : 230
+				});
+				const committed = controller.getRenderState().drawings[0].points;
+				expect(committed).not.toEqual(preview);
+				expect(
+					controller.interact({ type: 'pointerup', pointerId: 1, x: 460, y: 280 }).effects
+				).toEqual([
+					{ type: 'release-pointer', pointerId: 1 },
+					{ type: 'update-drawing', drawingId: 'saved', points: committed }
+				]);
+				expect(
+					controller.interact({ type: 'pointerup', pointerId: 1, x: 460, y: 280 }).effects
+				).toEqual([{ type: 'release-pointer', pointerId: 1 }]);
+			}
+		);
+		it.each(['move', 'resize'] as const)(
+			'discards a removed Drawing during %s without stale cursor or commit',
+			(kind) => {
+				const { controller } = drawingChart(type);
+				manipulate(controller, kind);
+				controller.setDrawings([]);
+				expect(controller.getSelectedDrawingId()).toBeNull();
+				const viewport = controller.getRenderState().viewport;
+				expect(
+					controller.interact({
+						type: 'pointermove',
+						pointerId: 1,
+						pointerType: 'mouse',
+						x: 400,
+						y: 250
+					}).cursor
+				).toBe('crosshair');
+				expect(controller.getRenderState().viewport).toEqual(viewport);
+				expect(
+					controller.interact({ type: 'pointerup', pointerId: 1, x: 400, y: 250 }).effects
+				).toEqual([{ type: 'release-pointer', pointerId: 1 }]);
+			}
+		);
+		it.each(['pointercancel', 'pinch', 'detach'] as const)(
+			'reverts anchors on %s and permits navigation without persisting',
+			(cancel) => {
+				const { controller, drawing } = drawingChart(type);
+				manipulate(controller, 'resize');
+				if (cancel === 'pinch')
+					controller.interact({
+						type: 'pointerdown',
+						pointerId: 2,
+						pointerType: 'touch',
+						button: 0,
+						x: 600,
+						y: 200
+					});
+				else if (cancel === 'detach') controller.interact({ type: 'detach' });
+				else controller.interact({ type: 'pointercancel', pointerId: 1, x: 340, y: 220 });
+				expect(controller.getRenderState().drawings[0].points).toEqual(drawing.points);
+				if (cancel === 'pinch') {
+					const before = controller.getRenderState().viewport.candleStep;
+					controller.interact({
+						type: 'pointermove',
+						pointerId: 2,
+						pointerType: 'touch',
+						x: 700,
+						y: 200
+					});
+					expect(controller.getRenderState().viewport.candleStep).toBeGreaterThan(before);
+				}
+				for (const pointerId of [1, 2])
+					expect(
+						controller
+							.interact({ type: 'pointerup', pointerId, x: 500, y: 200 })
+							.effects.some((effect) => effect.type === 'update-drawing')
+					).toBe(false);
+			}
+		);
+	}
+);

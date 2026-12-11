@@ -26,25 +26,31 @@ describe('chart browser interaction adapter', () => {
 					clientY: 250
 				})
 			);
-			expect(interact).toHaveBeenLastCalledWith({
-				type: 'pointerdown',
-				pointerId: 7,
-				pointerType: 'mouse',
-				button: 0,
-				x: 100,
-				y: 200
-			});
+			expect(interact).toHaveBeenLastCalledWith(
+				{
+					type: 'pointerdown',
+					pointerId: 7,
+					pointerType: 'mouse',
+					button: 0,
+					x: 100,
+					y: 200
+				},
+				expect.any(Function)
+			);
 			expect(capture).toHaveBeenCalledWith(7);
 			expect(canvas.style.cursor).toBe('grabbing');
 			canvas.dispatchEvent(
 				new PointerEvent('pointercancel', { pointerId: 7, clientX: 150, clientY: 260 })
 			);
-			expect(interact).toHaveBeenLastCalledWith({
-				type: 'pointercancel',
-				pointerId: 7,
-				x: 110,
-				y: 210
-			});
+			expect(interact).toHaveBeenLastCalledWith(
+				{
+					type: 'pointercancel',
+					pointerId: 7,
+					x: 110,
+					y: 210
+				},
+				expect.any(Function)
+			);
 			expect(release).toHaveBeenCalledWith(7);
 			expect(canvas.style.cursor).toBe('crosshair');
 		} finally {
@@ -69,18 +75,24 @@ describe('chart browser interaction adapter', () => {
 				cancelable: true
 			});
 			canvas.dispatchEvent(wheel);
-			expect(interact).toHaveBeenLastCalledWith({
-				type: 'wheel',
-				x: 20,
-				y: 30,
-				deltaX: 2,
-				deltaY: -3,
-				deltaMode: 1,
-				ctrlKey: true
-			});
+			expect(interact).toHaveBeenLastCalledWith(
+				{
+					type: 'wheel',
+					x: 20,
+					y: 30,
+					deltaX: 2,
+					deltaY: -3,
+					deltaMode: 1,
+					ctrlKey: true
+				},
+				expect.any(Function)
+			);
 			expect(wheel.defaultPrevented).toBe(true);
 			canvas.dispatchEvent(new MouseEvent('dblclick', { clientX: 20, clientY: 30 }));
-			expect(interact).toHaveBeenLastCalledWith({ type: 'dblclick', x: 20, y: 30 });
+			expect(interact).toHaveBeenLastCalledWith(
+				{ type: 'dblclick', x: 20, y: 30 },
+				expect.any(Function)
+			);
 			canvas.dispatchEvent(
 				new PointerEvent('pointermove', {
 					pointerId: 2,
@@ -89,21 +101,27 @@ describe('chart browser interaction adapter', () => {
 					clientY: 40
 				})
 			);
-			expect(interact).toHaveBeenLastCalledWith({
-				type: 'pointermove',
-				pointerId: 2,
-				pointerType: 'mouse',
-				x: 30,
-				y: 40
-			});
+			expect(interact).toHaveBeenLastCalledWith(
+				{
+					type: 'pointermove',
+					pointerId: 2,
+					pointerType: 'mouse',
+					x: 30,
+					y: 40
+				},
+				expect.any(Function)
+			);
 			canvas.dispatchEvent(
 				new PointerEvent('pointerup', { pointerId: 2, clientX: 30, clientY: 40 })
 			);
-			expect(interact).toHaveBeenLastCalledWith({ type: 'pointerup', pointerId: 2, x: 30, y: 40 });
+			expect(interact).toHaveBeenLastCalledWith(
+				{ type: 'pointerup', pointerId: 2, x: 30, y: 40 },
+				expect.any(Function)
+			);
 			canvas.dispatchEvent(new PointerEvent('pointerleave'));
-			expect(interact).toHaveBeenLastCalledWith({ type: 'pointerleave' });
+			expect(interact).toHaveBeenLastCalledWith({ type: 'pointerleave' }, expect.any(Function));
 			detach();
-			expect(interact).toHaveBeenLastCalledWith({ type: 'detach' });
+			expect(interact).toHaveBeenLastCalledWith({ type: 'detach' }, expect.any(Function));
 			interact.mockClear();
 			canvas.dispatchEvent(wheel);
 			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
@@ -140,7 +158,10 @@ describe('chart browser interaction adapter', () => {
 			overlay.remove();
 			const handled = new KeyboardEvent('keydown', { key: 'ArrowLeft', cancelable: true });
 			window.dispatchEvent(handled);
-			expect(interact).toHaveBeenLastCalledWith({ type: 'keydown', key: 'ArrowLeft' });
+			expect(interact).toHaveBeenLastCalledWith(
+				{ type: 'keydown', key: 'ArrowLeft' },
+				expect.any(Function)
+			);
 			expect(handled.defaultPrevented).toBe(true);
 			const ignored = new KeyboardEvent('keydown', { key: 'x', cancelable: true });
 			window.dispatchEvent(ignored);

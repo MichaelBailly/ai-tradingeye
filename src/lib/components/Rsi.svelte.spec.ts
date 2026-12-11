@@ -328,7 +328,6 @@ it.each([false, true])(
 					})
 				);
 			pointer('pointerdown', x, y);
-			expect(controller.hasActiveDrawingDrag()).toBe(true);
 			if (moveInPrice) pointer('pointermove', x + 20, y - 10);
 			const lastPricePoints = structuredClone(controller.getRenderState().drawings[0].points);
 			if (moveInPrice) expect(lastPricePoints).not.toEqual(drawing.points);
@@ -336,7 +335,6 @@ it.each([false, true])(
 			pointer('pointerup', x + 40, 420);
 			expect(controller.getRenderState().drawings[0].points).toEqual(lastPricePoints);
 			expect(persisted).toEqual(moveInPrice ? [lastPricePoints] : []);
-			expect(controller.hasActiveDrawingDrag()).toBe(false);
 		} finally {
 			host.remove();
 		}

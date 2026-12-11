@@ -55,13 +55,9 @@ export function attachChartInteractions(
 				case 'create-drawing':
 					options.onCreateDrawing?.(effect.draft);
 					break;
-				case 'select-drawing': {
-					// The transitional Drawing bridge can defer deselection until
-					// a preceding delete callback has discarded unsent edits.
-					const changed = controller.setSelectedDrawingId(effect.drawingId);
-					if (!effect.deferred || changed) options.onSelectedDrawingChange?.(effect.drawingId);
+				case 'select-drawing':
+					options.onSelectedDrawingChange?.(effect.drawingId);
 					break;
-				}
 				case 'update-drawing':
 					options.onUpdateDrawingPoints?.(effect.drawingId, effect.points);
 					break;
@@ -75,7 +71,7 @@ export function attachChartInteractions(
 		}
 	};
 	const dispatch = (command: InteractionCommand, event?: Event) =>
-		apply(controller.interact(command), event);
+		controller.interact(command, (result) => apply(result, event));
 	const onPointerDown = (event: PointerEvent) =>
 		dispatch(
 			{
