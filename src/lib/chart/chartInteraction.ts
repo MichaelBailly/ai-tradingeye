@@ -1,3 +1,5 @@
+import type { Drawing, DrawingDraft, DrawingTool } from '#lib/types/drawings.ts';
+import { DrawingInteractionBridge } from './drawingInteractionBridge';
 import type { ChartController } from './controller';
 import type { ChartLayout } from './types';
 
@@ -23,6 +25,7 @@ export type InteractionCommand =
 	| (Point & { type: 'pointermove'; pointerId: number; pointerType: string })
 	| (Point & { type: 'pointerup' | 'pointercancel'; pointerId: number })
 	| { type: 'pointerleave' }
+	| { type: 'detach' }
 	| { type: 'keydown'; key: string }
 	| (Point & { type: 'dblclick' })
 	| (Point & {
@@ -34,7 +37,13 @@ export type InteractionCommand =
 	  });
 
 export type InteractionEffect =
-	{ type: 'prevent-default' } | { type: 'capture-pointer' | 'release-pointer'; pointerId: number };
+	| { type: 'prevent-default' }
+	| { type: 'capture-pointer' | 'release-pointer'; pointerId: number }
+	| { type: 'select-drawing'; drawingId: string | null }
+	| { type: 'active-tool'; tool: DrawingTool }
+	| { type: 'create-drawing'; draft: DrawingDraft }
+	| { type: 'update-drawing'; drawingId: string; points: Drawing['points'] }
+	| { type: 'delete-drawing' | 'open-settings'; drawingId: string };
 export interface InteractionResult {
 	cursor?: string;
 	effects: InteractionEffect[];
@@ -42,6 +51,7 @@ export interface InteractionResult {
 
 /** DOM-independent gesture state. ChartController supplies navigation/projection operations. */
 export class ChartInteraction {
+	private readonly drawings: DrawingInteractionBridge;
 	private pointers = new Map<number, Point>();
 	private primaryPointerId: number | null = null;
 	private dragZone: ChartHitZone | null = null;
@@ -53,9 +63,13 @@ export class ChartInteraction {
 		return { distance: Math.hypot(b.x - a.x, b.y - a.y), midX: (a.x + b.x) / 2 };
 	}
 
-	constructor(private readonly controller: ChartController) {}
+	constructor(private readonly controller: ChartController) {
+		this.drawings = new DrawingInteractionBridge(controller);
+	}
 
-	private cursor(zone: ChartHitZone, dragging = false): string {
+	private cursor(zone: ChartHitZone, point: Point, dragging = false): string {
+		const drawingCursor = this.drawings.cursor(point.x, point.y, zone, !dragging);
+		if (drawingCursor) return drawingCursor;
 		if (zone === 'price-scale') return 'ns-resize';
 		if (zone === 'time-scale') return 'ew-resize';
 		if (zone === 'plot' || zone === 'rsi') return dragging ? 'grabbing' : 'crosshair';
@@ -63,11 +77,30 @@ export class ChartInteraction {
 	}
 
 	handle(command: InteractionCommand): InteractionResult {
+		if (command.type === 'detach') {
+			const effects: InteractionEffect[] = [...this.pointers.keys()].map((pointerId) => ({
+				type: 'release-pointer',
+				pointerId
+			}));
+			this.pointers.clear();
+			this.primaryPointerId = null;
+			this.dragZone = null;
+			this.lastPinch = null;
+			this.drawings.pointerEnd(true, effects);
+			this.controller.clearCrosshair();
+			return { effects };
+		}
 		if (command.type === 'pointerleave') {
 			this.controller.clearCrosshair();
 			return { effects: [] };
 		}
 		if (command.type === 'keydown') {
+			const effects: InteractionEffect[] = [];
+			if (this.drawings.keyDown(command.key, effects)) {
+				if (command.key === 'Escape') this.primaryPointerId = null;
+				effects.unshift({ type: 'prevent-default' });
+				return { effects };
+			}
 			const centerX = this.controller.getRenderState().layout.plotWidth / 2;
 			switch (command.key) {
 				case 'ArrowLeft':
@@ -95,10 +128,13 @@ export class ChartInteraction {
 		}
 		const zone = hitTestZone(command.x, command.y, this.controller.getRenderState().layout);
 		switch (command.type) {
-			case 'dblclick':
+			case 'dblclick': {
+				const effects: InteractionEffect[] = [];
+				if (this.drawings.doubleClick(command.x, command.y, zone, effects)) return { effects };
 				if (zone === 'price-scale') this.controller.resetPriceScale();
 				else if (zone === 'time-scale') this.controller.resetViewport();
 				return { effects: [] };
+			}
 			case 'wheel': {
 				const layout = this.controller.getRenderState().layout;
 				if (layout.plotWidth > 0 && layout.plotHeight > 0) {
@@ -121,22 +157,35 @@ export class ChartInteraction {
 				}
 				return { effects: [{ type: 'prevent-default' }] };
 			}
-			case 'pointerdown':
+			case 'pointerdown': {
 				if (command.pointerType === 'mouse' && command.button !== 0) return { effects: [] };
 				this.pointers.set(command.pointerId, command);
+				const effects: InteractionEffect[] = [
+					{ type: 'capture-pointer', pointerId: command.pointerId }
+				];
+				if (
+					this.pointers.size === 1 &&
+					this.drawings.pointerDown(command.x, command.y, zone, effects)
+				) {
+					this.primaryPointerId = command.pointerId;
+					this.dragZone = null;
+					this.lastPinch = null;
+					return { cursor: this.cursor(zone, command), effects };
+				}
 				if (this.pointers.size === 1 && zone !== 'corner') {
 					this.primaryPointerId = command.pointerId;
 					this.dragZone = zone;
 				}
 				if (this.pointers.size === 2) {
+					this.drawings.cancelForPinch();
 					this.primaryPointerId = null;
 					this.dragZone = null;
 					this.lastPinch = this.pinchMetrics();
 				}
-				return {
-					cursor: this.cursor(zone, this.dragZone !== null),
-					effects: [{ type: 'capture-pointer', pointerId: command.pointerId }]
-				};
+				return this.pointers.size === 1
+					? { cursor: this.cursor(zone, command, this.dragZone !== null), effects }
+					: { effects };
+			}
 			case 'pointermove': {
 				this.controller.setCrosshairPointer(command.x, command.y);
 				if (this.pointers.size === 2 && this.pointers.has(command.pointerId)) {
@@ -149,6 +198,16 @@ export class ChartInteraction {
 						if (Math.abs(dx) > 0.01) this.controller.panByPixels(dx);
 					}
 					this.lastPinch = next;
+					return { effects: [] };
+				}
+				if (
+					this.drawings.pointerMove(
+						command.x,
+						command.y,
+						command.pointerId === this.primaryPointerId
+					)
+				) {
+					if (this.pointers.has(command.pointerId)) this.pointers.set(command.pointerId, command);
 					return { effects: [] };
 				}
 				if (this.dragZone && command.pointerId === this.primaryPointerId) {
@@ -164,20 +223,25 @@ export class ChartInteraction {
 					}
 					return { effects: [] };
 				}
-				return { cursor: this.cursor(zone), effects: [] };
+				return this.pointers.size === 0 && command.pointerType === 'mouse'
+					? { cursor: this.cursor(zone, command), effects: [] }
+					: { effects: [] };
 			}
 			case 'pointerup':
-			case 'pointercancel':
+			case 'pointercancel': {
+				const effects: InteractionEffect[] = [
+					{ type: 'release-pointer', pointerId: command.pointerId }
+				];
 				this.pointers.delete(command.pointerId);
 				if (this.pointers.size < 2) this.lastPinch = null;
 				if (command.pointerId === this.primaryPointerId || this.pointers.size === 0) {
+					this.drawings.pointerEnd(command.type === 'pointercancel', effects);
 					this.primaryPointerId = null;
 					this.dragZone = null;
+					return { cursor: this.cursor(zone, command), effects };
 				}
-				return {
-					cursor: this.cursor(zone),
-					effects: [{ type: 'release-pointer', pointerId: command.pointerId }]
-				};
+				return { effects };
+			}
 		}
 	}
 }

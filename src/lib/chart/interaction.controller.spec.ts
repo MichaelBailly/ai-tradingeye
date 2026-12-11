@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ChartController } from './controller';
+import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
+import { DEFAULT_RECTANGLE_STYLE, type RectangleDrawing } from '#lib/types/drawings.ts';
 import type { Candle } from '#lib/types/market.ts';
 
 function chart(): ChartController {
@@ -211,5 +213,215 @@ describe('ChartController normalized interactions', () => {
 		controller.interact({ type: 'pointermove', pointerId: 1, pointerType: 'mouse', x, y: 200 });
 		controller.interact({ type: 'pointerleave' });
 		expect(controller.getRenderState().crosshair).toBeNull();
+	});
+	it('keeps RSI Pane drags horizontal, scales each gutter, and ignores corner and secondary mouse drags', () => {
+		const controller = chart();
+		controller.applyIndicatorSettings({
+			...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+			rsi: { enabled: true, length: 14 }
+		});
+		const layout = controller.getRenderState().layout;
+		const rsiY = layout.plotHeight + 20;
+		expect(
+			controller.interact({
+				type: 'pointermove',
+				pointerId: 1,
+				pointerType: 'mouse',
+				x: 300,
+				y: rsiY
+			}).cursor
+		).toBe('crosshair');
+		expect(controller.getRenderState().crosshair?.y).toBe(rsiY);
+		controller.interact({
+			type: 'pointerdown',
+			pointerId: 1,
+			pointerType: 'mouse',
+			button: 0,
+			x: 300,
+			y: rsiY
+		});
+		controller.interact({
+			type: 'pointermove',
+			pointerId: 1,
+			pointerType: 'mouse',
+			x: 350,
+			y: rsiY + 10
+		});
+		expect(controller.getRenderState().viewport.rightIndex).toBe(202);
+		expect(controller.getRenderState().priceScale.autoFit).toBe(true);
+		controller.interact({ type: 'pointerup', pointerId: 1, x: 350, y: rsiY + 10 });
+		expect(
+			controller.interact({
+				type: 'pointerdown',
+				pointerId: 2,
+				pointerType: 'mouse',
+				button: 0,
+				x: 950,
+				y: 200
+			}).cursor
+		).toBe('ns-resize');
+		controller.interact({
+			type: 'pointermove',
+			pointerId: 2,
+			pointerType: 'mouse',
+			x: 950,
+			y: 250
+		});
+		expect(controller.getRenderState().priceScale.autoFit).toBe(false);
+		controller.interact({ type: 'pointerup', pointerId: 2, x: 950, y: 250 });
+		expect(
+			controller.interact({
+				type: 'pointerdown',
+				pointerId: 3,
+				pointerType: 'mouse',
+				button: 0,
+				x: 300,
+				y: 590
+			}).cursor
+		).toBe('ew-resize');
+		controller.interact({
+			type: 'pointermove',
+			pointerId: 3,
+			pointerType: 'mouse',
+			x: 380,
+			y: 590
+		});
+		expect(controller.getRenderState().viewport.candleStep).toBeGreaterThan(10);
+		controller.interact({ type: 'pointerup', pointerId: 3, x: 380, y: 590 });
+		const viewport = controller.getRenderState().viewport;
+		expect(
+			controller.interact({
+				type: 'pointerdown',
+				pointerId: 4,
+				pointerType: 'mouse',
+				button: 0,
+				x: 950,
+				y: 590
+			}).cursor
+		).toBe('default');
+		controller.interact({
+			type: 'pointermove',
+			pointerId: 4,
+			pointerType: 'mouse',
+			x: 500,
+			y: 200
+		});
+		controller.interact({ type: 'pointerup', pointerId: 4, x: 500, y: 200 });
+		expect(
+			controller.interact({
+				type: 'pointerdown',
+				pointerId: 5,
+				pointerType: 'mouse',
+				button: 2,
+				x: 300,
+				y: 200
+			}).effects
+		).toEqual([]);
+		controller.interact({
+			type: 'pointermove',
+			pointerId: 5,
+			pointerType: 'mouse',
+			x: 350,
+			y: 250
+		});
+		expect(controller.getRenderState().viewport).toEqual(viewport);
+	});
+
+	it('keeps the Drawing bridge compatible with placement and outward effects', () => {
+		const controller = chart();
+		controller.setActiveTool('rectangle');
+		controller.interact({
+			type: 'pointerdown',
+			pointerId: 1,
+			pointerType: 'mouse',
+			button: 0,
+			x: 300,
+			y: 200
+		});
+		controller.interact({ type: 'pointerup', pointerId: 1, x: 300, y: 200 });
+		controller.interact({
+			type: 'pointermove',
+			pointerId: 1,
+			pointerType: 'mouse',
+			x: 400,
+			y: 300
+		});
+		expect(controller.hasDraftDrawing()).toBe(true);
+		const result = controller.interact({
+			type: 'pointerdown',
+			pointerId: 1,
+			pointerType: 'mouse',
+			button: 0,
+			x: 400,
+			y: 300
+		});
+		expect(result.effects).toEqual([
+			{ type: 'capture-pointer', pointerId: 1 },
+			{ type: 'active-tool', tool: 'pointer' },
+			{ type: 'create-drawing', draft: expect.objectContaining({ type: 'rectangle' }) }
+		]);
+		expect(controller.hasDraftDrawing()).toBe(false);
+		expect(controller.getActiveTool()).toBe('pointer');
+	});
+
+	it('reverts a Drawing move before pinch and keeps selection/settings/delete effects working', () => {
+		const controller = chart();
+		const drawing: RectangleDrawing = {
+			id: 'rectangle',
+			pair: 'BTC/USD',
+			type: 'rectangle',
+			points: [
+				controller.pixelToDrawingPoint(300, 200)!,
+				controller.pixelToDrawingPoint(500, 300)!
+			],
+			style: { ...DEFAULT_RECTANGLE_STYLE },
+			createdAt: 1,
+			updatedAt: 1
+		};
+		controller.setDrawings([drawing]);
+		const geometry = controller.getDrawingGeometry(drawing.id)!;
+		const x = geometry.left;
+		const y = geometry.top + geometry.height / 2;
+		expect(
+			controller.interact({ type: 'pointermove', pointerId: 1, pointerType: 'mouse', x, y }).cursor
+		).toBe('move');
+		const down = controller.interact({
+			type: 'pointerdown',
+			pointerId: 1,
+			pointerType: 'touch',
+			button: 0,
+			x,
+			y
+		});
+		expect(down.effects).toContainEqual({ type: 'select-drawing', drawingId: drawing.id });
+		controller.interact({
+			type: 'pointermove',
+			pointerId: 1,
+			pointerType: 'touch',
+			x: x + 40,
+			y: y + 20
+		});
+		expect(controller.getRenderState().drawings[0].points).not.toEqual(drawing.points);
+		controller.interact({
+			type: 'pointerdown',
+			pointerId: 2,
+			pointerType: 'touch',
+			button: 0,
+			x: 600,
+			y: 200
+		});
+		expect(controller.hasActiveDrawingDrag()).toBe(false);
+		expect(controller.getRenderState().drawings[0].points).toEqual(drawing.points);
+		controller.interact({ type: 'pointercancel', pointerId: 1, x, y });
+		controller.interact({ type: 'pointercancel', pointerId: 2, x: 600, y: 200 });
+		expect(controller.interact({ type: 'dblclick', x: 400, y: 250 }).effects).toContainEqual({
+			type: 'open-settings',
+			drawingId: drawing.id
+		});
+		expect(controller.interact({ type: 'keydown', key: 'Delete' }).effects).toEqual([
+			{ type: 'prevent-default' },
+			{ type: 'delete-drawing', drawingId: drawing.id },
+			{ type: 'select-drawing', drawingId: null }
+		]);
 	});
 });

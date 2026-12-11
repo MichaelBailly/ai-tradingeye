@@ -1,0 +1,164 @@
+import { describe, expect, it, vi } from 'vitest';
+import { ChartController } from './controller';
+import { attachChartInteractions } from './interactions';
+
+describe('chart browser interaction adapter', () => {
+	it('translates local pointer coordinates and applies cursor and capture effects', () => {
+		const canvas = document.createElement('canvas');
+		canvas.style.position = 'fixed';
+		canvas.style.left = '40px';
+		canvas.style.top = '50px';
+		document.body.append(canvas);
+		const controller = new ChartController();
+		controller.resize(1000, 600);
+		const interact = vi.spyOn(controller, 'interact').mockReturnValue({
+			cursor: 'grabbing',
+			effects: [{ type: 'capture-pointer', pointerId: 7 }]
+		});
+		const capture = vi.spyOn(canvas, 'setPointerCapture').mockImplementation(() => {});
+		const release = vi.spyOn(canvas, 'releasePointerCapture').mockImplementation(() => {});
+		vi.spyOn(canvas, 'hasPointerCapture').mockReturnValue(true);
+		const detach = attachChartInteractions(canvas, controller, { keyboardTarget: null });
+		try {
+			canvas.dispatchEvent(
+				new PointerEvent('pointerdown', {
+					pointerId: 7,
+					pointerType: 'mouse',
+					button: 0,
+					clientX: 140,
+					clientY: 250
+				})
+			);
+			expect(interact).toHaveBeenLastCalledWith({
+				type: 'pointerdown',
+				pointerId: 7,
+				pointerType: 'mouse',
+				button: 0,
+				x: 100,
+				y: 200
+			});
+			expect(capture).toHaveBeenCalledWith(7);
+			expect(canvas.style.cursor).toBe('grabbing');
+			interact.mockReturnValue({
+				cursor: 'crosshair',
+				effects: [{ type: 'release-pointer', pointerId: 7 }]
+			});
+			canvas.dispatchEvent(
+				new PointerEvent('pointercancel', { pointerId: 7, clientX: 150, clientY: 260 })
+			);
+			expect(interact).toHaveBeenLastCalledWith({
+				type: 'pointercancel',
+				pointerId: 7,
+				x: 110,
+				y: 210
+			});
+			expect(release).toHaveBeenCalledWith(7);
+			expect(canvas.style.cursor).toBe('crosshair');
+		} finally {
+			detach();
+			canvas.remove();
+			vi.restoreAllMocks();
+		}
+	});
+	it('forwards wheel units and modifiers, double-click, hover and leave, then removes listeners on detach', () => {
+		const canvas = document.createElement('canvas');
+		const controller = new ChartController();
+		const interact = vi
+			.spyOn(controller, 'interact')
+			.mockReturnValue({ effects: [{ type: 'prevent-default' }] });
+		const detach = attachChartInteractions(canvas, controller);
+		try {
+			const wheel = new WheelEvent('wheel', {
+				clientX: 20,
+				clientY: 30,
+				deltaX: 2,
+				deltaY: -3,
+				deltaMode: 1,
+				ctrlKey: true,
+				cancelable: true
+			});
+			canvas.dispatchEvent(wheel);
+			expect(interact).toHaveBeenLastCalledWith({
+				type: 'wheel',
+				x: 20,
+				y: 30,
+				deltaX: 2,
+				deltaY: -3,
+				deltaMode: 1,
+				ctrlKey: true
+			});
+			expect(wheel.defaultPrevented).toBe(true);
+			canvas.dispatchEvent(new MouseEvent('dblclick', { clientX: 20, clientY: 30 }));
+			expect(interact).toHaveBeenLastCalledWith({ type: 'dblclick', x: 20, y: 30 });
+			canvas.dispatchEvent(
+				new PointerEvent('pointermove', {
+					pointerId: 2,
+					pointerType: 'mouse',
+					clientX: 30,
+					clientY: 40
+				})
+			);
+			expect(interact).toHaveBeenLastCalledWith({
+				type: 'pointermove',
+				pointerId: 2,
+				pointerType: 'mouse',
+				x: 30,
+				y: 40
+			});
+			canvas.dispatchEvent(
+				new PointerEvent('pointerup', { pointerId: 2, clientX: 30, clientY: 40 })
+			);
+			expect(interact).toHaveBeenLastCalledWith({ type: 'pointerup', pointerId: 2, x: 30, y: 40 });
+			canvas.dispatchEvent(new PointerEvent('pointerleave'));
+			expect(interact).toHaveBeenLastCalledWith({ type: 'pointerleave' });
+			detach();
+			expect(interact).toHaveBeenLastCalledWith({ type: 'detach' });
+			interact.mockClear();
+			canvas.dispatchEvent(wheel);
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+			expect(interact).not.toHaveBeenCalled();
+		} finally {
+			detach();
+			vi.restoreAllMocks();
+		}
+	});
+
+	it('keeps shortcut suppression at the browser boundary and prevents defaults only for handled keys', () => {
+		const canvas = document.createElement('canvas');
+		const controller = new ChartController();
+		const interact = vi.spyOn(controller, 'interact');
+		const detach = attachChartInteractions(canvas, controller);
+		const input = document.createElement('input');
+		const overlay = document.createElement('div');
+		overlay.dataset.suppressChartShortcuts = 'true';
+		const child = document.createElement('button');
+		overlay.append(child);
+		document.body.append(input, overlay);
+		try {
+			input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+			child.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+			for (const modifier of ['metaKey', 'ctrlKey', 'altKey'])
+				window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', [modifier]: true }));
+			const prevented = new KeyboardEvent('keydown', { key: 'ArrowLeft', cancelable: true });
+			prevented.preventDefault();
+			window.dispatchEvent(prevented);
+			expect(interact).not.toHaveBeenCalled();
+			overlay.setAttribute('role', 'dialog');
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+			expect(interact).not.toHaveBeenCalled();
+			overlay.remove();
+			const handled = new KeyboardEvent('keydown', { key: 'ArrowLeft', cancelable: true });
+			window.dispatchEvent(handled);
+			expect(interact).toHaveBeenLastCalledWith({ type: 'keydown', key: 'ArrowLeft' });
+			expect(handled.defaultPrevented).toBe(true);
+			const ignored = new KeyboardEvent('keydown', { key: 'x', cancelable: true });
+			window.dispatchEvent(ignored);
+			expect(ignored.defaultPrevented).toBe(false);
+		} finally {
+			detach();
+			input.remove();
+			overlay.remove();
+			vi.restoreAllMocks();
+		}
+	});
+});
