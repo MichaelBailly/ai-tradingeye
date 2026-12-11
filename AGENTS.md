@@ -1,52 +1,49 @@
-## Project Configuration
+# AGENTS.md
 
-- **Language**: TypeScript
-- **Package Manager**: npm
-- **Node Version**: pinned in `.nvmrc` (Node 26; `.npmrc` sets `engine-strict=true`)
-- **Add-ons**: prettier, eslint, vitest, playwright, tailwindcss, devtools, sveltekit-adapter, drizzle, ai-tools
+## Project Overview & Architecture
 
-## Development & Testing
+`ai-tradingeye` is a SvelteKit + Svelte 5 + TypeScript + Tailwind CSS v4 cryptocurrency chart viewer backed by Kraken REST/WebSocket market data, a custom Canvas 2D renderer, and SQLite persistence via Drizzle ORM (`better-sqlite3`).
 
-- **Running Vitest**: Never run bare `npx vitest` (it can hang on an interactive install prompt when `node_modules` is missing or resolve a different version). Always use `npm run test:unit -- --run` (or `npm run test:unit -- <args>`) or `./node_modules/.bin/vitest`.
-- **Node & `npm ci`**: Use the Node version pinned in `.nvmrc` (`nvm use`) so `npm ci` succeeds with `engine-strict=true` — do not bypass with `--engine-strict=false`.
-- **Worktree bootstrap**: Run `bash scripts/worktree-setup.sh` if a worktree is missing `node_modules` or `.env` (automatically triggered on new T3 Code worktrees).
+- **Node & Package Manager**: `npm`, Node pinned in `.nvmrc` (Node 26; `.npmrc` enforces `engine-strict=true`). Run `nvm use` before `npm ci` rather than bypassing `engine-strict`.
+- **Worktree Bootstrap**: Run `bash scripts/worktree-setup.sh` if a worktree is missing `node_modules` or `.env` (runs automatically on new T3 Code worktrees).
 
----
+## Verification Commands
 
-You are able to use the Svelte MCP server, where you have access to comprehensive Svelte 5 and SvelteKit documentation. Here's how to use the available tools effectively:
+Always invoke Vitest through `npm run test:unit -- ...` or `./node_modules/.bin/vitest` (bare `npx vitest` can hang on an interactive install prompt or resolve a different version).
 
-## Available Svelte MCP Tools:
+- **Full local verification**: `npm run verify` (runs cached `lint`, `check`, and `test:unit -- --run`)
+- **Targeted server/unit tests (Node)**: `npm run test:unit -- --run --project server <path>`
+- **Targeted component/browser tests (Chromium)**: `npm run test:unit -- --run --project client <path>`
+- **End-to-end tests (Playwright)**: `npm run test:e2e` (set `PLAYWRIGHT_PORT` for parallel worktrees; install browser once with `npm run test:e2e:install -- --with-deps chromium`)
+- **Format**: `npm run format`
 
-### 1. list-sections
+## Repo Gotchas
 
-Use this FIRST to discover all available documentation sections. Returns a structured list with titles, use_cases, and paths.
-When asked about Svelte or SvelteKit topics, ALWAYS use this tool at the start of the chat to find relevant sections.
+- **Use `#lib/*` subpath imports**: Import internal modules via `#lib/*` (configured in `package.json#imports`, with explicit `.ts`/`.svelte` extensions) instead of `$lib/*`.
+- **Forced Svelte 5 runes mode**: `vite.config.ts` forces `runes: true` for all project files outside `node_modules`. Write all components with Svelte 5 runes (`$state`, `$derived`, `$props`, `$effect`, `{@attach}`).
+- **Strict Vitest assertions**: `vite.config.ts` sets `test.expect.requireAssertions: true`. Every `it`/`test` block must execute at least one `expect(...)` assertion.
+- **Keep `INIT_SQL` and `schema.ts` in lockstep**: `src/lib/server/db/factory.ts` creates SQLite tables/indexes via raw `INIT_SQL` on startup, while `src/lib/server/db/schema.ts` defines the Drizzle schema. Update both whenever changing tables, columns, or indexes.
+- **Svelte 5 writable `$derived` draft reset**: Overridden writable `$derived` form drafts (e.g., `let input = $derived(String(prop))`) only recompute when their tracked prop changes. If a user enters an invalid draft while the prop is already at its default value, calling `onReset()` leaves the prop unchanged—explicitly reassign draft and error state in the reset handler (see `src/lib/components/BollingerSettingsModal.svelte`).
 
-### 2. get-documentation
+## UI Conventions
 
-Retrieves full documentation content for specific sections. Accepts single or multiple sections.
-After calling the list-sections tool, you MUST analyze the returned documentation sections (especially the use_cases field) and then use the get-documentation tool to fetch ALL documentation sections that are relevant for the user's task.
+- **Settings modals**: Compose with `SettingsDialog.svelte` (backdrop dismissal, `Escape`, focus trap via `trapDialogFocus` in `dialogFocus.ts`, chart shortcut/pointer isolation, and standard header/tabs/footer). Reuse `SettingsField.svelte`, `SegmentedControl.svelte`, and `ColorSliderRow.svelte` for form controls.
+- **Icons**: Reuse `CloseIcon.svelte` and `SettingsGearIcon.svelte` instead of inlining duplicate SVGs.
+- **Popovers & menus**: Dismiss on `Escape` and outside `pointerdown` using `<svelte:window onpointerdown={...} onkeydown={...} />` with `rootEl?.contains(event.target)` (see `src/lib/components/IndicatorsMenu.svelte`).
+- **Chart shortcut & pointer isolation**: Add `data-suppress-chart-shortcuts="true"` and stop pointer/mouse/wheel propagation on overlays and dialogs so chart pan/zoom and shortcuts do not fire underneath.
+- **Theme palette**: Use the existing dark palette (`#131722` canvas/input background, `#1e222d` modal/panel surface, `#2a2e39` dividers/hover, `#363a45` borders, `#d1d4dc` primary text, `#787b86` muted text, `#2962ff` accent, `#ef5350` error).
 
-### 3. svelte-autofixer
+## Svelte MCP (Optional)
 
-Analyzes Svelte code and returns issues and suggestions.
-You MUST use this tool whenever writing Svelte code before sending it to the user. Keep calling it until no issues or suggestions are returned.
+When the Svelte MCP server is available in your session, use it for Svelte 5 / SvelteKit documentation and code validation. If it is not configured in your environment (for example, in Codex sessions), skip it and proceed without probing for MCP tools.
 
-### 4. playground-link
+- `list-sections`: Discover available Svelte 5 / SvelteKit documentation sections first when researching Svelte topics.
+- `get-documentation`: Fetch all relevant sections identified via `list-sections`.
+- `svelte-autofixer`: Run on Svelte components you write or edit until no issues or suggestions remain.
+- `playground-link`: Only generate on explicit user request, and never for code written into project files.
 
-Generates a Svelte Playground link with the provided code.
-After completing the code, ask the user if they want a playground link. Only call this tool after user confirmation and NEVER if code was written to files in their project.
+## Agent Skills & Domain Docs
 
-## Agent skills
-
-### Issue tracker
-
-Issues and specs are tracked in GitHub Issues (`MichaelBailly/ai-tradingeye`) via `gh`. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Default canonical triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `docs/agents/domain.md`.
+- **Domain vocabulary & ADRs**: Read `GLOSSARY.md` and relevant `docs/adr/` entries before exploring or naming domain concepts. See `docs/agents/domain.md`.
+- **Issue tracker**: Read `docs/agents/issue-tracker.md` before fetching, creating, or updating GitHub issues or specs (`MichaelBailly/ai-tradingeye` via `gh`).
+- **Triage labels**: Read `docs/agents/triage-labels.md` when triaging or applying canonical labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`).
