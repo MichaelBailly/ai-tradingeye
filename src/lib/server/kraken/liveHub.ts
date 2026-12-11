@@ -87,14 +87,19 @@ export function createKrakenLiveHub(
 				channels.set(key, channel);
 				send(channel);
 			}
-			channel.listeners.add(subscriber);
+			// A registration has its own identity even if callbacks are reused.
+			const registration: LiveHubSubscriber = {
+				onUpdate: (updates) => subscriber.onUpdate(updates),
+				onStatusChange: (next) => subscriber.onStatusChange(next)
+			};
+			channel.listeners.add(registration);
 			subscriber.onStatusChange(status);
 			if (!socket) openSocket();
 			let active = true;
 			return () => {
 				if (!active) return;
 				active = false;
-				channel.listeners.delete(subscriber);
+				channel.listeners.delete(registration);
 				if (channel.listeners.size === 0) {
 					send(channel, 'unsubscribe');
 					channels.delete(key);
@@ -103,3 +108,6 @@ export function createKrakenLiveHub(
 		}
 	};
 }
+
+// One hub per server process; construction opens no upstream connection.
+export const krakenLiveHub = createKrakenLiveHub();

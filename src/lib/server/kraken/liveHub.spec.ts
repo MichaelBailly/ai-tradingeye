@@ -191,3 +191,21 @@ it('ignores malformed and unrelated frames and reports upstream loss to active l
 	sockets[0].close();
 	expect(statuses).toEqual(['reconnecting', 'live', 'reconnecting']);
 });
+
+it('counts registrations independently even when they share the same callbacks', () => {
+	const { hub, sockets } = setup();
+	const updates: LiveOhlcUpdate[] = [];
+	const subscriber = {
+		onUpdate: (batch: LiveOhlcUpdate[]) => updates.push(...batch),
+		onStatusChange: () => {}
+	};
+	const leaveFirst = hub.subscribe('BTC/USD', 60, subscriber);
+	const leaveSecond = hub.subscribe('BTC/USD', 60, subscriber);
+	sockets[0].open();
+	leaveFirst();
+	sockets[0].emit('message', { data: JSON.stringify(frame()) });
+	expect(updates).toHaveLength(1);
+	expect(sockets[0].sent).toHaveLength(1);
+	leaveSecond();
+	expect(sockets[0].sent).toHaveLength(2);
+});
