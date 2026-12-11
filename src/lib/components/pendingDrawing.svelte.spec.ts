@@ -105,12 +105,10 @@ it.each(['rectangle', 'fibonacci_retracement'] as const)(
 				type === 'rectangle' ? (geom.top + geom.bottom) / 2 : controller.priceToY(resized[1].price);
 			pointer('pointerdown', moveX, moveY);
 			pointer('pointermove', moveX + 20, moveY + 10);
-			expect(controller.hasActiveDrawingDrag()).toBe(true);
 			const duringDrag = controller.getRenderState().drawings[0].points;
 			complete();
 			await paint();
 			expect(controller.getSelectedDrawingId()).toBe('saved');
-			expect(controller.hasActiveDrawingDrag()).toBe(true);
 			expect(controller.getRenderState().drawings[0].points).toEqual(duringDrag);
 			pointer('pointermove', moveX + 40, moveY + 20);
 			pointer('pointerup', moveX + 40, moveY + 20);

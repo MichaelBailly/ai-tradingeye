@@ -8,30 +8,14 @@ import { IndicatorStudyEngine } from '#lib/chart/indicatorStudyEngine.ts';
 import {
 	DEFAULT_RECTANGLE_STYLE,
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
-	applyDrawingUpdate,
 	type Drawing,
 	type DrawingDraft,
-	type DrawingPoint,
 	type DrawingTool,
-	type UpdateDrawingInput,
 	type RectangleStyle,
 	type FibonacciRetracementStyle
 } from '#lib/types/drawings.ts';
 import type { Candle, Timeframe } from '#lib/types/market.ts';
-import {
-	moveDrawingPoints,
-	resizeDrawingPoints,
-	hitTestDrawings,
-	indexToTimestamp,
-	MIN_DRAWING_PRICE,
-	resolveDrawingGeometry,
-	timestampToIndex,
-	type DrawingHitResult,
-	type DrawingProjectionContext,
-	type HitTestDrawingsOptions,
-	type DrawingGeometry,
-	type DrawingHandleId
-} from './drawings';
+import { type DrawingGeometry } from './drawings';
 import { ViewportModel } from '#lib/chart/viewportModel.ts';
 import type { TimezoneMode } from '#lib/chart/timezone.ts';
 import type { ChartRenderState, PriceScaleMode, Viewport } from '#lib/chart/types.ts';
@@ -44,26 +28,6 @@ export {
 	DEFAULT_PRICE_SCALE_WIDTH,
 	DEFAULT_TIME_SCALE_HEIGHT
 } from '#lib/chart/viewportModel.ts';
-
-interface DrawingMoveDragState {
-	kind: 'move';
-	drawingId: string;
-	startSlot: number;
-	startPrice: number;
-	initialDrawing: Drawing;
-	initialSlots: [number, number];
-	changed: boolean;
-}
-
-interface DrawingResizeDragState {
-	kind: 'resize';
-	drawingId: string;
-	handle: DrawingHandleId;
-	initialDrawing: Drawing;
-	changed: boolean;
-}
-
-type DrawingDragState = DrawingMoveDragState | DrawingResizeDragState;
 
 export class ChartController {
 	private readonly interaction = new ChartInteraction(this, (type) =>
@@ -90,14 +54,10 @@ export class ChartController {
 		return this.model.setRsiHeightFraction(fraction);
 	}
 
-	private drawings: Drawing[] = [];
 	private defaultFibonacciStyle: FibonacciRetracementStyle = structuredClone(
 		DEFAULT_FIBONACCI_RETRACEMENT_STYLE
 	);
 	private defaultRectangleStyle: RectangleStyle = { ...DEFAULT_RECTANGLE_STYLE };
-	private selectedDrawingId: string | null = null;
-	private activeDrawingDrag: DrawingDragState | null = null;
-	private activeTool: DrawingTool = 'pointer';
 	private dirty = true;
 	private listeners = new Set<() => void>();
 
@@ -168,253 +128,35 @@ export class ChartController {
 		drawings: Drawing[],
 		identityReplacement?: { temporaryId: string; savedId: string } | null
 	): void {
-		const drag = this.activeDrawingDrag;
-		const previousId = drag?.drawingId;
-		if (identityReplacement) {
-			const { temporaryId, savedId } = identityReplacement;
-			if (this.selectedDrawingId === temporaryId) this.selectedDrawingId = savedId;
-			if (drag?.drawingId === temporaryId) {
-				drag.drawingId = savedId;
-				drag.initialDrawing = { ...drag.initialDrawing, id: savedId };
-			}
-		}
-		// Pointer previews live in the geometry controller until pointerup. A save
-		// or style publication must not replace the coordinates under an active drag.
-		const preview = this.drawings.find((d) => d.id === previousId);
-		this.drawings =
-			drag && preview
-				? drawings.map((d) => (d.id === drag.drawingId ? { ...d, points: preview.points } : d))
-				: drawings;
-		if (this.selectedDrawingId !== null && !drawings.some((d) => d.id === this.selectedDrawingId)) {
-			this.selectedDrawingId = null;
-		}
-		if (
-			this.activeDrawingDrag !== null &&
-			!drawings.some((d) => d.id === this.activeDrawingDrag?.drawingId)
-		) {
-			this.activeDrawingDrag = null;
-		}
-		this.markDirty();
+		this.interaction.setDrawings(drawings, identityReplacement);
 	}
 
 	getSelectedDrawingId(): string | null {
-		return this.selectedDrawingId;
+		return this.interaction.getSelectedDrawingId();
 	}
 
 	setSelectedDrawingId(drawingId: string | null): boolean {
-		const nextId =
-			drawingId !== null && this.drawings.some((d) => d.id === drawingId) ? drawingId : null;
-		if (this.selectedDrawingId === nextId) return false;
-		this.selectedDrawingId = nextId;
-		this.markDirty();
-		return true;
-	}
-
-	private getProjectionContext(): DrawingProjectionContext {
-		return {
-			candles: this.model.candles,
-			timeframe: this.model.timeframe,
-			viewport: this.model.viewport,
-			priceScale: this.model.priceScale,
-			layout: this.model.layout
-		};
-	}
-
-	private updateDrawing(drawingId: string, update: UpdateDrawingInput): boolean {
-		const index = this.drawings.findIndex((drawing) => drawing.id === drawingId);
-		if (index < 0) return false;
-		const updated = this.drawings.slice();
-		updated[index] = applyDrawingUpdate(this.drawings[index], update);
-		this.drawings = updated;
-		this.markDirty();
-		return true;
+		return this.interaction.setSelectedDrawingId(drawingId);
 	}
 
 	getDrawingGeometry(drawingId: string): DrawingGeometry | null {
-		const drawing = this.drawings.find((drawing) => drawing.id === drawingId);
-		return drawing ? resolveDrawingGeometry(drawing, this.getProjectionContext()) : null;
+		return this.interaction.getDrawingGeometry(drawingId);
 	}
 
 	updateDrawingStyle(drawingId: string, style: Drawing['style']): boolean {
-		return this.updateDrawing(drawingId, { style });
+		return this.interaction.updateDrawingStyle(drawingId, style);
 	}
 
 	updateDrawingPoints(drawingId: string, points: Drawing['points']): boolean {
-		return this.updateDrawing(drawingId, { points });
-	}
-
-	hitTestDrawing(x: number, y: number, options?: HitTestDrawingsOptions): DrawingHitResult | null {
-		if (this.studies.isRsiVisible && y >= this.model.layout.plotHeight) return null;
-		return hitTestDrawings(
-			x,
-			y,
-			this.drawings,
-			this.selectedDrawingId,
-			this.getProjectionContext(),
-			options
-		);
-	}
-
-	hasActiveDrawingDrag(): boolean {
-		return this.activeDrawingDrag !== null;
-	}
-
-	startDrawingMove(drawingId: string, x: number, y: number): boolean {
-		const drawing = this.drawings.find((d) => d.id === drawingId);
-		if (!drawing) return false;
-		if (
-			this.model.candles.length === 0 ||
-			this.model.layout.plotWidth <= 0 ||
-			this.model.layout.plotHeight <= 0
-		) {
-			return false;
-		}
-
-		const slot0 = timestampToIndex(
-			drawing.points[0].time,
-			this.model.candles,
-			this.model.timeframe
-		);
-		const slot1 = timestampToIndex(
-			drawing.points[1].time,
-			this.model.candles,
-			this.model.timeframe
-		);
-		if (slot0 === null || slot1 === null) return false;
-
-		const startSlot = Math.round(this.xToIndex(x));
-		const startPrice = this.yToPrice(y);
-		if (!Number.isFinite(startPrice)) return false;
-
-		this.activeDrawingDrag = {
-			kind: 'move',
-			initialDrawing: applyDrawingUpdate(drawing, { points: drawing.points }),
-			drawingId,
-			startSlot,
-			startPrice: Math.max(MIN_DRAWING_PRICE, startPrice),
-			initialSlots: [slot0, slot1],
-			changed: false
-		};
-		return true;
-	}
-
-	startDrawingResize(drawingId: string, handle: DrawingHandleId): boolean {
-		const drawing = this.drawings.find((d) => d.id === drawingId);
-		if (!drawing) return false;
-		if (
-			this.model.candles.length === 0 ||
-			this.model.layout.plotWidth <= 0 ||
-			this.model.layout.plotHeight <= 0
-		) {
-			return false;
-		}
-
-		this.activeDrawingDrag = {
-			kind: 'resize',
-			drawingId,
-			handle,
-			initialDrawing: applyDrawingUpdate(drawing, { points: drawing.points }),
-			changed: false
-		};
-		return true;
-	}
-
-	updateDrawingDrag(x: number, y: number): boolean {
-		const drag = this.activeDrawingDrag;
-		if (!drag) return false;
-		if (this.studies.isRsiVisible && y >= this.model.layout.plotHeight) return false;
-
-		let nextPoints: Drawing['points'];
-
-		if (drag.kind === 'move') {
-			const currentSlot = Math.round(this.xToIndex(x));
-			const deltaSlots = currentSlot - drag.startSlot;
-
-			const rawCurrentPrice = this.yToPrice(y);
-			if (!Number.isFinite(rawCurrentPrice)) return false;
-			nextPoints = moveDrawingPoints(
-				drag.initialDrawing,
-				{
-					deltaSlots,
-					initialSlots: drag.initialSlots,
-					startPrice: drag.startPrice,
-					currentPrice: rawCurrentPrice
-				},
-				this.getProjectionContext()
-			);
-		} else {
-			const point = this.pixelToDrawingPoint(x, y);
-			if (!point) return false;
-			nextPoints = resizeDrawingPoints(drag.initialDrawing, drag.handle, point);
-		}
-
-		const pointsChanged =
-			nextPoints[0].time !== drag.initialDrawing.points[0].time ||
-			nextPoints[1].time !== drag.initialDrawing.points[1].time ||
-			Math.abs(nextPoints[0].price - drag.initialDrawing.points[0].price) > 1e-12 ||
-			Math.abs(nextPoints[1].price - drag.initialDrawing.points[1].price) > 1e-12;
-
-		drag.changed = pointsChanged;
-		return this.updateDrawing(drag.drawingId, { points: nextPoints });
-	}
-
-	commitDrawingDrag(): { id: string; points: Drawing['points'] } | null {
-		const drag = this.activeDrawingDrag;
-		if (!drag) return null;
-		this.activeDrawingDrag = null;
-
-		if (!drag.changed) return null;
-		const drawing = this.drawings.find((d) => d.id === drag.drawingId);
-		if (!drawing) return null;
-
-		return {
-			id: drawing.id,
-			points: [{ ...drawing.points[0] }, { ...drawing.points[1] }]
-		};
-	}
-
-	cancelDrawingDrag(): boolean {
-		const drag = this.activeDrawingDrag;
-		if (!drag) return false;
-		this.activeDrawingDrag = null;
-
-		const restored = this.updateDrawing(drag.drawingId, { points: drag.initialDrawing.points });
-		if (!restored) {
-			this.markDirty();
-		}
-		return true;
+		return this.interaction.updateDrawingPoints(drawingId, points);
 	}
 
 	setActiveTool(tool: DrawingTool): void {
-		if (this.activeTool === tool && (tool !== 'pointer' || this.interaction.draftDrawing === null))
-			return;
-		this.activeTool = tool;
-		if (this.interaction.draftDrawing?.type !== tool) this.interaction.cancelPlacement();
-		if (tool !== 'pointer') this.selectedDrawingId = null;
-		this.markDirty();
+		return this.interaction.setActiveTool(tool);
 	}
 
 	getActiveTool(): DrawingTool {
-		return this.activeTool;
-	}
-
-	pixelToDrawingPoint(x: number, y: number): DrawingPoint | null {
-		if (this.studies.isRsiVisible && y >= this.model.layout.plotHeight) return null;
-		if (
-			this.model.candles.length === 0 ||
-			this.model.layout.plotWidth <= 0 ||
-			this.model.layout.plotHeight <= 0
-		) {
-			return null;
-		}
-		const slot = Math.round(this.xToIndex(x));
-		const time = indexToTimestamp(slot, this.model.candles, this.model.timeframe);
-		if (time === null) return null;
-
-		const rawPrice = this.yToPrice(y);
-		if (!Number.isFinite(rawPrice)) return null;
-		const price = Math.max(MIN_DRAWING_PRICE, rawPrice);
-		return { time, price };
+		return this.interaction.getActiveTool();
 	}
 
 	setDefaultFibonacciStyle(style: FibonacciRetracementStyle): void {
@@ -526,10 +268,10 @@ export class ChartController {
 		return this.model.getRenderState({
 			bollinger: this.studies.bollinger,
 			rsi: this.studies.rsi,
-			drawings: this.drawings,
+			drawings: this.interaction.drawings,
 			draftDrawing: this.interaction.draftDrawing,
-			selectedDrawingId: this.selectedDrawingId,
-			activeTool: this.activeTool
+			selectedDrawingId: this.interaction.getSelectedDrawingId(),
+			activeTool: this.interaction.getActiveTool()
 		});
 	}
 }

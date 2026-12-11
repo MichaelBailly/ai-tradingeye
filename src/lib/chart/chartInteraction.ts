@@ -1,6 +1,29 @@
-import type { Drawing, DrawingDraft, DrawingTool } from '#lib/types/drawings.ts';
-import { createDrawingDraft, updateDrawingDraft } from '#lib/chart/drawings.ts';
-import { DrawingInteractionBridge } from './drawingInteractionBridge';
+import {
+	applyDrawingUpdate,
+	type Drawing,
+	type DrawingDraft,
+	type DrawingTool,
+	type DrawingPoint,
+	type UpdateDrawingInput
+} from '#lib/types/drawings.ts';
+import {
+	createDrawingDraft,
+	updateDrawingDraft,
+	getHandleCursor,
+	moveDrawingPoints,
+	resizeDrawingPoints,
+	hitTestDrawings,
+	indexToTimestamp,
+	MIN_DRAWING_PRICE,
+	resolveDrawingGeometry,
+	timestampToIndex,
+	type DrawingHitResult,
+	type DrawingProjectionContext,
+	type HitTestDrawingsOptions,
+	type DrawingGeometry,
+	type DrawingHandleId
+} from '#lib/chart/drawings.ts';
+
 import type { ChartController } from './controller';
 import type { ChartLayout } from './types';
 
@@ -40,7 +63,7 @@ export type InteractionCommand =
 export type InteractionEffect =
 	| { type: 'prevent-default' }
 	| { type: 'capture-pointer' | 'release-pointer'; pointerId: number }
-	| { type: 'select-drawing'; drawingId: string | null; deferred?: true }
+	| { type: 'select-drawing'; drawingId: string | null }
 	| { type: 'active-tool'; tool: DrawingTool }
 	| { type: 'create-drawing'; draft: DrawingDraft }
 	| { type: 'update-drawing'; drawingId: string; points: Drawing['points'] }
@@ -50,9 +73,32 @@ export interface InteractionResult {
 	effects: InteractionEffect[];
 }
 
+interface DrawingMoveDragState {
+	kind: 'move';
+	drawingId: string;
+	startSlot: number;
+	startPrice: number;
+	initialDrawing: Drawing;
+	initialSlots: [number, number];
+	changed: boolean;
+}
+
+interface DrawingResizeDragState {
+	kind: 'resize';
+	drawingId: string;
+	handle: DrawingHandleId;
+	initialDrawing: Drawing;
+	changed: boolean;
+}
+
+type DrawingDragState = DrawingMoveDragState | DrawingResizeDragState;
+
 /** DOM-independent gesture state. ChartController supplies navigation/projection operations. */
 export class ChartInteraction {
-	private readonly drawings: DrawingInteractionBridge;
+	drawings: Drawing[] = [];
+	private selectedDrawingId: string | null = null;
+	private activeDrawingDrag: DrawingDragState | null = null;
+	private activeTool: DrawingTool = 'pointer';
 	private draft: DrawingDraft | null = null;
 
 	get draftDrawing(): DrawingDraft | null {
@@ -80,12 +126,350 @@ export class ChartInteraction {
 	constructor(
 		private readonly controller: ChartController,
 		private readonly defaultStyle: (type: Exclude<DrawingTool, 'pointer'>) => DrawingDraft['style']
-	) {
-		this.drawings = new DrawingInteractionBridge(controller);
+	) {}
+
+	setDrawings(
+		drawings: Drawing[],
+		identityReplacement?: { temporaryId: string; savedId: string } | null
+	): void {
+		const drag = this.activeDrawingDrag;
+		const previousId = drag?.drawingId;
+		if (identityReplacement) {
+			const { temporaryId, savedId } = identityReplacement;
+			if (this.selectedDrawingId === temporaryId) this.selectedDrawingId = savedId;
+			if (drag?.drawingId === temporaryId) {
+				drag.drawingId = savedId;
+				drag.initialDrawing = { ...drag.initialDrawing, id: savedId };
+			}
+		}
+		// Pointer previews live in the interaction state machine until pointerup. A save
+		// or style publication must not replace the coordinates under an active drag.
+		const preview = this.drawings.find((d) => d.id === previousId);
+		this.drawings =
+			drag && preview
+				? drawings.map((d) => (d.id === drag.drawingId ? { ...d, points: preview.points } : d))
+				: drawings;
+		if (this.selectedDrawingId !== null && !drawings.some((d) => d.id === this.selectedDrawingId)) {
+			this.selectedDrawingId = null;
+		}
+		if (
+			this.activeDrawingDrag !== null &&
+			!drawings.some((d) => d.id === this.activeDrawingDrag?.drawingId)
+		) {
+			this.activeDrawingDrag = null;
+			this.primaryPointerId = null;
+			this.dragZone = null;
+		}
+		this.controller.markDirty();
+	}
+
+	getSelectedDrawingId(): string | null {
+		return this.selectedDrawingId;
+	}
+
+	setSelectedDrawingId(drawingId: string | null): boolean {
+		const nextId =
+			drawingId !== null && this.drawings.some((d) => d.id === drawingId) ? drawingId : null;
+		if (this.selectedDrawingId === nextId) return false;
+		this.selectedDrawingId = nextId;
+		this.controller.markDirty();
+		return true;
+	}
+
+	private getProjectionContext(): DrawingProjectionContext {
+		return this.controller.getRenderState();
+	}
+
+	private updateDrawing(drawingId: string, update: UpdateDrawingInput): boolean {
+		const index = this.drawings.findIndex((drawing) => drawing.id === drawingId);
+		if (index < 0) return false;
+		const updated = this.drawings.slice();
+		updated[index] = applyDrawingUpdate(this.drawings[index], update);
+		this.drawings = updated;
+		this.controller.markDirty();
+		return true;
+	}
+
+	getDrawingGeometry(drawingId: string): DrawingGeometry | null {
+		const drawing = this.drawings.find((drawing) => drawing.id === drawingId);
+		return drawing ? resolveDrawingGeometry(drawing, this.getProjectionContext()) : null;
+	}
+
+	updateDrawingStyle(drawingId: string, style: Drawing['style']): boolean {
+		return this.updateDrawing(drawingId, { style });
+	}
+
+	updateDrawingPoints(drawingId: string, points: Drawing['points']): boolean {
+		return this.updateDrawing(drawingId, { points });
+	}
+
+	private hitTestDrawing(
+		x: number,
+		y: number,
+		options?: HitTestDrawingsOptions
+	): DrawingHitResult | null {
+		const { layout } = this.getProjectionContext();
+		if ((layout.rsiHeight ?? 0) > 0 && y >= layout.plotHeight) return null;
+		return hitTestDrawings(
+			x,
+			y,
+			this.drawings,
+			this.selectedDrawingId,
+			this.getProjectionContext(),
+			options
+		);
+	}
+
+	private startDrawingMove(drawingId: string, x: number, y: number): boolean {
+		const { candles, timeframe, layout } = this.getProjectionContext();
+		const drawing = this.drawings.find((d) => d.id === drawingId);
+		if (!drawing) return false;
+		if (candles.length === 0 || layout.plotWidth <= 0 || layout.plotHeight <= 0) {
+			return false;
+		}
+
+		const slot0 = timestampToIndex(drawing.points[0].time, candles, timeframe);
+		const slot1 = timestampToIndex(drawing.points[1].time, candles, timeframe);
+		if (slot0 === null || slot1 === null) return false;
+
+		const startSlot = Math.round(this.controller.xToIndex(x));
+		const startPrice = this.controller.yToPrice(y);
+		if (!Number.isFinite(startPrice)) return false;
+
+		this.activeDrawingDrag = {
+			kind: 'move',
+			initialDrawing: applyDrawingUpdate(drawing, { points: drawing.points }),
+			drawingId,
+			startSlot,
+			startPrice: Math.max(MIN_DRAWING_PRICE, startPrice),
+			initialSlots: [slot0, slot1],
+			changed: false
+		};
+		return true;
+	}
+
+	private startDrawingResize(drawingId: string, handle: DrawingHandleId): boolean {
+		const { candles, layout } = this.getProjectionContext();
+		const drawing = this.drawings.find((d) => d.id === drawingId);
+		if (!drawing) return false;
+		if (candles.length === 0 || layout.plotWidth <= 0 || layout.plotHeight <= 0) {
+			return false;
+		}
+
+		this.activeDrawingDrag = {
+			kind: 'resize',
+			drawingId,
+			handle,
+			initialDrawing: applyDrawingUpdate(drawing, { points: drawing.points }),
+			changed: false
+		};
+		return true;
+	}
+
+	private updateDrawingDrag(x: number, y: number): boolean {
+		const { layout } = this.getProjectionContext();
+		const drag = this.activeDrawingDrag;
+		if (!drag) return false;
+		if ((layout.rsiHeight ?? 0) > 0 && y >= layout.plotHeight) return false;
+
+		let nextPoints: Drawing['points'];
+
+		if (drag.kind === 'move') {
+			const currentSlot = Math.round(this.controller.xToIndex(x));
+			const deltaSlots = currentSlot - drag.startSlot;
+
+			const rawCurrentPrice = this.controller.yToPrice(y);
+			if (!Number.isFinite(rawCurrentPrice)) return false;
+			nextPoints = moveDrawingPoints(
+				drag.initialDrawing,
+				{
+					deltaSlots,
+					initialSlots: drag.initialSlots,
+					startPrice: drag.startPrice,
+					currentPrice: rawCurrentPrice
+				},
+				this.getProjectionContext()
+			);
+		} else {
+			const point = this.pixelToDrawingPoint(x, y);
+			if (!point) return false;
+			nextPoints = resizeDrawingPoints(drag.initialDrawing, drag.handle, point);
+		}
+
+		const pointsChanged =
+			nextPoints[0].time !== drag.initialDrawing.points[0].time ||
+			nextPoints[1].time !== drag.initialDrawing.points[1].time ||
+			Math.abs(nextPoints[0].price - drag.initialDrawing.points[0].price) > 1e-12 ||
+			Math.abs(nextPoints[1].price - drag.initialDrawing.points[1].price) > 1e-12;
+
+		drag.changed = pointsChanged;
+		return this.updateDrawing(drag.drawingId, { points: nextPoints });
+	}
+
+	private commitDrawingDrag(): { id: string; points: Drawing['points'] } | null {
+		const drag = this.activeDrawingDrag;
+		if (!drag) return null;
+		this.activeDrawingDrag = null;
+
+		if (!drag.changed) return null;
+		const drawing = this.drawings.find((d) => d.id === drag.drawingId);
+		if (!drawing) return null;
+
+		return {
+			id: drawing.id,
+			points: [{ ...drawing.points[0] }, { ...drawing.points[1] }]
+		};
+	}
+
+	private cancelDrawingDrag(): boolean {
+		const drag = this.activeDrawingDrag;
+		if (!drag) return false;
+		this.activeDrawingDrag = null;
+
+		const restored = this.updateDrawing(drag.drawingId, { points: drag.initialDrawing.points });
+		if (!restored) {
+			this.controller.markDirty();
+		}
+		return true;
+	}
+
+	setActiveTool(tool: DrawingTool): void {
+		if (this.activeTool === tool && (tool !== 'pointer' || this.draftDrawing === null)) return;
+		this.activeTool = tool;
+		if (this.draftDrawing?.type !== tool) this.cancelPlacement();
+		if (tool !== 'pointer') this.selectedDrawingId = null;
+		this.controller.markDirty();
+	}
+
+	getActiveTool(): DrawingTool {
+		return this.activeTool;
+	}
+
+	private pixelToDrawingPoint(x: number, y: number): DrawingPoint | null {
+		const { candles, timeframe, layout } = this.getProjectionContext();
+		if ((layout.rsiHeight ?? 0) > 0 && y >= layout.plotHeight) return null;
+		if (candles.length === 0 || layout.plotWidth <= 0 || layout.plotHeight <= 0) {
+			return null;
+		}
+		const slot = Math.round(this.controller.xToIndex(x));
+		const time = indexToTimestamp(slot, candles, timeframe);
+		if (time === null) return null;
+
+		const rawPrice = this.controller.yToPrice(y);
+		if (!Number.isFinite(rawPrice)) return null;
+		const price = Math.max(MIN_DRAWING_PRICE, rawPrice);
+		return { time, price };
+	}
+
+	private select(drawingId: string | null, effects: InteractionEffect[]): void {
+		if (this.setSelectedDrawingId(drawingId)) {
+			effects.push({ type: 'select-drawing', drawingId: this.getSelectedDrawingId() });
+		}
+	}
+
+	private pointerDown(
+		x: number,
+		y: number,
+		zone: ChartHitZone,
+		effects: InteractionEffect[]
+	): boolean {
+		if (zone !== 'plot') return false;
+		if (this.getActiveTool() !== 'pointer') return false;
+		const hit = this.hitTestDrawing(x, y);
+		if (hit?.kind === 'handle') {
+			this.startDrawingResize(hit.drawingId, hit.handle);
+			return true;
+		}
+		if (hit?.kind === 'border' || hit?.kind === 'interior') {
+			this.select(hit.drawingId, effects);
+			this.startDrawingMove(hit.drawingId, x, y);
+			return true;
+		}
+		this.select(null, effects);
+		return false;
+	}
+
+	private pointerMove(x: number, y: number, isPrimary: boolean): boolean {
+		if (this.activeDrawingDrag && isPrimary) {
+			this.updateDrawingDrag(x, y);
+			return true;
+		}
+		return false;
+	}
+
+	private pointerEnd(cancelled: boolean, effects: InteractionEffect[]): void {
+		if (this.activeDrawingDrag) {
+			if (cancelled) this.cancelDrawingDrag();
+			else {
+				const committed = this.commitDrawingDrag();
+				if (committed)
+					effects.push({
+						type: 'update-drawing',
+						drawingId: committed.id,
+						points: committed.points
+					});
+			}
+		}
+	}
+
+	private cancelForPinch(): void {
+		this.cancelDrawingDrag();
+	}
+
+	private keyDown(key: string, effects: InteractionEffect[]): 'handled' | 'cancel-drag' | null {
+		if (key === 'Escape') {
+			if (this.cancelDrawingDrag()) {
+				return 'cancel-drag';
+			}
+			if (this.getSelectedDrawingId() !== null) {
+				this.select(null, effects);
+				return 'handled';
+			}
+		} else if (key === 'Delete' || key === 'Backspace') {
+			const drawingId = this.getSelectedDrawingId();
+			if (drawingId !== null) {
+				this.cancelDrawingDrag();
+				this.setSelectedDrawingId(null);
+				this.primaryPointerId = null;
+				this.dragZone = null;
+				effects.push(
+					{ type: 'delete-drawing', drawingId },
+					{ type: 'select-drawing', drawingId: null }
+				);
+				return 'handled';
+			}
+		}
+		return null;
+	}
+
+	private doubleClick(
+		x: number,
+		y: number,
+		zone: ChartHitZone,
+		effects: InteractionEffect[]
+	): boolean {
+		if (zone !== 'plot' || this.getActiveTool() !== 'pointer') return false;
+		const hit = this.hitTestDrawing(x, y, { includeUnselectedInterior: true });
+		if (!hit) return false;
+		this.select(hit.drawingId, effects);
+		effects.push({ type: 'open-settings', drawingId: hit.drawingId });
+		return true;
+	}
+
+	private drawingCursor(x: number, y: number, zone: ChartHitZone, hover: boolean): string | null {
+		if (this.activeDrawingDrag?.kind === 'resize')
+			return getHandleCursor(this.activeDrawingDrag.handle);
+		if (this.activeDrawingDrag?.kind === 'move') return 'grabbing';
+		if (hover && zone === 'plot' && this.getActiveTool() === 'pointer') {
+			const hit = this.hitTestDrawing(x, y);
+			if (hit?.kind === 'handle') return getHandleCursor(hit.handle);
+			if (hit?.kind === 'border' || hit?.kind === 'interior') return 'move';
+		}
+		return null;
 	}
 
 	private cursor(zone: ChartHitZone, point: Point, dragging = false): string {
-		const drawingCursor = this.drawings.cursor(point.x, point.y, zone, !dragging);
+		const drawingCursor = this.drawingCursor(point.x, point.y, zone, !dragging);
 		if (drawingCursor) return drawingCursor;
 		if (zone === 'price-scale') return 'ns-resize';
 		if (zone === 'time-scale') return 'ew-resize';
@@ -104,7 +488,7 @@ export class ChartInteraction {
 			this.dragZone = null;
 			this.lastPinch = null;
 			this.cancelPlacement();
-			this.drawings.pointerEnd(true, effects);
+			this.pointerEnd(true, effects);
 			// Listener reattachment must preserve a stationary hover across Svelte updates.
 			return { effects };
 		}
@@ -119,7 +503,7 @@ export class ChartInteraction {
 				this.dragZone = null;
 				return { effects: [{ type: 'prevent-default' }] };
 			}
-			const drawingResult = this.drawings.keyDown(command.key, effects);
+			const drawingResult = this.keyDown(command.key, effects);
 			if (drawingResult) {
 				if (drawingResult === 'cancel-drag') this.primaryPointerId = null;
 				effects.unshift({ type: 'prevent-default' });
@@ -154,7 +538,7 @@ export class ChartInteraction {
 		switch (command.type) {
 			case 'dblclick': {
 				const effects: InteractionEffect[] = [];
-				if (this.drawings.doubleClick(command.x, command.y, zone, effects)) return { effects };
+				if (this.doubleClick(command.x, command.y, zone, effects)) return { effects };
 				if (zone === 'price-scale') this.controller.resetPriceScale();
 				else if (zone === 'time-scale') this.controller.resetViewport();
 				return { effects: [] };
@@ -189,7 +573,7 @@ export class ChartInteraction {
 				];
 				const tool = this.controller.getActiveTool();
 				if (this.pointers.size === 1 && zone === 'plot' && tool !== 'pointer') {
-					const point = this.controller.pixelToDrawingPoint(command.x, command.y);
+					const point = this.pixelToDrawingPoint(command.x, command.y);
 					if (point) {
 						if (this.controller.setSelectedDrawingId(null))
 							effects.push({ type: 'select-drawing', drawingId: null });
@@ -200,10 +584,7 @@ export class ChartInteraction {
 						return { cursor: 'crosshair', effects };
 					}
 				}
-				if (
-					this.pointers.size === 1 &&
-					this.drawings.pointerDown(command.x, command.y, zone, effects)
-				) {
+				if (this.pointers.size === 1 && this.pointerDown(command.x, command.y, zone, effects)) {
 					this.primaryPointerId = command.pointerId;
 					this.dragZone = null;
 					this.lastPinch = null;
@@ -215,7 +596,7 @@ export class ChartInteraction {
 				}
 				if (this.pointers.size === 2) {
 					this.cancelPlacement();
-					this.drawings.cancelForPinch();
+					this.cancelForPinch();
 					this.primaryPointerId = null;
 					this.dragZone = null;
 					this.lastPinch = this.pinchMetrics();
@@ -240,20 +621,14 @@ export class ChartInteraction {
 				}
 				if (this.draft && command.pointerId === this.primaryPointerId) {
 					this.pointers.set(command.pointerId, command);
-					const point = this.controller.pixelToDrawingPoint(command.x, command.y);
+					const point = this.pixelToDrawingPoint(command.x, command.y);
 					if (point) {
 						this.draft = updateDrawingDraft(this.draft, point);
 						this.controller.markDirty();
 					}
 					return { effects: [] };
 				}
-				if (
-					this.drawings.pointerMove(
-						command.x,
-						command.y,
-						command.pointerId === this.primaryPointerId
-					)
-				) {
+				if (this.pointerMove(command.x, command.y, command.pointerId === this.primaryPointerId)) {
 					if (this.pointers.has(command.pointerId)) this.pointers.set(command.pointerId, command);
 					return { effects: [] };
 				}
@@ -284,9 +659,7 @@ export class ChartInteraction {
 				if (command.pointerId === this.primaryPointerId || this.pointers.size === 0) {
 					if (this.draft && command.pointerId === this.primaryPointerId) {
 						const point =
-							command.type === 'pointerup'
-								? this.controller.pixelToDrawingPoint(command.x, command.y)
-								: null;
+							command.type === 'pointerup' ? this.pixelToDrawingPoint(command.x, command.y) : null;
 						const committed = point ? updateDrawingDraft(this.draft, point) : null;
 						this.cancelPlacement();
 						if (committed) {
@@ -297,7 +670,7 @@ export class ChartInteraction {
 							);
 						}
 					}
-					this.drawings.pointerEnd(command.type === 'pointercancel', effects);
+					this.pointerEnd(command.type === 'pointercancel', effects);
 					this.primaryPointerId = null;
 					this.dragZone = null;
 					return { cursor: this.cursor(zone, command), effects };

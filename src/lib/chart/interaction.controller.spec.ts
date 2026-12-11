@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { ChartController } from './controller';
+import { indexToTimestamp } from './drawings';
+
+function pointAt(controller: ChartController, x: number, y: number) {
+	const { candles, timeframe } = controller.getRenderState();
+	return {
+		time: indexToTimestamp(Math.round(controller.xToIndex(x)), candles, timeframe)!,
+		price: controller.yToPrice(y)
+	};
+}
 import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
 import { DEFAULT_RECTANGLE_STYLE, type RectangleDrawing } from '#lib/types/drawings.ts';
 import type { Candle } from '#lib/types/market.ts';
@@ -356,10 +365,7 @@ describe('ChartController normalized interactions', () => {
 					type: 'create-drawing',
 					draft: expect.objectContaining({
 						type,
-						points: [
-							controller.pixelToDrawingPoint(300, 200),
-							controller.pixelToDrawingPoint(420, 320)
-						]
+						points: [pointAt(controller, 300, 200), pointAt(controller, 420, 320)]
 					})
 				}
 			]);
@@ -520,10 +526,7 @@ describe('ChartController normalized interactions', () => {
 			id: 'rectangle',
 			pair: 'BTC/USD',
 			type: 'rectangle',
-			points: [
-				controller.pixelToDrawingPoint(300, 200)!,
-				controller.pixelToDrawingPoint(500, 300)!
-			],
+			points: [pointAt(controller, 300, 200)!, pointAt(controller, 500, 300)!],
 			style: { ...DEFAULT_RECTANGLE_STYLE },
 			createdAt: 1,
 			updatedAt: 1
@@ -560,7 +563,6 @@ describe('ChartController normalized interactions', () => {
 			x: 600,
 			y: 200
 		});
-		expect(controller.hasActiveDrawingDrag()).toBe(false);
 		expect(controller.getRenderState().drawings[0].points).toEqual(drawing.points);
 		controller.interact({ type: 'pointercancel', pointerId: 1, x, y });
 		controller.interact({ type: 'pointercancel', pointerId: 2, x: 600, y: 200 });
@@ -571,8 +573,47 @@ describe('ChartController normalized interactions', () => {
 		expect(controller.interact({ type: 'keydown', key: 'Delete' }).effects).toEqual([
 			{ type: 'prevent-default' },
 			{ type: 'delete-drawing', drawingId: drawing.id },
-			{ type: 'select-drawing', drawingId: null, deferred: true }
+			{ type: 'select-drawing', drawingId: null }
 		]);
+	});
+	it('deletes a selected Drawing once and discards an active preview before release', () => {
+		const controller = chart();
+		const drawing: RectangleDrawing = {
+			id: 'delete-me',
+			pair: 'BTC/USD',
+			type: 'rectangle',
+			points: [pointAt(controller, 300, 200)!, pointAt(controller, 500, 300)!],
+			style: { ...DEFAULT_RECTANGLE_STYLE },
+			createdAt: 1,
+			updatedAt: 1
+		};
+		controller.setDrawings([drawing]);
+		controller.interact({
+			type: 'pointerdown',
+			pointerId: 1,
+			pointerType: 'mouse',
+			button: 0,
+			x: 300,
+			y: 250
+		});
+		controller.interact({
+			type: 'pointermove',
+			pointerId: 1,
+			pointerType: 'mouse',
+			x: 340,
+			y: 270
+		});
+		expect(controller.interact({ type: 'keydown', key: 'Delete' }).effects).toEqual([
+			{ type: 'prevent-default' },
+			{ type: 'delete-drawing', drawingId: drawing.id },
+			{ type: 'select-drawing', drawingId: null }
+		]);
+		expect(controller.getSelectedDrawingId()).toBeNull();
+		expect(controller.getRenderState().drawings[0].points).toEqual(drawing.points);
+		expect(controller.interact({ type: 'keydown', key: 'Backspace' }).effects).toEqual([]);
+		expect(
+			controller.interact({ type: 'pointerup', pointerId: 1, x: 340, y: 270 }).effects
+		).toEqual([{ type: 'release-pointer', pointerId: 1 }]);
 	});
 	it('keeps RSI Pane navigation active when Escape only deselects a Drawing', () => {
 		const controller = chart();
@@ -585,10 +626,7 @@ describe('ChartController normalized interactions', () => {
 				id: 'rectangle',
 				pair: 'BTC/USD',
 				type: 'rectangle',
-				points: [
-					controller.pixelToDrawingPoint(300, 200)!,
-					controller.pixelToDrawingPoint(500, 300)!
-				],
+				points: [pointAt(controller, 300, 200)!, pointAt(controller, 500, 300)!],
 				style: { ...DEFAULT_RECTANGLE_STYLE },
 				createdAt: 1,
 				updatedAt: 1
