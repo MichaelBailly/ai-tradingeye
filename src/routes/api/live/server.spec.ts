@@ -296,3 +296,59 @@ it('retains a channel during a 5s grace period, then clears its cache and closes
 	expect(await readFrame(fresh)).toBe(': keepalive\n\n');
 	await fresh.cancel();
 });
+
+it('keeps SSE streams open through exponential reconnects, escalates after three failures, and recovers every channel', async () => {
+	const { get, sockets } = setup();
+	const btc = get('?tf=1H').body!.getReader();
+	const eth = get('?pair=ETH/USD&tf=4H').body!.getReader();
+	await btc.read();
+	await eth.read();
+	sockets[0].open();
+	await btc.read();
+	await eth.read();
+	sockets[0].close();
+	expect(await readFrame(btc)).toBe('event: status\ndata: "reconnecting"\n\n');
+	expect(await readFrame(eth)).toBe('event: status\ndata: "reconnecting"\n\n');
+	for (const [index, delay] of [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000].entries()) {
+		vi.advanceTimersByTime(delay - 1);
+		expect(sockets).toHaveLength(index + 1);
+		vi.advanceTimersByTime(1);
+		expect(sockets).toHaveLength(index + 2);
+		if (index < 6) sockets[index + 1].close();
+		if (index === 2) {
+			expect(await readFrame(btc)).toBe('event: status\ndata: "stale"\n\n');
+			expect(await readFrame(eth)).toBe('event: status\ndata: "stale"\n\n');
+		}
+	}
+	sockets[7].open();
+	// Ignore keepalives accumulated during the outage.
+	for (const reader of [btc, eth]) {
+		let frame;
+		do {
+			frame = await readFrame(reader);
+		} while (frame === ': keepalive\n\n');
+		expect(frame).toBe('event: status\ndata: "live"\n\n');
+	}
+	expect(sockets[7].sent).toEqual([
+		{
+			method: 'subscribe',
+			params: { channel: 'ohlc', symbol: ['BTC/USD'], interval: 60, snapshot: true }
+		},
+		{
+			method: 'subscribe',
+			params: { channel: 'ohlc', symbol: ['ETH/USD'], interval: 240, snapshot: true }
+		}
+	]);
+	sockets[7].emit('message', { data: ohlcFrame('ETH/USD', 240) });
+	expect(await readFrame(eth)).toContain('"pair":"ETH/USD"');
+	sockets[7].close();
+	expect(await readFrame(btc)).toBe('event: status\ndata: "reconnecting"\n\n');
+	vi.advanceTimersByTime(999);
+	expect(sockets).toHaveLength(8);
+	vi.advanceTimersByTime(1);
+	expect(sockets).toHaveLength(9);
+	await Promise.all([btc.cancel(), eth.cancel()]);
+	vi.advanceTimersByTime(60_000);
+	expect(sockets[8].readyState).toBe(3);
+	expect(sockets).toHaveLength(9);
+});

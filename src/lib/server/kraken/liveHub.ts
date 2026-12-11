@@ -1,12 +1,13 @@
 import {
 	KRAKEN_WS_URL,
 	parseKrakenWsOhlcMessage,
+	type ReconnectScheduler,
 	type WebSocketFactory,
 	type WebSocketLike
 } from '#lib/live/krakenWs.ts';
 import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 
-export type LiveHubStatus = 'live' | 'reconnecting';
+export type LiveHubStatus = 'live' | 'reconnecting' | 'stale';
 
 export interface LiveHubSubscriber {
 	onUpdate(updates: LiveOhlcUpdate[]): void;
@@ -26,12 +27,41 @@ interface Channel {
 }
 
 export function createKrakenLiveHub(
-	options: { webSocketFactory?: WebSocketFactory } = {}
+	options: { webSocketFactory?: WebSocketFactory; scheduleTimer?: ReconnectScheduler } = {}
 ): KrakenLiveHub {
 	const factory = options.webSocketFactory ?? ((url) => new WebSocket(url));
+	const scheduleTimer =
+		options.scheduleTimer ??
+		((fn, delay) => {
+			const timer = setTimeout(fn, delay);
+			return () => clearTimeout(timer);
+		});
 	const channels = new Map<string, Channel>();
 	let socket: WebSocketLike | null = null;
 	let status: LiveHubStatus = 'reconnecting';
+	let failedAttempts = 0;
+	let cancelReconnect: (() => void) | undefined;
+	let detachSocket: (() => void) | undefined;
+
+	function setStatus(next: LiveHubStatus) {
+		if (status === next) return;
+		status = next;
+		for (const channel of channels.values()) {
+			for (const listener of channel.listeners) listener.onStatusChange(status);
+		}
+	}
+	function reconnect() {
+		if (channels.size === 0) return;
+		setStatus(failedAttempts >= 3 ? 'stale' : 'reconnecting');
+		cancelReconnect = scheduleTimer(
+			() => {
+				cancelReconnect = undefined;
+				openSocket();
+			},
+			Math.min(30_000, 1_000 * 2 ** failedAttempts)
+		);
+	}
+
 	function send(channel: Channel, method: 'subscribe' | 'unsubscribe' = 'subscribe') {
 		if (socket?.readyState !== 1) return;
 		socket.send(
@@ -47,25 +77,32 @@ export function createKrakenLiveHub(
 		);
 	}
 	function openSocket() {
-		const ws = factory(KRAKEN_WS_URL);
+		let ws: WebSocketLike;
+		try {
+			ws = factory(KRAKEN_WS_URL);
+		} catch {
+			failedAttempts += 1;
+			reconnect();
+			return;
+		}
 		socket = ws;
-		ws.addEventListener('open', () => {
+		let opened = false;
+		const onOpen = () => {
 			if (socket !== ws) return;
-			status = 'live';
-			for (const channel of channels.values()) {
-				send(channel);
-				for (const listener of channel.listeners) listener.onStatusChange(status);
-			}
-		});
-		ws.addEventListener('close', () => {
+			opened = true;
+			failedAttempts = 0;
+			for (const channel of channels.values()) send(channel);
+			setStatus('live');
+		};
+		const onClose = () => {
 			if (socket !== ws) return;
-			if (status === 'reconnecting') return;
-			status = 'reconnecting';
-			for (const channel of channels.values()) {
-				for (const listener of channel.listeners) listener.onStatusChange(status);
-			}
-		});
-		ws.addEventListener('message', (event) => {
+			detachSocket?.();
+			detachSocket = undefined;
+			socket = null;
+			if (!opened) failedAttempts += 1;
+			reconnect();
+		};
+		const onMessage = (event: unknown) => {
 			if (socket !== ws) return;
 			if (
 				typeof event !== 'object' ||
@@ -88,7 +125,15 @@ export function createKrakenLiveHub(
 					for (const listener of channel.listeners) listener.onUpdate(matching);
 				}
 			}
-		});
+		};
+		ws.addEventListener('open', onOpen);
+		ws.addEventListener('close', onClose);
+		ws.addEventListener('message', onMessage);
+		detachSocket = () => {
+			ws.removeEventListener('open', onOpen);
+			ws.removeEventListener('close', onClose);
+			ws.removeEventListener('message', onMessage);
+		};
 	}
 	return {
 		subscribe(pair, intervalMinutes, subscriber) {
@@ -109,24 +154,28 @@ export function createKrakenLiveHub(
 			channel.listeners.add(registration);
 			subscriber.onStatusChange(status);
 			if (channel.latest) subscriber.onUpdate([channel.latest]);
-			if (!socket) openSocket();
+			if (!socket && !cancelReconnect) openSocket();
 			let active = true;
 			return () => {
 				if (!active) return;
 				active = false;
 				channel.listeners.delete(registration);
 				if (channel.listeners.size === 0) {
-					const timer = setTimeout(() => {
+					channel.cancelTeardown = scheduleTimer(() => {
 						send(channel, 'unsubscribe');
 						channels.delete(key);
 						if (channels.size === 0) {
+							cancelReconnect?.();
+							cancelReconnect = undefined;
+							failedAttempts = 0;
+							detachSocket?.();
+							detachSocket = undefined;
 							const idle = socket;
 							socket = null;
 							status = 'reconnecting';
 							idle?.close(1000, 'No live subscribers');
 						}
 					}, 5_000);
-					channel.cancelTeardown = () => clearTimeout(timer);
 				}
 			};
 		}
