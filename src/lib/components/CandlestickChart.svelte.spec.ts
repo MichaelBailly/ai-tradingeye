@@ -2121,18 +2121,9 @@ describe('CandlestickChart.svelte', () => {
 			const canvas = host2.querySelector('canvas')!;
 			const rect = canvas.getBoundingClientRect();
 
-			// First click starts draft -> live draft preview inherits saved sticky style
+			// Pointer down starts draft -> live draft preview inherits saved sticky style
 			canvas.dispatchEvent(
 				new PointerEvent('pointerdown', {
-					pointerId: 30,
-					button: 0,
-					clientX: rect.left + 200,
-					clientY: rect.top + 150,
-					bubbles: true
-				})
-			);
-			canvas.dispatchEvent(
-				new PointerEvent('pointerup', {
 					pointerId: 30,
 					button: 0,
 					clientX: rect.left + 200,
@@ -2159,19 +2150,10 @@ describe('CandlestickChart.svelte', () => {
 			};
 			expect(controller2.getRenderState().draftDrawing?.style).toEqual(expectedStyle);
 
-			// Second click commits Rectangle with inherited sticky style
-			canvas.dispatchEvent(
-				new PointerEvent('pointerdown', {
-					pointerId: 31,
-					button: 0,
-					clientX: rect.left + 320,
-					clientY: rect.top + 260,
-					bubbles: true
-				})
-			);
+			// Pointer release commits Rectangle with inherited sticky style
 			canvas.dispatchEvent(
 				new PointerEvent('pointerup', {
-					pointerId: 31,
+					pointerId: 30,
 					button: 0,
 					clientX: rect.left + 320,
 					clientY: rect.top + 260,

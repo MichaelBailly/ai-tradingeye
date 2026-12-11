@@ -594,21 +594,20 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			.click();
 		await new Promise((resolve) => requestAnimationFrame(resolve));
 		const bounds = restored.canvas.getBoundingClientRect();
-		for (const [pointerId, x, y] of [
-			[71, 220, 140],
-			[72, 360, 250]
-		]) {
-			for (const type of ['pointerdown', 'pointerup']) {
-				restored.canvas.dispatchEvent(
-					new PointerEvent(type, {
-						pointerId,
-						button: 0,
-						clientX: bounds.left + x,
-						clientY: bounds.top + y,
-						bubbles: true
-					})
-				);
-			}
+		for (const [type, x, y] of [
+			['pointerdown', 220, 140],
+			['pointermove', 360, 250],
+			['pointerup', 360, 250]
+		] as const) {
+			restored.canvas.dispatchEvent(
+				new PointerEvent(type, {
+					pointerId: 71,
+					button: 0,
+					clientX: bounds.left + x,
+					clientY: bounds.top + y,
+					bubbles: true
+				})
+			);
 		}
 		await expect.poll(() => installation.placements.length).toBe(1);
 		expect(installation.placements[0].style).toEqual({
@@ -3067,20 +3066,11 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.element(rectBtn).toHaveAttribute('aria-pressed', 'true');
 		await expect.element(pointerBtn).toHaveAttribute('aria-pressed', 'false');
 
-		// Click-click on canvas to create a Rectangle
+		// Pointer drag on canvas to create a Rectangle
 		const canvas = host.querySelector('canvas')!;
 		const rect = canvas.getBoundingClientRect();
 		canvas.dispatchEvent(
 			new PointerEvent('pointerdown', {
-				pointerId: 10,
-				button: 0,
-				clientX: rect.left + 200,
-				clientY: rect.top + 120,
-				bubbles: true
-			})
-		);
-		canvas.dispatchEvent(
-			new PointerEvent('pointerup', {
 				pointerId: 10,
 				button: 0,
 				clientX: rect.left + 200,
@@ -3097,17 +3087,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			})
 		);
 		canvas.dispatchEvent(
-			new PointerEvent('pointerdown', {
-				pointerId: 11,
-				button: 0,
-				clientX: rect.left + 380,
-				clientY: rect.top + 260,
-				bubbles: true
-			})
-		);
-		canvas.dispatchEvent(
 			new PointerEvent('pointerup', {
-				pointerId: 11,
+				pointerId: 10,
 				button: 0,
 				clientX: rect.left + 380,
 				clientY: rect.top + 260,
@@ -3207,20 +3188,11 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.element(fibBtn).toHaveAttribute('aria-pressed', 'true');
 		await expect.element(pointerBtn).toHaveAttribute('aria-pressed', 'false');
 
-		// Click-click on canvas to create a Fibonacci Retracement
+		// Pointer drag on canvas to create a Fibonacci Retracement
 		const canvas = host.querySelector('canvas')!;
 		const rect = canvas.getBoundingClientRect();
 		canvas.dispatchEvent(
 			new PointerEvent('pointerdown', {
-				pointerId: 10,
-				button: 0,
-				clientX: rect.left + 200,
-				clientY: rect.top + 120,
-				bubbles: true
-			})
-		);
-		canvas.dispatchEvent(
-			new PointerEvent('pointerup', {
 				pointerId: 10,
 				button: 0,
 				clientX: rect.left + 200,
@@ -3243,35 +3215,25 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.element(fibBtn).toHaveAttribute('aria-pressed', 'true');
 		expect(postBodies).toHaveLength(0);
 		canvas.dispatchEvent(
-			new PointerEvent('pointerdown', {
-				pointerId: 12,
-				button: 0,
-				clientX: rect.left + 200,
-				clientY: rect.top + 120,
-				bubbles: true
-			})
-		);
-		canvas.dispatchEvent(
 			new PointerEvent('pointerup', {
-				pointerId: 12,
-				button: 0,
-				clientX: rect.left + 200,
-				clientY: rect.top + 120,
-				bubbles: true
-			})
-		);
-		canvas.dispatchEvent(
-			new PointerEvent('pointerdown', {
-				pointerId: 11,
-				button: 0,
+				pointerId: 10,
 				clientX: rect.left + 380,
 				clientY: rect.top + 260,
 				bubbles: true
 			})
 		);
 		canvas.dispatchEvent(
+			new PointerEvent('pointerdown', {
+				pointerId: 12,
+				button: 0,
+				clientX: rect.left + 200,
+				clientY: rect.top + 120,
+				bubbles: true
+			})
+		);
+		canvas.dispatchEvent(
 			new PointerEvent('pointerup', {
-				pointerId: 11,
+				pointerId: 12,
 				button: 0,
 				clientX: rect.left + 380,
 				clientY: rect.top + 260,
@@ -3936,15 +3898,6 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				})
 			);
 			canvas2.dispatchEvent(
-				new PointerEvent('pointerup', {
-					pointerId: 61,
-					button: 0,
-					clientX: rect2.left + 220,
-					clientY: rect2.top + 140,
-					bubbles: true
-				})
-			);
-			canvas2.dispatchEvent(
 				new PointerEvent('pointermove', {
 					pointerId: 61,
 					clientX: rect2.left + 360,
@@ -3953,17 +3906,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				})
 			);
 			canvas2.dispatchEvent(
-				new PointerEvent('pointerdown', {
-					pointerId: 62,
-					button: 0,
-					clientX: rect2.left + 360,
-					clientY: rect2.top + 250,
-					bubbles: true
-				})
-			);
-			canvas2.dispatchEvent(
 				new PointerEvent('pointerup', {
-					pointerId: 62,
+					pointerId: 61,
 					button: 0,
 					clientX: rect2.left + 360,
 					clientY: rect2.top + 250,

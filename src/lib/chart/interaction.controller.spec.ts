@@ -371,6 +371,141 @@ describe('ChartController normalized interactions', () => {
 		}
 	);
 
+	it.each(['Escape', 'pointercancel', 'pinch', 'detach'] as const)(
+		'cancels placement on %s and permits fresh placement and navigation without stale effects',
+		(cancel) => {
+			const controller = chart();
+			controller.setActiveTool('rectangle');
+			controller.interact({
+				type: 'pointerdown',
+				pointerId: 1,
+				pointerType: 'touch',
+				button: 0,
+				x: 300,
+				y: 200
+			});
+			const cancelled =
+				cancel === 'Escape'
+					? controller.interact({ type: 'keydown', key: 'Escape' })
+					: cancel === 'pinch'
+						? controller.interact({
+								type: 'pointerdown',
+								pointerId: 2,
+								pointerType: 'touch',
+								button: 0,
+								x: 500,
+								y: 200
+							})
+						: cancel === 'detach'
+							? controller.interact({ type: 'detach' })
+							: controller.interact({ type: 'pointercancel', pointerId: 1, x: 400, y: 300 });
+			expect(cancelled.effects.some((effect) => effect.type === 'create-drawing')).toBe(false);
+			expect(controller.getRenderState().draftDrawing).toBeNull();
+			if (cancel === 'pinch') {
+				controller.interact({
+					type: 'pointermove',
+					pointerId: 2,
+					pointerType: 'touch',
+					x: 600,
+					y: 200
+				});
+				expect(controller.getRenderState().viewport.candleStep).toBe(15);
+			}
+			for (const pointerId of [1, 2]) {
+				expect(
+					controller
+						.interact({ type: 'pointerup', pointerId, x: 400, y: 300 })
+						.effects.some((effect) => effect.type === 'create-drawing')
+				).toBe(false);
+			}
+			controller.interact({
+				type: 'pointerdown',
+				pointerId: 3,
+				pointerType: 'mouse',
+				button: 0,
+				x: 300,
+				y: 200
+			});
+			expect(
+				controller
+					.interact({ type: 'pointerup', pointerId: 3, x: 400, y: 300 })
+					.effects.filter((effect) => effect.type === 'create-drawing')
+			).toHaveLength(1);
+			const before = controller.getRenderState().viewport.rightIndex;
+			controller.interact({
+				type: 'pointerdown',
+				pointerId: 4,
+				pointerType: 'mouse',
+				button: 0,
+				x: 300,
+				y: 200
+			});
+			controller.interact({
+				type: 'pointermove',
+				pointerId: 4,
+				pointerType: 'mouse',
+				x: 330,
+				y: 200
+			});
+			expect(controller.getRenderState().viewport.rightIndex).toBeLessThan(before);
+		}
+	);
+
+	it.each(['rectangle', 'fibonacci_retracement'] as const)(
+		'keeps %s drafts out of the RSI Pane and discards an invalid release',
+		(type) => {
+			const controller = chart();
+			controller.applyIndicatorSettings({
+				...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+				rsi: { enabled: true, length: 14 }
+			});
+			controller.setActiveTool(type);
+			controller.interact({
+				type: 'pointerdown',
+				pointerId: 1,
+				pointerType: 'mouse',
+				button: 0,
+				x: 300,
+				y: 200
+			});
+			const preview = controller.getRenderState().draftDrawing;
+			const y = controller.getRenderState().layout.plotHeight + 20;
+			controller.interact({ type: 'pointermove', pointerId: 1, pointerType: 'mouse', x: 400, y });
+			expect(controller.getRenderState().draftDrawing).toEqual(preview);
+			expect(controller.interact({ type: 'pointerup', pointerId: 1, x: 400, y }).effects).toEqual([
+				{ type: 'release-pointer', pointerId: 1 }
+			]);
+			expect(controller.getRenderState().draftDrawing).toBeNull();
+			expect(controller.getActiveTool()).toBe(type);
+		}
+	);
+
+	it('copies last-used styles into drafts and cancels them when the active tool changes', () => {
+		const controller = chart();
+		controller.setDefaultRectangleStyle({ ...DEFAULT_RECTANGLE_STYLE, borderColor: '#abcdef' });
+		controller.setActiveTool('rectangle');
+		controller.interact({
+			type: 'pointerdown',
+			pointerId: 1,
+			pointerType: 'mouse',
+			button: 0,
+			x: 300,
+			y: 200
+		});
+		expect(controller.getRenderState().draftDrawing?.style).toMatchObject({
+			borderColor: '#abcdef'
+		});
+		controller.setDefaultRectangleStyle({ ...DEFAULT_RECTANGLE_STYLE, borderColor: '#123456' });
+		expect(controller.getRenderState().draftDrawing?.style).toMatchObject({
+			borderColor: '#abcdef'
+		});
+		controller.setActiveTool('fibonacci_retracement');
+		expect(controller.getRenderState().draftDrawing).toBeNull();
+		expect(
+			controller.interact({ type: 'pointerup', pointerId: 1, x: 400, y: 300 }).effects
+		).toEqual([{ type: 'release-pointer', pointerId: 1 }]);
+	});
+
 	it('reverts a Drawing move before pinch and keeps selection/settings/delete effects working', () => {
 		const controller = chart();
 		const drawing: RectangleDrawing = {
