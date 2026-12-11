@@ -421,7 +421,42 @@ describe('ChartController normalized interactions', () => {
 		expect(controller.interact({ type: 'keydown', key: 'Delete' }).effects).toEqual([
 			{ type: 'prevent-default' },
 			{ type: 'delete-drawing', drawingId: drawing.id },
-			{ type: 'select-drawing', drawingId: null }
+			{ type: 'select-drawing', drawingId: null, deferred: true }
 		]);
+	});
+	it('keeps RSI Pane navigation active when Escape only deselects a Drawing', () => {
+		const controller = chart();
+		controller.applyIndicatorSettings({
+			...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+			rsi: { enabled: true, length: 14 }
+		});
+		controller.setDrawings([
+			{
+				id: 'rectangle',
+				pair: 'BTC/USD',
+				type: 'rectangle',
+				points: [
+					controller.pixelToDrawingPoint(300, 200)!,
+					controller.pixelToDrawingPoint(500, 300)!
+				],
+				style: { ...DEFAULT_RECTANGLE_STYLE },
+				createdAt: 1,
+				updatedAt: 1
+			}
+		]);
+		controller.setSelectedDrawingId('rectangle');
+		const y = controller.getRenderState().layout.plotHeight + 20;
+		controller.interact({
+			type: 'pointerdown',
+			pointerId: 1,
+			pointerType: 'mouse',
+			button: 0,
+			x: 300,
+			y
+		});
+		controller.interact({ type: 'keydown', key: 'Escape' });
+		expect(controller.getSelectedDrawingId()).toBeNull();
+		controller.interact({ type: 'pointermove', pointerId: 1, pointerType: 'mouse', x: 350, y });
+		expect(controller.getRenderState().viewport.rightIndex).toBe(202);
 	});
 });

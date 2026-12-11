@@ -39,7 +39,7 @@ export type InteractionCommand =
 export type InteractionEffect =
 	| { type: 'prevent-default' }
 	| { type: 'capture-pointer' | 'release-pointer'; pointerId: number }
-	| { type: 'select-drawing'; drawingId: string | null }
+	| { type: 'select-drawing'; drawingId: string | null; deferred?: true }
 	| { type: 'active-tool'; tool: DrawingTool }
 	| { type: 'create-drawing'; draft: DrawingDraft }
 	| { type: 'update-drawing'; drawingId: string; points: Drawing['points'] }
@@ -87,7 +87,7 @@ export class ChartInteraction {
 			this.dragZone = null;
 			this.lastPinch = null;
 			this.drawings.pointerEnd(true, effects);
-			this.controller.clearCrosshair();
+			// Listener reattachment must preserve a stationary hover across Svelte updates.
 			return { effects };
 		}
 		if (command.type === 'pointerleave') {
@@ -96,8 +96,9 @@ export class ChartInteraction {
 		}
 		if (command.type === 'keydown') {
 			const effects: InteractionEffect[] = [];
-			if (this.drawings.keyDown(command.key, effects)) {
-				if (command.key === 'Escape') this.primaryPointerId = null;
+			const drawingResult = this.drawings.keyDown(command.key, effects);
+			if (drawingResult) {
+				if (drawingResult === 'cancel-drag') this.primaryPointerId = null;
 				effects.unshift({ type: 'prevent-default' });
 				return { effects };
 			}

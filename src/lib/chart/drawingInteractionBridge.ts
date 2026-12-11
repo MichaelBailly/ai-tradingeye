@@ -82,26 +82,31 @@ export class DrawingInteractionBridge {
 		this.drag = null;
 	}
 
-	keyDown(key: string, effects: InteractionEffect[]): boolean {
+	keyDown(key: string, effects: InteractionEffect[]): 'handled' | 'cancel-drag' | null {
 		if (key === 'Escape') {
-			if (this.controller.cancelDrawingPlacement()) return true;
+			if (this.controller.cancelDrawingPlacement()) return 'handled';
 			if (this.controller.cancelDrawingDrag()) {
 				this.drag = null;
-				return true;
+				return 'cancel-drag';
 			}
 			if (this.controller.getSelectedDrawingId() !== null) {
 				this.select(null, effects);
-				return true;
+				return 'handled';
 			}
 		} else if (key === 'Delete' || key === 'Backspace') {
 			const drawingId = this.controller.getSelectedDrawingId();
 			if (drawingId !== null) {
-				effects.push({ type: 'delete-drawing', drawingId });
-				this.select(null, effects);
-				return true;
+				// Deletion must discard pending edits before deselection can notify
+				// the editing session (which flushes unsent style on selection change).
+				// Keep this legacy ordering until #77/#78 migrate Drawing effects.
+				effects.push(
+					{ type: 'delete-drawing', drawingId },
+					{ type: 'select-drawing', drawingId: null, deferred: true }
+				);
+				return 'handled';
 			}
 		}
-		return false;
+		return null;
 	}
 
 	doubleClick(x: number, y: number, zone: ChartHitZone, effects: InteractionEffect[]): boolean {

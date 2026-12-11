@@ -11,10 +11,7 @@ describe('chart browser interaction adapter', () => {
 		document.body.append(canvas);
 		const controller = new ChartController();
 		controller.resize(1000, 600);
-		const interact = vi.spyOn(controller, 'interact').mockReturnValue({
-			cursor: 'grabbing',
-			effects: [{ type: 'capture-pointer', pointerId: 7 }]
-		});
+		const interact = vi.spyOn(controller, 'interact');
 		const capture = vi.spyOn(canvas, 'setPointerCapture').mockImplementation(() => {});
 		const release = vi.spyOn(canvas, 'releasePointerCapture').mockImplementation(() => {});
 		vi.spyOn(canvas, 'hasPointerCapture').mockReturnValue(true);
@@ -39,10 +36,6 @@ describe('chart browser interaction adapter', () => {
 			});
 			expect(capture).toHaveBeenCalledWith(7);
 			expect(canvas.style.cursor).toBe('grabbing');
-			interact.mockReturnValue({
-				cursor: 'crosshair',
-				effects: [{ type: 'release-pointer', pointerId: 7 }]
-			});
 			canvas.dispatchEvent(
 				new PointerEvent('pointercancel', { pointerId: 7, clientX: 150, clientY: 260 })
 			);
@@ -63,9 +56,7 @@ describe('chart browser interaction adapter', () => {
 	it('forwards wheel units and modifiers, double-click, hover and leave, then removes listeners on detach', () => {
 		const canvas = document.createElement('canvas');
 		const controller = new ChartController();
-		const interact = vi
-			.spyOn(controller, 'interact')
-			.mockReturnValue({ effects: [{ type: 'prevent-default' }] });
+		const interact = vi.spyOn(controller, 'interact');
 		const detach = attachChartInteractions(canvas, controller);
 		try {
 			const wheel = new WheelEvent('wheel', {
