@@ -38,6 +38,10 @@ export default defineConfig(
 		}
 	},
 	{
+		files: ['scripts/**/*.mjs'],
+		extends: [ts.configs.disableTypeChecked]
+	},
+	{
 		files: ['**/*.spec.ts'],
 		rules: {
 			// Vitest asymmetric matchers such as expect.closeTo() return any.

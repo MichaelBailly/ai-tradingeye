@@ -85,6 +85,10 @@ npm run format
 
 Commits run staged-file formatting followed by the full `verify` checks. GitHub Actions also runs E2E tests on pull requests.
 
+## Ticket publishing
+
+Use [`scripts/publish-tickets.mjs`](./scripts/README.md) to publish JSON/YAML ticket manifests as GitHub sub-issues with native dependencies. Start with `--dry-run`; see the script documentation for the manifest format and resumable publishing.
+
 ## Documentation
 
 - Domain vocabulary: [`GLOSSARY.md`](./GLOSSARY.md)
