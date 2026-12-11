@@ -5,3 +5,5 @@ disable-model-invocation: true
 ---
 
 Call the Skill tool twice, for "grilling" and "domain-modeling".
+
+At the end of the session, follow `AGENTS.md` → **Git & GitHub Workflow** to commit any `GLOSSARY.md` and `docs/adr/*` updates as `docs:` commits.
