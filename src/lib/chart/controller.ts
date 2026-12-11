@@ -1,3 +1,8 @@
+import {
+	ChartInteraction,
+	type InteractionCommand,
+	type InteractionResult
+} from './chartInteraction';
 import type { AppliedIndicatorSettings } from '#lib/indicators/appliedSettings.ts';
 import { IndicatorStudyEngine } from '#lib/chart/indicatorStudyEngine.ts';
 import {
@@ -64,6 +69,12 @@ interface DrawingResizeDragState {
 type DrawingDragState = DrawingMoveDragState | DrawingResizeDragState;
 
 export class ChartController {
+	private readonly interaction = new ChartInteraction(this);
+
+	interact(command: InteractionCommand): InteractionResult {
+		return this.interaction.handle(command);
+	}
+
 	private readonly studies = new IndicatorStudyEngine();
 	private readonly model = new ViewportModel(
 		() => this.markDirty(),
