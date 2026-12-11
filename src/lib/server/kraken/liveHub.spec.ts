@@ -164,3 +164,30 @@ it('isolates Pair and interval channels on one socket and releases only the last
 	sockets[0].emit('message', { data: JSON.stringify(frame()) });
 	expect(same).toHaveLength(1);
 });
+
+it('ignores malformed and unrelated frames and reports upstream loss to active listeners', () => {
+	const { hub, sockets } = setup();
+	const updates: LiveOhlcUpdate[] = [],
+		statuses: string[] = [];
+	hub.subscribe('BTC/USD', 60, {
+		onUpdate: (batch) => updates.push(...batch),
+		onStatusChange: (status) => statuses.push(status)
+	});
+	sockets[0].open();
+	for (const data of [
+		'bad JSON',
+		'null',
+		'[]',
+		JSON.stringify({ channel: 'heartbeat' }),
+		JSON.stringify({ channel: 'status', type: 'update', data: [] }),
+		JSON.stringify({ method: 'subscribe', success: true }),
+		JSON.stringify({ channel: 'ohlc', type: 'update', data: [null, { symbol: 'BTC/USD' }] })
+	]) {
+		sockets[0].emit('message', { data });
+	}
+	sockets[0].emit('message', { data: new Uint8Array() });
+	sockets[0].emit('message', null);
+	expect(updates).toEqual([]);
+	sockets[0].close();
+	expect(statuses).toEqual(['reconnecting', 'live', 'reconnecting']);
+});

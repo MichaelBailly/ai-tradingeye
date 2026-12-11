@@ -53,6 +53,13 @@ export function createKrakenLiveHub(
 				for (const listener of channel.listeners) listener.onStatusChange(status);
 			}
 		});
+		socket.addEventListener('close', () => {
+			if (status === 'reconnecting') return;
+			status = 'reconnecting';
+			for (const channel of channels.values()) {
+				for (const listener of channel.listeners) listener.onStatusChange(status);
+			}
+		});
 		socket.addEventListener('message', (event) => {
 			if (
 				typeof event !== 'object' ||
