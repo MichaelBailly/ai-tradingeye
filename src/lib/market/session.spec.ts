@@ -69,6 +69,61 @@ function harness(seed: MarketDataSeed = initial) {
 }
 
 describe('Market Data Session', () => {
+	it('does not parse an obsolete HTTP response even when cancellation is ignored', async () => {
+		const h = harness();
+		const obsolete = deferred<ReturnType<typeof response>>();
+		const json = vi.fn(() => Promise.resolve(payload('ETH/USD', '1D')));
+		h.http.candles
+			.mockReturnValueOnce(obsolete.promise)
+			.mockResolvedValueOnce(response(payload('DOGE/USD')));
+		const first = h.session.select({ pair: 'ETH/USD', timeframe: '1D' });
+		await h.session.select({ pair: 'DOGE/USD', timeframe: '4H' });
+		obsolete.resolve({ ok: true, json });
+		await first;
+		expect(json).not.toHaveBeenCalled();
+		expect(h.snapshot).toMatchObject({
+			loadedPair: 'DOGE/USD',
+			loadedTimeframe: '4H',
+			loadingPair: false
+		});
+	});
+
+	it('preserves displayed Candles during a Timeframe load, including its loaded live updates on failure', async () => {
+		const h = harness();
+		h.session.start();
+		const result = deferred<ReturnType<typeof response>>();
+		h.http.candles.mockReturnValueOnce(result.promise);
+		const pending = h.session.select({ pair: 'BTC/USD', timeframe: '4H' });
+		expect(h.snapshot).toMatchObject({
+			selectedTimeframe: '4H',
+			loadedTimeframe: '1D',
+			candles,
+			loadingPair: false,
+			loadingTimeframe: '4H'
+		});
+		h.callbacks.onUpdate([{ ...candles[0], pair: 'BTC/USD', intervalMinutes: 1440, close: 109 }]);
+		result.reject(new Error('offline'));
+		await pending;
+		expect(h.snapshot).toMatchObject({
+			loadedTimeframe: '1D',
+			candles: [{ ...candles[0], close: 109 }],
+			error: 'offline',
+			loadingTimeframe: null
+		});
+	});
+
+	it('never publishes a late Candle error after disposal', async () => {
+		const h = harness();
+		const result = deferred<ReturnType<typeof response>>();
+		h.http.candles.mockReturnValueOnce(result.promise);
+		const pending = h.session.select({ pair: 'ETH/USD', timeframe: '4H' });
+		h.session.dispose();
+		const disposed = h.snapshot;
+		result.reject(new Error('late offline'));
+		await pending;
+		expect(h.snapshot).toBe(disposed);
+	});
+
 	it('updates only the loaded Pair and Timeframe while selection is pending and subscribes after loading', async () => {
 		const h = harness();
 		h.session.start();
