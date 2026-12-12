@@ -34,6 +34,7 @@ export interface MarketDataProvider {
 	readonly provider: DataProvider;
 	readonly exchanges: readonly Exchange[];
 	readonly synthesizesMonthlyFromDaily: boolean;
+	readonly detectsSplitInvalidation?: boolean;
 	ownsInstrument(instrumentId: string): boolean;
 	fetchCatalog(): Promise<Instrument[]>;
 	fetchCandles(params: ProviderCandleFetchParams): Promise<{ candles: Candle[] }>;

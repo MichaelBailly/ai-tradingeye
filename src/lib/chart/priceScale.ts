@@ -154,7 +154,8 @@ function niceStep(rawStep: number): number {
 export function formatPrice(price: number, priceDecimals?: number): string {
 	const abs = Math.abs(price);
 	if (priceDecimals !== undefined && Number.isFinite(priceDecimals)) {
-		const decimals = Math.max(0, Math.min(20, Math.floor(priceDecimals)));
+		const baseDecimals = Math.max(0, Math.min(20, Math.floor(priceDecimals)));
+		const decimals = abs > 0 && abs < 1 && baseDecimals < 4 ? 4 : baseDecimals;
 		if (abs >= 1000) {
 			return price.toLocaleString('en-US', {
 				minimumFractionDigits: decimals,

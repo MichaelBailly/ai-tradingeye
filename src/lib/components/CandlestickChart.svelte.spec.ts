@@ -2859,4 +2859,96 @@ describe('CandlestickChart.svelte', () => {
 			host.remove();
 		}
 	});
+
+	it('formats US Stock prices (2 decimals, 4 below $1.00) and whole-integer share volumes while supporting Indicators and Drawings', async () => {
+		const host = document.createElement('div');
+		host.style.width = '900px';
+		host.style.height = '500px';
+		document.body.appendChild(host);
+
+		const aaplCandles: Candle[] = Array.from({ length: 25 }, (_, i) => ({
+			openTime: 1704067200 + i * 86400,
+			open: 185.1 + i * 0.5,
+			high: 187.25 + i * 0.5,
+			low: 184.05 + i * 0.5,
+			close: 186.4 + i * 0.5,
+			volume: 82_488_674,
+			isClosed: true
+		}));
+
+		const subDollarCandles: Candle[] = Array.from({ length: 5 }, (_, i) => ({
+			openTime: 1704067200 + i * 86400,
+			open: 0.4512,
+			high: 0.4895,
+			low: 0.4321,
+			close: 0.4678,
+			volume: 850,
+			isClosed: true
+		}));
+
+		const stockDrawing: Drawing = {
+			id: 'stock-rect-1',
+			instrument: 'NASDAQ:AAPL',
+			type: 'rectangle',
+			points: [
+				{ time: aaplCandles[5].openTime, price: 188 },
+				{ time: aaplCandles[15].openTime, price: 194 }
+			],
+			style: {
+				borderColor: '#2962ff',
+				borderOpacity: 1,
+				borderWidth: 1,
+				fillColor: '#2962ff',
+				fillOpacity: 0.2
+			},
+			createdAt: 1704067200000,
+			updatedAt: 1704067200000
+		};
+
+		try {
+			const controller = new ChartController();
+			const screen = await render(CandlestickChart, {
+				target: host,
+				props: {
+					instrument: 'NASDAQ:AAPL',
+					timeframe: '1D',
+					candles: aaplCandles,
+					priceDecimals: 2,
+					volumeDecimals: 0,
+					drawings: [stockDrawing],
+					indicatorSettings: {
+						rsi: { enabled: true, length: 14 },
+						bollinger: { enabled: true, length: 20, multiplier: 2 }
+					},
+					controller
+				}
+			});
+
+			await nextPaint();
+
+			await expect.element(page.getByTestId('legend-instrument')).toHaveTextContent('NASDAQ:AAPL');
+			await expect.element(page.getByTestId('legend-close')).toHaveTextContent('198.40');
+			await expect.element(page.getByTestId('legend-volume')).toHaveTextContent('82,488,674');
+			await expect.element(page.getByTestId('bollinger-readout')).toBeVisible();
+			expect(host.querySelector('.chart-container')?.getAttribute('data-drawing-count')).toBe('1');
+			expect(controller.getRenderState().rsi).not.toBeNull();
+
+			await screen.rerender({
+				instrument: 'NASDAQ:PENNY',
+				timeframe: '1D',
+				candles: subDollarCandles,
+				priceDecimals: 2,
+				volumeDecimals: 0,
+				drawings: [],
+				controller
+			});
+			await nextPaint();
+
+			await expect.element(page.getByTestId('legend-open')).toHaveTextContent('0.4512');
+			await expect.element(page.getByTestId('legend-close')).toHaveTextContent('0.4678');
+			await expect.element(page.getByTestId('legend-volume')).toHaveTextContent('850');
+		} finally {
+			host.remove();
+		}
+	});
 });

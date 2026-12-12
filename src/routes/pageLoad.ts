@@ -22,6 +22,7 @@ export interface ChartPageData {
 	instrumentsStale: boolean;
 	providers?: ProviderCatalogMetadata;
 	priceDecimals: number | undefined;
+	volumeDecimals?: number;
 }
 
 export interface LoadChartPageDeps {
@@ -53,6 +54,7 @@ export async function loadChartPage(url: URL, deps: LoadChartPageDeps): Promise<
 		instruments.length > 0 && !requestedMeta ? DEFAULT_INSTRUMENT : requestedInstrument;
 	const activeMeta = instruments.find((i) => i.id === resolvedInstrument);
 	const priceDecimals = activeMeta?.priceDecimals;
+	const volumeDecimals = activeMeta?.volumeDecimals;
 
 	let drawings: Drawing[];
 	try {
@@ -76,7 +78,8 @@ export async function loadChartPage(url: URL, deps: LoadChartPageDeps): Promise<
 			instruments,
 			instrumentsStale,
 			providers,
-			priceDecimals
+			priceDecimals,
+			volumeDecimals
 		};
 	} catch (err) {
 		const message = err instanceof Error ? err.message : 'Unable to load market data';
@@ -90,7 +93,8 @@ export async function loadChartPage(url: URL, deps: LoadChartPageDeps): Promise<
 			instruments,
 			instrumentsStale,
 			providers,
-			priceDecimals
+			priceDecimals,
+			volumeDecimals
 		};
 	}
 }

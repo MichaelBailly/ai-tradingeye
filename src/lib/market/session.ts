@@ -18,6 +18,7 @@ export interface MarketSelection {
 	instrument: string;
 	timeframe: Timeframe;
 	priceDecimals?: number;
+	volumeDecimals?: number;
 }
 
 export interface MarketDataSeed extends MarketSelection {
@@ -36,6 +37,7 @@ export interface MarketDataSnapshot {
 	loadedTimeframe: Timeframe;
 	candles: Candle[];
 	priceDecimals: number | undefined;
+	volumeDecimals: number | undefined;
 	stale: boolean;
 	error: string | null;
 	instruments: Instrument[];
@@ -68,6 +70,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		loadedTimeframe: initial.timeframe,
 		candles: initial.candles,
 		priceDecimals: initial.priceDecimals,
+		volumeDecimals: initial.volumeDecimals,
 		stale: initial.stale,
 		error: initial.error,
 		instruments: initial.instruments,
@@ -122,6 +125,13 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			selection.priceDecimals ??
 			state.instruments.find((item) => item.id === instrument)?.priceDecimals ??
 			(instrument === state.loadedInstrument ? state.priceDecimals : undefined)
+		);
+	}
+	function volumePrecision(selection: MarketSelection, instrument = selection.instrument) {
+		return (
+			selection.volumeDecimals ??
+			state.instruments.find((item) => item.id === instrument)?.volumeDecimals ??
+			(instrument === state.loadedInstrument ? state.volumeDecimals : undefined)
 		);
 	}
 	return {
@@ -180,7 +190,8 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					candles: payload.candles,
 					stale: Boolean(payload.stale),
 					error: payload.error ?? null,
-					priceDecimals: precision(selection, payload.instrument ?? instrument)
+					priceDecimals: precision(selection, payload.instrument ?? instrument),
+					volumeDecimals: volumePrecision(selection, payload.instrument ?? instrument)
 				});
 			} catch (error) {
 				if (!ownsRequest()) return;
@@ -195,7 +206,8 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 								loadedInstrument: instrument,
 								loadedTimeframe: timeframe,
 								candles: [],
-								priceDecimals: precision(selection)
+								priceDecimals: precision(selection),
+								volumeDecimals: volumePrecision(selection)
 							})
 				});
 			} finally {
@@ -223,7 +235,8 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					instruments: payload.instruments,
 					instrumentsStale: payload.stale,
 					providers: payload.providers ?? state.providers,
-					priceDecimals: state.priceDecimals ?? match?.priceDecimals
+					priceDecimals: state.priceDecimals ?? match?.priceDecimals,
+					volumeDecimals: state.volumeDecimals ?? match?.volumeDecimals
 				});
 			} catch (error) {
 				if (!ownsRequest()) return;

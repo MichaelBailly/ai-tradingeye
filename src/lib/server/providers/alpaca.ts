@@ -1,10 +1,10 @@
 import { fetchAlpacaAssets } from '#lib/server/alpaca/assets.ts';
-import { AlpacaApiError } from '#lib/server/alpaca/client.ts';
+import { fetchAlpacaBars } from '#lib/server/alpaca/bars.ts';
 import { createAlpacaMarketClock, type AlpacaMarketClock } from '#lib/server/alpaca/clock.ts';
 import type { AlpacaConfig } from '#lib/server/alpaca/config.ts';
 import type { FetchFn } from '#lib/server/kraken/client.ts';
 import { parseInstrumentId } from '#lib/types/market.ts';
-import type { MarketDataProvider, ProviderLiveHub } from './types';
+import type { MarketDataProvider, ProviderCandleFetchParams, ProviderLiveHub } from './types';
 
 export const ALPACA_US_EQUITY_EXCHANGES = [
 	'NASDAQ',
@@ -24,6 +24,7 @@ export interface AlpacaProviderOptions {
 	fetch?: FetchFn;
 	clock?: AlpacaMarketClock;
 	liveHub?: ProviderLiveHub;
+	now?: () => number;
 }
 
 function createClockLiveHub(clock: AlpacaMarketClock): ProviderLiveHub {
@@ -57,6 +58,7 @@ export function createAlpacaProvider(options: AlpacaProviderOptions): MarketData
 		provider: 'alpaca',
 		exchanges: ALPACA_US_EQUITY_EXCHANGES,
 		synthesizesMonthlyFromDaily: false,
+		detectsSplitInvalidation: true,
 
 		ownsInstrument(instrumentId: string): boolean {
 			const parsed = parseInstrumentId(instrumentId);
@@ -68,10 +70,15 @@ export function createAlpacaProvider(options: AlpacaProviderOptions): MarketData
 			return fetchAlpacaAssets({ config: options.config, fetch: options.fetch });
 		},
 
-		fetchCandles() {
-			return Promise.reject(
-				new AlpacaApiError('Historical US stock candles via Alpaca are not implemented yet')
-			);
+		async fetchCandles(params: ProviderCandleFetchParams) {
+			return fetchAlpacaBars({
+				config: options.config,
+				symbol: params.symbol,
+				timeframe: params.timeframe,
+				since: params.since,
+				fetch: options.fetch,
+				now: options.now
+			});
 		},
 
 		liveHub: options.liveHub ?? createClockLiveHub(clock)
