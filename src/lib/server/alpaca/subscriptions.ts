@@ -116,7 +116,7 @@ export function createAlpacaSubscriptions(options: SubscriptionOptions) {
 			const symbolFeeds = [...feeds.values()].filter((f) => f.symbol === symbol);
 			const idleTimes = symbolFeeds.flatMap((f) => [...f.members.values()]);
 			if (idleTimes.length > 0 && idleTimes.every((time) => time !== undefined)) {
-				idleSymbols.set(symbol, Math.min(...(idleTimes as number[])));
+				idleSymbols.set(symbol, Math.min(...idleTimes));
 			}
 		}
 		const victim = [...idleSymbols].sort((a, b) => a[1] - b[1])[0]?.[0];
