@@ -136,6 +136,131 @@ afterEach(() => {
 });
 
 describe('createAlpacaLiveHub', () => {
+	it('recovers when a pending acknowledgement removes an already confirmed feed', async () => {
+		const { hub, sockets } = setupHub();
+		const statuses: ProviderLiveStatus[] = [];
+		hub.subscribe('NASDAQ:AAPL', '1H', { onStatusChange: (s) => statuses.push(s), onUpdate() {} });
+		hub.subscribe('NASDAQ:MSFT', '1D', { onStatusChange() {}, onUpdate() {} });
+		await flushMicrotasks();
+		sockets[0].authenticate();
+		sockets[0].sendMessage([
+			{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: [] }
+		]);
+		expect(statuses.at(-1)).toBe('delayed');
+		sockets[0].sendMessage([{ T: 'subscription', bars: [], updatedBars: [], dailyBars: ['MSFT'] }]);
+		expect(sockets[0].readyState).toBe(3);
+		expect(statuses.at(-1)).toBe('reconnecting');
+		vi.advanceTimersByTime(2_000);
+		expect(sockets).toHaveLength(2);
+	});
+
+	it('times out missing acknowledgements, escalates authenticated failures, and recovers only on confirmation', async () => {
+		const { hub, sockets } = setupHub();
+		const statuses: ProviderLiveStatus[] = [];
+		hub.subscribe('NASDAQ:AAPL', '1H', { onStatusChange: (s) => statuses.push(s), onUpdate() {} });
+		await flushMicrotasks();
+		for (const [index, backoff] of [2_000, 4_000, 8_000].entries()) {
+			sockets[index].authenticate();
+			vi.advanceTimersByTime(9_999);
+			expect(sockets[index].readyState).toBe(1);
+			vi.advanceTimersByTime(1);
+			expect(sockets[index].readyState).toBe(3);
+			expect(statuses.at(-1)).toBe(index === 2 ? 'stale' : 'reconnecting');
+			vi.advanceTimersByTime(backoff - 1);
+			expect(sockets).toHaveLength(index + 1);
+			vi.advanceTimersByTime(1);
+			expect(sockets).toHaveLength(index + 2);
+		}
+		sockets[3].authenticate();
+		expect(statuses.at(-1)).toBe('stale');
+		sockets[0].sendMessage([
+			{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: [] }
+		]);
+		expect(statuses.at(-1)).toBe('stale');
+		sockets[3].sendMessage([
+			{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: [] }
+		]);
+		expect(statuses.at(-1)).toBe('delayed');
+		sockets[3].close();
+		vi.advanceTimersByTime(1_000);
+		expect(sockets).toHaveLength(5);
+	});
+
+	it('serializes subscriptions so rejection affects one feed and the next feed can succeed', async () => {
+		const { hub, sockets } = setupHub();
+		const intraday: ProviderLiveStatus[] = [];
+		const sibling: ProviderLiveStatus[] = [];
+		const daily: ProviderLiveStatus[] = [];
+		hub.subscribe('NASDAQ:TSLA', '1H', {
+			onStatusChange: (s) => intraday.push(s),
+			onUpdate() {}
+		});
+		hub.subscribe('NASDAQ:TSLA', '4H', {
+			onStatusChange: (s) => sibling.push(s),
+			onUpdate() {}
+		});
+		hub.subscribe('NASDAQ:MSFT', '1D', {
+			onStatusChange: (s) => daily.push(s),
+			onUpdate() {}
+		});
+		await flushMicrotasks();
+		sockets[0].authenticate();
+		expect(sockets[0].sent).toEqual([
+			{ action: 'auth', key: 'PK_KEY', secret: 'SECRET_KEY' },
+			{ action: 'subscribe', bars: ['TSLA'], updatedBars: ['TSLA'] }
+		]);
+		expect(daily.at(-1)).toBe('reconnecting');
+		sockets[0].sendMessage([{ T: 'error', code: 405, msg: 'symbol limit exceeded' }]);
+		expect([intraday.at(-1), sibling.at(-1), daily.at(-1)]).toEqual([
+			'stale',
+			'stale',
+			'reconnecting'
+		]);
+		expect(sockets[0].sent.at(-1)).toEqual({ action: 'subscribe', dailyBars: ['MSFT'] });
+		sockets[0].sendMessage([{ T: 'subscription', bars: [], updatedBars: [], dailyBars: ['MSFT'] }]);
+		expect(daily.at(-1)).toBe('delayed');
+		expect(intraday.at(-1)).toBe('stale');
+	});
+
+	it.each([
+		['1H', '4H'],
+		['4H', '1H']
+	] as const)('shares rejection between %s and %s and later subscribers', async (first, second) => {
+		const { hub, sockets } = setupHub();
+		const daily: ProviderLiveStatus[] = [];
+		hub.subscribe('NASDAQ:TSLA', '1D', {
+			onStatusChange: (s) => daily.push(s),
+			onUpdate: () => {}
+		});
+		await flushMicrotasks();
+		sockets[0].authenticate();
+		sockets[0].sendMessage([{ T: 'subscription', bars: [], updatedBars: [], dailyBars: ['TSLA'] }]);
+		const statuses1: ProviderLiveStatus[] = [];
+		const statuses2: ProviderLiveStatus[] = [];
+		hub.subscribe('NASDAQ:TSLA', first, {
+			onStatusChange: (s) => statuses1.push(s),
+			onUpdate: () => {}
+		});
+		hub.subscribe('NASDAQ:TSLA', second, {
+			onStatusChange: (s) => statuses2.push(s),
+			onUpdate: () => {}
+		});
+		sockets[0].sendMessage([{ T: 'error', code: 405, msg: 'symbol limit exceeded' }]);
+		expect([statuses1.at(-1), statuses2.at(-1), daily.at(-1)]).toEqual([
+			'stale',
+			'stale',
+			'delayed'
+		]);
+		const late: ProviderLiveStatus[] = [];
+		const sentBeforeJoining = sockets[0].sent.length;
+		hub.subscribe('NASDAQ:TSLA', second, {
+			onStatusChange: (s) => late.push(s),
+			onUpdate: () => {}
+		});
+		expect(late).toEqual(['stale']);
+		expect(sockets[0].sent).toHaveLength(sentBeforeJoining);
+	});
+
 	it('connects lazily to the configured feed, authenticates, shares one WS across subscribers, and replays latest Forming Candle', async () => {
 		const { hub, sockets } = setupHub({ dataFeed: 'delayed_sip' });
 		expect(sockets).toHaveLength(0);
@@ -156,6 +281,10 @@ describe('createAlpacaLiveHub', () => {
 		expect(sockets[0].sent).toEqual([
 			{ action: 'auth', key: 'PK_KEY', secret: 'SECRET_KEY' },
 			{ action: 'subscribe', bars: ['AAPL'], updatedBars: ['AAPL'] }
+		]);
+		expect(statuses1).toEqual(['reconnecting']);
+		sockets[0].sendMessage([
+			{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: [] }
 		]);
 		expect(statuses1).toEqual(['reconnecting', 'delayed']);
 
@@ -245,6 +374,9 @@ describe('createAlpacaLiveHub', () => {
 		});
 		await flushMicrotasks();
 		openThenClose.sockets[0].authenticate();
+		openThenClose.sockets[0].sendMessage([
+			{ T: 'subscription', bars: [], updatedBars: [], dailyBars: ['AAPL'] }
+		]);
 		expect(statuses).toEqual(['reconnecting', 'live']);
 
 		// Market closes at 15:05Z
@@ -282,6 +414,9 @@ describe('createAlpacaLiveHub', () => {
 		await flushMicrotasks();
 		sockets[0].authenticate();
 		sockets[0].sendMessage([
+			{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: [] }
+		]);
+		sockets[0].sendMessage([
 			{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: ['MSFT'] }
 		]);
 
@@ -294,6 +429,12 @@ describe('createAlpacaLiveHub', () => {
 			onStatusChange: (s) => s3Statuses.push(s),
 			onUpdate: () => {}
 		});
+		expect(sockets[0].sent.at(-1)).toEqual({
+			action: 'unsubscribe',
+			bars: ['AAPL'],
+			updatedBars: ['AAPL']
+		});
+		sockets[0].sendMessage([{ T: 'subscription', bars: [], updatedBars: [], dailyBars: ['MSFT'] }]);
 		expect(sockets[0].sent.slice(-2)).toEqual([
 			{ action: 'unsubscribe', bars: ['AAPL'], updatedBars: ['AAPL'] },
 			{ action: 'subscribe', bars: ['NVDA'], updatedBars: ['NVDA'] }
@@ -328,6 +469,7 @@ describe('createAlpacaLiveHub', () => {
 		});
 		await flushMicrotasks();
 		sockets[0].authenticate();
+		sockets[0].sendMessage([{ T: 'subscription', bars: [], updatedBars: [], dailyBars: ['SPY'] }]);
 		expect(statuses).toEqual(['reconnecting', 'live']);
 
 		sockets[0].close();
@@ -346,6 +488,7 @@ describe('createAlpacaLiveHub', () => {
 
 		// Recovery on socket 4
 		sockets[4].authenticate();
+		sockets[4].sendMessage([{ T: 'subscription', bars: [], updatedBars: [], dailyBars: ['SPY'] }]);
 		expect(statuses.at(-1)).toBe('live');
 		expect(sockets[4].sent).toEqual([
 			{ action: 'auth', key: 'PK_KEY', secret: 'SECRET_KEY' },

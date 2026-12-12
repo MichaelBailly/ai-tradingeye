@@ -15,14 +15,18 @@ import {
 	getAlpacaFeedForTimeframe,
 	type AlpacaBarAggregator,
 	type AlpacaSubscriptionFeed
-} from './aggregator';
+} from '#lib/server/alpaca/aggregator.ts';
 import {
 	resolveAlpacaMarketStatus,
 	type AlpacaMarketClock,
 	type AlpacaMarketSessionStatus
-} from './clock';
-import type { AlpacaConfig } from './config';
-import { getAlpacaWsUrl, parseAlpacaWsMessages } from './wsProtocol';
+} from '#lib/server/alpaca/clock.ts';
+import type { AlpacaConfig } from '#lib/server/alpaca/config.ts';
+import {
+	createAlpacaSubscriptions,
+	type AlpacaFeedRequest
+} from '#lib/server/alpaca/subscriptions.ts';
+import { getAlpacaWsUrl, parseAlpacaWsMessages } from '#lib/server/alpaca/wsProtocol.ts';
 
 export const DEFAULT_ALPACA_MAX_SYMBOLS = 30;
 export const DEFAULT_TEARDOWN_GRACE_MS = 5_000;
@@ -47,13 +51,8 @@ interface Channel {
 	aggregator: AlpacaBarAggregator;
 	listeners: Set<ProviderLiveSubscriber>;
 	latest?: LiveOhlcUpdate;
-	rejected?: boolean;
-	idleSince?: number;
+	status?: ProviderLiveStatus;
 	cancelTeardown?: () => void;
-}
-
-function isSubscriptionLimitError(code: number, msg: string): boolean {
-	return code === 405 || code === 409 || /symbol limit|subscription limit/i.test(msg);
 }
 
 function isFatalSessionError(code: number): boolean {
@@ -74,10 +73,6 @@ export function createAlpacaLiveHub(options: AlpacaLiveHubOptions): ProviderLive
 	const wsUrl = getAlpacaWsUrl(options.config.dataFeed);
 
 	const channels = new Map<string, Channel>();
-	const subscribedIntraday = new Set<string>();
-	const subscribedDaily = new Set<string>();
-	const pendingIntraday = new Set<string>();
-	const pendingDaily = new Set<string>();
 
 	let socket: WebSocketLike | null = null;
 	let authenticated = false;
@@ -89,51 +84,64 @@ export function createAlpacaLiveHub(options: AlpacaLiveHubOptions): ProviderLive
 	let cancelClockTimer: (() => void) | undefined;
 	let detachSocket: (() => void) | undefined;
 
-	function getSubscribedSymbolCount(): number {
-		const symbols = new Set<string>();
-		for (const symbol of subscribedIntraday) symbols.add(symbol);
-		for (const symbol of subscribedDaily) symbols.add(symbol);
-		return symbols.size;
+	const subscriptions = createAlpacaSubscriptions({
+		maxSymbols,
+		scheduleTimer,
+		failed() {
+			failedAttempts += 1;
+			closeSocketWithoutReconnect('Alpaca subscription state unavailable');
+			scheduleReconnect();
+		},
+		send: sendFeedAction,
+		changed: publishStatuses,
+		progress() {
+			failedAttempts = 0;
+			if (marketSession === 'live' || marketSession === 'delayed') setHubStatus(marketSession);
+		},
+		evicted(keys) {
+			for (const key of keys) {
+				const channel = channels.get(key);
+				channel?.cancelTeardown?.();
+				channel?.aggregator.reset();
+				channels.delete(key);
+			}
+		}
+	});
+
+	function channelStatus(channel: Channel): ProviderLiveStatus | null {
+		if (hubStatus === 'market_closed' || marketSession === 'clock_error') return hubStatus;
+		const state = subscriptions.status(channel.key);
+		if (state === 'rejected') return 'stale';
+		if (state === 'ready') return hubStatus;
+		return hubStatus === null
+			? null
+			: failedAttempts >= 3 || hubStatus === 'stale'
+				? 'stale'
+				: 'reconnecting';
 	}
 
-	function isSymbolSubscribed(symbol: string): boolean {
-		return subscribedIntraday.has(symbol) || subscribedDaily.has(symbol);
-	}
-
-	function setHubStatus(next: ProviderLiveStatus) {
-		if (hubStatus === next) return;
-		hubStatus = next;
+	function publishStatuses() {
 		for (const channel of channels.values()) {
-			if (!channel.rejected) {
+			const next = channelStatus(channel);
+			if (next !== null && next !== channel.status) {
+				channel.status = next;
 				for (const listener of channel.listeners) listener.onStatusChange(next);
 			}
 		}
 	}
 
-	function sendFeedAction(
-		action: 'subscribe' | 'unsubscribe',
-		intradaySymbols: string[],
-		dailySymbols: string[]
-	) {
-		if (!socket || socket.readyState !== 1 || !authenticated) return;
-		if (intradaySymbols.length === 0 && dailySymbols.length === 0) return;
-
-		const payload: Record<string, unknown> = { action };
-		if (intradaySymbols.length > 0) {
-			payload.bars = intradaySymbols;
-			payload.updatedBars = intradaySymbols;
-		}
-		if (dailySymbols.length > 0) {
-			payload.dailyBars = dailySymbols;
-		}
-		socket.send(JSON.stringify(payload));
+	function setHubStatus(next: ProviderLiveStatus) {
+		hubStatus = next;
+		publishStatuses();
 	}
 
-	function clearSubscriptionTracking() {
-		subscribedIntraday.clear();
-		subscribedDaily.clear();
-		pendingIntraday.clear();
-		pendingDaily.clear();
+	function sendFeedAction({ action, symbol, feed }: AlpacaFeedRequest) {
+		if (!socket || socket.readyState !== 1 || !authenticated) return;
+		const payload =
+			feed === 'intraday'
+				? { action, bars: [symbol], updatedBars: [symbol] }
+				: { action, dailyBars: [symbol] };
+		socket.send(JSON.stringify(payload));
 	}
 
 	function closeSocketWithoutReconnect(reason = 'No live subscribers') {
@@ -142,110 +150,10 @@ export function createAlpacaLiveHub(options: AlpacaLiveHubOptions): ProviderLive
 		detachSocket?.();
 		detachSocket = undefined;
 		authenticated = false;
-		clearSubscriptionTracking();
+		subscriptions.stop();
 		const current = socket;
 		socket = null;
 		current?.close(1000, reason);
-	}
-
-	function findOldestIdleSymbol(): string | null {
-		const bySymbol = new Map<string, Channel[]>();
-		for (const channel of channels.values()) {
-			if (channel.rejected) continue;
-			const list = bySymbol.get(channel.symbol);
-			if (list) list.push(channel);
-			else bySymbol.set(channel.symbol, [channel]);
-		}
-
-		let oldestSymbol: string | null = null;
-		let oldestIdleSince = Infinity;
-
-		for (const [symbol, symbolChannels] of bySymbol.entries()) {
-			if (!isSymbolSubscribed(symbol)) continue;
-			const allIdle = symbolChannels.every((ch) => ch.listeners.size === 0);
-			if (!allIdle) continue;
-			const earliestIdle = Math.min(
-				...symbolChannels.map((ch) => ch.idleSince ?? Number.POSITIVE_INFINITY)
-			);
-			if (earliestIdle < oldestIdleSince) {
-				oldestIdleSince = earliestIdle;
-				oldestSymbol = symbol;
-			}
-		}
-
-		return oldestSymbol;
-	}
-
-	function evictSymbol(symbol: string) {
-		const evictIntraday = subscribedIntraday.has(symbol);
-		const evictDaily = subscribedDaily.has(symbol);
-
-		for (const channel of [...channels.values()]) {
-			if (channel.symbol !== symbol) continue;
-			channel.cancelTeardown?.();
-			channel.cancelTeardown = undefined;
-			channel.latest = undefined;
-			channel.aggregator.reset();
-			channels.delete(channel.key);
-		}
-
-		subscribedIntraday.delete(symbol);
-		subscribedDaily.delete(symbol);
-		pendingIntraday.delete(symbol);
-		pendingDaily.delete(symbol);
-
-		sendFeedAction('unsubscribe', evictIntraday ? [symbol] : [], evictDaily ? [symbol] : []);
-	}
-
-	function evictIdleSymbolsForCapacity(incomingSymbol: string) {
-		if (isSymbolSubscribed(incomingSymbol)) return;
-		while (getSubscribedSymbolCount() >= maxSymbols) {
-			const victim = findOldestIdleSymbol();
-			if (!victim) break;
-			evictSymbol(victim);
-		}
-	}
-
-	function subscribeChannelOnSocket(channel: Channel) {
-		if (!authenticated || !socket || socket.readyState !== 1 || channel.rejected) return;
-		const targetSet = channel.feed === 'intraday' ? subscribedIntraday : subscribedDaily;
-		const pendingSet = channel.feed === 'intraday' ? pendingIntraday : pendingDaily;
-		if (targetSet.has(channel.symbol)) return;
-
-		evictIdleSymbolsForCapacity(channel.symbol);
-		targetSet.add(channel.symbol);
-		pendingSet.add(channel.symbol);
-
-		sendFeedAction(
-			'subscribe',
-			channel.feed === 'intraday' ? [channel.symbol] : [],
-			channel.feed === 'daily' ? [channel.symbol] : []
-		);
-	}
-
-	function subscribeAllActiveChannelsOnSocket() {
-		if (!authenticated || !socket || socket.readyState !== 1) return;
-		const intraday: string[] = [];
-		const daily: string[] = [];
-
-		for (const channel of channels.values()) {
-			if (channel.rejected) continue;
-			if (channel.feed === 'intraday') {
-				if (!subscribedIntraday.has(channel.symbol)) {
-					subscribedIntraday.add(channel.symbol);
-					pendingIntraday.add(channel.symbol);
-					intraday.push(channel.symbol);
-				}
-			} else {
-				if (!subscribedDaily.has(channel.symbol)) {
-					subscribedDaily.add(channel.symbol);
-					pendingDaily.add(channel.symbol);
-					daily.push(channel.symbol);
-				}
-			}
-		}
-
-		sendFeedAction('subscribe', intraday, daily);
 	}
 
 	function scheduleReconnect() {
@@ -279,7 +187,7 @@ export function createAlpacaLiveHub(options: AlpacaLiveHubOptions): ProviderLive
 
 		socket = ws;
 		authenticated = false;
-		clearSubscriptionTracking();
+		subscriptions.stop();
 
 		const onOpen = () => {
 			if (socket !== ws) return;
@@ -299,7 +207,7 @@ export function createAlpacaLiveHub(options: AlpacaLiveHubOptions): ProviderLive
 			detachSocket = undefined;
 			socket = null;
 			authenticated = false;
-			clearSubscriptionTracking();
+			subscriptions.stop();
 			if (!wasAuthenticated && isReconnect) failedAttempts += 1;
 			scheduleReconnect();
 		};
@@ -320,46 +228,19 @@ export function createAlpacaLiveHub(options: AlpacaLiveHubOptions): ProviderLive
 			for (const control of controls) {
 				if (control.type === 'authenticated') {
 					authenticated = true;
-					failedAttempts = 0;
-					subscribeAllActiveChannelsOnSocket();
-					if (marketSession === 'live' || marketSession === 'delayed') {
-						setHubStatus(marketSession);
-					}
-				} else if (control.type === 'subscription') {
-					for (const sym of control.bars) pendingIntraday.delete(sym);
-					for (const sym of control.updatedBars) pendingIntraday.delete(sym);
-					for (const sym of control.dailyBars) pendingDaily.delete(sym);
-				} else if (control.type === 'error') {
-					if (isSubscriptionLimitError(control.code, control.msg)) {
-						for (const channel of channels.values()) {
-							const isPending =
-								channel.feed === 'intraday'
-									? pendingIntraday.has(channel.symbol)
-									: pendingDaily.has(channel.symbol);
-							if (isPending && !channel.rejected) {
-								channel.rejected = true;
-								if (channel.feed === 'intraday') {
-									subscribedIntraday.delete(channel.symbol);
-									pendingIntraday.delete(channel.symbol);
-								} else {
-									subscribedDaily.delete(channel.symbol);
-									pendingDaily.delete(channel.symbol);
-								}
-								for (const listener of channel.listeners) listener.onStatusChange('stale');
-							}
-						}
-					} else if (isFatalSessionError(control.code)) {
-						closeSocketWithoutReconnect(control.msg);
-						setHubStatus('stale');
-						return;
-					}
+					subscriptions.start();
+				} else if (control.type === 'error' && isFatalSessionError(control.code)) {
+					closeSocketWithoutReconnect(control.msg);
+					setHubStatus('stale');
+					return;
 				}
 			}
+			subscriptions.receive(controls);
 
 			if (bars.length === 0) return;
 
 			for (const channel of channels.values()) {
-				if (channel.rejected) continue;
+				if (subscriptions.status(channel.key) === 'rejected') continue;
 				const emitted: LiveOhlcUpdate[] = [];
 				for (const bar of bars) {
 					if (bar.symbol !== channel.symbol) continue;
@@ -437,20 +318,7 @@ export function createAlpacaLiveHub(options: AlpacaLiveHubOptions): ProviderLive
 		channel.aggregator.reset();
 		channels.delete(channel.key);
 
-		const stillNeeded = [...channels.values()].some(
-			(other) => !other.rejected && other.symbol === channel.symbol && other.feed === channel.feed
-		);
-		if (!stillNeeded) {
-			if (channel.feed === 'intraday' && subscribedIntraday.has(channel.symbol)) {
-				subscribedIntraday.delete(channel.symbol);
-				pendingIntraday.delete(channel.symbol);
-				sendFeedAction('unsubscribe', [channel.symbol], []);
-			} else if (channel.feed === 'daily' && subscribedDaily.has(channel.symbol)) {
-				subscribedDaily.delete(channel.symbol);
-				pendingDaily.delete(channel.symbol);
-				sendFeedAction('unsubscribe', [], [channel.symbol]);
-			}
-		}
+		subscriptions.remove(channel.key);
 
 		if (channels.size === 0) {
 			cancelClockTimer?.();
@@ -472,7 +340,6 @@ export function createAlpacaLiveHub(options: AlpacaLiveHubOptions): ProviderLive
 
 			const key = `${parsed.id}|${timeframe}`;
 			let channel = channels.get(key);
-			const isNewChannel = !channel;
 			if (!channel) {
 				channel = {
 					key,
@@ -493,22 +360,21 @@ export function createAlpacaLiveHub(options: AlpacaLiveHubOptions): ProviderLive
 
 			channel.cancelTeardown?.();
 			channel.cancelTeardown = undefined;
-			channel.idleSince = undefined;
+			subscriptions.add(key, channel.symbol, channel.feed);
 			channel.listeners.add(registration);
 
-			if (channel.rejected) {
-				subscriber.onStatusChange('stale');
-			} else if (hubStatus !== null) {
-				subscriber.onStatusChange(hubStatus);
-				if (channel.latest) subscriber.onUpdate([channel.latest]);
+			const status = channelStatus(channel);
+			if (status !== null) {
+				channel.status = status;
+				subscriber.onStatusChange(status);
+				if (channel.latest && subscriptions.status(key) === 'ready')
+					subscriber.onUpdate([channel.latest]);
 			}
 
 			if (marketSession === 'unknown') {
 				refreshMarketClock();
 			} else if (marketSession === 'live' || marketSession === 'delayed') {
-				if (authenticated && socket?.readyState === 1) {
-					if (isNewChannel) subscribeChannelOnSocket(channel);
-				} else if (!socket && !cancelReconnect) {
+				if (!socket && !cancelReconnect) {
 					openSocket();
 				}
 			}
@@ -519,7 +385,7 @@ export function createAlpacaLiveHub(options: AlpacaLiveHubOptions): ProviderLive
 				active = false;
 				channel.listeners.delete(registration);
 				if (channel.listeners.size === 0) {
-					channel.idleSince = now();
+					subscriptions.idle(key, now());
 					channel.cancelTeardown = scheduleTimer(
 						() => cleanupChannelAfterGracePeriod(channel),
 						teardownGraceMs
