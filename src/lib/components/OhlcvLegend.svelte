@@ -12,6 +12,7 @@
 		timeframe: Timeframe;
 		candle: Candle | null;
 		priceDecimals?: number;
+		volumeDecimals?: number;
 		backdropColor?: string;
 		bullishColor?: string;
 		bearishColor?: string;
@@ -22,12 +23,18 @@
 		timeframe,
 		candle,
 		priceDecimals = undefined,
+		volumeDecimals = undefined,
 		backdropColor = DEFAULT_BACKGROUND_APPEARANCE.solidColor,
 		bullishColor = DEFAULT_CANDLES_APPEARANCE.body.bullish,
 		bearishColor = DEFAULT_CANDLES_APPEARANCE.body.bearish
 	}: Props = $props();
 
-	function formatVolume(volume: number): string {
+	function formatVolume(volume: number, decimals?: number): string {
+		if (decimals === 0) {
+			return Math.round(volume).toLocaleString('en-US', {
+				maximumFractionDigits: 0
+			});
+		}
 		if (volume >= 1_000_000_000) return `${(volume / 1_000_000_000).toFixed(2)}B`;
 		if (volume >= 1_000_000) return `${(volume / 1_000_000).toFixed(2)}M`;
 		if (volume >= 1_000) return `${(volume / 1_000).toFixed(2)}K`;
@@ -86,7 +93,7 @@
 		</span>
 		<span class="text-[#787b86]">
 			Vol <span class="text-[#d1d4dc]" data-testid="legend-volume">
-				{formatVolume(candle.volume)}
+				{formatVolume(candle.volume, volumeDecimals)}
 			</span>
 		</span>
 	{/if}

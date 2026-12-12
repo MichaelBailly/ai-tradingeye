@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CandleService } from '#lib/server/candles/service.ts';
-import type { InstrumentService } from '#lib/server/instruments/service.ts';
+import { createAlpacaConfig } from '#lib/server/alpaca/config.ts';
+import { createCandleService, type CandleService } from '#lib/server/candles/service.ts';
+import { createDb } from '#lib/server/db/factory.ts';
+import { createInstrumentService, type InstrumentService } from '#lib/server/instruments/service.ts';
+import { createDefaultProviderRegistry } from '#lib/server/providers/registry.ts';
 import type { Candle, Instrument } from '#lib/types/market.ts';
 import { loadChartPage } from './pageLoad';
 
@@ -145,5 +148,86 @@ describe('+page.server.ts loadChartPage', () => {
 
 		expect(listByInstrument).toHaveBeenCalledWith('KRAKEN:ETH/USD');
 		expect(result.drawings).toEqual(sampleDrawings);
+	});
+
+	it('loads Alpaca US Stock candles and price/volume decimals via SSR with in-memory SQLite', async () => {
+		const { db, client } = createDb(':memory:');
+		try {
+			const alpacaConfig = createAlpacaConfig({
+				apiKeyId: 'PK_TEST',
+				apiSecretKey: 'SECRET_TEST',
+				dataFeed: 'delayed_sip'
+			})!;
+			const nowMs = Date.UTC(2024, 5, 10, 18, 0, 0);
+
+			const mockFetch = vi.fn<typeof fetch>().mockImplementation((input) => {
+				const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+				if (url.includes('/0/public/AssetPairs')) {
+					return Promise.resolve(
+						new Response(JSON.stringify({ error: [], result: {} }), {
+							status: 200,
+							headers: { 'content-type': 'application/json' }
+						})
+					);
+				}
+				if (url.includes('/v2/assets')) {
+					return Promise.resolve(
+						new Response(
+							JSON.stringify([
+								{
+									id: 'brk',
+									class: 'us_equity',
+									exchange: 'NYSE',
+									symbol: 'BRK.B',
+									name: 'Berkshire Hathaway Inc.',
+									status: 'active',
+									tradable: true
+								}
+							]),
+							{ status: 200, headers: { 'content-type': 'application/json' } }
+						)
+					);
+				}
+				if (url.includes('/v2/stocks/bars')) {
+					return Promise.resolve(
+						new Response(
+							JSON.stringify({
+								bars: {
+									'BRK.B': [
+										{ t: '2024-06-07T04:00:00Z', o: 408.5, h: 410.2, l: 407.1, c: 409.45, v: 3250000 }
+									]
+								},
+								next_page_token: null
+							}),
+							{ status: 200, headers: { 'content-type': 'application/json' } }
+						)
+					);
+				}
+				return Promise.reject(new Error(`Unexpected URL: ${url}`));
+			});
+
+			const registry = createDefaultProviderRegistry({
+				fetch: mockFetch,
+				alpacaConfig,
+				now: () => nowMs
+			});
+			const instrumentService = createInstrumentService({ db, registry, now: () => nowMs });
+			const candleService = createCandleService({ db, registry, now: () => nowMs });
+
+			const result = await loadChartPage(
+				new URL('http://localhost/?instrument=NYSE:BRK.B&tf=1D'),
+				{ candleService, instrumentService }
+			);
+
+			expect(result.instrument).toBe('NYSE:BRK.B');
+			expect(result.timeframe).toBe('1D');
+			expect(result.priceDecimals).toBe(2);
+			expect(result.volumeDecimals).toBe(0);
+			expect(result.stale).toBe(false);
+			expect(result.candles).toHaveLength(1);
+			expect(result.candles[0]?.close).toBe(409.45);
+		} finally {
+			client.close();
+		}
 	});
 });

@@ -78,7 +78,12 @@
 		const instrument = selected.id;
 		const timeframe = $market.selectedTimeframe;
 		const instrumentChanged = instrument !== $market.selectedInstrument;
-		void market.select({ instrument, timeframe, priceDecimals: selected.priceDecimals });
+		void market.select({
+			instrument,
+			timeframe,
+			priceDecimals: selected.priceDecimals,
+			volumeDecimals: selected.volumeDecimals
+		});
 		syncUrl(instrument, timeframe);
 		if (instrumentChanged) {
 			activeTool = 'pointer';
@@ -200,6 +205,7 @@
 					instrument={$market.loadedInstrument}
 					timeframe={$market.loadedTimeframe}
 					priceDecimals={$market.priceDecimals}
+					volumeDecimals={$market.volumeDecimals}
 					stale={$market.stale}
 					{timezone}
 					{editing}

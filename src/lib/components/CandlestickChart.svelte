@@ -59,6 +59,7 @@
 		instrument: string;
 		timeframe: Timeframe;
 		priceDecimals?: number;
+		volumeDecimals?: number;
 		stale?: boolean;
 		chartAppearance?: ChartAppearance;
 		indicatorSettings?: AppliedIndicatorSettings;
@@ -97,6 +98,7 @@
 		instrument,
 		timeframe,
 		priceDecimals = undefined,
+		volumeDecimals = undefined,
 		stale = false,
 		chartAppearance = DEFAULT_CHART_APPEARANCE,
 		indicatorSettings = DEFAULT_APPLIED_INDICATOR_SETTINGS,
@@ -584,6 +586,7 @@
 		{timeframe}
 		candle={legendCandle}
 		{priceDecimals}
+		{volumeDecimals}
 		backdropColor={effectiveTopBg}
 		bullishColor={chartAppearance.candles.body.bullish}
 		bearishColor={chartAppearance.candles.body.bearish}
