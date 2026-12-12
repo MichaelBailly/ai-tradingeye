@@ -61,7 +61,14 @@ export function getAlpacaWeekStartSeconds(openTimeSeconds: number): number {
 	const mondayNoonUtcMs = Date.UTC(year, month - 1, day - daysSinceMonday, 12, 0, 0);
 	const nyHourAtNoonUtc = getNyParts(mondayNoonUtcMs).hour;
 	const utcOffsetHours = 12 - nyHourAtNoonUtc;
-	const mondayMidnightUtcMs = Date.UTC(year, month - 1, day - daysSinceMonday, utcOffsetHours, 0, 0);
+	const mondayMidnightUtcMs = Date.UTC(
+		year,
+		month - 1,
+		day - daysSinceMonday,
+		utcOffsetHours,
+		0,
+		0
+	);
 	return Math.floor(mondayMidnightUtcMs / 1000);
 }
 
