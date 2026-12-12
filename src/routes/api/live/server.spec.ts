@@ -526,7 +526,9 @@ describe('GET /api/live Alpaca US Market Clock status', () => {
 			expect(response.status).toBe(200);
 			const reader = response.body!.getReader();
 			try {
-				expect(await readFrame(reader)).toBe(`event: status\ndata: ${JSON.stringify(expected)}\n\n`);
+				expect(await readFrame(reader)).toBe(
+					`event: status\ndata: ${JSON.stringify(expected)}\n\n`
+				);
 			} finally {
 				await reader.cancel();
 			}

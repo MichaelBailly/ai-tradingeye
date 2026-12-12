@@ -236,7 +236,9 @@
 		latestCandle ? formatPrice(latestCandle.close, priceDecimals) : ''
 	);
 	const countdownLabel = $derived(
-		showCountdown && latestCandle ? formatCandleCountdown(timeframe, nowMs, latestCandle.openTime) : ''
+		showCountdown && latestCandle
+			? formatCandleCountdown(timeframe, nowMs, latestCandle.openTime)
+			: ''
 	);
 
 	let previousInstrument: string | undefined;
