@@ -34,6 +34,7 @@ export interface DefaultProviderRegistryOptions {
 	fetch?: FetchFn;
 	krakenLiveHub?: KrakenLiveHub;
 	alpacaConfig?: AlpacaConfig | null;
+	now?: () => number;
 }
 
 export function createDefaultProviderRegistry(
@@ -50,7 +51,8 @@ export function createDefaultProviderRegistry(
 		providers.push(
 			createAlpacaProvider({
 				config: options.alpacaConfig,
-				fetch: options.fetch
+				fetch: options.fetch,
+				now: options.now
 			})
 		);
 	}
