@@ -709,7 +709,7 @@ describe('GET /api/live Alpaca US Stock WebSocket Hub & Clock status', () => {
 
 			const frame1W = await readFrame(r1W);
 			expect(frame1W).toContain('"timeframe":"1W"');
-			expect(frame1W).toContain(`"openTime":${Date.UTC(2025, 0, 20, 0, 0, 0) / 1000}`);
+			expect(frame1W).toContain(`"openTime":${Date.UTC(2025, 0, 20, 5, 0, 0) / 1000}`);
 			expect(frame1W).toContain('"volume":220000');
 
 			const frame1M = await readFrame(r1M);
