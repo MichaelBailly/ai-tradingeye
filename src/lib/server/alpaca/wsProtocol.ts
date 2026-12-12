@@ -23,7 +23,13 @@ export interface AlpacaWsBar {
 export type AlpacaWsControlMessage =
 	| { type: 'connected' }
 	| { type: 'authenticated' }
-	| { type: 'subscription'; bars: string[]; updatedBars: string[]; dailyBars: string[] }
+	| {
+			type: 'subscription';
+			bars: string[];
+			updatedBars: string[];
+			dailyBars: string[];
+			complete: boolean;
+	  }
 	| { type: 'error'; code: number; msg: string };
 
 export interface ParsedAlpacaWsMessages {
@@ -77,6 +83,11 @@ export function parseAlpacaWsMessages(raw: string): ParsedAlpacaWsMessages {
 		if (entry.T === 'subscription') {
 			controls.push({
 				type: 'subscription',
+				complete: ['bars', 'updatedBars', 'dailyBars'].every(
+					(stream) =>
+						Array.isArray(entry[stream]) &&
+						entry[stream].every((symbol) => typeof symbol === 'string')
+				),
 				bars: toStringArray(entry.bars),
 				updatedBars: toStringArray(entry.updatedBars),
 				dailyBars: toStringArray(entry.dailyBars)

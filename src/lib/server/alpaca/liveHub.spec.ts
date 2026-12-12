@@ -147,6 +147,65 @@ afterEach(() => {
 });
 
 describe('createAlpacaLiveHub', () => {
+	it.each(['market_closed', 'reconnecting'] as const)(
+		'replays the latest Candle to a returning chart while %s',
+		async (status) => {
+			const start = Date.UTC(2025, 0, 21, 15, 0, 0);
+			const { hub, sockets, fakeClock } = setupHub({ nextCloseMs: start + 2_000 });
+			const first = observe(hub, 'NASDAQ:AAPL', '1H');
+			await flushMicrotasks();
+			sockets[0].authenticate();
+			sockets[0].sendMessage([
+				{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: [] }
+			]);
+			sockets[0].sendMessage([
+				{
+					T: 'b',
+					S: 'AAPL',
+					o: 100,
+					h: 101,
+					l: 99,
+					c: 100,
+					v: 10,
+					t: '2025-01-21T15:00:00Z'
+				}
+			]);
+			if (status === 'market_closed') {
+				fakeClock.setSnapshot({ isOpen: false, nextOpenMs: start + 60_000 });
+				vi.advanceTimersByTime(2_000);
+				await flushMicrotasks();
+			} else sockets[0].close();
+			const returning = observe(hub, 'NASDAQ:AAPL', '1H');
+			expect(returning.statuses).toEqual([status]);
+			expect(returning.updates).toHaveLength(1);
+			expect(returning.updates).toEqual(first.updates);
+		}
+	);
+
+	it.each([
+		{ T: 'subscription', dailyBars: ['MSFT'] },
+		{ T: 'subscription', bars: [], updatedBars: null, dailyBars: ['MSFT'] }
+	])('does not acknowledge unsubscribe from an incomplete snapshot: %j', async (incomplete) => {
+		const { hub, sockets } = setupHub();
+		const chart = observe(hub, 'NASDAQ:AAPL', '1H');
+		observe(hub, 'NASDAQ:MSFT', '1D');
+		await flushMicrotasks();
+		sockets[0].authenticate();
+		sockets[0].sendMessage([
+			{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: [] }
+		]);
+		sockets[0].sendMessage([
+			{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: ['MSFT'] }
+		]);
+		chart.unsubscribe();
+		vi.advanceTimersByTime(5_000);
+		observe(hub, 'NASDAQ:TSLA', '1D');
+		sockets[0].sendMessage([incomplete]);
+		expect(sockets[0].sent.at(-1)).toMatchObject({ action: 'unsubscribe' });
+		sockets[0].sendMessage([{ T: 'subscription', bars: [], updatedBars: [], dailyBars: ['MSFT'] }]);
+		expect(sockets[0].sent.at(-1)).toEqual({ action: 'subscribe', dailyBars: ['TSLA'] });
+	});
+
 	it.each(['error', 'timeout'])(
 		'recovers when unsubscribe ends in %s without sending the queued replacement',
 		async (failure) => {
@@ -155,7 +214,9 @@ describe('createAlpacaLiveHub', () => {
 			const healthy = observe(hub, 'NASDAQ:MSFT', '1D');
 			await flushMicrotasks();
 			sockets[0].authenticate();
-			sockets[0].sendMessage([{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'] }]);
+			sockets[0].sendMessage([
+				{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: [] }
+			]);
 			sockets[0].sendMessage([
 				{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: ['MSFT'] }
 			]);
@@ -193,7 +254,7 @@ describe('createAlpacaLiveHub', () => {
 		observe(hub, 'NASDAQ:MSFT', '1D');
 		await flushMicrotasks();
 		sockets[0].authenticate();
-		sockets[0].sendMessage([{ T: 'subscription', bars: ['TSLA'], updatedBars: [] }]);
+		sockets[0].sendMessage([{ T: 'subscription', bars: ['TSLA'], updatedBars: [], dailyBars: [] }]);
 		sockets[0].sendMessage([{ T: 'error', code: 405, msg: 'symbol limit exceeded' }]);
 		expect(sockets[0].readyState).toBe(3);
 		expect(sockets[0].sent).toHaveLength(2);
@@ -203,13 +264,15 @@ describe('createAlpacaLiveHub', () => {
 		{ T: 'error', code: 405, msg: 'symbol limit exceeded' },
 		{ T: 'error', code: 409, msg: 'insufficient subscription' },
 		{ T: 'error', code: 400, msg: 'invalid syntax' },
-		{ T: 'subscription', bars: ['AAPL', 'TSLA'], updatedBars: ['AAPL', 'TSLA'] }
+		{ T: 'subscription', bars: ['AAPL', 'TSLA'], updatedBars: ['AAPL', 'TSLA'], dailyBars: [] }
 	])('recovers from uncorrelated upstream state: %j', async (control) => {
 		const { hub, sockets } = setupHub();
 		const chart = observe(hub, 'NASDAQ:AAPL', '1H');
 		await flushMicrotasks();
 		sockets[0].authenticate();
-		sockets[0].sendMessage([{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'] }]);
+		sockets[0].sendMessage([
+			{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: [] }
+		]);
 		sockets[0].sendMessage([
 			control,
 			{
@@ -249,7 +312,9 @@ describe('createAlpacaLiveHub', () => {
 		await flushMicrotasks();
 		expect(sockets).toHaveLength(2);
 		sockets[1].authenticate();
-		sockets[1].sendMessage([{ T: 'subscription', bars: ['TSLA'], updatedBars: ['TSLA'] }]);
+		sockets[1].sendMessage([
+			{ T: 'subscription', bars: ['TSLA'], updatedBars: ['TSLA'], dailyBars: [] }
+		]);
 		sockets[1].sendMessage([
 			{ T: 'subscription', bars: ['TSLA'], updatedBars: ['TSLA'], dailyBars: ['MSFT'] }
 		]);
@@ -265,7 +330,9 @@ describe('createAlpacaLiveHub', () => {
 		const daily = observe(hub, 'NASDAQ:AAPL', '1D');
 		await flushMicrotasks();
 		sockets[0].authenticate();
-		sockets[0].sendMessage([{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'] }]);
+		sockets[0].sendMessage([
+			{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: [] }
+		]);
 		sockets[0].sendMessage([
 			{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: ['AAPL'] }
 		]);
@@ -285,11 +352,11 @@ describe('createAlpacaLiveHub', () => {
 			bars: ['AAPL'],
 			updatedBars: ['AAPL']
 		});
-		sockets[0].sendMessage([{ T: 'subscription', dailyBars: ['AAPL'] }]);
+		sockets[0].sendMessage([{ T: 'subscription', dailyBars: ['AAPL'], bars: [], updatedBars: [] }]);
 		expect(sockets[0].sent.at(-1)).toEqual({ action: 'unsubscribe', dailyBars: ['AAPL'] });
-		sockets[0].sendMessage([{ T: 'subscription' }]);
+		sockets[0].sendMessage([{ T: 'subscription', bars: [], updatedBars: [], dailyBars: [] }]);
 		expect(sockets[0].sent.at(-1)).toEqual({ action: 'subscribe', dailyBars: ['NVDA'] });
-		sockets[0].sendMessage([{ T: 'subscription', dailyBars: ['NVDA'] }]);
+		sockets[0].sendMessage([{ T: 'subscription', dailyBars: ['NVDA'], bars: [], updatedBars: [] }]);
 		vi.advanceTimersByTime(10_000);
 		expect(replacement.statuses.at(-1)).toBe('delayed');
 		expect(firstAttempt.statuses.at(-1)).toBe('stale');
@@ -320,7 +387,7 @@ describe('createAlpacaLiveHub', () => {
 		observe(hub, 'NASDAQ:MSFT', '1D');
 		await flushMicrotasks();
 		sockets[0].authenticate();
-		sockets[0].sendMessage([{ T: 'subscription', dailyBars: ['TSLA'] }]);
+		sockets[0].sendMessage([{ T: 'subscription', dailyBars: ['TSLA'], bars: [], updatedBars: [] }]);
 		const sentBeforePartial = sockets[0].sent.length;
 		vi.advanceTimersByTime(4_000);
 		sockets[0].sendMessage([
@@ -355,7 +422,7 @@ describe('createAlpacaLiveHub', () => {
 		vi.advanceTimersByTime(1_000);
 		sockets[1].authenticate();
 		expect(sockets[1].sent.at(-1)).toEqual({ action: 'subscribe', dailyBars: ['TSLA'] });
-		sockets[1].sendMessage([{ T: 'subscription', dailyBars: ['TSLA'] }]);
+		sockets[1].sendMessage([{ T: 'subscription', dailyBars: ['TSLA'], bars: [], updatedBars: [] }]);
 		expect([daily.statuses.at(-1), weekly.statuses.at(-1), monthly.statuses.at(-1)]).toEqual([
 			'delayed',
 			'delayed',
@@ -368,7 +435,7 @@ describe('createAlpacaLiveHub', () => {
 		observe(hub, 'NASDAQ:AAPL', '1D');
 		await flushMicrotasks();
 		sockets[0].authenticate();
-		sockets[0].sendMessage([{ T: 'subscription', dailyBars: ['AAPL'] }]);
+		sockets[0].sendMessage([{ T: 'subscription', dailyBars: ['AAPL'], bars: [], updatedBars: [] }]);
 		const first = observe(hub, 'NASDAQ:TSLA', '1H');
 		sockets[0].sendMessage([{ T: 'error', code: 405, msg: 'symbol limit exceeded' }]);
 		first.unsubscribe();
@@ -400,22 +467,26 @@ describe('createAlpacaLiveHub', () => {
 		abandoned.unsubscribe();
 		vi.advanceTimersByTime(5_000);
 		expect(sockets[0].sent).toHaveLength(2);
-		sockets[0].sendMessage([{ T: 'subscription', bars: ['TSLA'], updatedBars: ['TSLA'] }]);
+		sockets[0].sendMessage([
+			{ T: 'subscription', bars: ['TSLA'], updatedBars: ['TSLA'], dailyBars: [] }
+		]);
 		expect(sockets[0].sent.at(-1)).toEqual({
 			action: 'unsubscribe',
 			bars: ['TSLA'],
 			updatedBars: ['TSLA']
 		});
 		const returning = observe(hub, 'NASDAQ:TSLA', '1H');
-		sockets[0].sendMessage([{ T: 'subscription', bars: [], updatedBars: ['TSLA'] }]);
+		sockets[0].sendMessage([{ T: 'subscription', bars: [], updatedBars: ['TSLA'], dailyBars: [] }]);
 		expect(sockets[0].sent.at(-1)).toMatchObject({ action: 'unsubscribe' });
-		sockets[0].sendMessage([{ T: 'subscription', bars: [], updatedBars: [] }]);
+		sockets[0].sendMessage([{ T: 'subscription', bars: [], updatedBars: [], dailyBars: [] }]);
 		expect(sockets[0].sent.at(-1)).toEqual({
 			action: 'subscribe',
 			bars: ['TSLA'],
 			updatedBars: ['TSLA']
 		});
-		sockets[0].sendMessage([{ T: 'subscription', bars: ['TSLA'], updatedBars: ['TSLA'] }]);
+		sockets[0].sendMessage([
+			{ T: 'subscription', bars: ['TSLA'], updatedBars: ['TSLA'], dailyBars: [] }
+		]);
 		expect(returning.statuses.at(-1)).toBe('delayed');
 		expect(sockets[0].sent.at(-1)).toEqual({ action: 'subscribe', dailyBars: ['MSFT'] });
 		sockets[0].sendMessage([

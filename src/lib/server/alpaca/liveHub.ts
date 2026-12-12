@@ -370,7 +370,7 @@ export function createAlpacaLiveHub(options: AlpacaLiveHubOptions): ProviderLive
 			if (status !== null) {
 				channel.status = status;
 				subscriber.onStatusChange(status);
-				if (channel.latest && subscriptions.status(key) === 'ready')
+				if (channel.latest && subscriptions.status(key) !== 'rejected')
 					subscriber.onUpdate([channel.latest]);
 			}
 

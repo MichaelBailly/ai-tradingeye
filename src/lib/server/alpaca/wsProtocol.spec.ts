@@ -28,6 +28,7 @@ describe('Alpaca WS protocol', () => {
 				{ type: 'authenticated' },
 				{
 					type: 'subscription',
+					complete: true,
 					bars: ['AAPL'],
 					updatedBars: ['AAPL'],
 					dailyBars: ['SPY']

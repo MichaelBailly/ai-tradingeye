@@ -61,6 +61,7 @@ export function createAlpacaSubscriptions(options: SubscriptionOptions) {
 	}
 
 	function acknowledge(snapshot: SubscriptionSnapshot) {
+		if (!snapshot.complete) return;
 		// Only the pending operation may change the previously confirmed full state.
 		for (const stream of STREAMS) {
 			const targetStream =
