@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAlpacaConfig } from '#lib/server/alpaca/config.ts';
+import type { FetchFn } from '#lib/server/kraken/client.ts';
 import { createKrakenLiveHub } from '#lib/server/kraken/liveHub.ts';
 import { createDefaultProviderRegistry } from '#lib/server/providers/registry.ts';
 import { handleGetLive } from './handler';
@@ -483,4 +485,83 @@ it('retries an initial connection failure after 1s and cancels pending recovery 
 	sockets[3].open();
 	expect(await readFrame(fresh)).toBe('event: status\ndata: "live"\n\n');
 	await fresh.cancel();
+});
+
+describe('GET /api/live Alpaca US Market Clock status', () => {
+	it.each([
+		{ isOpen: false, dataFeed: 'delayed_sip', expected: 'market_closed' },
+		{ isOpen: true, dataFeed: 'delayed_sip', expected: 'delayed' },
+		{ isOpen: true, dataFeed: 'sip', expected: 'live' },
+		{ isOpen: true, dataFeed: 'iex', expected: 'live' }
+	] as const)(
+		'emits "$expected" for US stock streams when is_open=$isOpen and feed=$dataFeed',
+		async ({ isOpen, dataFeed, expected }) => {
+			vi.setSystemTime(new Date('2025-01-21T15:00:00Z'));
+			const fetchImpl = vi.fn<FetchFn>().mockResolvedValue(
+				new Response(
+					JSON.stringify({
+						timestamp: '2025-01-21T10:00:00-05:00',
+						is_open: isOpen,
+						next_open: '2025-01-22T09:30:00-05:00',
+						next_close: '2025-01-21T16:00:00-05:00'
+					}),
+					{ status: 200, headers: { 'content-type': 'application/json' } }
+				)
+			);
+			const registry = createDefaultProviderRegistry({
+				alpacaConfig: createAlpacaConfig({
+					apiKeyId: 'PKTEST',
+					apiSecretKey: 'SECRET',
+					dataFeed,
+					paper: true
+				}),
+				fetch: fetchImpl
+			});
+
+			const response = handleGetLive(
+				new URL('http://localhost/api/live?instrument=NASDAQ:AAPL&tf=1D'),
+				new AbortController().signal,
+				registry
+			);
+			expect(response.status).toBe(200);
+			const reader = response.body!.getReader();
+			try {
+				expect(await readFrame(reader)).toBe(`event: status\ndata: ${JSON.stringify(expected)}\n\n`);
+			} finally {
+				await reader.cancel();
+			}
+			expect(fetchImpl).toHaveBeenCalledTimes(1);
+			expect(fetchImpl).toHaveBeenCalledWith(
+				'https://paper-api.alpaca.markets/v2/clock',
+				expect.anything()
+			);
+		}
+	);
+
+	it('emits "stale" when the Alpaca /v2/clock request fails', async () => {
+		const fetchImpl = vi
+			.fn<FetchFn>()
+			.mockResolvedValue(new Response('upstream error', { status: 503 }));
+		const registry = createDefaultProviderRegistry({
+			alpacaConfig: createAlpacaConfig({
+				apiKeyId: 'PKTEST',
+				apiSecretKey: 'SECRET',
+				dataFeed: 'delayed_sip',
+				paper: true
+			}),
+			fetch: fetchImpl
+		});
+
+		const response = handleGetLive(
+			new URL('http://localhost/api/live?instrument=NYSE:BRK.B&tf=1H'),
+			new AbortController().signal,
+			registry
+		);
+		const reader = response.body!.getReader();
+		try {
+			expect(await readFrame(reader)).toBe('event: status\ndata: "stale"\n\n');
+		} finally {
+			await reader.cancel();
+		}
+	});
 });
