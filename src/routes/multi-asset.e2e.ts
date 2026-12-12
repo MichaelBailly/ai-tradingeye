@@ -781,3 +781,115 @@ test('zero-config startup without Alpaca credentials keeps Kraken crypto operati
 		await upstream.close();
 	}
 });
+
+test('creates, styles, templates, reloads and deletes a Ray with validated coordinates', async ({
+	page
+}) => {
+	const upstream = await startMockUpstream();
+	const sse = await startSseFixture();
+	const preview = await startPreviewServer({ KRAKEN_API_BASE_URL: upstream.origin });
+	try {
+		await page.route('**/api/live?**', (route) => {
+			const url = new URL(route.request().url());
+			return route.continue({ url: `${sse.origin}${url.pathname}${url.search}` });
+		});
+		await page.goto(`${preview.origin}/?instrument=KRAKEN:BTC-USD&tf=1D`);
+		const chart = page.locator('.chart-container');
+		await expect(chart).toHaveAttribute('data-drawing-count', '0');
+		await page.getByRole('button', { name: 'Ray tool', exact: true }).click();
+		const canvas = page.getByTestId('candlestick-canvas');
+		const box = await canvas.boundingBox();
+		if (!box) throw new Error('Missing chart canvas');
+		const x1 = box.x + box.width * 0.3;
+		const x2 = box.x + box.width * 0.6;
+		const y = box.y + box.height * 0.4;
+		// A click alone has no direction and must not create a Ray.
+		await page.mouse.click(x1, y);
+		await expect(chart).toHaveAttribute('data-drawing-count', '0');
+		await page.mouse.move(x1, y);
+		await page.mouse.down();
+		await page.mouse.move(x2, y, { steps: 4 });
+		const createdResponse = page.waitForResponse(
+			(response) =>
+				response.url().endsWith('/api/drawings') && response.request().method() === 'POST'
+		);
+		await page.mouse.up();
+		const created = (await (await createdResponse).json()) as {
+			id: string;
+			points: { time: number; price: number }[];
+		};
+		await expect(chart).toHaveAttribute('data-drawing-count', '1');
+		await expect(page.getByTestId('tool-pointer')).toHaveAttribute('aria-pressed', 'true');
+		// The extension past the direction point must be selectable.
+		await page.mouse.click(x2 + 40, y);
+		await page.getByRole('button', { name: 'Ray Settings', exact: true }).click();
+		const dialog = page.getByRole('dialog', { name: 'Ray Settings' });
+		await dialog
+			.getByRole('group', { name: 'Line width', exact: true })
+			.getByRole('button', { name: '3px', exact: true })
+			.click();
+		await dialog.getByRole('button', { name: 'Dashed', exact: true }).click();
+		await dialog
+			.getByRole('textbox', { name: 'Drawing Template name', exact: true })
+			.fill('Ray projection');
+		await dialog.getByRole('button', { name: 'Save as template', exact: true }).click();
+		await expect(
+			dialog.getByRole('combobox', { name: 'Drawing Template', exact: true })
+		).toContainText('Ray projection');
+		await dialog.getByRole('button', { name: 'Solid', exact: true }).click();
+		await dialog.getByRole('button', { name: 'Apply template', exact: true }).click();
+		await expect(dialog.getByRole('button', { name: 'Dashed', exact: true })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		const originPrice = dialog.getByRole('textbox', { name: 'Origin price', exact: true });
+		const directionPrice = dialog.getByRole('textbox', {
+			name: 'Direction point price',
+			exact: true
+		});
+		const originTime = dialog.getByRole('textbox', { name: 'Origin time', exact: true });
+		const directionTime = dialog.getByRole('textbox', {
+			name: 'Direction point time',
+			exact: true
+		});
+		await directionPrice.fill(await originPrice.inputValue());
+		await directionTime.fill(await originTime.inputValue());
+		await dialog.getByRole('button', { name: 'Apply Coordinates', exact: true }).click();
+		await expect(
+			dialog.getByText('Ray Origin and Direction point must be different.', { exact: true })
+		).toBeVisible();
+		await dialog.getByRole('button', { name: 'Close settings', exact: true }).click();
+		const saved = async () => {
+			const response = await page.request.get(
+				`${preview.origin}/api/drawings?instrument=KRAKEN:BTC-USD`
+			);
+			return (
+				(await response.json()) as { drawings: { id: string; style: unknown; points: unknown }[] }
+			).drawings;
+		};
+		await expect
+			.poll(async () => (await saved())[0].style)
+			.toEqual({ color: '#2962ff', opacity: 1, lineWidth: 3, lineStyle: 'dashed' });
+		expect((await saved())[0].points).toEqual(created.points);
+		await page.reload();
+		await expect(chart).toHaveAttribute('data-drawing-count', '1');
+		await page.mouse.click(x2 + 40, y);
+		await page.getByRole('button', { name: 'Ray Settings', exact: true }).click();
+		await expect(dialog.getByRole('button', { name: 'Dashed', exact: true })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		await expect(dialog.getByRole('button', { name: '3px', exact: true })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		await dialog.getByRole('button', { name: 'Close settings', exact: true }).click();
+		await page.getByRole('button', { name: 'Delete Ray', exact: true }).click();
+		await expect(chart).toHaveAttribute('data-drawing-count', '0');
+		await expect.poll(saved).toEqual([]);
+	} finally {
+		await preview.close();
+		await sse.close();
+		await upstream.close();
+	}
+});

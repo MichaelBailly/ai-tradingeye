@@ -1,4 +1,7 @@
 <script lang="ts">
+	import RaySettingsModal from './RaySettingsModal.svelte';
+	import RayFloatingToolbar from './RayFloatingToolbar.svelte';
+	import type { RayStyle } from '#lib/types/drawings.ts';
 	import {
 		DEFAULT_CHART_APPEARANCE,
 		deriveChartTheme,
@@ -161,6 +164,7 @@
 	const selectedFibonacci = $derived(
 		selectedDrawing?.type === 'fibonacci_retracement' ? selectedDrawing : null
 	);
+	const selectedRay = $derived(selectedDrawing?.type === 'ray' ? selectedDrawing : null);
 	let selectedGeometry = $state<DrawingGeometry | null>(null);
 	// Standalone hosts retain their callback contract through the same editing interface.
 	const editing = initializeEditing();
@@ -196,6 +200,7 @@
 	const settingsFibonacci = $derived(
 		settingsDrawing?.type === 'fibonacci_retracement' ? settingsDrawing : null
 	);
+	const settingsRay = $derived(settingsDrawing?.type === 'ray' ? settingsDrawing : null);
 	let plotBounds = $state<{ width: number; height: number }>({ width: 0, height: 0 });
 	const chartTheme = $derived(deriveChartTheme(chartAppearance));
 	const effectiveTopBg = $derived(getEffectiveTopBackgroundColor(chartAppearance));
@@ -343,6 +348,7 @@
 		editing.subscribe((state) => {
 			syncingEditing = true;
 			controller.setDefaultFibonacciStyle(state.defaultFibonacciStyle);
+			controller.setDefaultRayStyle(state.defaultRayStyle);
 			controller.setDefaultRectangleStyle(defaultRectangleStyle ?? state.defaultRectangleStyle);
 			controller.setDrawings(state.drawings, state.identityReplacement);
 			controller.setSelectedDrawingId(state.selectedDrawingId);
@@ -787,6 +793,42 @@
 			onClose={() => {
 				rsiSettingsOpen = false;
 			}}
+		/>
+	{/if}
+
+	{#if selectedRay && selectedGeometry && plotBounds.width > 0 && plotBounds.height > 0}
+		<RayFloatingToolbar
+			geometry={selectedGeometry}
+			plotWidth={plotBounds.width}
+			plotHeight={plotBounds.height}
+			onOpenSettings={() => {
+				if (selectedRay) handleOpenSettings(selectedRay.id);
+			}}
+			onDelete={() => {
+				if (selectedRay) handleDeleteDrawing(selectedRay.id);
+			}}
+		/>
+	{/if}
+
+	{#if settingsRay}
+		<RaySettingsModal
+			drawing={settingsRay}
+			{timezone}
+			{priceDecimals}
+			identityReplacement={$editing.identityReplacement}
+			onApplyTemplate={(template: DrawingTemplate<'ray'>) => {
+				if (settingsRay) void editing.applyTemplate(settingsRay.id, template);
+			}}
+			onPreviewStyle={(style: RayStyle) => {
+				if (settingsRay) handlePreviewDrawingStyle(settingsRay.id, style);
+			}}
+			onCommitStyle={(style: RayStyle) => {
+				if (settingsRay) handleCommitDrawingStyle(settingsRay.id, style);
+			}}
+			onCommitPoints={(points: Drawing['points']) => {
+				if (settingsRay) handleCommitDrawingPoints(settingsRay.id, points);
+			}}
+			onClose={handleCloseSettings}
 		/>
 	{/if}
 

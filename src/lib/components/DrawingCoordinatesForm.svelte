@@ -19,6 +19,7 @@
 		time1Label?: string;
 		time2Label?: string;
 		showHeading?: boolean;
+		validatePoints?: (points: DrawingPoints) => string | null;
 		onCommitPoints: (points: DrawingPoints) => void;
 	}
 
@@ -35,6 +36,7 @@
 		time1Label = 'Time 1',
 		time2Label = 'Time 2',
 		showHeading = true,
+		validatePoints = undefined,
 		onCommitPoints
 	}: Props = $props();
 
@@ -119,11 +121,13 @@
 			return;
 		}
 
-		coordinatesError = null;
-		onCommitPoints([
+		const nextPoints: DrawingPoints = [
 			{ time: parsedTime1.value, price: parsedPrice1.value },
 			{ time: parsedTime2.value, price: parsedPrice2.value }
-		]);
+		];
+		coordinatesError = validatePoints?.(nextPoints) ?? null;
+		if (coordinatesError) return;
+		onCommitPoints(nextPoints);
 	}
 </script>
 

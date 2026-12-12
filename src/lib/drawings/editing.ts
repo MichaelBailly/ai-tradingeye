@@ -1,6 +1,7 @@
 import { writable } from 'svelte/store';
 import {
 	loadDefaultRectangleStyle,
+	loadDefaultRayStyle,
 	loadDefaultFibonacciStyle,
 	saveDefaultDrawingStyle
 } from '#lib/chart/preferences.ts';
@@ -12,6 +13,7 @@ import type {
 	FibonacciLevel,
 	FibonacciRetracementStyle,
 	RectangleStyle,
+	RayStyle,
 	UpdateDrawingInput
 } from '#lib/types/drawings.ts';
 import type { StorageLike } from '#lib/chart/preferences.ts';
@@ -27,6 +29,7 @@ export interface DrawingPersistence {
 
 type DrawingIntent =
 	| { kind: 'points'; index: 0 | 1; fields: Partial<DrawingPoint> }
+	| { kind: 'rayStyle'; fields: Partial<RayStyle> }
 	| { kind: 'rectangleStyle'; fields: Partial<RectangleStyle> }
 	| { kind: 'fibonacciStyle'; fields: Partial<Omit<FibonacciRetracementStyle, 'levels'>> }
 	| { kind: 'levels'; levels: FibonacciLevel[] }
@@ -55,7 +58,14 @@ function styleIntent(
 	confirmed: Drawing['style'],
 	replaceAll = false
 ): DrawingIntent[] {
+	if ('lineStyle' in previous && 'lineStyle' in next) {
+		const fields = replaceAll
+			? { ...next }
+			: changedFields(previous, next, ['color', 'opacity', 'lineWidth', 'lineStyle']);
+		return Object.keys(fields).length ? [{ kind: 'rayStyle', fields }] : [];
+	}
 	if (replaceAll) {
+		if ('lineStyle' in next) return [{ kind: 'rayStyle', fields: { ...next } }];
 		if ('borderColor' in next) return [{ kind: 'rectangleStyle', fields: { ...next } }];
 		const { levels, ...fields } = next;
 		return [
@@ -111,17 +121,22 @@ function styleIntent(
 function applyIntent(drawing: Drawing, intent: DrawingIntent[]): Drawing {
 	const points: Drawing['points'] = [{ ...drawing.points[0] }, { ...drawing.points[1] }];
 	const result: Drawing =
-		drawing.type === 'rectangle'
+		drawing.type === 'ray'
 			? { ...drawing, points, style: { ...drawing.style } }
-			: {
-					...drawing,
-					points,
-					style: { ...drawing.style, levels: drawing.style.levels.map((level) => ({ ...level })) }
-				};
+			: drawing.type === 'rectangle'
+				? { ...drawing, points, style: { ...drawing.style } }
+				: {
+						...drawing,
+						points,
+						style: { ...drawing.style, levels: drawing.style.levels.map((level) => ({ ...level })) }
+					};
 	for (const change of intent) {
 		switch (change.kind) {
 			case 'points':
 				Object.assign(result.points[change.index], change.fields);
+				break;
+			case 'rayStyle':
+				if (result.type === 'ray') Object.assign(result.style, change.fields);
 				break;
 			case 'rectangleStyle':
 				if (result.type === 'rectangle') Object.assign(result.style, change.fields);
@@ -160,6 +175,7 @@ export function createDrawingEditing(options: {
 		deletionError: null as string | null,
 		identityReplacement: null as { temporaryId: string; savedId: string } | null,
 		defaultRectangleStyle: loadDefaultRectangleStyle(options.storage),
+		defaultRayStyle: loadDefaultRayStyle(options.storage),
 		defaultFibonacciStyle: loadDefaultFibonacciStyle(options.storage)
 	};
 	const store = writable(state);
@@ -245,6 +261,7 @@ export function createDrawingEditing(options: {
 		if (!drawing) return;
 		saveDefaultDrawingStyle(drawing, style, options.storage);
 		if ('borderColor' in style) state.defaultRectangleStyle = style;
+		else if ('lineStyle' in style) state.defaultRayStyle = style;
 		else state.defaultFibonacciStyle = style;
 	}
 	function previewStyle(id: string, style: Drawing['style']) {

@@ -1,0 +1,66 @@
+<script lang="ts">
+	import SettingsGearIcon from './SettingsGearIcon.svelte';
+	import type { DrawingGeometry } from '#lib/chart/drawings.ts';
+
+	interface Props {
+		geometry: DrawingGeometry;
+		plotWidth: number;
+		plotHeight: number;
+		onDelete: () => void;
+		onOpenSettings: () => void;
+	}
+	let { geometry, plotWidth, plotHeight, onDelete, onOpenSettings }: Props = $props();
+	let toolbarWidth = $state(90);
+	let toolbarHeight = $state(34);
+	const position = $derived.by(() => {
+		const left = Math.max(
+			0,
+			Math.min(
+				plotWidth - toolbarWidth - 8,
+				Math.max(8, (geometry.left + geometry.right - toolbarWidth) / 2)
+			)
+		);
+		const above = geometry.top - toolbarHeight - 10;
+		const preferredTop = above >= 8 ? above : geometry.bottom + 10;
+		const top = Math.max(0, Math.min(plotHeight - toolbarHeight - 8, Math.max(8, preferredTop)));
+		return { left, top };
+	});
+	function stopPropagation(event: Event): void {
+		event.stopPropagation();
+	}
+</script>
+
+<div
+	role="toolbar"
+	tabindex="-1"
+	aria-label="Ray toolbar"
+	data-testid="ray-floating-toolbar"
+	data-suppress-chart-shortcuts="true"
+	bind:offsetWidth={toolbarWidth}
+	bind:offsetHeight={toolbarHeight}
+	style="left: {position.left}px; top: {position.top}px; max-width: {plotWidth}px; max-height: {plotHeight}px;"
+	class="absolute z-20 inline-flex w-max items-center gap-2 overflow-auto rounded-md border border-[#363a45] bg-[#1e222d]/95 px-2 py-1 text-xs text-[#d1d4dc] shadow-lg"
+	onpointerdown={stopPropagation}
+	onpointerup={stopPropagation}
+	onmousedown={stopPropagation}
+	ondblclick={stopPropagation}
+	onwheel={stopPropagation}
+>
+	<button
+		type="button"
+		aria-label="Ray Settings"
+		title="Settings"
+		onclick={onOpenSettings}
+		class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#787b86] transition-colors hover:bg-[#2a2e39] hover:text-[#d1d4dc]"
+	>
+		<SettingsGearIcon />
+	</button>
+	<button
+		type="button"
+		aria-label="Delete Ray"
+		class="shrink-0 rounded px-2 py-1 hover:bg-[#ef5350]/20 hover:text-[#ef5350]"
+		onclick={onDelete}
+	>
+		Delete
+	</button>
+</div>

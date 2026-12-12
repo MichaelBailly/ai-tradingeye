@@ -113,4 +113,28 @@
 			<path d="m2 13 12-10" stroke-dasharray="2 2" stroke-width="1" />
 		</svg>
 	</button>
+	<button
+		type="button"
+		data-testid="tool-ray"
+		aria-label="Ray tool"
+		aria-pressed={activeTool === 'ray'}
+		title="Ray"
+		onclick={() => onSelect('ray')}
+		class="flex h-8 w-8 items-center justify-center rounded transition-colors {activeTool === 'ray'
+			? 'bg-[#2962ff]/25 text-[#5b9cf6]'
+			: 'text-[#787b86] hover:bg-[#1e222d] hover:text-[#d1d4dc]'}"
+	>
+		<svg
+			width="16"
+			height="16"
+			viewBox="0 0 16 16"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="1.5"
+			aria-hidden="true"
+		>
+			<circle cx="3" cy="13" r="1.5" />
+			<path d="M4 12 14 2" />
+		</svg>
+	</button>
 </div>
