@@ -23,7 +23,7 @@ describe('ConnectionStatusBadge', () => {
 		},
 		{ status: 'stale', label: 'Stale', tooltip: 'Serving cached SQLite data' }
 	] as const)('renders "$label" for status="$status"', async ({ status, label, tooltip }) => {
-		render(ConnectionStatusBadge, { status });
+		await render(ConnectionStatusBadge, { status });
 		const badge = page.getByTestId('connection-status');
 		await expect.element(badge).toHaveAttribute('data-status', status);
 		await expect.element(badge).toHaveTextContent(label);
@@ -31,7 +31,7 @@ describe('ConnectionStatusBadge', () => {
 	});
 
 	it('uses the provided error message as tooltip when status is stale', async () => {
-		render(ConnectionStatusBadge, { status: 'stale', error: 'Alpaca API unavailable' });
+		await render(ConnectionStatusBadge, { status: 'stale', error: 'Alpaca API unavailable' });
 		const badge = page.getByTestId('connection-status');
 		await expect.element(badge).toHaveAttribute('data-status', 'stale');
 		await expect.element(badge).toHaveAttribute('title', 'Alpaca API unavailable');
