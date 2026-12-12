@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { KrakenLiveClientOptions } from '#lib/live/krakenWs.ts';
+import type { LiveClientCallbacks } from '#lib/live/client.ts';
 import {
 	createMarketDataSession,
 	type MarketDataHttp,
@@ -42,7 +42,7 @@ function harness(seed: MarketDataSeed = initial) {
 		candles: vi.fn<MarketDataHttp['candles']>(),
 		pairs: vi.fn<MarketDataHttp['pairs']>()
 	};
-	let callbacks: Pick<KrakenLiveClientOptions, 'onUpdate' | 'onStatusChange'>;
+	let callbacks: Pick<LiveClientCallbacks, 'onUpdate' | 'onStatusChange'>;
 	const live = {
 		connect: vi.fn(),
 		subscribe: vi.fn(),
