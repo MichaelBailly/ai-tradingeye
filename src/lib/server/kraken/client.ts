@@ -1,12 +1,21 @@
+import type { FetchFn } from '#lib/server/providers/transport.ts';
 import {
 	KRAKEN_INTERVAL_MINUTES,
 	type Candle,
 	type NativeKrakenTimeframe
 } from '#lib/types/market.ts';
 
-const KRAKEN_OHLC_ENDPOINT = 'https://api.kraken.com/0/public/OHLC';
+export type { FetchFn };
 
-export type FetchFn = typeof fetch;
+export const DEFAULT_KRAKEN_API_BASE_URL = 'https://api.kraken.com';
+
+/**
+ * Resolves the Kraken REST API base URL, honoring the optional `KRAKEN_API_BASE_URL`
+ * internal/test override declared in `src/env.ts`.
+ */
+export function getKrakenApiBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+	return env.KRAKEN_API_BASE_URL?.trim().replace(/\/+$/, '') || DEFAULT_KRAKEN_API_BASE_URL;
+}
 
 export class KrakenApiError extends Error {
 	readonly status?: number;
@@ -77,7 +86,7 @@ export interface FetchKrakenOhlcResult {
 export async function fetchKrakenOhlc(
 	options: FetchKrakenOhlcOptions
 ): Promise<FetchKrakenOhlcResult> {
-	const url = new URL(KRAKEN_OHLC_ENDPOINT);
+	const url = new URL(`${getKrakenApiBaseUrl()}/0/public/OHLC`);
 	url.searchParams.set('pair', options.pair);
 	url.searchParams.set('interval', String(KRAKEN_INTERVAL_MINUTES[options.timeframe]));
 	if (options.since !== undefined) {

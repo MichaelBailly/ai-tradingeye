@@ -1,25 +1,29 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { AppDb } from '#lib/server/db/factory.ts';
 import { candles as candlesTable } from '#lib/server/db/schema.ts';
-import { fetchKrakenOhlc, type FetchFn } from '#lib/server/kraken/client.ts';
+import type { FetchFn } from '#lib/server/providers/transport.ts';
+import { createDefaultProviderRegistry } from '#lib/server/providers/registry.ts';
+import type { MarketDataProvider, ProviderRegistry } from '#lib/server/providers/types.ts';
 import {
+	getUtcMonthStartSeconds,
+	parseInstrumentId,
 	TIMEFRAME_SECONDS,
 	type Candle,
 	type CandlesResponse,
-	type NativeKrakenTimeframe,
 	type Timeframe
 } from '#lib/types/market.ts';
 import { rollupDailyCandlesToMonthly } from './rollup';
 
 export interface CandleServiceDeps {
 	db: AppDb;
+	registry?: ProviderRegistry;
 	fetch?: FetchFn;
 	now?: () => number;
 	cacheTtlMs?: number;
 }
 
 export interface GetCandlesParams {
-	pair: string;
+	instrument: string;
 	timeframe: Timeframe;
 }
 
@@ -36,10 +40,26 @@ const UPSERT_CHUNK_SIZE = 100;
 const DEFAULT_CACHE_TTL_MS = 30_000;
 
 export function createCandleService(deps: CandleServiceDeps): CandleService {
-	const { db, fetch: fetchImpl, now = () => Date.now(), cacheTtlMs = DEFAULT_CACHE_TTL_MS } = deps;
+	const {
+		db,
+		registry = createDefaultProviderRegistry({ fetch: deps.fetch, now: deps.now }),
+		now = () => Date.now(),
+		cacheTtlMs = DEFAULT_CACHE_TTL_MS
+	} = deps;
 	const syncByKey = new Map<string, SyncMetadata>();
 
-	async function readCachedCandles(pair: string, timeframe: string): Promise<Candle[]> {
+	function isSplitMismatch(cachedClose: number, fetchedClose: number): boolean {
+		const tolerance = Math.max(1e-6, Math.abs(cachedClose) * 1e-6);
+		return Math.abs(fetchedClose - cachedClose) > tolerance;
+	}
+
+	async function purgeCachedCandles(instrument: string, timeframe: string): Promise<void> {
+		await db
+			.delete(candlesTable)
+			.where(and(eq(candlesTable.instrument, instrument), eq(candlesTable.timeframe, timeframe)));
+	}
+
+	async function readCachedCandles(instrument: string, timeframe: string): Promise<Candle[]> {
 		const rows = await db
 			.select({
 				openTime: candlesTable.openTime,
@@ -51,14 +71,14 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 				isClosed: candlesTable.isClosed
 			})
 			.from(candlesTable)
-			.where(and(eq(candlesTable.pair, pair), eq(candlesTable.timeframe, timeframe)))
+			.where(and(eq(candlesTable.instrument, instrument), eq(candlesTable.timeframe, timeframe)))
 			.orderBy(asc(candlesTable.openTime));
 
 		return rows;
 	}
 
 	async function persistClosedCandles(
-		pair: string,
+		instrument: string,
 		timeframe: string,
 		closedCandles: Candle[]
 	): Promise<void> {
@@ -70,7 +90,7 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 				.insert(candlesTable)
 				.values(
 					batch.map((c) => ({
-						pair,
+						instrument,
 						timeframe,
 						openTime: c.openTime,
 						open: c.open,
@@ -82,7 +102,7 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 					}))
 				)
 				.onConflictDoUpdate({
-					target: [candlesTable.pair, candlesTable.timeframe, candlesTable.openTime],
+					target: [candlesTable.instrument, candlesTable.timeframe, candlesTable.openTime],
 					set: {
 						open: sql`excluded.open`,
 						high: sql`excluded.high`,
@@ -96,17 +116,24 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 	}
 
 	async function getNativeCandles(
-		pair: string,
-		timeframe: NativeKrakenTimeframe
+		provider: MarketDataProvider,
+		instrument: string,
+		symbol: string,
+		timeframe: Timeframe
 	): Promise<CandlesResponse> {
-		const cached = await readCachedCandles(pair, timeframe);
-		const latestCachedOpenTime =
-			cached.length > 0 ? cached[cached.length - 1]?.openTime : undefined;
+		const cached = await readCachedCandles(instrument, timeframe);
+		const latestCached = cached.length > 0 ? cached[cached.length - 1] : undefined;
+		const latestCachedOpenTime = latestCached?.openTime;
 
 		const nowMs = now();
-		const stepSeconds = TIMEFRAME_SECONDS[timeframe];
-		const currentBucketStart = Math.floor(Math.floor(nowMs / 1000) / stepSeconds) * stepSeconds;
-		const cacheKey = `${pair}:${timeframe}`;
+		const nowSeconds = Math.floor(nowMs / 1000);
+		const currentBucketStart =
+			timeframe === '1M'
+				? getUtcMonthStartSeconds(nowSeconds)
+				: Math.floor(nowSeconds / TIMEFRAME_SECONDS[timeframe]) * TIMEFRAME_SECONDS[timeframe];
+		const stepSeconds =
+			timeframe === '1M' ? TIMEFRAME_SECONDS['1D'] * 31 : TIMEFRAME_SECONDS[timeframe];
+		const cacheKey = `${instrument}:${timeframe}`;
 		const lastSync = syncByKey.get(cacheKey);
 		const hasUpToDateClosedHistory =
 			latestCachedOpenTime !== undefined &&
@@ -125,7 +152,7 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 			}
 			const merged = Array.from(mergedByTime.values()).sort((a, b) => a.openTime - b.openTime);
 			return {
-				pair,
+				instrument,
 				timeframe,
 				candles: merged,
 				stale: false
@@ -133,24 +160,42 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 		}
 
 		try {
-			const { candles: fetched } = await fetchKrakenOhlc({
-				pair,
+			const { candles: fetched } = await provider.fetchCandles({
+				instrument,
+				symbol,
 				timeframe,
-				since: latestCachedOpenTime,
-				fetch: fetchImpl
+				since: latestCachedOpenTime
 			});
 
-			const closedFetched = fetched.filter((c) => c.isClosed);
-			const formingCandles = fetched.filter((c) => !c.isClosed);
+			let baseCached = cached;
+			let activeFetched = fetched;
 
-			await persistClosedCandles(pair, timeframe, closedFetched);
+			if (provider.detectsSplitInvalidation && latestCached) {
+				const overlapped = fetched.find((c) => c.openTime === latestCached.openTime);
+				if (overlapped && isSplitMismatch(latestCached.close, overlapped.close)) {
+					const fullResult = await provider.fetchCandles({
+						instrument,
+						symbol,
+						timeframe
+					});
+					await purgeCachedCandles(instrument, timeframe);
+					syncByKey.delete(cacheKey);
+					baseCached = [];
+					activeFetched = fullResult.candles;
+				}
+			}
+
+			const closedFetched = activeFetched.filter((c) => c.isClosed);
+			const formingCandles = activeFetched.filter((c) => !c.isClosed);
+
+			await persistClosedCandles(instrument, timeframe, closedFetched);
 			syncByKey.set(cacheKey, {
 				syncedAtMs: now(),
 				formingCandles
 			});
 
 			const mergedByTime = new Map<number, Candle>();
-			for (const c of cached) {
+			for (const c of baseCached) {
 				mergedByTime.set(c.openTime, c);
 			}
 			for (const c of closedFetched) {
@@ -163,7 +208,7 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 			const merged = Array.from(mergedByTime.values()).sort((a, b) => a.openTime - b.openTime);
 
 			return {
-				pair,
+				instrument,
 				timeframe,
 				candles: merged,
 				stale: false
@@ -172,7 +217,7 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 			if (cached.length > 0) {
 				const message = err instanceof Error ? err.message : 'Unknown upstream error';
 				return {
-					pair,
+					instrument,
 					timeframe,
 					candles: cached,
 					stale: true,
@@ -184,9 +229,21 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 	}
 
 	return {
-		async getCandles({ pair, timeframe }: GetCandlesParams): Promise<CandlesResponse> {
-			if (timeframe === '1M') {
-				const daily = await getNativeCandles(pair, '1D');
+		async getCandles({
+			instrument: rawInstrument,
+			timeframe
+		}: GetCandlesParams): Promise<CandlesResponse> {
+			const parsed = parseInstrumentId(rawInstrument);
+			if (!parsed) {
+				throw new Error(`Invalid instrument "${rawInstrument}".`);
+			}
+			const provider = registry.resolveInstrument(parsed.id);
+			if (!provider) {
+				throw new Error(`No data provider registered for instrument "${parsed.id}".`);
+			}
+
+			if (timeframe === '1M' && provider.synthesizesMonthlyFromDaily) {
+				const daily = await getNativeCandles(provider, parsed.id, parsed.symbol, '1D');
 				return {
 					...daily,
 					timeframe: '1M',
@@ -194,7 +251,7 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 				};
 			}
 
-			return getNativeCandles(pair, timeframe);
+			return getNativeCandles(provider, parsed.id, parsed.symbol, timeframe);
 		}
 	};
 }

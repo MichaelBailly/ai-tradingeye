@@ -1,18 +1,18 @@
 import {
 	KRAKEN_WS_URL,
 	parseKrakenWsOhlcMessage,
+	type KrakenWsOhlcUpdate,
 	type ReconnectScheduler,
 	type WebSocketFactory,
 	type WebSocketLike
 } from '#lib/server/kraken/wsProtocol.ts';
-import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 
 import type { ConnectionStatus } from '#lib/types/market.ts';
 
 export type LiveHubStatus = ConnectionStatus;
 
 export interface LiveHubSubscriber {
-	onUpdate(updates: LiveOhlcUpdate[]): void;
+	onUpdate(updates: KrakenWsOhlcUpdate[]): void;
 	onStatusChange(status: LiveHubStatus): void;
 }
 
@@ -26,7 +26,7 @@ interface Channel {
 	listeners: Set<LiveHubSubscriber>;
 	rejected?: boolean;
 	requestId?: number;
-	latest?: LiveOhlcUpdate;
+	latest?: KrakenWsOhlcUpdate;
 	cancelTeardown?: () => void;
 }
 

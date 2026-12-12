@@ -1,7 +1,7 @@
 import type { RequestHandler } from './$types';
-import { krakenLiveHub } from '#lib/server/kraken/liveHub.ts';
+import { defaultProviderRegistry } from '#lib/server/providers/registry.ts';
 import { handleGetLive } from './handler';
 
 export const GET: RequestHandler = ({ url, request }) => {
-	return handleGetLive(url, request.signal, krakenLiveHub);
+	return handleGetLive(url, request.signal, defaultProviderRegistry);
 };

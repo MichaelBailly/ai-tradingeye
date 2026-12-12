@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fetchKrakenOhlc, KrakenApiError } from './client';
+import {
+	DEFAULT_KRAKEN_API_BASE_URL,
+	fetchKrakenOhlc,
+	getKrakenApiBaseUrl,
+	KrakenApiError
+} from './client';
 
 function makeJsonResponse(body: unknown, status = 200): Response {
 	return new Response(JSON.stringify(body), {
@@ -114,5 +119,12 @@ describe('fetchKrakenOhlc', () => {
 		await expect(
 			fetchKrakenOhlc({ pair: 'FAKE/USD', timeframe: '1D', fetch: apiErrorFetch })
 		).rejects.toThrow(/Unknown asset pair/);
+	});
+
+	it('resolves KRAKEN_API_BASE_URL override when set and defaults to api.kraken.com', () => {
+		expect(getKrakenApiBaseUrl({})).toBe(DEFAULT_KRAKEN_API_BASE_URL);
+		expect(getKrakenApiBaseUrl({ KRAKEN_API_BASE_URL: '  http://127.0.0.1:9200/  ' })).toBe(
+			'http://127.0.0.1:9200'
+		);
 	});
 });

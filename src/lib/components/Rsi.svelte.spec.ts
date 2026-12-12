@@ -35,7 +35,7 @@ it('renders an optional RSI pane with latest provisional readout and restores fu
 		const controller = new ChartController();
 		const mounted = await render(CandlestickChart, {
 			target: host,
-			props: { candles, pair: 'BTC/USD', timeframe: '1D', controller }
+			props: { candles, instrument: 'KRAKEN:BTC/USD', timeframe: '1D', controller }
 		});
 		expect(host.querySelector('[data-testid="rsi-readout"]')).toBeNull();
 		await mounted.rerender({
@@ -83,7 +83,7 @@ it('pans horizontally from RSI without changing the Price Scale', async () => {
 			target: host,
 			props: {
 				candles,
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				indicatorSettings: visibleRsiSettings,
 				controller
@@ -140,7 +140,7 @@ it('zooms horizontally from RSI around the pointed Candle without changing the P
 			target: host,
 			props: {
 				candles,
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				indicatorSettings: visibleRsiSettings,
 				controller
@@ -182,7 +182,7 @@ it('adjusts the Price Scale without resizing the RSI Pane', async () => {
 			target: host,
 			props: {
 				candles,
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				indicatorSettings: visibleRsiSettings,
 				controller
@@ -241,7 +241,7 @@ it('rejects Drawing placement in the RSI Pane', async () => {
 			target: host,
 			props: {
 				candles,
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				indicatorSettings: visibleRsiSettings,
 				controller
@@ -287,7 +287,7 @@ it.each([false, true])(
 			const controller = new ChartController();
 			const drawing: Drawing = {
 				id: 'saved',
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				createdAt: 0,
 				updatedAt: 0,
@@ -302,7 +302,7 @@ it.each([false, true])(
 				target: host,
 				props: {
 					candles,
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					indicatorSettings: visibleRsiSettings,
 					controller,
@@ -350,7 +350,7 @@ it('updates latest RSI through live replacement, rollover and Pair/Timeframe cha
 			target: host,
 			props: {
 				candles: candles.slice(0, 14),
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				indicatorSettings: visibleRsiSettings
 			}
@@ -373,7 +373,7 @@ it('updates latest RSI through live replacement, rollover and Pair/Timeframe cha
 			]
 		});
 		await expect.element(readout).toHaveTextContent('RSI (14) 93.37');
-		await mounted.rerender({ pair: 'ETH/USD', candles: [] });
+		await mounted.rerender({ instrument: 'KRAKEN:ETH/USD', candles: [] });
 		await expect.element(readout).toHaveTextContent('RSI (14) — Insufficient history');
 		await mounted.rerender({
 			timeframe: '1M',
@@ -396,7 +396,7 @@ it('resizes RSI by keyboard within 15–50% without changing navigation or the P
 			target: host,
 			props: {
 				candles,
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				indicatorSettings: visibleRsiSettings,
 				controller
@@ -445,7 +445,7 @@ it('drags the divider to both limits while preserving Drawings, volume and share
 			target: host,
 			props: {
 				candles,
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				indicatorSettings: visibleRsiSettings,
 				controller,
@@ -455,7 +455,7 @@ it('drags the divider to both limits while preserving Drawings, volume and share
 						id: 'saved',
 						createdAt: 0,
 						updatedAt: 0,
-						pair: 'BTC/USD',
+						instrument: 'KRAKEN:BTC/USD',
 						type: 'rectangle',
 						points: [
 							{ time: candles[15].openTime, price: 110 },
@@ -544,7 +544,7 @@ it('restores global RSI height across remount, container resize, Pair/Timeframe 
 			target: host,
 			props: {
 				candles,
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				indicatorSettings: visibleRsiSettings,
 				controller
@@ -562,7 +562,7 @@ it('restores global RSI height across remount, container resize, Pair/Timeframe 
 		});
 		host.style.height = '600px';
 		await expect.poll(() => controller.getRenderState().layout.rsiHeight).toBe(234);
-		await mounted.rerender({ pair: 'ETH/USD', timeframe: '4H' });
+		await mounted.rerender({ instrument: 'KRAKEN:ETH/USD', timeframe: '4H' });
 		await paint();
 		expect(controller.getRenderState().layout.rsiHeight).toBe(234);
 		await mounted.rerender({ indicatorSettings: DEFAULT_APPLIED_INDICATOR_SETTINGS });
@@ -581,7 +581,7 @@ it('restores global RSI height across remount, container resize, Pair/Timeframe 
 			target: host,
 			props: {
 				candles,
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				indicatorSettings: visibleRsiSettings,
 				controller: restored
@@ -610,7 +610,7 @@ it.each(['broken', 'null', '"0.4"', '{}', '[]', '0.14', '0.51', '1e999'])(
 				target: host,
 				props: {
 					candles,
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					indicatorSettings: visibleRsiSettings,
 					controller
@@ -642,7 +642,7 @@ it('keeps RSI resizing usable when browser preference storage throws', async () 
 			target: host,
 			props: {
 				candles,
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				indicatorSettings: visibleRsiSettings,
 				controller
@@ -672,7 +672,7 @@ it('selects the same Candle in either pane, shows warmup gaps, and restores late
 			target: host,
 			props: {
 				candles: candles.map((c, i) => (i === 19 ? { ...c, close: 117 } : c)),
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				indicatorSettings: visibleRsiSettings,
 				controller
@@ -726,7 +726,7 @@ it('paints a shared vertical crosshair after pan and zoom without a price guide 
 			target: host,
 			props: {
 				candles,
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				indicatorSettings: visibleRsiSettings,
 				controller
@@ -786,7 +786,7 @@ it('refreshes both readouts under a fixed pointer through live changes, rollover
 			target: host,
 			props: {
 				candles,
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				indicatorSettings: visibleRsiSettings,
 				controller
@@ -823,7 +823,7 @@ it('refreshes both readouts under a fixed pointer through live changes, rollover
 		await expect.element(readout).toHaveTextContent('RSI (14) 92.86');
 		await expect.element(page.getByTestId('legend-close')).toHaveTextContent('117.00');
 		await mounted.rerender({
-			pair: 'ETH/USD',
+			instrument: 'KRAKEN:ETH/USD',
 			candles: candles.map((c) => ({ ...c, close: 80, isClosed: true }))
 		});
 		await expect.element(readout).toHaveTextContent('RSI (14) 50.00');
@@ -843,7 +843,7 @@ it('updates the visible label, warmup and latest readout when length changes', a
 	const mounted = await render(CandlestickChart, {
 		props: {
 			candles,
-			pair: 'BTC/USD',
+			instrument: 'KRAKEN:BTC/USD',
 			timeframe: '1D',
 			indicatorSettings: visibleRsiSettings
 		}
@@ -873,7 +873,7 @@ it('allows a new divider drag after RSI is disabled during an unfinished drag', 
 			target: host,
 			props: {
 				candles,
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				indicatorSettings: visibleRsiSettings,
 				controller
@@ -915,7 +915,7 @@ it('applies independent RSI appearance to Canvas without changing values or navi
 			target: host,
 			props: {
 				candles,
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				controller,
 				indicatorSettings: visibleRsiSettings
@@ -1050,7 +1050,7 @@ it('splits excursions at both thresholds and keeps exact-boundary segments neutr
 			target: host,
 			props: {
 				candles: series,
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				controller,
 				indicatorSettings: {
@@ -1126,7 +1126,7 @@ it('keeps excursion styles independent, moves guides and shading, and repaints l
 			target: host,
 			props: {
 				candles: series,
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				controller,
 				indicatorSettings: { ...visibleRsiSettings, rsi: { enabled: true, length: 1 } }
@@ -1281,7 +1281,7 @@ it('paints divergence connectors and direction labels only inside RSI, retaining
 			target: host,
 			props: {
 				candles: data,
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				controller,
 				indicatorSettings: settings
@@ -1398,7 +1398,7 @@ it('paints divergence connectors and direction labels only inside RSI, retaining
 		expect(controller.getRenderState().rsi).toBeNull();
 		await mounted.rerender({ indicatorSettings: settings });
 		expect(controller.getRenderState().rsi!.divergences).toEqual(qualified);
-		await mounted.rerender({ pair: 'ETH/USD', timeframe: '1M', candles: [] });
+		await mounted.rerender({ instrument: 'KRAKEN:ETH/USD', timeframe: '1M', candles: [] });
 		expect(controller.getRenderState().rsi!.divergences).toEqual([]);
 	} finally {
 		localStorage.removeItem('tradingeye:rsi-pane-height');
@@ -1437,7 +1437,7 @@ it('paints dashed failure-swing structure beside solid divergence, with independ
 			target: host,
 			props: {
 				candles: data,
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				controller,
 				indicatorSettings: settings
@@ -1579,7 +1579,7 @@ it('paints dashed failure-swing structure beside solid divergence, with independ
 		expect(controller.getRenderState().rsi).toBeNull();
 		await mounted.rerender({ indicatorSettings: settings });
 		expect(controller.getRenderState().rsi!.failureSwings).toEqual(qualified.failureSwings);
-		await mounted.rerender({ pair: 'ETH/USD', timeframe: '1M', candles: [] });
+		await mounted.rerender({ instrument: 'KRAKEN:ETH/USD', timeframe: '1M', candles: [] });
 		expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
 	} finally {
 		localStorage.removeItem('tradingeye:rsi-pane-height');
@@ -1621,7 +1621,7 @@ it('reconstructs both patterns from older loaded history after remount and live 
 				target: host,
 				props: {
 					candles: history,
-					pair: mount ? 'ETH/USD' : 'BTC/USD',
+					instrument: mount ? 'KRAKEN:ETH/USD' : 'KRAKEN:BTC/USD',
 					timeframe: mount ? '4H' : '1D',
 					controller,
 					indicatorSettings: settings

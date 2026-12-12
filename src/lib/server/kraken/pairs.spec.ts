@@ -76,29 +76,41 @@ describe('fetchKrakenAssetPairs', () => {
 
 		expect(pairs).toEqual([
 			{
-				id: 'XXBTZUSD',
+				id: 'KRAKEN:BTC/USD',
+				provider: 'kraken',
+				assetClass: 'crypto',
+				exchange: 'KRAKEN',
+				symbol: 'BTC/USD',
 				displayName: 'BTC/USD',
 				base: 'BTC',
 				quote: 'USD',
-				wsSymbol: 'BTC/USD',
+				wireSymbol: 'BTC/USD',
 				priceDecimals: 1,
 				volumeDecimals: 8
 			},
 			{
-				id: 'XETHZUSD',
+				id: 'KRAKEN:ETH/USD',
+				provider: 'kraken',
+				assetClass: 'crypto',
+				exchange: 'KRAKEN',
+				symbol: 'ETH/USD',
 				displayName: 'ETH/USD',
 				base: 'ETH',
 				quote: 'USD',
-				wsSymbol: 'ETH/USD',
+				wireSymbol: 'ETH/USD',
 				priceDecimals: 2,
 				volumeDecimals: 8
 			},
 			{
-				id: 'ETHXBT',
+				id: 'KRAKEN:ETH/BTC',
+				provider: 'kraken',
+				assetClass: 'crypto',
+				exchange: 'KRAKEN',
+				symbol: 'ETH/BTC',
 				displayName: 'ETH/BTC',
 				base: 'ETH',
 				quote: 'BTC',
-				wsSymbol: 'ETH/BTC',
+				wireSymbol: 'ETH/BTC',
 				priceDecimals: 5,
 				volumeDecimals: 8
 			}

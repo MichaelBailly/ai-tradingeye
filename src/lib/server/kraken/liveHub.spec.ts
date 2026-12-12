@@ -1,4 +1,4 @@
-import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
+import type { KrakenWsOhlcUpdate as LiveOhlcUpdate } from '#lib/server/kraken/wsProtocol.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createKrakenLiveHub } from '#lib/server/kraken/liveHub.ts';
 

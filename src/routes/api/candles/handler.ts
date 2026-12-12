@@ -1,28 +1,18 @@
 import { json } from '@sveltejs/kit';
+import { parseMarketQueryParams } from '#lib/server/api/marketQuery.ts';
 import type { CandleService } from '#lib/server/candles/service.ts';
-import {
-	DEFAULT_PAIR,
-	DEFAULT_TIMEFRAME,
-	isTimeframe,
-	normalizePairParam
-} from '#lib/types/market.ts';
 
 export async function handleGetCandles(url: URL, service: CandleService): Promise<Response> {
-	const rawPair = url.searchParams.get('pair');
-	const rawTf = url.searchParams.get('tf');
-
-	const pair = rawPair ? normalizePairParam(rawPair) : DEFAULT_PAIR;
-	const tf = rawTf ? rawTf.trim().toUpperCase() : DEFAULT_TIMEFRAME;
-
-	if (!isTimeframe(tf)) {
-		return json(
-			{ error: `Unsupported timeframe "${tf}". Supported: 1H, 4H, 1D, 1W, 1M.` },
-			{ status: 400 }
-		);
+	const parsedQuery = parseMarketQueryParams(url);
+	if (!parsedQuery.ok) {
+		return parsedQuery.response;
 	}
 
 	try {
-		const payload = await service.getCandles({ pair, timeframe: tf });
+		const payload = await service.getCandles({
+			instrument: parsedQuery.instrument.id,
+			timeframe: parsedQuery.timeframe
+		});
 		return json(payload, { status: 200 });
 	} catch (err) {
 		const message = err instanceof Error ? err.message : 'Failed to load candles';

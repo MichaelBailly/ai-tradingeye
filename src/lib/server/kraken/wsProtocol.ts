@@ -1,24 +1,22 @@
-import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
+export type {
+	ReconnectScheduler,
+	WebSocketFactory,
+	WebSocketLike
+} from '#lib/server/providers/transport.ts';
 
-export const KRAKEN_WS_URL = 'wss://ws.kraken.com/v2';
-
-export interface WebSocketLike {
-	readonly readyState: number;
-	send(data: string): void;
-	close(code?: number, reason?: string): void;
-	addEventListener(
-		type: 'open' | 'message' | 'close' | 'error',
-		listener: (event: unknown) => void
-	): void;
-	removeEventListener(
-		type: 'open' | 'message' | 'close' | 'error',
-		listener: (event: unknown) => void
-	): void;
+export interface KrakenWsOhlcUpdate {
+	pair: string;
+	intervalMinutes: number;
+	/** UTC bucket open time in Unix seconds */
+	openTime: number;
+	open: number;
+	high: number;
+	low: number;
+	close: number;
+	volume: number;
 }
 
-export type WebSocketFactory = (url: string) => WebSocketLike;
-
-export type ReconnectScheduler = (fn: () => void, delayMs: number) => () => void;
+export const KRAKEN_WS_URL = 'wss://ws.kraken.com/v2';
 
 interface KrakenWsOhlcEntry {
 	symbol?: unknown;
@@ -41,7 +39,7 @@ function isFiniteNumber(value: unknown): value is number {
 	return typeof value === 'number' && Number.isFinite(value);
 }
 
-export function parseKrakenWsOhlcMessage(raw: string): LiveOhlcUpdate[] {
+export function parseKrakenWsOhlcMessage(raw: string): KrakenWsOhlcUpdate[] {
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(raw);
@@ -64,7 +62,7 @@ export function parseKrakenWsOhlcMessage(raw: string): LiveOhlcUpdate[] {
 		return [];
 	}
 
-	const updates: LiveOhlcUpdate[] = [];
+	const updates: KrakenWsOhlcUpdate[] = [];
 	for (const item of msg.data) {
 		if (typeof item !== 'object' || item === null) continue;
 		const entry = item as KrakenWsOhlcEntry;

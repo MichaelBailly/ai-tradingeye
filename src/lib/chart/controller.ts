@@ -14,7 +14,7 @@ import {
 	type RectangleStyle,
 	type FibonacciRetracementStyle
 } from '#lib/types/drawings.ts';
-import type { Candle, Timeframe } from '#lib/types/market.ts';
+import type { AssetClass, Candle, Timeframe } from '#lib/types/market.ts';
 import { type DrawingGeometry } from '#lib/chart/drawings.ts';
 import { ViewportModel } from '#lib/chart/viewportModel.ts';
 import type { TimezoneMode } from '#lib/chart/timezone.ts';
@@ -127,8 +127,16 @@ export class ChartController {
 		return this.model.setNowMs(nowMs);
 	}
 
+	setShowCountdown(show: boolean): void {
+		return this.model.setShowCountdown(show);
+	}
+
 	setPriceDecimals(decimals: number | undefined): void {
 		return this.model.setPriceDecimals(decimals);
+	}
+
+	setAssetClass(assetClass: AssetClass | undefined): void {
+		return this.model.setAssetClass(assetClass);
 	}
 
 	setTimezone(timezone: TimezoneMode): void {

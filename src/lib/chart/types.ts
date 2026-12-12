@@ -3,7 +3,7 @@ import type { RsiThresholds } from './rsi';
 import type { RsiAppearance } from '#lib/indicators/appearance.ts';
 import type { BollingerSettings, BollingerValue } from './bollinger';
 import type { Drawing, DrawingDraft, DrawingTool } from '#lib/types/drawings.ts';
-import type { Candle, Timeframe } from '#lib/types/market.ts';
+import type { AssetClass, Candle, Timeframe } from '#lib/types/market.ts';
 import type { TimezoneMode } from './timezone';
 
 export interface ChartLayout {
@@ -66,7 +66,7 @@ export interface LastPriceState {
 	y: number;
 	isBullish: boolean;
 	priceLabel: string;
-	countdownLabel: string;
+	countdownLabel: string | null;
 	isVisible: boolean;
 }
 
@@ -85,6 +85,7 @@ export interface ChartRenderState {
 	bollinger?: (BollingerSettings & { values: readonly (BollingerValue | null)[] }) | null;
 	rsi?: RsiState | null;
 	priceDecimals?: number;
+	assetClass?: AssetClass;
 	candles: readonly Candle[];
 	timeframe: Timeframe;
 	drawings: readonly Drawing[];

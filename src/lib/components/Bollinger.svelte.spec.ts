@@ -17,7 +17,7 @@ it('shows configured prices and insufficient history for the selected Candle', a
 	await render(CandlestickChart, {
 		target: testHost,
 		props: {
-			pair: 'BTC/USD',
+			instrument: 'KRAKEN:BTC/USD',
 			timeframe: '1D',
 			priceDecimals: 3,
 			indicatorSettings: {
@@ -61,7 +61,7 @@ it('follows shared hover, refreshes a stationary selection, and returns to lates
 			target: host,
 			props: {
 				candles,
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				priceDecimals: 2,
 				indicatorSettings: {
@@ -92,7 +92,7 @@ it('follows shared hover, refreshes a stationary selection, and returns to lates
 		await expect.element(readout).toMatchTextContent('Upper 4.00');
 		canvas.dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }));
 		await expect.element(readout).toMatchTextContent('Upper 9.00');
-		await mounted.rerender({ pair: 'ETH/USD', timeframe: '1M', candles: [] });
+		await mounted.rerender({ instrument: 'KRAKEN:ETH/USD', timeframe: '1M', candles: [] });
 		await expect.element(readout).toMatchTextContent('Insufficient history');
 	} finally {
 		host.remove();
@@ -108,7 +108,7 @@ it('applies valid settings immediately, retains last valid values and traps/rest
 		target: testHost,
 		props: {
 			candles: [],
-			pair: 'BTC/USD',
+			instrument: 'KRAKEN:BTC/USD',
 			timeframe: '1D',
 			indicatorSettings,
 			onBollingerLengthChange: (bollingerLength: number) => {
@@ -208,7 +208,7 @@ it('propagates one replacement snapshot to both readouts, calculations and visib
 	const mounted = await render(CandlestickChart, {
 		target: testHost,
 		props: {
-			pair: 'BTC/USD',
+			instrument: 'KRAKEN:BTC/USD',
 			timeframe: '1D',
 			controller,
 			candles: [1, 3, 5].map((close, i) => ({

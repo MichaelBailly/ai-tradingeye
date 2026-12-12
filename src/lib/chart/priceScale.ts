@@ -1,4 +1,4 @@
-import type { Candle } from '#lib/types/market.ts';
+import type { AssetClass, Candle } from '#lib/types/market.ts';
 import type { PriceScaleMode, PriceTick, ViewportIndexSlice } from './types';
 
 const MIN_LOG_PRICE = 1e-12;
@@ -151,10 +151,16 @@ function niceStep(rawStep: number): number {
 	return 10 * base;
 }
 
-export function formatPrice(price: number, priceDecimals?: number): string {
+export function formatPrice(
+	price: number,
+	priceDecimals?: number,
+	assetClass?: AssetClass
+): string {
 	const abs = Math.abs(price);
 	if (priceDecimals !== undefined && Number.isFinite(priceDecimals)) {
-		const decimals = Math.max(0, Math.min(20, Math.floor(priceDecimals)));
+		const baseDecimals = Math.max(0, Math.min(20, Math.floor(priceDecimals)));
+		const decimals =
+			assetClass === 'us_equity' && abs > 0 && abs < 1 && baseDecimals < 4 ? 4 : baseDecimals;
 		if (abs >= 1000) {
 			return price.toLocaleString('en-US', {
 				minimumFractionDigits: decimals,
@@ -184,12 +190,13 @@ export function computePriceTicks(
 	plotHeight: number,
 	minTickSpacingPx = 48,
 	mode: PriceScaleMode = 'linear',
-	priceDecimals?: number
+	priceDecimals?: number,
+	assetClass?: AssetClass
 ): PriceTick[] {
 	if (plotHeight <= 0 || max <= min) return [];
 
 	if (mode === 'log') {
-		return computeLogPriceTicks(min, max, plotHeight, minTickSpacingPx, priceDecimals);
+		return computeLogPriceTicks(min, max, plotHeight, minTickSpacingPx, priceDecimals, assetClass);
 	}
 
 	const targetCount = Math.max(2, Math.floor(plotHeight / minTickSpacingPx));
@@ -203,7 +210,7 @@ export function computePriceTicks(
 		ticks.push({
 			price,
 			y,
-			label: formatPrice(price, priceDecimals)
+			label: formatPrice(price, priceDecimals, assetClass)
 		});
 	}
 
@@ -217,7 +224,8 @@ function computeLogPriceTicks(
 	max: number,
 	plotHeight: number,
 	minTickSpacingPx: number,
-	priceDecimals?: number
+	priceDecimals?: number,
+	assetClass?: AssetClass
 ): PriceTick[] {
 	const safeMin = Math.max(min, MIN_LOG_PRICE);
 	const safeMax = Math.max(max, safeMin * (1 + 1e-9));
@@ -257,7 +265,7 @@ function computeLogPriceTicks(
 		ticks.push({
 			price,
 			y,
-			label: formatPrice(price, priceDecimals)
+			label: formatPrice(price, priceDecimals, assetClass)
 		});
 		lastY = y;
 	}
