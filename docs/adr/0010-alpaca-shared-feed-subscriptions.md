@@ -2,7 +2,7 @@
 
 Alpaca subscription state belongs to a Ticker and upstream feed, while each Instrument/Timeframe channel retains its own Candle aggregation and replay. A dedicated Alpaca subscription module owns shared channel membership, acknowledgement, rejection, and request deadlines so every dependent chart, including later subscribers, observes the same feed state. This extends ADR-0009 without changing Kraken or the browser/SSE interfaces.
 
-Alpaca returns the full subscription state without request identifiers. We serialize subscribe and unsubscribe operations per Ticker/feed across the socket, accepting intraday readiness only when both `bars` and `updatedBars` are confirmed, and daily readiness when `dailyBars` is confirmed. Queued and pending feeds report Reconnecting, acknowledged feeds report Live or Delayed, and rejected feeds report Stale without disrupting other acknowledged feeds.
+[Alpaca returns the full subscription state](https://docs.alpaca.markets/us/docs/streaming-market-data#subscription) without request identifiers. We serialize subscribe and unsubscribe operations per Ticker/feed across the socket, accepting intraday readiness only when both `bars` and `updatedBars` are confirmed, and daily readiness when `dailyBars` is confirmed. Queued and pending feeds report Reconnecting, acknowledged feeds report Live or Delayed, and rejected feeds report Stale without disrupting other acknowledged feeds.
 
 ## Considered Options
 
@@ -18,4 +18,4 @@ Alpaca returns the full subscription state without request identifiers. We seria
 - Capacity counts distinct Tickers across both feeds. The oldest fully idle Ticker can be evicted early, and its removals must be acknowledged before a replacement subscribes. Alpaca remains the final authority when all existing Tickers are active.
 - A subscription response must preserve other acknowledged feeds. Incomplete or unrelated responses cannot advance the queue; contradictory state or a subscription error without an in-flight request requires connection recovery.
 - Market closure cancels queued/in-flight work and acknowledgement timers, displays Market Closed for all channels, and permits fresh subscriptions at the next opening. Market-clock failure displays Stale.
-- Hub-interface tests with fake sockets and timers cover shared rejection, request attribution, readiness, lifecycle, capacity, and recovery. No new glossary terms are needed for these implementation concepts.
+- Hub-interface tests with fake sockets and timers cover shared rejection, request attribution, readiness, lifecycle, capacity, and recovery.
