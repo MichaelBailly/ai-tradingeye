@@ -341,7 +341,9 @@ async function startSseFixture(initialStatus = 'live'): Promise<SseFixtureServer
 	};
 }
 
-async function startPreviewServer(envOverrides: Record<string, string>): Promise<PreviewServerHandle> {
+async function startPreviewServer(
+	envOverrides: Record<string, string>
+): Promise<PreviewServerHandle> {
 	const port = await getFreePort();
 	const origin = `http://127.0.0.1:${port}`;
 	const env: NodeJS.ProcessEnv = {
@@ -624,6 +626,94 @@ test('supports All/Crypto/US Stocks filtering, Ticker and company-name search, D
 		await expect(statusBadge).toHaveAttribute('data-status', 'delayed');
 		await expect(chartContainer).toHaveAttribute('data-countdown', /^\d{2}:\d{2}:\d{2}$/);
 
+		expect(directUpstreamCalls).toEqual([]);
+	} finally {
+		await preview.close();
+		await sse.close();
+		await upstream.close();
+	}
+});
+
+test('zero-config startup without Alpaca credentials keeps Kraken crypto operational and disables US Stocks with a configuration hint', async ({
+	page
+}) => {
+	const nowSec = Math.floor(Date.now() / 1000);
+	const currentDayOpenSec = Math.floor(nowSec / 86400) * 86400;
+
+	const upstream = await startMockUpstream();
+	const sse = await startSseFixture('live');
+	const preview = await startPreviewServer({
+		KRAKEN_API_BASE_URL: upstream.origin,
+		ALPACA_API_KEY_ID: '',
+		ALPACA_API_SECRET_KEY: ''
+	});
+
+	const directUpstreamCalls: string[] = [];
+	const recordDirectUpstream = (url: string) => {
+		const hostname = new URL(url).hostname;
+		if (/(^|\.)kraken\.com$/.test(hostname) || /(^|\.)alpaca\.markets$/.test(hostname)) {
+			directUpstreamCalls.push(url);
+		}
+	};
+	page.on('request', (request) => recordDirectUpstream(request.url()));
+	page.on('websocket', (socket) => recordDirectUpstream(socket.url()));
+
+	try {
+		await page.route('**/api/live?**', (route) => {
+			const url = new URL(route.request().url());
+			return route.continue({ url: `${sse.origin}${url.pathname}${url.search}` });
+		});
+
+		await page.goto(`${preview.origin}/?instrument=KRAKEN:BTC-USD&tf=1D`);
+
+		const chartContainer = page.locator('.chart-container');
+		const statusBadge = page.getByTestId('connection-status');
+
+		await expect(page.getByTestId('active-instrument')).toHaveText('KRAKEN:BTC/USD');
+		await expect(chartContainer).toHaveAttribute('data-instrument', 'KRAKEN:BTC/USD');
+		await expect(statusBadge).toHaveAttribute('data-status', 'live');
+
+		// Open InstrumentSwitcher: US Stocks tab is disabled with a clear configuration hint
+		await page.getByTestId('instrument-switcher-trigger').click();
+		const usStocksTab = page.getByTestId('market-tab-us_equity');
+		await expect(usStocksTab).toBeDisabled();
+
+		const configHint = page.getByTestId('us-stocks-config-hint');
+		await expect(configHint).toBeVisible();
+		await expect(configHint).toContainText('ALPACA_API_KEY_ID');
+		await expect(configHint).toContainText('ALPACA_API_SECRET_KEY');
+
+		// Only Kraken crypto Pairs are listed and switching to KRAKEN:ETH/USD works normally
+		const optionIds = await page
+			.getByTestId('instrument-option')
+			.evaluateAll((els) => els.map((el) => el.getAttribute('data-instrument')));
+		expect(optionIds).toContain('KRAKEN:BTC/USD');
+		expect(optionIds).toContain('KRAKEN:ETH/USD');
+		expect(optionIds.every((id) => id?.startsWith('KRAKEN:'))).toBe(true);
+
+		await page
+			.locator('[data-testid="instrument-option"][data-instrument="KRAKEN:ETH/USD"]')
+			.click();
+		await expect(page).toHaveURL(/\?instrument=KRAKEN(?::|%3A)ETH-USD&tf=1D$/);
+		await expect(chartContainer).toHaveAttribute('data-instrument', 'KRAKEN:ETH/USD');
+		await expect.poll(() => sse.streams.at(-1)?.instrument).toBe('KRAKEN:ETH-USD');
+
+		sse.send('ohlc', [
+			{
+				instrument: 'KRAKEN:ETH/USD',
+				timeframe: '1D',
+				openTime: currentDayOpenSec,
+				open: 3600,
+				high: 3750,
+				low: 3580,
+				close: 3712.45,
+				volume: 420.5
+			}
+		]);
+		await expect(chartContainer).toHaveAttribute('data-last-price', '3,712.45');
+
+		// No server-side Alpaca requests were attempted and no direct browser calls occurred
+		expect(upstream.alpacaAuthHeadersSeen).toEqual([]);
 		expect(directUpstreamCalls).toEqual([]);
 	} finally {
 		await preview.close();
