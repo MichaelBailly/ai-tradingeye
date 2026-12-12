@@ -3,6 +3,12 @@ import { createAlpacaConfig } from './config';
 import { fetchAlpacaAssets } from './assets';
 import { AlpacaApiError } from './client';
 
+function getRequestUrl(input: string | URL | Request): string {
+	if (typeof input === 'string') return input;
+	if (input instanceof URL) return input.toString();
+	return input.url;
+}
+
 describe('fetchAlpacaAssets', () => {
 	const paperConfig = createAlpacaConfig({
 		apiKeyId: 'PK_TEST_123',
@@ -81,8 +87,8 @@ describe('fetchAlpacaAssets', () => {
 		const instruments = await fetchAlpacaAssets({ config: paperConfig, fetch: mockFetch });
 
 		expect(mockFetch).toHaveBeenCalledTimes(1);
-		const [url, init] = mockFetch.mock.calls[0]!;
-		expect(String(url)).toBe(
+		const [url, init] = mockFetch.mock.calls[0];
+		expect(getRequestUrl(url)).toBe(
 			'https://paper-api.alpaca.markets/v2/assets?status=active&asset_class=us_equity'
 		);
 		expect(init?.headers).toMatchObject({
@@ -144,15 +150,17 @@ describe('fetchAlpacaAssets', () => {
 
 		await fetchAlpacaAssets({ config: liveConfig, fetch: mockFetch });
 
-		expect(String(mockFetch.mock.calls[0]![0])).toBe(
+		expect(getRequestUrl(mockFetch.mock.calls[0][0])).toBe(
 			'https://api.alpaca.markets/v2/assets?status=active&asset_class=us_equity'
 		);
 	});
 
 	it('throws AlpacaApiError without leaking credentials on HTTP failure', async () => {
-		const mockFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
-			new Response(JSON.stringify({ message: 'forbidden' }), { status: 403 })
-		);
+		const mockFetch = vi
+			.fn<typeof fetch>()
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ message: 'forbidden' }), { status: 403 })
+			);
 
 		const error = await fetchAlpacaAssets({ config: paperConfig, fetch: mockFetch }).catch(
 			(err: unknown) => err

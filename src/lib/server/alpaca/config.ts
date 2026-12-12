@@ -28,9 +28,7 @@ export function parseAlpacaDataFeed(raw: string | undefined): AlpacaDataFeed {
 	if ((ALPACA_DATA_FEEDS as readonly string[]).includes(normalized)) {
 		return normalized as AlpacaDataFeed;
 	}
-	throw new Error(
-		`Invalid ALPACA_DATA_FEED "${raw}". Expected "delayed_sip", "sip", or "iex".`
-	);
+	throw new Error(`Invalid ALPACA_DATA_FEED "${raw}". Expected "delayed_sip", "sip", or "iex".`);
 }
 
 export function parseAlpacaPaper(raw: string | boolean | undefined): boolean {

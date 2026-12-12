@@ -19,11 +19,7 @@ function makeKrakenInstrument(base: string, quote: string, priceDecimals = 2): I
 	};
 }
 
-function makeStockInstrument(
-	exchange: string,
-	symbol: string,
-	displayName: string
-): Instrument {
+function makeStockInstrument(exchange: string, symbol: string, displayName: string): Instrument {
 	return {
 		id: `${exchange}:${symbol}`,
 		provider: 'alpaca',

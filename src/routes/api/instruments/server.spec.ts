@@ -167,47 +167,52 @@ describe('GET /api/instruments handler', () => {
 			apiSecretKey: 'SECRET_TEST'
 		})!;
 
-		const mockFetch = vi.fn<typeof fetch>().mockImplementation(async (input) => {
-			const url = String(input);
+		const mockFetch = vi.fn<typeof fetch>().mockImplementation((input) => {
+			const url =
+				typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
 			if (url.includes('api.kraken.com')) {
-				return new Response(
-					JSON.stringify({
-						error: [],
-						result: {
-							XXBTZUSD: {
-								altname: 'XBTUSD',
-								wsname: 'XBT/USD',
-								base: 'XXBT',
-								quote: 'ZUSD',
-								pair_decimals: 1,
-								lot_decimals: 8,
-								status: 'online'
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							error: [],
+							result: {
+								XXBTZUSD: {
+									altname: 'XBTUSD',
+									wsname: 'XBT/USD',
+									base: 'XXBT',
+									quote: 'ZUSD',
+									pair_decimals: 1,
+									lot_decimals: 8,
+									status: 'online'
+								}
 							}
-						}
-					}),
-					{ status: 200, headers: { 'content-type': 'application/json' } }
+						}),
+						{ status: 200, headers: { 'content-type': 'application/json' } }
+					)
 				);
 			}
-			return new Response(
-				JSON.stringify([
-					{
-						class: 'us_equity',
-						exchange: 'NASDAQ',
-						symbol: 'AAPL',
-						name: 'Apple Inc.',
-						status: 'active',
-						tradable: true
-					},
-					{
-						class: 'us_equity',
-						exchange: 'ARCA',
-						symbol: 'SPY',
-						name: 'SPDR S&P 500 ETF Trust',
-						status: 'active',
-						tradable: true
-					}
-				]),
-				{ status: 200, headers: { 'content-type': 'application/json' } }
+			return Promise.resolve(
+				new Response(
+					JSON.stringify([
+						{
+							class: 'us_equity',
+							exchange: 'NASDAQ',
+							symbol: 'AAPL',
+							name: 'Apple Inc.',
+							status: 'active',
+							tradable: true
+						},
+						{
+							class: 'us_equity',
+							exchange: 'ARCA',
+							symbol: 'SPY',
+							name: 'SPDR S&P 500 ETF Trust',
+							status: 'active',
+							tradable: true
+						}
+					]),
+					{ status: 200, headers: { 'content-type': 'application/json' } }
+				)
 			);
 		});
 

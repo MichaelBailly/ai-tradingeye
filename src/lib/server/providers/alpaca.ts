@@ -47,8 +47,10 @@ export function createAlpacaProvider(options: AlpacaProviderOptions): MarketData
 			return fetchAlpacaAssets({ config: options.config, fetch: options.fetch });
 		},
 
-		async fetchCandles() {
-			throw new AlpacaApiError('Historical US stock candles via Alpaca are not implemented yet');
+		fetchCandles() {
+			return Promise.reject(
+				new AlpacaApiError('Historical US stock candles via Alpaca are not implemented yet')
+			);
 		},
 
 		liveHub: options.liveHub ?? noopLiveHub

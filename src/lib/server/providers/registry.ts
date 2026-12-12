@@ -1,9 +1,3 @@
-import {
-	ALPACA_API_KEY_ID,
-	ALPACA_API_SECRET_KEY,
-	ALPACA_DATA_FEED,
-	ALPACA_PAPER
-} from '$app/env/private';
 import { createAlpacaConfig, type AlpacaConfig } from '#lib/server/alpaca/config.ts';
 import type { FetchFn } from '#lib/server/kraken/client.ts';
 import type { KrakenLiveHub } from '#lib/server/kraken/liveHub.ts';
@@ -64,12 +58,12 @@ export function createDefaultProviderRegistry(
 	return createProviderRegistry(providers);
 }
 
-export function getAlpacaConfigFromEnv(): AlpacaConfig | null {
+export function getAlpacaConfigFromEnv(env: NodeJS.ProcessEnv = process.env): AlpacaConfig | null {
 	return createAlpacaConfig({
-		apiKeyId: ALPACA_API_KEY_ID,
-		apiSecretKey: ALPACA_API_SECRET_KEY,
-		dataFeed: ALPACA_DATA_FEED,
-		paper: ALPACA_PAPER
+		apiKeyId: env.ALPACA_API_KEY_ID,
+		apiSecretKey: env.ALPACA_API_SECRET_KEY,
+		dataFeed: env.ALPACA_DATA_FEED,
+		paper: env.ALPACA_PAPER
 	});
 }
 
