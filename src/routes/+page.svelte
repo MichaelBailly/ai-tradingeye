@@ -201,6 +201,7 @@
 					timeframe={$market.loadedTimeframe}
 					priceDecimals={$market.priceDecimals}
 					stale={$market.stale}
+					showCountdown={$market.status !== 'market_closed'}
 					{timezone}
 					{editing}
 					{activeTool}

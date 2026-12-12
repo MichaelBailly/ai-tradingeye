@@ -87,6 +87,7 @@ export class ViewportModel {
 	private timezone: TimezoneMode = 'local';
 	private _timeframe: Timeframe = '1D';
 	private nowMs: number | null = null;
+	private showCountdown = true;
 	private crosshairPointer: CrosshairPointer | null = null;
 	private _candles: Candle[] = [];
 	private rsiEnabled = false;
@@ -235,6 +236,12 @@ export class ViewportModel {
 	setNowMs(nowMs: number): void {
 		if (this.nowMs === nowMs) return;
 		this.nowMs = nowMs;
+		this.markDirty();
+	}
+
+	setShowCountdown(show: boolean): void {
+		if (this.showCountdown === show) return;
+		this.showCountdown = show;
 		this.markDirty();
 	}
 
@@ -624,7 +631,8 @@ export class ViewportModel {
 			priceScale: this._priceScale,
 			layout: this._layout,
 			nowMs: this.nowMs ?? Date.now(),
-			priceDecimals: this.priceDecimals
+			priceDecimals: this.priceDecimals,
+			showCountdown: this.showCountdown
 		});
 
 		return {

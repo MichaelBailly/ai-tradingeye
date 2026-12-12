@@ -66,7 +66,7 @@ export interface LastPriceState {
 	y: number;
 	isBullish: boolean;
 	priceLabel: string;
-	countdownLabel: string;
+	countdownLabel: string | null;
 	isVisible: boolean;
 }
 

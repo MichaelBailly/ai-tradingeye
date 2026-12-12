@@ -496,6 +496,11 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 		expect(stateAfterTick.lastPrice?.isBullish).toBe(true);
 		expect(stateAfterTick.lastPrice?.countdownLabel).toBe('01:01:05');
 
+		controller.setShowCountdown(false);
+		expect(controller.getRenderState().lastPrice?.countdownLabel).toBeNull();
+		controller.setShowCountdown(true);
+		expect(controller.getRenderState().lastPrice?.countdownLabel).toBe('01:01:05');
+
 		// Appending a new rolled-over Candle shifts rightIndex by +1 while viewing right edge
 		const rolledOver = [
 			...updated.slice(0, -1),
