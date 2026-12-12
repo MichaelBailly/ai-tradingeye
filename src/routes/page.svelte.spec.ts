@@ -2496,6 +2496,33 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			.toHaveAttribute('data-status', 'reconnecting');
 	});
 
+	it('renders Delayed 15m and Market Closed statuses and suppresses the candle countdown when market_closed', async () => {
+		const { host, streams } = await mountMarketPage();
+		const badge = page.getByTestId('connection-status');
+
+		streams[0].open();
+		streams[0].emitStatus('delayed');
+		await expect.element(badge).toHaveAttribute('data-status', 'delayed');
+		await expect.element(badge).toHaveTextContent('Delayed 15m');
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-countdown'))
+			.toMatch(/^\d{2}:\d{2}/);
+
+		streams[0].emitStatus('market_closed');
+		await expect.element(badge).toHaveAttribute('data-status', 'market_closed');
+		await expect.element(badge).toHaveTextContent('Market Closed');
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-countdown'))
+			.toBe('');
+
+		streams[0].emitStatus('live');
+		await expect.element(badge).toHaveAttribute('data-status', 'live');
+		await expect.element(badge).toHaveTextContent('Live');
+		await expect
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-countdown'))
+			.toMatch(/^\d{2}:\d{2}/);
+	});
+
 	it('syncs canonical pair & tf to URL on mount and switches Timeframes via toolbar click and keyboard 1-5', async () => {
 		window.history.replaceState(window.history.state, '', '/');
 

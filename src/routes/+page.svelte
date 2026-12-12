@@ -207,6 +207,7 @@
 					priceDecimals={$market.priceDecimals}
 					volumeDecimals={$market.volumeDecimals}
 					stale={$market.stale}
+					showCountdown={$market.status !== 'market_closed'}
 					{timezone}
 					{editing}
 					{activeTool}

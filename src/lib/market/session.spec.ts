@@ -507,4 +507,56 @@ describe('Market Data Session', () => {
 		expect(createLiveClient).not.toHaveBeenCalled();
 		unsubscribe();
 	});
+
+	it('propagates delayed and market_closed statuses while REST staleness overrides all live statuses', async () => {
+		const h = harness({
+			...initial,
+			instrument: 'NASDAQ:AAPL',
+			stale: false
+		});
+		h.session.start();
+		expect(h.snapshot.status).toBe('reconnecting');
+
+		h.callbacks.onStatusChange?.('delayed');
+		expect(h.snapshot.connectionStatus).toBe('delayed');
+		expect(h.snapshot.status).toBe('delayed');
+
+		h.callbacks.onStatusChange?.('market_closed');
+		expect(h.snapshot.connectionStatus).toBe('market_closed');
+		expect(h.snapshot.status).toBe('market_closed');
+
+		// REST stale response overrides market_closed / delayed / live / reconnecting
+		h.http.candles.mockResolvedValueOnce(
+			response({
+				instrument: 'NASDAQ:AAPL',
+				timeframe: '4H',
+				candles,
+				stale: true,
+				error: 'Upstream unavailable'
+			})
+		);
+		await h.session.select({ instrument: 'NASDAQ:AAPL', timeframe: '4H' });
+		expect(h.snapshot.stale).toBe(true);
+		expect(h.snapshot.status).toBe('stale');
+
+		for (const next of ['live', 'delayed', 'market_closed', 'reconnecting'] as const) {
+			h.callbacks.onStatusChange?.(next);
+			expect(h.snapshot.connectionStatus).toBe(next);
+			expect(h.snapshot.status).toBe('stale');
+		}
+
+		// Fresh REST load restores live status
+		h.callbacks.onStatusChange?.('delayed');
+		h.http.candles.mockResolvedValueOnce(
+			response({
+				instrument: 'NASDAQ:AAPL',
+				timeframe: '1D',
+				candles,
+				stale: false
+			})
+		);
+		await h.session.select({ instrument: 'NASDAQ:AAPL', timeframe: '1D' });
+		expect(h.snapshot.stale).toBe(false);
+		expect(h.snapshot.status).toBe('delayed');
+	});
 });

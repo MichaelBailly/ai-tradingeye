@@ -101,5 +101,25 @@ describe('lastPrice & candle close countdown', () => {
 		});
 		expect(bearishState?.isBullish).toBe(false);
 		expect(bearishState?.priceLabel).toBe('41,500.0');
+
+		// Suppressed countdown (e.g., when US market is closed)
+		const closedState = resolveLastPrice({
+			candles: bullishCandles,
+			timeframe: '1D',
+			priceScale: { mode: 'linear', autoFit: true, min: 40000, max: 45000 },
+			layout: {
+				width: 800,
+				height: 500,
+				plotWidth: 724,
+				plotHeight: 472,
+				priceScaleWidth: 76,
+				timeScaleHeight: 28
+			},
+			nowMs: Date.UTC(2024, 0, 1, 20, 30, 0),
+			priceDecimals: 1,
+			showCountdown: false
+		});
+		expect(closedState?.priceLabel).toBe('42,500.0');
+		expect(closedState?.countdownLabel).toBeNull();
 	});
 });

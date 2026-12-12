@@ -1,5 +1,6 @@
 import { fetchAlpacaAssets } from '#lib/server/alpaca/assets.ts';
 import { fetchAlpacaBars } from '#lib/server/alpaca/bars.ts';
+import { createAlpacaMarketClock, type AlpacaMarketClock } from '#lib/server/alpaca/clock.ts';
 import type { AlpacaConfig } from '#lib/server/alpaca/config.ts';
 import type { FetchFn } from '#lib/server/kraken/client.ts';
 import { parseInstrumentId } from '#lib/types/market.ts';
@@ -21,18 +22,38 @@ const ALPACA_EXCHANGE_SET = new Set<string>(ALPACA_US_EQUITY_EXCHANGES);
 export interface AlpacaProviderOptions {
 	config: AlpacaConfig;
 	fetch?: FetchFn;
+	clock?: AlpacaMarketClock;
 	liveHub?: ProviderLiveHub;
 	now?: () => number;
 }
 
-const noopLiveHub: ProviderLiveHub = {
-	subscribe(_instrument, _timeframe, subscriber) {
-		subscriber.onStatusChange('stale');
-		return () => {};
-	}
-};
+function createClockLiveHub(clock: AlpacaMarketClock): ProviderLiveHub {
+	return {
+		subscribe(_instrument, _timeframe, subscriber) {
+			let active = true;
+			void clock
+				.getMarketStatus()
+				.then((status) => {
+					if (active) subscriber.onStatusChange(status);
+				})
+				.catch(() => {
+					if (active) subscriber.onStatusChange('stale');
+				});
+			return () => {
+				active = false;
+			};
+		}
+	};
+}
 
 export function createAlpacaProvider(options: AlpacaProviderOptions): MarketDataProvider {
+	const clock =
+		options.clock ??
+		createAlpacaMarketClock({
+			config: options.config,
+			fetch: options.fetch
+		});
+
 	return {
 		provider: 'alpaca',
 		exchanges: ALPACA_US_EQUITY_EXCHANGES,
@@ -60,6 +81,6 @@ export function createAlpacaProvider(options: AlpacaProviderOptions): MarketData
 			});
 		},
 
-		liveHub: options.liveHub ?? noopLiveHub
+		liveHub: options.liveHub ?? createClockLiveHub(clock)
 	};
 }

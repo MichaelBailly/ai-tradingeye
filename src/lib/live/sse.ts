@@ -1,5 +1,6 @@
 import {
 	formatInstrumentForUrl,
+	isConnectionStatus,
 	isTimeframe,
 	type ConnectionStatus,
 	type Timeframe
@@ -42,7 +43,7 @@ export function createSseLiveClient(options: SseLiveClientOptions): LiveClient {
 			? 'stale'
 			: statuses.includes('reconnecting')
 				? 'reconnecting'
-				: 'live';
+				: upstreamStatus;
 		if (status !== next) {
 			status = next;
 			options.onStatusChange?.(next);
@@ -55,7 +56,7 @@ export function createSseLiveClient(options: SseLiveClientOptions): LiveClient {
 	}
 	function onStatus(event: unknown) {
 		const value = parseData(event);
-		if (value === 'live' || value === 'stale' || value === 'reconnecting') {
+		if (isConnectionStatus(value)) {
 			upstreamStatus = value;
 			publish();
 		}

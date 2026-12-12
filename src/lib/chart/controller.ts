@@ -127,6 +127,10 @@ export class ChartController {
 		return this.model.setNowMs(nowMs);
 	}
 
+	setShowCountdown(show: boolean): void {
+		return this.model.setShowCountdown(show);
+	}
+
 	setPriceDecimals(decimals: number | undefined): void {
 		return this.model.setPriceDecimals(decimals);
 	}
