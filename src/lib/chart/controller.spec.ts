@@ -470,6 +470,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 		const controller = new ChartController();
 		controller.resize(800, 500);
 		controller.setPriceDecimals(2);
+		controller.setAssetClass('us_equity');
 		controller.setCandles(
 			Array.from({ length: 20 }, (_, i) => ({
 				openTime: 1704067200 + i * 86400,

@@ -171,4 +171,35 @@ describe('fetchAlpacaAssets', () => {
 		expect((error as Error).message).not.toContain('PK_TEST_123');
 		expect((error as Error).message).not.toContain('SECRET_TEST_456');
 	});
+
+	it('filters out active tradable us_equity assets on unsupported exchanges not owned by the Alpaca provider', async () => {
+		const mockFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+			new Response(
+				JSON.stringify([
+					{
+						id: '1',
+						class: 'us_equity',
+						exchange: 'NASDAQ',
+						symbol: 'AAPL',
+						name: 'Apple Inc.',
+						status: 'active',
+						tradable: true
+					},
+					{
+						id: '2',
+						class: 'us_equity',
+						exchange: 'UNKNOWN_EXCH',
+						symbol: 'UNSUP',
+						name: 'Unsupported Exchange Corp',
+						status: 'active',
+						tradable: true
+					}
+				]),
+				{ status: 200, headers: { 'content-type': 'application/json' } }
+			)
+		);
+
+		const instruments = await fetchAlpacaAssets({ config: paperConfig, fetch: mockFetch });
+		expect(instruments.map((item) => item.id)).toEqual(['NASDAQ:AAPL']);
+	});
 });

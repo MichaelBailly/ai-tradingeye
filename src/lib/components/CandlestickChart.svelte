@@ -51,7 +51,12 @@
 	import type { BollingerValue } from '#lib/chart/bollinger.ts';
 	import RsiSettingsModal from './RsiSettingsModal.svelte';
 	import SettingsGearIcon from './SettingsGearIcon.svelte';
-	import type { Candle, Timeframe } from '#lib/types/market.ts';
+	import {
+		parseInstrumentId,
+		type AssetClass,
+		type Candle,
+		type Timeframe
+	} from '#lib/types/market.ts';
 
 	interface Props {
 		editing?: DrawingEditing;
@@ -60,6 +65,7 @@
 		timeframe: Timeframe;
 		priceDecimals?: number;
 		volumeDecimals?: number;
+		assetClass?: AssetClass;
 		stale?: boolean;
 		showCountdown?: boolean;
 		chartAppearance?: ChartAppearance;
@@ -100,6 +106,7 @@
 		timeframe,
 		priceDecimals = undefined,
 		volumeDecimals = undefined,
+		assetClass = undefined,
 		stale = false,
 		showCountdown = true,
 		chartAppearance = DEFAULT_CHART_APPEARANCE,
@@ -227,6 +234,12 @@
 		onSelectedDrawingChange?.(null);
 	}
 
+	const effectiveAssetClass = $derived.by((): AssetClass | undefined => {
+		if (assetClass) return assetClass;
+		const parsed = parseInstrumentId(instrument);
+		if (!parsed) return undefined;
+		return parsed.exchange === 'KRAKEN' || parsed.symbol.includes('/') ? 'crypto' : 'us_equity';
+	});
 	const hoveredCandle = $derived(
 		hoveredCandleIndex !== null && hoveredCandleIndex >= 0 && hoveredCandleIndex < candles.length
 			? candles[hoveredCandleIndex]
@@ -235,7 +248,7 @@
 	const latestCandle = $derived(candles.length > 0 ? candles[candles.length - 1] : null);
 	const legendCandle = $derived(hoveredCandle ?? latestCandle);
 	const lastPriceLabel = $derived(
-		latestCandle ? formatPrice(latestCandle.close, priceDecimals) : ''
+		latestCandle ? formatPrice(latestCandle.close, priceDecimals, effectiveAssetClass) : ''
 	);
 	const countdownLabel = $derived(
 		showCountdown && latestCandle
@@ -306,6 +319,7 @@
 	$effect(syncPriceDecimals);
 	function syncPriceDecimals() {
 		controller.setPriceDecimals(priceDecimals);
+		controller.setAssetClass(effectiveAssetClass);
 	}
 
 	$effect(syncTimeframe);
@@ -593,6 +607,7 @@
 		candle={legendCandle}
 		{priceDecimals}
 		{volumeDecimals}
+		assetClass={effectiveAssetClass}
 		backdropColor={effectiveTopBg}
 		bullishColor={chartAppearance.candles.body.bullish}
 		bearishColor={chartAppearance.candles.body.bearish}
@@ -612,13 +627,19 @@
 		>
 			<span>Bollinger Bands ({bollinger.length}, {bollinger.multiplier})</span>
 			<span class="text-[#4285f4]">
-				Upper {bollingerValue ? formatPrice(bollingerValue.upper, priceDecimals) : '—'}
+				Upper {bollingerValue
+					? formatPrice(bollingerValue.upper, priceDecimals, effectiveAssetClass)
+					: '—'}
 			</span>
 			<span class="text-[#f5b942]">
-				Middle {bollingerValue ? formatPrice(bollingerValue.middle, priceDecimals) : '—'}
+				Middle {bollingerValue
+					? formatPrice(bollingerValue.middle, priceDecimals, effectiveAssetClass)
+					: '—'}
 			</span>
 			<span class="text-[#4285f4]">
-				Lower {bollingerValue ? formatPrice(bollingerValue.lower, priceDecimals) : '—'}
+				Lower {bollingerValue
+					? formatPrice(bollingerValue.lower, priceDecimals, effectiveAssetClass)
+					: '—'}
 			</span>
 			{#if !bollingerValue}<span>Insufficient history</span>{/if}
 			<button

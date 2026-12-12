@@ -3,6 +3,23 @@ import { parseInstrumentId, type Instrument } from '#lib/types/market.ts';
 import { AlpacaApiError, fetchAlpacaJson } from './client';
 import type { AlpacaConfig } from './config';
 
+export const ALPACA_US_EQUITY_EXCHANGES = [
+	'NASDAQ',
+	'NYSE',
+	'ARCA',
+	'BATS',
+	'AMEX',
+	'NYSEARCA',
+	'IEX',
+	'OTC'
+] as const;
+
+const ALPACA_EXCHANGE_SET = new Set<string>(ALPACA_US_EQUITY_EXCHANGES);
+
+export function isSupportedAlpacaExchange(exchange: string): boolean {
+	return ALPACA_EXCHANGE_SET.has(exchange);
+}
+
 export interface AlpacaAssetRaw {
 	id?: string;
 	class?: string;
@@ -44,6 +61,7 @@ export async function fetchAlpacaAssets(options: FetchAlpacaAssetsOptions): Prom
 
 		const parsed = parseInstrumentId(`${raw.exchange}:${raw.symbol}`);
 		if (!parsed || parsed.symbol.includes('/')) continue;
+		if (!isSupportedAlpacaExchange(parsed.exchange)) continue;
 		if (seen.has(parsed.id)) continue;
 		seen.add(parsed.id);
 

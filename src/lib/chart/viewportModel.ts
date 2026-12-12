@@ -1,4 +1,4 @@
-import type { Candle, Timeframe } from '#lib/types/market.ts';
+import type { AssetClass, Candle, Timeframe } from '#lib/types/market.ts';
 import { resolveCrosshair, type CrosshairPointer } from '#lib/chart/crosshair.ts';
 import { resolveLastPrice } from '#lib/chart/lastPrice.ts';
 import { DEFAULT_RSI_PANE_HEIGHT, clampRsiPaneHeight } from '#lib/chart/rsiPaneHeight.ts';
@@ -84,6 +84,7 @@ export class ViewportModel {
 		max: 100
 	};
 	private priceDecimals: number | undefined = undefined;
+	private assetClass: AssetClass | undefined = undefined;
 	private timezone: TimezoneMode = 'local';
 	private _timeframe: Timeframe = '1D';
 	private nowMs: number | null = null;
@@ -248,6 +249,12 @@ export class ViewportModel {
 	setPriceDecimals(decimals: number | undefined): void {
 		if (this.priceDecimals === decimals) return;
 		this.priceDecimals = decimals;
+		this.markDirty();
+	}
+
+	setAssetClass(assetClass: AssetClass | undefined): void {
+		if (this.assetClass === assetClass) return;
+		this.assetClass = assetClass;
 		this.markDirty();
 	}
 
@@ -603,7 +610,8 @@ export class ViewportModel {
 			this._layout.plotHeight,
 			48,
 			this._priceScale.mode,
-			this.priceDecimals
+			this.priceDecimals,
+			this.assetClass
 		);
 		const timeTicks = computeTimeTicks(
 			this._candles,
@@ -623,7 +631,8 @@ export class ViewportModel {
 			yToPrice: (y) => this.yToPrice(y),
 			timezone: this.timezone,
 			timeframe: this._timeframe,
-			priceDecimals: this.priceDecimals
+			priceDecimals: this.priceDecimals,
+			assetClass: this.assetClass
 		});
 		const lastPrice = resolveLastPrice({
 			candles: this._candles,
@@ -632,6 +641,7 @@ export class ViewportModel {
 			layout: this._layout,
 			nowMs: this.nowMs ?? Date.now(),
 			priceDecimals: this.priceDecimals,
+			assetClass: this.assetClass,
 			showCountdown: this.showCountdown
 		});
 
@@ -639,6 +649,7 @@ export class ViewportModel {
 			candles: this._candles,
 			timeframe: this._timeframe,
 			priceDecimals: this.priceDecimals,
+			assetClass: this.assetClass,
 			layout: this._layout,
 			viewport: this._viewport,
 			viewportRange,

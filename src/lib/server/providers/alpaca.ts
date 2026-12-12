@@ -1,4 +1,8 @@
-import { fetchAlpacaAssets } from '#lib/server/alpaca/assets.ts';
+import {
+	ALPACA_US_EQUITY_EXCHANGES,
+	fetchAlpacaAssets,
+	isSupportedAlpacaExchange
+} from '#lib/server/alpaca/assets.ts';
 import { fetchAlpacaBars } from '#lib/server/alpaca/bars.ts';
 import { createAlpacaMarketClock, type AlpacaMarketClock } from '#lib/server/alpaca/clock.ts';
 import type { AlpacaConfig } from '#lib/server/alpaca/config.ts';
@@ -8,18 +12,7 @@ import type { ReconnectScheduler, WebSocketFactory } from '#lib/server/kraken/ws
 import { parseInstrumentId } from '#lib/types/market.ts';
 import type { MarketDataProvider, ProviderCandleFetchParams, ProviderLiveHub } from './types';
 
-export const ALPACA_US_EQUITY_EXCHANGES = [
-	'NASDAQ',
-	'NYSE',
-	'ARCA',
-	'BATS',
-	'AMEX',
-	'NYSEARCA',
-	'IEX',
-	'OTC'
-] as const;
-
-const ALPACA_EXCHANGE_SET = new Set<string>(ALPACA_US_EQUITY_EXCHANGES);
+export { ALPACA_US_EQUITY_EXCHANGES };
 
 export interface AlpacaProviderOptions {
 	config: AlpacaConfig;
@@ -61,7 +54,7 @@ export function createAlpacaProvider(options: AlpacaProviderOptions): MarketData
 		ownsInstrument(instrumentId: string): boolean {
 			const parsed = parseInstrumentId(instrumentId);
 			if (!parsed || parsed.symbol.includes('/')) return false;
-			return ALPACA_EXCHANGE_SET.has(parsed.exchange);
+			return isSupportedAlpacaExchange(parsed.exchange);
 		},
 
 		async fetchCatalog() {

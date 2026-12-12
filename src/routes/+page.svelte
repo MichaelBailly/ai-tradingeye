@@ -206,6 +206,8 @@
 					timeframe={$market.loadedTimeframe}
 					priceDecimals={$market.priceDecimals}
 					volumeDecimals={$market.volumeDecimals}
+					assetClass={$market.instruments.find((item) => item.id === $market.loadedInstrument)
+						?.assetClass}
 					stale={$market.stale}
 					showCountdown={$market.status !== 'market_closed'}
 					{timezone}

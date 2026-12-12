@@ -5,7 +5,7 @@
 	} from '#lib/chart/appearance.ts';
 	import { hexToRgba } from '#lib/chart/drawings.ts';
 	import { formatPrice } from '#lib/chart/priceScale.ts';
-	import type { Candle, Timeframe } from '#lib/types/market.ts';
+	import type { AssetClass, Candle, Timeframe } from '#lib/types/market.ts';
 
 	interface Props {
 		instrument: string;
@@ -13,6 +13,7 @@
 		candle: Candle | null;
 		priceDecimals?: number;
 		volumeDecimals?: number;
+		assetClass?: AssetClass;
 		backdropColor?: string;
 		bullishColor?: string;
 		bearishColor?: string;
@@ -24,6 +25,7 @@
 		candle,
 		priceDecimals = undefined,
 		volumeDecimals = undefined,
+		assetClass = undefined,
 		backdropColor = DEFAULT_BACKGROUND_APPEARANCE.solidColor,
 		bullishColor = DEFAULT_CANDLES_APPEARANCE.body.bullish,
 		bearishColor = DEFAULT_CANDLES_APPEARANCE.body.bearish
@@ -67,25 +69,25 @@
 		<span class="text-[#787b86]">
 			O
 			<span style:color={valueColor} data-testid="legend-open">
-				{formatPrice(candle.open, priceDecimals)}
+				{formatPrice(candle.open, priceDecimals, assetClass)}
 			</span>
 		</span>
 		<span class="text-[#787b86]">
 			H
 			<span style:color={valueColor} data-testid="legend-high">
-				{formatPrice(candle.high, priceDecimals)}
+				{formatPrice(candle.high, priceDecimals, assetClass)}
 			</span>
 		</span>
 		<span class="text-[#787b86]">
 			L
 			<span style:color={valueColor} data-testid="legend-low">
-				{formatPrice(candle.low, priceDecimals)}
+				{formatPrice(candle.low, priceDecimals, assetClass)}
 			</span>
 		</span>
 		<span class="text-[#787b86]">
 			C
 			<span style:color={valueColor} data-testid="legend-close">
-				{formatPrice(candle.close, priceDecimals)}
+				{formatPrice(candle.close, priceDecimals, assetClass)}
 			</span>
 		</span>
 		<span style:color={valueColor} data-testid="legend-change">
