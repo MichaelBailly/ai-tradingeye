@@ -1,10 +1,11 @@
 import { createAlpacaConfig, type AlpacaConfig } from '#lib/server/alpaca/config.ts';
 import type { FetchFn } from '#lib/server/kraken/client.ts';
 import type { KrakenLiveHub } from '#lib/server/kraken/liveHub.ts';
+import type { WebSocketFactory } from '#lib/server/kraken/wsProtocol.ts';
 import type { DataProvider } from '#lib/types/market.ts';
 import { createAlpacaProvider } from './alpaca';
 import { createKrakenProvider } from './kraken';
-import type { MarketDataProvider, ProviderRegistry } from './types';
+import type { MarketDataProvider, ProviderLiveHub, ProviderRegistry } from './types';
 
 export function createProviderRegistry(providers: readonly MarketDataProvider[]): ProviderRegistry {
 	const byProvider = new Map<DataProvider, MarketDataProvider>();
@@ -34,6 +35,9 @@ export interface DefaultProviderRegistryOptions {
 	fetch?: FetchFn;
 	krakenLiveHub?: KrakenLiveHub;
 	alpacaConfig?: AlpacaConfig | null;
+	alpacaLiveHub?: ProviderLiveHub;
+	alpacaWebSocketFactory?: WebSocketFactory;
+	alpacaMaxSymbols?: number;
 	now?: () => number;
 }
 
@@ -52,6 +56,9 @@ export function createDefaultProviderRegistry(
 			createAlpacaProvider({
 				config: options.alpacaConfig,
 				fetch: options.fetch,
+				liveHub: options.alpacaLiveHub,
+				webSocketFactory: options.alpacaWebSocketFactory,
+				maxSymbols: options.alpacaMaxSymbols,
 				now: options.now
 			})
 		);

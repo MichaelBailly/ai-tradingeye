@@ -56,9 +56,9 @@ function createFakeClock(
 	let failWith: Error | null = null;
 
 	const clock: AlpacaMarketClock = {
-		async getClock() {
-			if (failWith) throw failWith;
-			return snapshot;
+		getClock() {
+			if (failWith) return Promise.reject(failWith);
+			return Promise.resolve(snapshot);
 		},
 		async getMarketStatus() {
 			const current = await clock.getClock();
@@ -83,14 +83,16 @@ async function flushMicrotasks() {
 	await Promise.resolve();
 }
 
-function setupHub(options: {
-	dataFeed?: AlpacaDataFeed;
-	isOpen?: boolean;
-	maxSymbols?: number;
-	clockError?: Error;
-	nextCloseMs?: number;
-	nextOpenMs?: number;
-} = {}) {
+function setupHub(
+	options: {
+		dataFeed?: AlpacaDataFeed;
+		isOpen?: boolean;
+		maxSymbols?: number;
+		clockError?: Error;
+		nextCloseMs?: number;
+		nextOpenMs?: number;
+	} = {}
+) {
 	const dataFeed = options.dataFeed ?? 'delayed_sip';
 	const config = createAlpacaConfig({
 		apiKeyId: 'PK_KEY',

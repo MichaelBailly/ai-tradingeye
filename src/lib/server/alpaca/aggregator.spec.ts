@@ -40,7 +40,9 @@ describe('Alpaca server-side bar aggregator', () => {
 		const agg = createAlpacaBarAggregator('NASDAQ:AAPL', '1H');
 
 		// Ignores dailyBars on 1H
-		expect(agg.apply(bar('dailyBar', '2025-01-21T05:00:00Z', 190, 195, 189, 194, 50000))).toBeNull();
+		expect(
+			agg.apply(bar('dailyBar', '2025-01-21T05:00:00Z', 190, 195, 189, 194, 50000))
+		).toBeNull();
 
 		// 15:00Z minute bar
 		expect(agg.apply(bar('bar', '2025-01-21T15:00:00Z', 190, 191, 189.5, 190.5, 1000))).toEqual({
@@ -93,7 +95,9 @@ describe('Alpaca server-side bar aggregator', () => {
 		});
 
 		// Stale bar from previous 15:00Z bucket is ignored
-		expect(agg.apply(bar('updatedBar', '2025-01-21T15:59:00Z', 191, 192, 190, 191.5, 900))).toBeNull();
+		expect(
+			agg.apply(bar('updatedBar', '2025-01-21T15:59:00Z', 191, 192, 190, 191.5, 900))
+		).toBeNull();
 	});
 
 	it('aggregates 1-minute bars into 4H UTC buckets and rolls over at 4H boundary', () => {

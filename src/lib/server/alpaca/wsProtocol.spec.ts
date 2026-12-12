@@ -3,9 +3,7 @@ import { getAlpacaWsUrl, parseAlpacaWsMessages } from './wsProtocol';
 
 describe('Alpaca WS protocol', () => {
 	it('builds the WebSocket stream URL for each supported feed', () => {
-		expect(getAlpacaWsUrl('delayed_sip')).toBe(
-			'wss://stream.data.alpaca.markets/v2/delayed_sip'
-		);
+		expect(getAlpacaWsUrl('delayed_sip')).toBe('wss://stream.data.alpaca.markets/v2/delayed_sip');
 		expect(getAlpacaWsUrl('sip')).toBe('wss://stream.data.alpaca.markets/v2/sip');
 		expect(getAlpacaWsUrl('iex')).toBe('wss://stream.data.alpaca.markets/v2/iex');
 	});

@@ -194,11 +194,7 @@ export function createAlpacaLiveHub(options: AlpacaLiveHubOptions): ProviderLive
 		pendingIntraday.delete(symbol);
 		pendingDaily.delete(symbol);
 
-		sendFeedAction(
-			'unsubscribe',
-			evictIntraday ? [symbol] : [],
-			evictDaily ? [symbol] : []
-		);
+		sendFeedAction('unsubscribe', evictIntraday ? [symbol] : [], evictDaily ? [symbol] : []);
 	}
 
 	function evictIdleSymbolsForCapacity(incomingSymbol: string) {
@@ -253,7 +249,11 @@ export function createAlpacaLiveHub(options: AlpacaLiveHubOptions): ProviderLive
 	}
 
 	function scheduleReconnect() {
-		if (channels.size === 0 || marketSession === 'market_closed' || marketSession === 'clock_error') {
+		if (
+			channels.size === 0 ||
+			marketSession === 'market_closed' ||
+			marketSession === 'clock_error'
+		) {
 			return;
 		}
 		setHubStatus(failedAttempts >= 3 ? 'stale' : 'reconnecting');
@@ -397,10 +397,7 @@ export function createAlpacaLiveHub(options: AlpacaLiveHubOptions): ProviderLive
 				clockCheckInFlight = false;
 				if (channels.size === 0) return;
 
-				const nextSession = resolveAlpacaMarketStatus(
-					snapshot.isOpen,
-					options.config.dataFeed
-				);
+				const nextSession = resolveAlpacaMarketStatus(snapshot.isOpen, options.config.dataFeed);
 				const nextTransitionMs = snapshot.isOpen ? snapshot.nextCloseMs : snapshot.nextOpenMs;
 				const delayMs = nextTransitionMs - now();
 				if (delayMs > 0 && delayMs <= MAX_TIMEOUT_MS) {
