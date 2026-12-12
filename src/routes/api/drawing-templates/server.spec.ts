@@ -478,11 +478,11 @@ describe('/api/drawing-templates handlers', () => {
 		const path = databasePath();
 		const old = new Database(path);
 		old.exec(
-			'CREATE TABLE drawings (id TEXT PRIMARY KEY, pair TEXT NOT NULL, type TEXT NOT NULL, points TEXT NOT NULL, style TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)'
+			'CREATE TABLE drawings (id TEXT PRIMARY KEY, instrument TEXT NOT NULL, type TEXT NOT NULL, points TEXT NOT NULL, style TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)'
 		);
 		old.prepare('INSERT INTO drawings VALUES (?, ?, ?, ?, ?, ?, ?)').run(
 			'existing',
-			'BTC/USD',
+			'KRAKEN:BTC/USD',
 			'rectangle',
 			JSON.stringify([
 				{ time: 1704067200, price: 42000 },
@@ -515,15 +515,15 @@ describe('/api/drawing-templates handlers', () => {
 		).toEqual({ type: 'rectangle', templates: [saved] });
 		expect(
 			await handleGetDrawings(
-				new URL('http://localhost/api/drawings?pair=BTC-USD'),
+				new URL('http://localhost/api/drawings?instrument=KRAKEN:BTC-USD'),
 				createDrawingService({ db: reopened.db })
 			).json()
 		).toEqual({
-			pair: 'BTC/USD',
+			instrument: 'KRAKEN:BTC/USD',
 			drawings: [
 				{
 					id: 'existing',
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					type: 'rectangle',
 					points: [
 						{ time: 1704067200, price: 42000 },

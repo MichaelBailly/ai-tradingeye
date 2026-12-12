@@ -9,7 +9,6 @@ import {
 	TIMEFRAME_SECONDS,
 	type Candle,
 	type CandlesResponse,
-	type NativeKrakenTimeframe,
 	type Timeframe
 } from '#lib/types/market.ts';
 import { rollupDailyCandlesToMonthly } from './rollup';
@@ -115,8 +114,7 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 			cached.length > 0 ? cached[cached.length - 1]?.openTime : undefined;
 
 		const nowMs = now();
-		const stepSeconds =
-			timeframe === '1M' ? TIMEFRAME_SECONDS['1D'] : TIMEFRAME_SECONDS[timeframe as NativeKrakenTimeframe];
+		const stepSeconds = timeframe === '1M' ? TIMEFRAME_SECONDS['1D'] : TIMEFRAME_SECONDS[timeframe];
 		const currentBucketStart = Math.floor(Math.floor(nowMs / 1000) / stepSeconds) * stepSeconds;
 		const cacheKey = `${instrument}:${timeframe}`;
 		const lastSync = syncByKey.get(cacheKey);
@@ -196,7 +194,10 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 	}
 
 	return {
-		async getCandles({ instrument: rawInstrument, timeframe }: GetCandlesParams): Promise<CandlesResponse> {
+		async getCandles({
+			instrument: rawInstrument,
+			timeframe
+		}: GetCandlesParams): Promise<CandlesResponse> {
 			const parsed = parseInstrumentId(rawInstrument);
 			if (!parsed) {
 				throw new Error(`Invalid instrument "${rawInstrument}".`);

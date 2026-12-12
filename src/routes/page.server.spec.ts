@@ -59,10 +59,13 @@ describe('+page.server.ts loadChartPage', () => {
 			syncedAt: 1704067200
 		});
 
-		const result = await loadChartPage(new URL('http://localhost/?instrument=KRAKEN:FOO-BAR&tf=1D'), {
-			candleService: { getCandles },
-			instrumentService: { getInstruments }
-		});
+		const result = await loadChartPage(
+			new URL('http://localhost/?instrument=KRAKEN:FOO-BAR&tf=1D'),
+			{
+				candleService: { getCandles },
+				instrumentService: { getInstruments }
+			}
+		);
 
 		expect(getCandles).toHaveBeenCalledWith({ instrument: 'KRAKEN:BTC/USD', timeframe: '1D' });
 		expect(result.instrument).toBe('KRAKEN:BTC/USD');
@@ -84,10 +87,13 @@ describe('+page.server.ts loadChartPage', () => {
 			syncedAt: 1704067200
 		});
 
-		const result = await loadChartPage(new URL('http://localhost/?instrument=KRAKEN:ETH-USD&tf=4H'), {
-			candleService: { getCandles },
-			instrumentService: { getInstruments }
-		});
+		const result = await loadChartPage(
+			new URL('http://localhost/?instrument=KRAKEN:ETH-USD&tf=4H'),
+			{
+				candleService: { getCandles },
+				instrumentService: { getInstruments }
+			}
+		);
 
 		expect(getCandles).toHaveBeenCalledWith({ instrument: 'KRAKEN:ETH/USD', timeframe: '4H' });
 		expect(result.instrument).toBe('KRAKEN:ETH/USD');
@@ -128,11 +134,14 @@ describe('+page.server.ts loadChartPage', () => {
 		];
 		const listByInstrument = vi.fn().mockReturnValue(sampleDrawings);
 
-		const result = await loadChartPage(new URL('http://localhost/?instrument=KRAKEN:ETH-USD&tf=1D'), {
-			candleService: { getCandles },
-			instrumentService: { getInstruments },
-			drawingService: { listByInstrument }
-		});
+		const result = await loadChartPage(
+			new URL('http://localhost/?instrument=KRAKEN:ETH-USD&tf=1D'),
+			{
+				candleService: { getCandles },
+				instrumentService: { getInstruments },
+				drawingService: { listByInstrument }
+			}
+		);
 
 		expect(listByInstrument).toHaveBeenCalledWith('KRAKEN:ETH/USD');
 		expect(result.drawings).toEqual(sampleDrawings);

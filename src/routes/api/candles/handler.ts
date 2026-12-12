@@ -11,7 +11,9 @@ export async function handleGetCandles(url: URL, service: CandleService): Promis
 	const rawInstrument = url.searchParams.get('instrument');
 	const rawTf = url.searchParams.get('tf');
 
-	const parsed = rawInstrument ? parseInstrumentId(rawInstrument) : parseInstrumentId(DEFAULT_INSTRUMENT);
+	const parsed = rawInstrument
+		? parseInstrumentId(rawInstrument)
+		: parseInstrumentId(DEFAULT_INSTRUMENT);
 	if (!parsed) {
 		return json(
 			{ error: 'Invalid instrument. Expected EXCHANGE:SYMBOL (e.g. KRAKEN:BTC/USD).' },

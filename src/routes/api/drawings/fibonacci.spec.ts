@@ -85,8 +85,7 @@ describe('Fibonacci Retracement HTTP / SQLite / SSR', () => {
 					{
 						drawingService: reopened,
 						instrumentService: {
-							getInstruments: () =>
-								Promise.resolve({ instruments: [], stale: false, syncedAt: 0 })
+							getInstruments: () => Promise.resolve({ instruments: [], stale: false, syncedAt: 0 })
 						},
 						candleService: {
 							getCandles: () =>

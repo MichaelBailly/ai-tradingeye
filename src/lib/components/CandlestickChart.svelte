@@ -56,7 +56,7 @@
 	interface Props {
 		editing?: DrawingEditing;
 		candles: Candle[];
-		pair: string;
+		instrument: string;
 		timeframe: Timeframe;
 		priceDecimals?: number;
 		stale?: boolean;
@@ -94,7 +94,7 @@
 	let {
 		editing: providedEditing = undefined,
 		candles,
-		pair,
+		instrument,
 		timeframe,
 		priceDecimals = undefined,
 		stale = false,
@@ -157,7 +157,7 @@
 		return (
 			providedEditing ??
 			createDrawingEditing({
-				pair: '',
+				instrument: '',
 				persistence: {
 					create: (input) => {
 						onCreateDrawing?.(input);
@@ -237,7 +237,7 @@
 		latestCandle ? formatCandleCountdown(timeframe, nowMs, latestCandle.openTime) : ''
 	);
 
-	let previousPair: string | undefined;
+	let previousInstrument: string | undefined;
 	let previousTimeframe: Timeframe | undefined;
 	let hasInitializedCandles = false;
 
@@ -259,10 +259,14 @@
 	$effect(syncCandles);
 	function syncCandles() {
 		const nextCandles = candles;
-		const nextPair = pair;
+		const nextInstrument = instrument;
 		const nextTimeframe = timeframe;
 
-		if (previousPair === undefined || previousPair !== nextPair || !hasInitializedCandles) {
+		if (
+			previousInstrument === undefined ||
+			previousInstrument !== nextInstrument ||
+			!hasInitializedCandles
+		) {
 			controller.setCandles(nextCandles);
 			hoveredCandleIndex = null;
 		} else if (previousTimeframe !== nextTimeframe) {
@@ -272,7 +276,7 @@
 			controller.updateCandlesLive(nextCandles);
 		}
 
-		previousPair = nextPair;
+		previousInstrument = nextInstrument;
 		previousTimeframe = nextTimeframe;
 		hasInitializedCandles = nextCandles.length > 0;
 	}
@@ -307,7 +311,7 @@
 	}
 
 	$effect(() => {
-		if (!providedEditing) editing.replace(pair, drawings);
+		if (!providedEditing) editing.replace(instrument, drawings);
 	});
 	$effect(() => {
 		if (selectedDrawingId !== undefined) editing.select(selectedDrawingId);
@@ -567,7 +571,7 @@
 	{@attach captureContainer}
 	style:background={containerBackground}
 	class="chart-container relative h-full w-full overflow-hidden select-none"
-	data-pair={pair}
+	data-instrument={instrument}
 	data-timeframe={timeframe}
 	data-price-decimals={priceDecimals ?? ''}
 	data-stale={stale ? 'true' : 'false'}
@@ -576,7 +580,7 @@
 	data-drawing-count={$editing.drawings.length}
 >
 	<OhlcvLegend
-		{pair}
+		{instrument}
 		{timeframe}
 		candle={legendCandle}
 		{priceDecimals}
@@ -587,7 +591,7 @@
 	<canvas
 		{@attach captureCanvas}
 		data-testid="candlestick-canvas"
-		aria-label="{pair} {timeframe} candlestick chart"
+		aria-label="{instrument} {timeframe} candlestick chart"
 		class="chart-canvas absolute inset-0 block h-full w-full cursor-crosshair touch-none"
 	></canvas>
 

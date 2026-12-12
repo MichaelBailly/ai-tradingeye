@@ -7,11 +7,7 @@ import {
 	parseInstrumentId
 } from '#lib/types/market.ts';
 
-export function handleGetLive(
-	url: URL,
-	signal: AbortSignal,
-	registry: ProviderRegistry
-): Response {
+export function handleGetLive(url: URL, signal: AbortSignal, registry: ProviderRegistry): Response {
 	const rawInstrument = url.searchParams.get('instrument');
 	const rawTf = url.searchParams.get('tf');
 	const parsed = rawInstrument

@@ -292,7 +292,11 @@ export function createDrawingEditing(options: {
 		const drawing = state.drawings.find((d) => d.id === id);
 		return drawing ? enqueue(id, pointIntent(visible(drawing).points, points)) : Promise.resolve();
 	}
-	function enqueue(id: string, intent: DrawingIntent[], instrument = state.instrument): Promise<void> {
+	function enqueue(
+		id: string,
+		intent: DrawingIntent[],
+		instrument = state.instrument
+	): Promise<void> {
 		const drawing = list(instrument).find((d) => d.id === id);
 		if (!drawing || !intent.length) return Promise.resolve();
 		let saving = updates.get(id);

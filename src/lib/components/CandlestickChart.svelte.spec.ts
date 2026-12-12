@@ -60,7 +60,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeSampleCandles()
 				}
@@ -113,7 +113,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeSampleCandles()
 				}
@@ -148,7 +148,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeSampleCandles(),
 					controller
@@ -239,7 +239,7 @@ describe('CandlestickChart.svelte', () => {
 			const screen = await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: dailyCandles,
 					controller
@@ -266,7 +266,7 @@ describe('CandlestickChart.svelte', () => {
 			}));
 
 			await screen.rerender({
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '4H',
 				candles: fourHourCandles,
 				controller
@@ -296,7 +296,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
 					controller
@@ -306,7 +306,9 @@ describe('CandlestickChart.svelte', () => {
 			await nextPaint();
 
 			// Default fallback: latest Forming Candle
-			await expect.element(page.getByTestId('legend-pair')).toHaveTextContent('BTC/USD');
+			await expect
+				.element(page.getByTestId('legend-instrument'))
+				.toHaveTextContent('KRAKEN:BTC/USD');
 			await expect.element(page.getByTestId('legend-timeframe')).toHaveTextContent('1D');
 			await expect.element(page.getByTestId('legend-open')).toHaveTextContent(
 				latest.open.toLocaleString('en-US', {
@@ -371,7 +373,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeSampleCandles(),
 					controller
@@ -517,7 +519,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeSampleCandles(),
 					controller
@@ -579,7 +581,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeSampleCandles(),
 					controller
@@ -695,7 +697,7 @@ describe('CandlestickChart.svelte', () => {
 			const mounted1 = await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeSampleCandles(),
 					controller: controller1
@@ -724,7 +726,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeSampleCandles(),
 					controller: controller2
@@ -766,7 +768,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles
 				}
@@ -824,7 +826,7 @@ describe('CandlestickChart.svelte', () => {
 			const screen = await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
 					priceDecimals: 1,
@@ -859,7 +861,7 @@ describe('CandlestickChart.svelte', () => {
 			};
 
 			await screen.rerender({
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				candles: updatedCandles,
 				priceDecimals: 1,
@@ -885,7 +887,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeSampleCandles(),
 					controller
@@ -982,7 +984,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
 					controller
@@ -1048,7 +1050,7 @@ describe('CandlestickChart.svelte', () => {
 			const baseRes = await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
 					controller: baseController
@@ -1068,7 +1070,7 @@ describe('CandlestickChart.svelte', () => {
 			const drawings: RectangleDrawing[] = [
 				{
 					id: 'rect-main',
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					type: 'rectangle',
 					points: [
 						{ time: candles[28].openTime, price: candle30.open - 300 },
@@ -1086,7 +1088,7 @@ describe('CandlestickChart.svelte', () => {
 				},
 				{
 					id: 'rect-narrow',
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					type: 'rectangle',
 					points: [
 						{ time: candle20.openTime + 3600, price: candle20.low - 100 },
@@ -1104,7 +1106,7 @@ describe('CandlestickChart.svelte', () => {
 				},
 				{
 					id: 'rect-extreme',
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					type: 'rectangle',
 					points: [
 						{ time: candles[25].openTime, price: 1 },
@@ -1126,7 +1128,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
 					drawings,
@@ -1206,7 +1208,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
 					drawings: [] as Drawing[],
@@ -1333,7 +1335,7 @@ describe('CandlestickChart.svelte', () => {
 			// so handle 'n' sits directly on top of candle #30 (verifying handles render on top of Candles)
 			const rectA: RectangleDrawing = {
 				id: 'rect-a',
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				points: [
 					{ time: candles[24].openTime, price: candleMidPrice },
@@ -1353,7 +1355,7 @@ describe('CandlestickChart.svelte', () => {
 			// Overlapping topmost rect-b whose left border sits inside rect-a's interior
 			const rectB: RectangleDrawing = {
 				id: 'rect-b',
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				points: [
 					{ time: candles[32].openTime, price: candleMidPrice + 500 },
@@ -1379,7 +1381,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
 					drawings: [rectA, rectB],
@@ -1615,7 +1617,7 @@ describe('CandlestickChart.svelte', () => {
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
 				id: 'rect-resize',
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				points: [
 					{ time: candles[25].openTime, price: c30.high + 200 },
@@ -1640,7 +1642,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
 					drawings: [rectDrawing],
@@ -1791,7 +1793,7 @@ describe('CandlestickChart.svelte', () => {
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
 				id: 'rect-toolbar-pos',
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				points: [
 					{ time: candles[25].openTime, price: c30.high + 200 },
@@ -1811,7 +1813,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
 					drawings: [rectDrawing],
@@ -1875,7 +1877,7 @@ describe('CandlestickChart.svelte', () => {
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
 				id: 'rect-style-1',
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				points: [
 					{ time: candles[22].openTime, price: c30.high + 400 },
@@ -1899,7 +1901,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
 					drawings: [rectDrawing],
@@ -2033,7 +2035,7 @@ describe('CandlestickChart.svelte', () => {
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
 				id: 'rect-sticky-src',
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				points: [
 					{ time: candles[22].openTime, price: c30.high + 300 },
@@ -2053,7 +2055,7 @@ describe('CandlestickChart.svelte', () => {
 			const mounted1 = await render(CandlestickChart, {
 				target: host1,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
 					drawings: [rectDrawing],
@@ -2105,7 +2107,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host2,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
 					drawings: [],
@@ -2183,7 +2185,7 @@ describe('CandlestickChart.svelte', () => {
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
 				id: 'rect-settings-trigger',
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				points: [
 					{ time: candles[22].openTime, price: c30.high + 300 },
@@ -2205,7 +2207,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
 					drawings: [rectDrawing],
@@ -2306,7 +2308,7 @@ describe('CandlestickChart.svelte', () => {
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
 				id: 'rect-settings-style',
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				points: [
 					{ time: candles[22].openTime, price: c30.high + 400 },
@@ -2328,7 +2330,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
 					drawings: [rectDrawing],
@@ -2438,7 +2440,7 @@ describe('CandlestickChart.svelte', () => {
 			const initialTime2 = 1704067200 + 20 * 86400; // 2024-01-21 00:00 UTC
 			const rectDrawing: RectangleDrawing = {
 				id: 'rect-settings-coords',
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				points: [
 					{ time: initialTime1, price: 42500.5 },
@@ -2463,7 +2465,7 @@ describe('CandlestickChart.svelte', () => {
 			const mounted = await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					timezone: 'utc',
 					candles,
@@ -2554,7 +2556,7 @@ describe('CandlestickChart.svelte', () => {
 
 			// 3. Switch timezone prop to 'local' -> inputs reformat in Local time and parse Local time back to UTC Unix seconds
 			await mounted.rerender({
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				timezone: 'local',
 				candles,
@@ -2599,7 +2601,7 @@ describe('CandlestickChart.svelte', () => {
 			const c30 = candles[30];
 			const rectBottom: RectangleDrawing = {
 				id: 'rect-unselected-bottom',
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				points: [
 					{ time: candles[20].openTime, price: c30.high + 500 },
@@ -2617,7 +2619,7 @@ describe('CandlestickChart.svelte', () => {
 			};
 			const rectTop: RectangleDrawing = {
 				id: 'rect-unselected-top',
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				points: [
 					{ time: candles[24].openTime, price: c30.high + 300 },
@@ -2637,7 +2639,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
 					drawings: [rectBottom, rectTop],
@@ -2720,7 +2722,7 @@ describe('CandlestickChart.svelte', () => {
 			const initialTime2 = 1704067200 + 20 * 86400;
 			const rectDrawing: RectangleDrawing = {
 				id: 'rect-preserve-coords',
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				points: [
 					{ time: initialTime1, price: 42500.5 },
@@ -2740,7 +2742,7 @@ describe('CandlestickChart.svelte', () => {
 			const mounted = await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					timezone: 'utc',
 					candles,
@@ -2773,7 +2775,7 @@ describe('CandlestickChart.svelte', () => {
 			await nextPaint();
 
 			await mounted.rerender({
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				timezone: 'utc',
 				candles,
@@ -2810,7 +2812,7 @@ describe('CandlestickChart.svelte', () => {
 			const mounted1 = await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
 					controller: controller1
@@ -2838,7 +2840,7 @@ describe('CandlestickChart.svelte', () => {
 			await render(CandlestickChart, {
 				target: host,
 				props: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
 					controller: controller2

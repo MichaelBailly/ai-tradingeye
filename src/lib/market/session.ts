@@ -224,8 +224,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				if (!ownsRequest()) return;
 				publish({
 					instrumentsStale: true,
-					instrumentsError:
-						error instanceof Error ? error.message : 'Unable to load Instruments'
+					instrumentsError: error instanceof Error ? error.message : 'Unable to load Instruments'
 				});
 			} finally {
 				if (ownsRequest()) {

@@ -185,7 +185,10 @@ describe('CandleService (SQLite cache + Kraken HTTP seam)', () => {
 		const service = createCandleService({ db, fetch: mockFetch });
 
 		for (const c of cases) {
-			const res = await service.getCandles({ instrument: 'KRAKEN:BTC/USD', timeframe: c.timeframe });
+			const res = await service.getCandles({
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: c.timeframe
+			});
 			expect(res.timeframe).toBe(c.timeframe);
 			expect(res.stale).toBe(false);
 			expect(res.candles).toHaveLength(2);

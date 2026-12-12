@@ -32,7 +32,11 @@ it('shows a new Drawing immediately and replaces its selected temporary identity
 		update: () => Promise.resolve(),
 		delete: async () => {}
 	};
-	const editing = createDrawingEditing({ instrument: rectangle.instrument, persistence, storage: null });
+	const editing = createDrawingEditing({
+		instrument: rectangle.instrument,
+		persistence,
+		storage: null
+	});
 	const saving = editing.create({
 		type: rectangle.type,
 		points: rectangle.points,

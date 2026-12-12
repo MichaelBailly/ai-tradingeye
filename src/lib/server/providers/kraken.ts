@@ -62,8 +62,7 @@ export function createKrakenProvider(options: KrakenProviderOptions = {}): Marke
 		},
 
 		async fetchCandles({ symbol, timeframe, since }) {
-			const nativeTimeframe: NativeKrakenTimeframe =
-				timeframe === '1M' ? '1D' : (timeframe as NativeKrakenTimeframe);
+			const nativeTimeframe: NativeKrakenTimeframe = timeframe === '1M' ? '1D' : timeframe;
 			const result = await fetchKrakenOhlc({
 				pair: symbol,
 				timeframe: nativeTimeframe,

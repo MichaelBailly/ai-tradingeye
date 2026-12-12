@@ -66,8 +66,8 @@ describe('Instrument ranking and search', () => {
 		expect(filterAndRankInstruments(SAMPLE_INSTRUMENTS, 'solusd').map((i) => i.id)).toEqual([
 			'KRAKEN:SOL/USD'
 		]);
-		expect(filterAndRankInstruments(SAMPLE_INSTRUMENTS, 'KRAKEN:BTC/USD').map((i) => i.id)).toEqual([
-			'KRAKEN:BTC/USD'
-		]);
+		expect(filterAndRankInstruments(SAMPLE_INSTRUMENTS, 'KRAKEN:BTC/USD').map((i) => i.id)).toEqual(
+			['KRAKEN:BTC/USD']
+		);
 	});
 });

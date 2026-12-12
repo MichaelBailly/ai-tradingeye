@@ -8,7 +8,7 @@
 	import type { Candle, Timeframe } from '#lib/types/market.ts';
 
 	interface Props {
-		pair: string;
+		instrument: string;
 		timeframe: Timeframe;
 		candle: Candle | null;
 		priceDecimals?: number;
@@ -18,7 +18,7 @@
 	}
 
 	let {
-		pair,
+		instrument,
 		timeframe,
 		candle,
 		priceDecimals = undefined,
@@ -51,7 +51,9 @@
 	style:background-color={legendBackdropStyle}
 	class="pointer-events-none absolute top-2 left-3 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 rounded px-2 py-1 font-mono text-xs tabular-nums backdrop-blur-[2px]"
 >
-	<span class="font-sans font-semibold text-white" data-testid="legend-pair">{pair}</span>
+	<span class="font-sans font-semibold text-white" data-testid="legend-instrument">
+		{instrument}
+	</span>
 	<span class="font-sans text-[#787b86]" data-testid="legend-timeframe">{timeframe}</span>
 
 	{#if candle}

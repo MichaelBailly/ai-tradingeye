@@ -14,9 +14,9 @@
 
 	const tooltip = $derived(
 		status === 'live'
-			? 'Connected to Kraken live stream'
+			? 'Connected to live stream'
 			: status === 'reconnecting'
-				? 'Reconnecting to Kraken live stream…'
+				? 'Reconnecting to live stream…'
 				: (error ?? 'Serving cached SQLite data')
 	);
 </script>

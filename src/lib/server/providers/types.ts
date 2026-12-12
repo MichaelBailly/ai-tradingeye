@@ -16,7 +16,11 @@ export interface ProviderLiveSubscriber {
 }
 
 export interface ProviderLiveHub {
-	subscribe(instrument: string, timeframe: Timeframe, subscriber: ProviderLiveSubscriber): () => void;
+	subscribe(
+		instrument: string,
+		timeframe: Timeframe,
+		subscriber: ProviderLiveSubscriber
+	): () => void;
 }
 
 export interface ProviderCandleFetchParams {
