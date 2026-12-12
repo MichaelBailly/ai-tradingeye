@@ -3,6 +3,8 @@ import { getUtcMonthStartSeconds, type Candle, type Timeframe } from '#lib/types
 export interface LiveOhlcUpdate {
 	instrument: string;
 	timeframe: Timeframe;
+	/** Selected-Timeframe total, or a daily contribution to a monthly Candle. */
+	volumeMode: 'total' | 'daily';
 	/** UTC bucket open time in Unix seconds */
 	openTime: number;
 	open: number;
@@ -17,32 +19,46 @@ export interface LiveOhlcUpdate {
 	partialVolume?: boolean;
 }
 
-export interface MonthlyRollupTracker {
+interface MonthlyRollupTracker {
 	monthOpenTime: number;
 	dailyOpenTime: number;
 	lastDailyVolume: number;
 }
 
-export interface MergeLiveCandleResult {
+interface MergeLiveCandleResult {
 	candles: Candle[];
 	monthlyTracker: MonthlyRollupTracker | null;
-	changed: boolean;
-	rolledOver: boolean;
 }
 
-export function mergeLiveCandleUpdate(
+/** One displayed Candle history. Recreate when historical Candles are replaced. */
+export function createFormingCandleMerge(seed: {
+	instrument: string;
+	timeframe: Timeframe;
+	candles: Candle[];
+}) {
+	let candles = seed.candles;
+	let monthlyTracker: MonthlyRollupTracker | null = null;
+	return {
+		apply(updates: readonly LiveOhlcUpdate[]): Candle[] {
+			for (const update of updates) {
+				if (update.instrument !== seed.instrument || update.timeframe !== seed.timeframe) continue;
+				const merged =
+					seed.timeframe === '1M' && update.volumeMode === 'daily'
+						? mergeMonthlyRollupUpdate(candles, update, monthlyTracker)
+						: mergeTotalCandleUpdate(candles, update, seed.timeframe === '1M');
+				candles = merged.candles;
+				monthlyTracker = merged.monthlyTracker;
+			}
+			return candles;
+		}
+	};
+}
+
+function mergeTotalCandleUpdate(
 	candles: Candle[],
-	timeframe: Timeframe,
 	update: LiveOhlcUpdate,
-	monthlyTracker: MonthlyRollupTracker | null
+	monthly = false
 ): MergeLiveCandleResult {
-	if (timeframe === '1M') {
-		return mergeMonthlyRollupUpdate(candles, update, monthlyTracker);
-	}
-	return mergeNativeCandleUpdate(candles, update);
-}
-
-function mergeNativeCandleUpdate(candles: Candle[], update: LiveOhlcUpdate): MergeLiveCandleResult {
 	if (candles.length === 0) {
 		return {
 			candles: [
@@ -56,25 +72,24 @@ function mergeNativeCandleUpdate(candles: Candle[], update: LiveOhlcUpdate): Mer
 					isClosed: false
 				}
 			],
-			monthlyTracker: null,
-			changed: true,
-			rolledOver: true
+			monthlyTracker: null
 		};
 	}
 
 	const lastIndex = candles.length - 1;
 	const last = candles[lastIndex];
+	// Monthly history can be New York-anchored while live totals are UTC-anchored.
+	const updateTime = monthly ? getUtcMonthStartSeconds(update.openTime) : update.openTime;
+	const lastTime = monthly ? getUtcMonthStartSeconds(last.openTime) : last.openTime;
 
-	if (update.openTime < last.openTime) {
+	if (updateTime < lastTime) {
 		return {
 			candles,
-			monthlyTracker: null,
-			changed: false,
-			rolledOver: false
+			monthlyTracker: null
 		};
 	}
 
-	if (update.openTime === last.openTime) {
+	if (updateTime === lastTime) {
 		const updated: Candle = {
 			openTime: last.openTime,
 			open: last.open,
@@ -88,9 +103,7 @@ function mergeNativeCandleUpdate(candles: Candle[], update: LiveOhlcUpdate): Mer
 		next[lastIndex] = updated;
 		return {
 			candles: next,
-			monthlyTracker: null,
-			changed: true,
-			rolledOver: false
+			monthlyTracker: null
 		};
 	}
 
@@ -109,9 +122,7 @@ function mergeNativeCandleUpdate(candles: Candle[], update: LiveOhlcUpdate): Mer
 
 	return {
 		candles: next,
-		monthlyTracker: null,
-		changed: true,
-		rolledOver: true
+		monthlyTracker: null
 	};
 }
 
@@ -139,9 +150,7 @@ function mergeMonthlyRollupUpdate(
 				monthOpenTime,
 				dailyOpenTime: update.openTime,
 				lastDailyVolume: update.volume
-			},
-			changed: true,
-			rolledOver: true
+			}
 		};
 	}
 
@@ -152,9 +161,7 @@ function mergeMonthlyRollupUpdate(
 	if (monthOpenTime < lastMonthOpenTime) {
 		return {
 			candles,
-			monthlyTracker: tracker,
-			changed: false,
-			rolledOver: false
+			monthlyTracker: tracker
 		};
 	}
 
@@ -176,9 +183,7 @@ function mergeMonthlyRollupUpdate(
 				monthOpenTime,
 				dailyOpenTime: update.openTime,
 				lastDailyVolume: update.volume
-			},
-			changed: true,
-			rolledOver: true
+			}
 		};
 	}
 
@@ -199,9 +204,7 @@ function mergeMonthlyRollupUpdate(
 		// Out-of-order older daily tick within the same month
 		return {
 			candles,
-			monthlyTracker: tracker,
-			changed: false,
-			rolledOver: false
+			monthlyTracker: tracker
 		};
 	} else if (update.openTime === tracker.dailyOpenTime) {
 		const delta = Math.max(0, update.volume - tracker.lastDailyVolume);
@@ -234,8 +237,6 @@ function mergeMonthlyRollupUpdate(
 
 	return {
 		candles: next,
-		monthlyTracker: nextTracker,
-		changed: true,
-		rolledOver: false
+		monthlyTracker: nextTracker
 	};
 }

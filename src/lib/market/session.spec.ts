@@ -106,7 +106,13 @@ describe('Market Data Session', () => {
 			loadingTimeframe: '4H'
 		});
 		h.callbacks.onUpdate([
-			{ ...candles[0], instrument: 'KRAKEN:BTC/USD', timeframe: '1D', close: 109 }
+			{
+				...candles[0],
+				volumeMode: 'total',
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				close: 109
+			}
 		]);
 		result.reject(new Error('offline'));
 		await pending;
@@ -141,9 +147,27 @@ describe('Market Data Session', () => {
 			priceDecimals: 2
 		});
 		h.callbacks.onUpdate([
-			{ ...candles[0], instrument: 'KRAKEN:ETH/USD', timeframe: '4H', close: 999 },
-			{ ...candles[0], instrument: 'KRAKEN:BTC/USD', timeframe: '4H', close: 888 },
-			{ ...candles[0], instrument: 'KRAKEN:BTC/USD', timeframe: '1D', close: 108 }
+			{
+				...candles[0],
+				volumeMode: 'total',
+				instrument: 'KRAKEN:ETH/USD',
+				timeframe: '4H',
+				close: 999
+			},
+			{
+				...candles[0],
+				volumeMode: 'total',
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '4H',
+				close: 888
+			},
+			{
+				...candles[0],
+				volumeMode: 'total',
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				close: 108
+			}
 		]);
 		expect(h.snapshot).toMatchObject({
 			selectedInstrument: 'KRAKEN:ETH/USD',
@@ -157,8 +181,20 @@ describe('Market Data Session', () => {
 		await pending;
 		expect(h.live.subscribe).toHaveBeenLastCalledWith('KRAKEN:ETH/USD', '4H');
 		h.callbacks.onUpdate([
-			{ ...candles[0], instrument: 'KRAKEN:BTC/USD', timeframe: '1D', close: 999 },
-			{ ...candles[0], instrument: 'KRAKEN:ETH/USD', timeframe: '4H', close: 210 }
+			{
+				...candles[0],
+				volumeMode: 'total',
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				close: 999
+			},
+			{
+				...candles[0],
+				volumeMode: 'total',
+				instrument: 'KRAKEN:ETH/USD',
+				timeframe: '4H',
+				close: 210
+			}
 		]);
 		expect(h.snapshot.candles[0].close).toBe(210);
 	});
@@ -167,6 +203,7 @@ describe('Market Data Session', () => {
 		h.session.start();
 		const daily = {
 			...candles[0],
+			volumeMode: 'daily' as const,
 			instrument: 'KRAKEN:BTC/USD',
 			timeframe: '1M' as const,
 			openTime: 1705276800,
@@ -183,6 +220,63 @@ describe('Market Data Session', () => {
 		expect(h.snapshot.candles[0].volume).toBe(1000);
 		h.callbacks.onUpdate([{ ...daily, instrument: 'KRAKEN:ETH/USD', volume: 510 }]);
 		expect(h.snapshot.candles[0].volume).toBe(1010);
+	});
+	it('resets daily tracking when the same selection receives replacement history', async () => {
+		const h = harness({ ...initial, timeframe: '1M', error: 'initial failure', stale: true });
+		h.session.start();
+		const daily = {
+			...candles[0],
+			instrument: initial.instrument,
+			timeframe: '1M' as const,
+			volumeMode: 'daily' as const,
+			openTime: 1705276800,
+			volume: 80
+		};
+		h.callbacks.onUpdate([daily, { ...daily, volume: 90 }]);
+		expect(h.snapshot.candles[0].volume).toBe(1010);
+		const result = deferred<ReturnType<typeof response>>();
+		h.http.candles.mockReturnValueOnce(result.promise);
+		const pending = h.session.select({ instrument: initial.instrument, timeframe: '1M' });
+		h.callbacks.onUpdate([{ ...daily, volume: 100 }]);
+		expect(h.snapshot.candles[0].volume).toBe(1020);
+		result.resolve(
+			response({
+				instrument: initial.instrument,
+				timeframe: '1M',
+				candles: [{ ...candles[0], volume: 2000 }],
+				stale: false
+			})
+		);
+		await pending;
+		h.callbacks.onUpdate([{ ...daily, volume: 150 }]);
+		expect(h.snapshot.candles[0].volume).toBe(2000);
+		h.callbacks.onUpdate([{ ...daily, volume: 160 }]);
+		expect(h.snapshot.candles[0].volume).toBe(2010);
+		expect(h.snapshot.error).toBeNull();
+		expect(h.live.subscribe).not.toHaveBeenCalled();
+	});
+
+	it('retains daily tracking through reconnects and a failed history load that retains Candles', async () => {
+		const h = harness({ ...initial, timeframe: '1M' });
+		h.session.start();
+		const daily = {
+			...candles[0],
+			instrument: initial.instrument,
+			timeframe: '1M' as const,
+			volumeMode: 'daily' as const,
+			openTime: 1705276800,
+			volume: 80
+		};
+		h.callbacks.onUpdate([daily, { ...daily, volume: 90 }]);
+		h.callbacks.onStatusChange?.('reconnecting');
+		h.callbacks.onStatusChange?.('live');
+		h.callbacks.onUpdate([{ ...daily, volume: 90 }]);
+		expect(h.snapshot.candles[0].volume).toBe(1010);
+		h.http.candles.mockRejectedValueOnce(new Error('offline'));
+		await h.session.select({ instrument: initial.instrument, timeframe: '4H' });
+		h.callbacks.onUpdate([{ ...daily, volume: 100 }]);
+		expect(h.snapshot).toMatchObject({ loadedTimeframe: '1M', stale: true, error: 'offline' });
+		expect(h.snapshot.candles[0].volume).toBe(1020);
 	});
 	it('preserves REST staleness precedence over live connection status until fresh REST recovery', async () => {
 		const h = harness({ ...initial, stale: true });
@@ -465,7 +559,13 @@ describe('Market Data Session', () => {
 		const disposed = h.snapshot;
 		h.callbacks.onStatusChange?.('stale');
 		h.callbacks.onUpdate([
-			{ instrument: 'KRAKEN:BTC/USD', timeframe: '1D', ...candles[0], close: 109 }
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				volumeMode: 'total',
+				...candles[0],
+				close: 109
+			}
 		]);
 		h.session.start();
 		await h.session.select({ instrument: 'KRAKEN:ETH/USD', timeframe: '4H' });

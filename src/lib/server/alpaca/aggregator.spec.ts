@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createFormingCandleMerge } from '#lib/live/formingCandle.ts';
 import { createAlpacaBarAggregator, getAlpacaWeekStartSeconds } from './aggregator';
 import type { AlpacaWsBar } from './wsProtocol';
 
@@ -25,6 +26,37 @@ function bar(
 }
 
 describe('Alpaca server-side bar aggregator', () => {
+	it('feeds monthly totals through the browser merge with partial protection and downward corrections', () => {
+		const agg = createAlpacaBarAggregator('ARCA:SPY', '1M');
+		const merge = createFormingCandleMerge({
+			instrument: 'ARCA:SPY',
+			timeframe: '1M',
+			candles: [
+				{
+					openTime: Date.UTC(2025, 0, 1, 5) / 1000,
+					open: 100,
+					high: 110,
+					low: 90,
+					close: 105,
+					volume: 1000,
+					isClosed: false
+				}
+			]
+		});
+		const partial = agg.apply(
+			bar('dailyBar', '2025-01-31T05:00:00Z', 105, 109, 95, 106, 25, 'SPY')
+		)!;
+		expect(merge.apply([partial])[0].volume).toBe(1000);
+		const next = agg.apply(
+			bar('dailyBar', '2025-02-03T05:00:00Z', 106, 110, 100, 108, 120, 'SPY')
+		)!;
+		expect(next).toMatchObject({ volumeMode: 'total', volume: 120 });
+		expect(merge.apply([next])[1].volume).toBe(120);
+		const corrected = agg.apply(
+			bar('dailyBar', '2025-02-03T05:00:00Z', 106, 109, 101, 107, 90, 'SPY')
+		)!;
+		expect(merge.apply([corrected])[1].volume).toBe(90);
+	});
 	it('computes Alpaca Monday 00:00 America/New_York week starts across EST and EDT', () => {
 		// 2025-01-20 is Monday (EST -> 05:00:00Z)
 		const janMon = Date.UTC(2025, 0, 20, 5, 0, 0) / 1000;
@@ -55,6 +87,7 @@ describe('Alpaca server-side bar aggregator', () => {
 		// 15:00Z minute bar (unseeded initial bucket -> partialVolume: true)
 		expect(agg.apply(bar('bar', '2025-01-21T15:00:00Z', 190, 191, 189.5, 190.5, 1000))).toEqual({
 			instrument: 'NASDAQ:AAPL',
+			volumeMode: 'total',
 			timeframe: '1H',
 			openTime: Date.UTC(2025, 0, 21, 15, 0, 0) / 1000,
 			open: 190,
@@ -68,6 +101,7 @@ describe('Alpaca server-side bar aggregator', () => {
 		// 15:01Z minute bar
 		expect(agg.apply(bar('bar', '2025-01-21T15:01:00Z', 190.5, 192, 190, 191.5, 1500))).toEqual({
 			instrument: 'NASDAQ:AAPL',
+			volumeMode: 'total',
 			timeframe: '1H',
 			openTime: Date.UTC(2025, 0, 21, 15, 0, 0) / 1000,
 			open: 190,
@@ -83,6 +117,7 @@ describe('Alpaca server-side bar aggregator', () => {
 			agg.apply(bar('updatedBar', '2025-01-21T15:00:00Z', 189.8, 191.2, 189.0, 190.6, 1200))
 		).toEqual({
 			instrument: 'NASDAQ:AAPL',
+			volumeMode: 'total',
 			timeframe: '1H',
 			openTime: Date.UTC(2025, 0, 21, 15, 0, 0) / 1000,
 			open: 189.8,
@@ -96,6 +131,7 @@ describe('Alpaca server-side bar aggregator', () => {
 		// Rollover into 16:00Z bucket -> full bucket observed from start, so partialVolume is omitted
 		expect(agg.apply(bar('bar', '2025-01-21T16:00:00Z', 191.5, 193, 191.2, 192.5, 800))).toEqual({
 			instrument: 'NASDAQ:AAPL',
+			volumeMode: 'total',
 			timeframe: '1H',
 			openTime: Date.UTC(2025, 0, 21, 16, 0, 0) / 1000,
 			open: 191.5,
@@ -117,6 +153,7 @@ describe('Alpaca server-side bar aggregator', () => {
 		// 14:30Z -> 12:00Z bucket (unseeded initial bucket -> partialVolume: true)
 		expect(agg.apply(bar('bar', '2025-01-21T14:30:00Z', 100, 102, 99, 101, 500))).toEqual({
 			instrument: 'NASDAQ:AAPL',
+			volumeMode: 'total',
 			timeframe: '4H',
 			openTime: Date.UTC(2025, 0, 21, 12, 0, 0) / 1000,
 			open: 100,
@@ -130,6 +167,7 @@ describe('Alpaca server-side bar aggregator', () => {
 		// 15:45Z -> still 12:00Z bucket
 		expect(agg.apply(bar('bar', '2025-01-21T15:45:00Z', 101, 104, 100.5, 103.5, 700))).toEqual({
 			instrument: 'NASDAQ:AAPL',
+			volumeMode: 'total',
 			timeframe: '4H',
 			openTime: Date.UTC(2025, 0, 21, 12, 0, 0) / 1000,
 			open: 100,
@@ -143,6 +181,7 @@ describe('Alpaca server-side bar aggregator', () => {
 		// 16:00Z -> rolls over to 16:00Z bucket
 		expect(agg.apply(bar('bar', '2025-01-21T16:00:00Z', 103.5, 105, 103, 104.2, 300))).toEqual({
 			instrument: 'NASDAQ:AAPL',
+			volumeMode: 'total',
 			timeframe: '4H',
 			openTime: Date.UTC(2025, 0, 21, 16, 0, 0) / 1000,
 			open: 103.5,
@@ -178,6 +217,7 @@ describe('Alpaca server-side bar aggregator', () => {
 		// 1D
 		expect(daily.apply(tue1)).toEqual({
 			instrument: 'ARCA:SPY',
+			volumeMode: 'total',
 			timeframe: '1D',
 			openTime: Date.UTC(2025, 0, 21, 5, 0, 0) / 1000,
 			open: 500,
@@ -188,6 +228,7 @@ describe('Alpaca server-side bar aggregator', () => {
 		});
 		expect(daily.apply(tue2)).toEqual({
 			instrument: 'ARCA:SPY',
+			volumeMode: 'total',
 			timeframe: '1D',
 			openTime: Date.UTC(2025, 0, 21, 5, 0, 0) / 1000,
 			open: 500,
@@ -198,6 +239,7 @@ describe('Alpaca server-side bar aggregator', () => {
 		});
 		expect(daily.apply(wed)).toEqual({
 			instrument: 'ARCA:SPY',
+			volumeMode: 'total',
 			timeframe: '1D',
 			openTime: Date.UTC(2025, 0, 22, 5, 0, 0) / 1000,
 			open: 507,
@@ -214,6 +256,7 @@ describe('Alpaca server-side bar aggregator', () => {
 		expect(weekly.apply(tue2)?.volume).toBe(250_000);
 		expect(weekly.apply(wed)).toEqual({
 			instrument: 'ARCA:SPY',
+			volumeMode: 'total',
 			timeframe: '1W',
 			openTime: jan20Week,
 			open: 500,
@@ -225,6 +268,7 @@ describe('Alpaca server-side bar aggregator', () => {
 		});
 		expect(weekly.apply(nextMon)).toEqual({
 			instrument: 'ARCA:SPY',
+			volumeMode: 'total',
 			timeframe: '1W',
 			openTime: jan27Week,
 			open: 510,
@@ -242,6 +286,7 @@ describe('Alpaca server-side bar aggregator', () => {
 		expect(monthly.apply(wed)?.volume).toBe(400_000);
 		expect(monthly.apply(nextMon)).toEqual({
 			instrument: 'ARCA:SPY',
+			volumeMode: 'total',
 			timeframe: '1M',
 			openTime: jan1Month,
 			open: 500,
@@ -253,6 +298,7 @@ describe('Alpaca server-side bar aggregator', () => {
 		});
 		expect(monthly.apply(feb)).toEqual({
 			instrument: 'ARCA:SPY',
+			volumeMode: 'total',
 			timeframe: '1M',
 			openTime: feb1Month,
 			open: 514,

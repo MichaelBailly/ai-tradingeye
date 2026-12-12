@@ -183,6 +183,11 @@ function isLiveOhlcUpdate(value: unknown): value is LiveOhlcUpdate {
 		typeof entry.instrument === 'string' &&
 		typeof entry.timeframe === 'string' &&
 		isTimeframe(entry.timeframe) &&
+		(entry.volumeMode === 'total' ||
+			(entry.volumeMode === 'daily' &&
+				entry.timeframe === '1M' &&
+				entry.partialVolume === undefined)) &&
+		(entry.partialVolume === undefined || typeof entry.partialVolume === 'boolean') &&
 		['openTime', 'open', 'high', 'low', 'close', 'volume'].every(
 			(key) => typeof entry[key] === 'number' && Number.isFinite(entry[key])
 		)

@@ -203,7 +203,7 @@ it.each([
 				})
 			});
 			expect(new TextDecoder().decode((await reader.read()).value)).toBe(
-				`event: ohlc\ndata: [{"instrument":"KRAKEN:ETH/USD","timeframe":"${tf}","openTime":1704067200,"open":100,"high":120,"low":90,"close":110,"volume":5}]\n\n`
+				`event: ohlc\ndata: [{"instrument":"KRAKEN:ETH/USD","volumeMode":"${tf === '1M' ? 'daily' : 'total'}","timeframe":"${tf}","openTime":1704067200,"open":100,"high":120,"low":90,"close":110,"volume":5}]\n\n`
 			);
 		} finally {
 			await reader.cancel();

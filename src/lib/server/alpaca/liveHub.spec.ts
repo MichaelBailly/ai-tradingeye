@@ -186,6 +186,7 @@ describe('createAlpacaLiveHub', () => {
 		expect(updates1[0]).toHaveLength(2);
 		expect(updates1[0][1]).toEqual({
 			instrument: 'NASDAQ:AAPL',
+			volumeMode: 'total',
 			timeframe: '1H',
 			openTime: Date.UTC(2025, 0, 21, 15, 0, 0) / 1000,
 			open: 190,

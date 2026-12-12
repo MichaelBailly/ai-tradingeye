@@ -24,6 +24,7 @@ it('connects to same-origin SSE and delivers OHLC arrays through the live adapte
 	streams[0].emit('status', 'live');
 	expect(client.getStatus()).toBe('live');
 	const update: LiveOhlcUpdate = {
+		volumeMode: 'total',
 		instrument: 'KRAKEN:BTC/USD',
 		timeframe: '1H',
 		openTime: 1704070800,
@@ -210,3 +211,36 @@ it.each(['delayed', 'market_closed'] as const)(
 		client.disconnect();
 	}
 );
+
+it('validates total and daily volume meanings and rejects ambiguous or malformed updates', () => {
+	const { client, streams, updates } = harness();
+	client.connect('KRAKEN:BTC/USD', '1M');
+	const total: LiveOhlcUpdate = {
+		instrument: 'KRAKEN:BTC/USD',
+		timeframe: '1M',
+		volumeMode: 'total',
+		openTime: 1704067200,
+		open: 100,
+		high: 110,
+		low: 90,
+		close: 105,
+		volume: 120
+	};
+	const daily: LiveOhlcUpdate = { ...total, volumeMode: 'daily', openTime: 1705276800 };
+	const partial = { ...total, partialVolume: true };
+	const full = { ...total, partialVolume: false };
+	streams[0].emit('ohlc', [
+		{ ...total, volumeMode: undefined },
+		{ ...total, volumeMode: 'unknown' },
+		{ ...daily, timeframe: '1H' },
+		{ ...daily, partialVolume: true },
+		{ ...total, partialVolume: 'true' },
+		{ ...total, partialVolume: null },
+		total,
+		daily,
+		partial,
+		full
+	]);
+	expect(updates).toEqual([[total, daily, partial, full]]);
+	client.disconnect();
+});

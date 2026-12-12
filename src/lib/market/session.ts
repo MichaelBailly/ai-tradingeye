@@ -1,8 +1,4 @@
-import {
-	mergeLiveCandleUpdate,
-	type LiveOhlcUpdate,
-	type MonthlyRollupTracker
-} from '#lib/live/formingCandle.ts';
+import { createFormingCandleMerge, type LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 import type {
 	Candle,
 	CandlesResponse,
@@ -83,7 +79,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		connectionStatus: 'reconnecting',
 		status: initial.stale ? 'stale' : 'reconnecting'
 	};
-	let monthlyTracker: MonthlyRollupTracker | null = null;
+	let formingCandleMerge = createFormingCandleMerge(initial);
 	let catalogRequest: AbortController | null = null;
 	let candleRequest: AbortController | null = null;
 	let disposed = false;
@@ -98,26 +94,24 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			previous.loadedInstrument !== state.loadedInstrument ||
 			previous.loadedTimeframe !== state.loadedTimeframe
 		) {
-			monthlyTracker = null;
 			liveClient?.subscribe(state.loadedInstrument, state.loadedTimeframe);
 		}
 		for (const listener of listeners) listener(state);
 	}
+	function publishHistory(
+		patch: Pick<MarketDataSnapshot, 'loadedInstrument' | 'loadedTimeframe' | 'candles'> &
+			Partial<MarketDataSnapshot>
+	) {
+		formingCandleMerge = createFormingCandleMerge({
+			instrument: patch.loadedInstrument,
+			timeframe: patch.loadedTimeframe,
+			candles: patch.candles
+		});
+		publish(patch);
+	}
 	function handleLiveUpdates(updates: LiveOhlcUpdate[]) {
 		if (disposed) return;
-		let candles = state.candles;
-		for (const update of updates) {
-			if (
-				update.instrument !== state.loadedInstrument ||
-				update.timeframe !== state.loadedTimeframe
-			)
-				continue;
-			const merged = mergeLiveCandleUpdate(candles, state.loadedTimeframe, update, monthlyTracker);
-			if (merged.changed) {
-				candles = merged.candles;
-				monthlyTracker = merged.monthlyTracker;
-			}
-		}
+		const candles = formingCandleMerge.apply(updates);
 		if (candles !== state.candles) publish({ candles });
 	}
 	function precision(selection: MarketSelection, instrument = selection.instrument) {
@@ -183,8 +177,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				if (!response.ok || !Array.isArray(payload.candles)) {
 					throw new Error(payload.error ?? `Unable to load ${instrument} (${timeframe})`);
 				}
-				monthlyTracker = null;
-				publish({
+				publishHistory({
 					loadedInstrument: payload.instrument ?? instrument,
 					loadedTimeframe: payload.timeframe ?? timeframe,
 					candles: payload.candles,
@@ -196,20 +189,19 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			} catch (error) {
 				if (!ownsRequest()) return;
 				const message = error instanceof Error ? error.message : 'Unable to load market data';
-				const retained = instrument === state.loadedInstrument;
-				publish({
-					error: message,
-					stale: true,
-					...(retained
-						? {}
-						: {
-								loadedInstrument: instrument,
-								loadedTimeframe: timeframe,
-								candles: [],
-								priceDecimals: precision(selection),
-								volumeDecimals: volumePrecision(selection)
-							})
-				});
+				if (instrument === state.loadedInstrument) {
+					publish({ error: message, stale: true });
+				} else {
+					publishHistory({
+						error: message,
+						stale: true,
+						loadedInstrument: instrument,
+						loadedTimeframe: timeframe,
+						candles: [],
+						priceDecimals: precision(selection),
+						volumeDecimals: volumePrecision(selection)
+					});
+				}
 			} finally {
 				if (ownsRequest()) {
 					candleRequest = null;
