@@ -173,7 +173,9 @@ describe('GET /api/candles handler', () => {
 					{ status: 200, headers: { 'content-type': 'application/json' } }
 				)
 			)
-			.mockResolvedValueOnce(new Response(JSON.stringify({ message: 'rate limit' }), { status: 429 }));
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ message: 'rate limit' }), { status: 429 })
+			);
 
 		const registry = createDefaultProviderRegistry({
 			fetch: mockFetch,
@@ -204,7 +206,14 @@ describe('GET /api/candles handler', () => {
 		expect(firstBody.candles).toHaveLength(2);
 		expect(firstBody.candles.map((c) => c.close)).toEqual([170.33, 192.25]);
 
-		const calledUrl = new URL(String(mockFetch.mock.calls[0]?.[0]));
+		const firstCallInput = mockFetch.mock.calls[0]?.[0];
+		const rawCalledUrl =
+			typeof firstCallInput === 'string'
+				? firstCallInput
+				: firstCallInput instanceof URL
+					? firstCallInput.href
+					: (firstCallInput?.url ?? '');
+		const calledUrl = new URL(rawCalledUrl);
 		expect(calledUrl.pathname).toBe('/v2/stocks/bars');
 		expect(calledUrl.searchParams.get('timeframe')).toBe('1Month');
 		expect(calledUrl.searchParams.get('adjustment')).toBe('split');
@@ -265,7 +274,14 @@ describe('GET /api/candles handler', () => {
 						bars: {
 							NVDA: [
 								{ t: '2024-06-07T04:00:00Z', o: 121, h: 121.5, l: 118, c: 120.88, v: 410000000 },
-								{ t: '2024-06-10T04:00:00Z', o: 120.37, h: 123.1, l: 117.01, c: 121.79, v: 314000000 }
+								{
+									t: '2024-06-10T04:00:00Z',
+									o: 120.37,
+									h: 123.1,
+									l: 117.01,
+									c: 121.79,
+									v: 314000000
+								}
 							]
 						},
 						next_page_token: null
@@ -281,7 +297,14 @@ describe('GET /api/candles handler', () => {
 							NVDA: [
 								{ t: '2024-06-06T04:00:00Z', o: 120, h: 122, l: 119, c: 121, v: 400000000 },
 								{ t: '2024-06-07T04:00:00Z', o: 121, h: 121.5, l: 118, c: 120.88, v: 410000000 },
-								{ t: '2024-06-10T04:00:00Z', o: 120.37, h: 123.1, l: 117.01, c: 121.79, v: 314000000 }
+								{
+									t: '2024-06-10T04:00:00Z',
+									o: 120.37,
+									h: 123.1,
+									l: 117.01,
+									c: 121.79,
+									v: 314000000
+								}
 							]
 						},
 						next_page_token: null

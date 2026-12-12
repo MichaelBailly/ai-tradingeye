@@ -111,12 +111,9 @@ export async function fetchAlpacaBars(
 ): Promise<{ candles: Candle[] }> {
 	const { config, symbol, timeframe, since, fetch: fetchImpl, now = () => Date.now() } = params;
 	const nowMs = now();
-	const endMs =
-		config.dataFeed === 'delayed_sip' ? nowMs - DELAYED_SIP_SAFETY_MARGIN_MS : nowMs;
+	const endMs = config.dataFeed === 'delayed_sip' ? nowMs - DELAYED_SIP_SAFETY_MARGIN_MS : nowMs;
 	const startMs =
-		since !== undefined
-			? Math.min(since * 1000, endMs)
-			: endMs - INITIAL_LOOKBACK_MS[timeframe];
+		since !== undefined ? Math.min(since * 1000, endMs) : endMs - INITIAL_LOOKBACK_MS[timeframe];
 
 	const candles: Candle[] = [];
 	let pageToken: string | null = null;

@@ -22,7 +22,7 @@ export interface ChartPageData {
 	instrumentsStale: boolean;
 	providers?: ProviderCatalogMetadata;
 	priceDecimals: number | undefined;
-	volumeDecimals: number | undefined;
+	volumeDecimals?: number;
 }
 
 export interface LoadChartPageDeps {

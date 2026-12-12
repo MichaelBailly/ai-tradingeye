@@ -47,11 +47,26 @@ describe('fetchAlpacaBars', () => {
 	it('requests native Alpaca timeframes with adjustment=split and maps feed (sip for delayed_sip/sip, iex for iex)', async () => {
 		const nowMs = Date.UTC(2024, 5, 10, 18, 0, 0); // 2024-06-10T18:00:00Z
 		const cases = [
-			{ timeframe: '1H' as const, alpacaTf: '1Hour', config: delayedSipConfig, expectedFeed: 'sip' },
+			{
+				timeframe: '1H' as const,
+				alpacaTf: '1Hour',
+				config: delayedSipConfig,
+				expectedFeed: 'sip'
+			},
 			{ timeframe: '4H' as const, alpacaTf: '4Hour', config: sipConfig, expectedFeed: 'sip' },
 			{ timeframe: '1D' as const, alpacaTf: '1Day', config: iexConfig, expectedFeed: 'iex' },
-			{ timeframe: '1W' as const, alpacaTf: '1Week', config: delayedSipConfig, expectedFeed: 'sip' },
-			{ timeframe: '1M' as const, alpacaTf: '1Month', config: delayedSipConfig, expectedFeed: 'sip' }
+			{
+				timeframe: '1W' as const,
+				alpacaTf: '1Week',
+				config: delayedSipConfig,
+				expectedFeed: 'sip'
+			},
+			{
+				timeframe: '1M' as const,
+				alpacaTf: '1Month',
+				config: delayedSipConfig,
+				expectedFeed: 'sip'
+			}
 		];
 
 		for (const testCase of cases) {
@@ -183,7 +198,14 @@ describe('fetchAlpacaBars', () => {
 
 	it('filters 1H and 4H bars to Regular Trading Hours (09:30-16:00 America/New_York) across EST and EDT', async () => {
 		const nowMs = Date.UTC(2024, 7, 1, 18, 0, 0);
-		const bar = (t: string, price: number) => ({ t, o: price, h: price + 1, l: price - 1, c: price, v: 1000 });
+		const bar = (t: string, price: number) => ({
+			t,
+			o: price,
+			h: price + 1,
+			l: price - 1,
+			c: price,
+			v: 1000
+		});
 
 		const mockFetch = vi
 			.fn<typeof fetch>()

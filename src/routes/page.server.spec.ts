@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { createAlpacaConfig } from '#lib/server/alpaca/config.ts';
 import { createCandleService, type CandleService } from '#lib/server/candles/service.ts';
 import { createDb } from '#lib/server/db/factory.ts';
-import { createInstrumentService, type InstrumentService } from '#lib/server/instruments/service.ts';
+import {
+	createInstrumentService,
+	type InstrumentService
+} from '#lib/server/instruments/service.ts';
 import { createDefaultProviderRegistry } from '#lib/server/providers/registry.ts';
 import type { Candle, Instrument } from '#lib/types/market.ts';
 import { loadChartPage } from './pageLoad';
@@ -161,7 +164,8 @@ describe('+page.server.ts loadChartPage', () => {
 			const nowMs = Date.UTC(2024, 5, 10, 18, 0, 0);
 
 			const mockFetch = vi.fn<typeof fetch>().mockImplementation((input) => {
-				const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+				const url =
+					typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 				if (url.includes('/0/public/AssetPairs')) {
 					return Promise.resolve(
 						new Response(JSON.stringify({ error: [], result: {} }), {
@@ -194,7 +198,14 @@ describe('+page.server.ts loadChartPage', () => {
 							JSON.stringify({
 								bars: {
 									'BRK.B': [
-										{ t: '2024-06-07T04:00:00Z', o: 408.5, h: 410.2, l: 407.1, c: 409.45, v: 3250000 }
+										{
+											t: '2024-06-07T04:00:00Z',
+											o: 408.5,
+											h: 410.2,
+											l: 407.1,
+											c: 409.45,
+											v: 3250000
+										}
 									]
 								},
 								next_page_token: null
@@ -214,10 +225,10 @@ describe('+page.server.ts loadChartPage', () => {
 			const instrumentService = createInstrumentService({ db, registry, now: () => nowMs });
 			const candleService = createCandleService({ db, registry, now: () => nowMs });
 
-			const result = await loadChartPage(
-				new URL('http://localhost/?instrument=NYSE:BRK.B&tf=1D'),
-				{ candleService, instrumentService }
-			);
+			const result = await loadChartPage(new URL('http://localhost/?instrument=NYSE:BRK.B&tf=1D'), {
+				candleService,
+				instrumentService
+			});
 
 			expect(result.instrument).toBe('NYSE:BRK.B');
 			expect(result.timeframe).toBe('1D');
