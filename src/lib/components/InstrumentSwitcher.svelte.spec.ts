@@ -22,6 +22,22 @@ function makeKraken(base: string, quote: string, priceDecimals: number): Instrum
 	};
 }
 
+function makeStock(exchange: string, symbol: string, displayName: string): Instrument {
+	return {
+		id: `${exchange}:${symbol}`,
+		provider: 'alpaca',
+		assetClass: 'us_equity',
+		exchange,
+		symbol,
+		displayName,
+		base: null,
+		quote: null,
+		wireSymbol: symbol,
+		priceDecimals: 2,
+		volumeDecimals: 0
+	};
+}
+
 const TEST_INSTRUMENTS: Instrument[] = [
 	makeKraken('BTC', 'USD', 1),
 	makeKraken('ETH', 'USD', 2),
@@ -29,6 +45,14 @@ const TEST_INSTRUMENTS: Instrument[] = [
 	makeKraken('SOL', 'USD', 2),
 	makeKraken('DOGE', 'USD', 5),
 	makeKraken('STETH', 'USD', 2)
+];
+
+const MIXED_INSTRUMENTS: Instrument[] = [
+	...TEST_INSTRUMENTS,
+	makeStock('NYSE', 'ZZZ', 'Zebra Corp'),
+	makeStock('NASDAQ', 'AAPL', 'Apple Inc.'),
+	makeStock('ARCA', 'SPY', 'SPDR S&P 500 ETF Trust'),
+	makeStock('NYSE', 'BRK.B', 'Berkshire Hathaway Inc.')
 ];
 
 describe('InstrumentSwitcher.svelte', () => {
@@ -176,5 +200,84 @@ describe('InstrumentSwitcher.svelte', () => {
 		} finally {
 			window.removeEventListener('keydown', globalListener);
 		}
+	});
+
+	it('provides All, Crypto, and US Stocks filter tabs, ranks popular US Stocks first, and searches by company name', async () => {
+		const onSelect = vi.fn();
+		await render(InstrumentSwitcher, {
+			target: createHost(),
+			props: {
+				activeInstrument: 'KRAKEN:BTC/USD',
+				instruments: MIXED_INSTRUMENTS,
+				usStocksAvailable: true,
+				onSelect
+			}
+		});
+
+		await page.getByTestId('instrument-switcher-trigger').click();
+
+		const allTab = page.getByTestId('market-tab-all');
+		const cryptoTab = page.getByTestId('market-tab-crypto');
+		const stocksTab = page.getByTestId('market-tab-us_equity');
+		await expect.element(allTab).toBeVisible();
+		await expect.element(cryptoTab).toBeVisible();
+		await expect.element(stocksTab).toBeVisible();
+		await expect.element(stocksTab).toBeEnabled();
+
+		// Switch to US Stocks tab: SPY -> AAPL -> BRK.B -> ZZZ
+		await stocksTab.click();
+		const stockOptions = Array.from(
+			document.querySelectorAll('[data-testid="instrument-option"]')
+		).map((el) => el.getAttribute('data-instrument'));
+		expect(stockOptions).toEqual(['ARCA:SPY', 'NASDAQ:AAPL', 'NYSE:BRK.B', 'NYSE:ZZZ']);
+
+		// Verify company name and Exchange are displayed
+		const aaplOption = document.querySelector('[data-instrument="NASDAQ:AAPL"]');
+		expect(aaplOption?.textContent).toContain('AAPL');
+		expect(aaplOption?.textContent).toContain('Apple Inc.');
+		expect(aaplOption?.textContent).toContain('NASDAQ');
+
+		// Switch to Crypto tab: only crypto pairs shown
+		await cryptoTab.click();
+		const cryptoOptions = Array.from(
+			document.querySelectorAll('[data-testid="instrument-option"]')
+		).map((el) => el.getAttribute('data-instrument'));
+		expect(cryptoOptions.every((id) => id?.startsWith('KRAKEN:'))).toBe(true);
+
+		// Switch to All tab and search by company name "Apple"
+		await allTab.click();
+		const searchInput = page.getByTestId('instrument-search-input');
+		await userEvent.fill(searchInput, 'Apple');
+		const appleResults = Array.from(
+			document.querySelectorAll('[data-testid="instrument-option"]')
+		).map((el) => el.getAttribute('data-instrument'));
+		expect(appleResults).toEqual(['NASDAQ:AAPL']);
+	});
+
+	it('disables the US Stocks tab and shows a configuration hint when Alpaca is unavailable', async () => {
+		const onSelect = vi.fn();
+		await render(InstrumentSwitcher, {
+			target: createHost(),
+			props: {
+				activeInstrument: 'KRAKEN:BTC/USD',
+				instruments: TEST_INSTRUMENTS,
+				usStocksAvailable: false,
+				usStocksUnavailableReason:
+					'Set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY to enable US Stocks',
+				onSelect
+			}
+		});
+
+		await page.getByTestId('instrument-switcher-trigger').click();
+
+		const stocksTab = page.getByTestId('market-tab-us_equity');
+		await expect.element(stocksTab).toBeVisible();
+		await expect.element(stocksTab).toBeDisabled();
+
+		const hint = page.getByTestId('us-stocks-config-hint');
+		await expect.element(hint).toBeVisible();
+		await expect
+			.element(hint)
+			.toHaveTextContent('Set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY to enable US Stocks');
 	});
 });

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { filterAndRankInstruments } from '#lib/instruments/ranking.ts';
+	import { filterAndRankInstruments, type MarketFilter } from '#lib/instruments/ranking.ts';
 	import type { Instrument } from '#lib/types/market.ts';
 	import { shouldSuppressChartShortcuts } from '#lib/utils/keyboard.ts';
 
@@ -9,23 +9,36 @@
 		instruments: Instrument[];
 		loading?: boolean;
 		stale?: boolean;
+		usStocksAvailable?: boolean;
+		usStocksUnavailableReason?: string;
 		onSelect: (instrument: Instrument) => void;
 		onOpen?: () => void;
 	}
 
 	const MAX_VISIBLE_RESULTS = 150;
+	const DEFAULT_US_STOCKS_HINT =
+		'Set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY to enable US Stocks';
+
+	const MARKET_TABS: ReadonlyArray<{ id: MarketFilter; label: string }> = [
+		{ id: 'all', label: 'All' },
+		{ id: 'crypto', label: 'Crypto' },
+		{ id: 'us_equity', label: 'US Stocks' }
+	];
 
 	let {
 		activeInstrument,
 		instruments,
 		loading = false,
 		stale = false,
+		usStocksAvailable = true,
+		usStocksUnavailableReason = DEFAULT_US_STOCKS_HINT,
 		onSelect,
 		onOpen
 	}: Props = $props();
 
 	let open = $state(false);
 	let query = $state('');
+	let activeMarket = $state<MarketFilter>('all');
 	let highlightedIndex = $state(0);
 
 	let rootEl: HTMLDivElement | undefined = $state();
@@ -33,8 +46,14 @@
 	let listEl: HTMLUListElement | undefined = $state();
 
 	const filteredInstruments = $derived(
-		filterAndRankInstruments(instruments, query).slice(0, MAX_VISIBLE_RESULTS)
+		filterAndRankInstruments(instruments, query, activeMarket).slice(0, MAX_VISIBLE_RESULTS)
 	);
+
+	$effect(() => {
+		if (!usStocksAvailable && activeMarket === 'us_equity') {
+			activeMarket = 'all';
+		}
+	});
 
 	$effect(() => {
 		const maxIdx = Math.max(0, filteredInstruments.length - 1);
@@ -166,8 +185,14 @@
 
 	{#if open}
 		<div
+			role="dialog"
+			aria-label="Instrument switcher"
+			tabindex="-1"
 			data-testid="instrument-switcher-popover"
-			class="absolute top-full left-0 z-50 mt-1.5 w-72 overflow-hidden rounded-md border border-[#2a2e39] bg-[#1e222d] shadow-2xl"
+			data-suppress-chart-shortcuts="true"
+			onpointerdown={(event) => event.stopPropagation()}
+			onwheel={(event) => event.stopPropagation()}
+			class="absolute top-full left-0 z-50 mt-1.5 w-80 overflow-hidden rounded-md border border-[#2a2e39] bg-[#1e222d] shadow-2xl"
 		>
 			<div class="border-b border-[#2a2e39] p-2">
 				<input
@@ -176,7 +201,7 @@
 					type="text"
 					data-testid="instrument-search-input"
 					data-suppress-chart-shortcuts="true"
-					placeholder="Search instruments (e.g. BTC/USD)..."
+					placeholder="Search instruments (e.g. BTC/USD, AAPL, Apple)..."
 					aria-label="Search instruments"
 					autocomplete="off"
 					spellcheck="false"
@@ -187,6 +212,46 @@
 					class="w-full rounded border border-[#363a45] bg-[#131722] px-2.5 py-1.5 text-xs text-white placeholder-[#787b86] focus:border-[#2962ff] focus:ring-0 focus:outline-none"
 				/>
 			</div>
+
+			<div
+				role="tablist"
+				aria-label="Market filter"
+				class="flex items-center gap-1 border-b border-[#2a2e39] px-2 py-1.5"
+			>
+				{#each MARKET_TABS as tab (tab.id)}
+					{@const isActive = activeMarket === tab.id}
+					{@const isDisabled = tab.id === 'us_equity' && !usStocksAvailable}
+					<button
+						type="button"
+						role="tab"
+						aria-selected={isActive}
+						disabled={isDisabled}
+						data-testid={`market-tab-${tab.id}`}
+						title={isDisabled ? usStocksUnavailableReason : undefined}
+						onclick={() => {
+							if (isDisabled) return;
+							activeMarket = tab.id;
+							highlightedIndex = 0;
+						}}
+						class="rounded px-2 py-1 text-[11px] font-medium transition {isDisabled
+							? 'cursor-not-allowed text-[#787b86]/50'
+							: isActive
+								? 'bg-[#2962ff] text-white'
+								: 'text-[#d1d4dc] hover:bg-[#2a2e39] hover:text-white'}"
+					>
+						{tab.label}
+					</button>
+				{/each}
+			</div>
+
+			{#if !usStocksAvailable}
+				<div
+					data-testid="us-stocks-config-hint"
+					class="border-b border-[#2a2e39] bg-[#131722]/70 px-2.5 py-1.5 text-[11px] text-[#787b86]"
+				>
+					{usStocksUnavailableReason}
+				</div>
+			{/if}
 
 			{#if stale}
 				<div
@@ -210,6 +275,8 @@
 					{#each filteredInstruments as instrument, index (instrument.id)}
 						{@const isSelected = instrument.id === activeInstrument}
 						{@const isHighlighted = index === highlightedIndex}
+						{@const showCompanyName =
+							instrument.displayName && instrument.displayName !== instrument.symbol}
 						<li role="option" aria-selected={isSelected}>
 							<button
 								type="button"
@@ -220,17 +287,24 @@
 								onmouseenter={() => {
 									highlightedIndex = index;
 								}}
-								class="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs transition {isHighlighted
+								class="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition {isHighlighted
 									? 'bg-[#2962ff]/25 text-white'
 									: 'text-[#d1d4dc] hover:bg-[#2a2e39]'}"
 							>
-								<span class="flex items-center gap-1.5 font-medium">
-									<span>{instrument.symbol}</span>
-									{#if isSelected}
-										<span class="h-1.5 w-1.5 rounded-full bg-[#2962ff]"></span>
+								<span class="min-w-0 flex-1">
+									<span class="flex items-center gap-1.5 font-medium">
+										<span class="truncate">{instrument.symbol}</span>
+										{#if isSelected}
+											<span class="h-1.5 w-1.5 shrink-0 rounded-full bg-[#2962ff]"></span>
+										{/if}
+									</span>
+									{#if showCompanyName}
+										<span class="block truncate text-[11px] text-[#787b86]">
+											{instrument.displayName}
+										</span>
 									{/if}
 								</span>
-								<span class="font-mono text-[10px] text-[#787b86]">
+								<span class="shrink-0 font-mono text-[10px] text-[#787b86]">
 									{instrument.exchange}
 								</span>
 							</button>

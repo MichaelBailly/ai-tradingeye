@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createAlpacaConfig } from '#lib/server/alpaca/config.ts';
 import { createKrakenLiveHub } from '#lib/server/kraken/liveHub.ts';
 import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 import { createDefaultProviderRegistry, createProviderRegistry } from './registry';
@@ -42,6 +43,26 @@ describe('ProviderRegistry', () => {
 		expect(registry.resolveInstrument('NASDAQ:AAPL')).toBeUndefined();
 		expect(registry.resolveInstrument('INVALID')).toBeUndefined();
 		expect(registry.listProviders().map((p) => p.provider)).toEqual(['kraken']);
+	});
+
+	it('registers the Alpaca provider when alpacaConfig is provided and routes US stock exchanges to it', () => {
+		const alpacaConfig = createAlpacaConfig({
+			apiKeyId: 'PK_TEST',
+			apiSecretKey: 'SECRET_TEST'
+		})!;
+		const registry = createDefaultProviderRegistry({ alpacaConfig });
+
+		expect(registry.listProviders().map((p) => p.provider)).toEqual(['kraken', 'alpaca']);
+		expect(registry.resolveInstrument('KRAKEN:BTC/USD')?.provider).toBe('kraken');
+
+		const aapl = registry.resolveInstrument('NASDAQ:AAPL');
+		expect(aapl?.provider).toBe('alpaca');
+		expect(aapl?.synthesizesMonthlyFromDaily).toBe(false);
+		expect(registry.resolveInstrument('NYSE:BRK.B')?.provider).toBe('alpaca');
+		expect(registry.resolveInstrument('ARCA:SPY')?.provider).toBe('alpaca');
+		expect(registry.resolveInstrument('BATS:CBOE')?.provider).toBe('alpaca');
+		expect(registry.resolveInstrument('AMEX:VXX')?.provider).toBe('alpaca');
+		expect(registry.resolveInstrument('BINANCE:BTC/USD')).toBeUndefined();
 	});
 
 	it('translates canonical Instrument + Timeframe live subscriptions to Kraken WS and emits canonical LiveOhlcUpdate', () => {
