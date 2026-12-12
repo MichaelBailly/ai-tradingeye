@@ -1,4 +1,9 @@
-import type { ConnectionStatus, Timeframe } from '#lib/types/market.ts';
+import {
+	formatInstrumentForUrl,
+	isTimeframe,
+	type ConnectionStatus,
+	type Timeframe
+} from '#lib/types/market.ts';
 import type { LiveClient, LiveClientCallbacks } from '#lib/live/client.ts';
 import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 
@@ -125,11 +130,14 @@ export function createSseLiveClient(options: SseLiveClientOptions): LiveClient {
 		cancelReconnect = null;
 		closeStream();
 	}
-	function subscribe(pair: string, timeframe: Timeframe) {
+	function subscribe(instrument: string, timeframe: Timeframe) {
 		disconnect();
 		failedAttempts = 0;
 		linkStatus = upstreamStatus = status = 'reconnecting';
-		activeUrl = `/api/live?${new URLSearchParams({ pair, tf: timeframe })}`;
+		activeUrl = `/api/live?${new URLSearchParams({
+			instrument: formatInstrumentForUrl(instrument),
+			tf: timeframe
+		})}`;
 		const subscribedGeneration = generation;
 		options.onStatusChange?.(status);
 		if (generation === subscribedGeneration) openStream();
@@ -171,8 +179,10 @@ function isLiveOhlcUpdate(value: unknown): value is LiveOhlcUpdate {
 	if (typeof value !== 'object' || value === null) return false;
 	const entry = value as Record<string, unknown>;
 	return (
-		typeof entry.pair === 'string' &&
-		['intervalMinutes', 'openTime', 'open', 'high', 'low', 'close', 'volume'].every(
+		typeof entry.instrument === 'string' &&
+		typeof entry.timeframe === 'string' &&
+		isTimeframe(entry.timeframe) &&
+		['openTime', 'open', 'high', 'low', 'close', 'volume'].every(
 			(key) => typeof entry[key] === 'number' && Number.isFinite(entry[key])
 		)
 	);

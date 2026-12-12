@@ -1,12 +1,12 @@
 import type { Drawing, DrawingsResponse } from '#lib/types/drawings.ts';
-import { formatPairForUrl } from '#lib/url/chartQuery.ts';
+import { formatInstrumentForUrl } from '#lib/url/chartQuery.ts';
 import type { DrawingPersistence } from './editing';
 
 /** Existing owned Drawing endpoints; no lifecycle decisions live in this adapter. */
 export function createHttpDrawingPersistence(
 	request: typeof fetch = (...args) => fetch(...args)
 ): DrawingPersistence & {
-	load(pair: string, signal?: AbortSignal): Promise<Drawing[]>;
+	load(instrument: string, signal?: AbortSignal): Promise<Drawing[]>;
 } {
 	async function save(url: string, method: string, input: unknown): Promise<Drawing> {
 		const response = await request(url, {
@@ -18,9 +18,11 @@ export function createHttpDrawingPersistence(
 		return (await response.json()) as Drawing;
 	}
 	return {
-		async load(pair, signal) {
+		async load(instrument, signal) {
 			const response = await request(
-				`/api/drawings?${new URLSearchParams({ pair: formatPairForUrl(pair) })}`,
+				`/api/drawings?${new URLSearchParams({
+					instrument: formatInstrumentForUrl(instrument)
+				})}`,
 				{ signal }
 			);
 			if (!response.ok) return [];

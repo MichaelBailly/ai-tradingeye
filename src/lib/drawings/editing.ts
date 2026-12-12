@@ -19,7 +19,7 @@ import type { DrawingTemplate } from '#lib/types/drawingTemplates.ts';
 
 /** A void result supports controlled-list hosts using the chart callback adapter. */
 export interface DrawingPersistence {
-	load?(pair: string, signal?: AbortSignal): Promise<Drawing[]>;
+	load?(instrument: string, signal?: AbortSignal): Promise<Drawing[]>;
 	create(input: CreateDrawingInput): Promise<Drawing | void>;
 	update(id: string, patch: UpdateDrawingInput): Promise<Drawing | void>;
 	delete(id: string): Promise<void>;
@@ -144,14 +144,14 @@ function applyIntent(drawing: Drawing, intent: DrawingIntent[]): Drawing {
 
 /** Open-page Drawing editing. Geometry and transport remain separate. */
 export function createDrawingEditing(options: {
-	pair: string;
+	instrument: string;
 	drawings?: Drawing[];
 	persistence: DrawingPersistence;
 	storage?: StorageLike | null;
 	scheduler?: { schedule(callback: () => void, delay: number): () => void };
 }) {
 	const state = {
-		pair: options.pair,
+		instrument: options.instrument,
 		drawings: options.drawings ?? [],
 		selectedDrawingId: null as string | null,
 		settingsDrawingId: null as string | null,
@@ -163,17 +163,17 @@ export function createDrawingEditing(options: {
 		defaultFibonacciStyle: loadDefaultFibonacciStyle(options.storage)
 	};
 	const store = writable(state);
-	const pairs = new Map<string, Drawing[]>([[state.pair, state.drawings]]);
+	const instruments = new Map<string, Drawing[]>([[state.instrument, state.drawings]]);
 	const revisions = new Map<string, number>();
 	const loads = new Map<string, object>();
 	const deferredLoads = new Map<string, () => void>();
 	let revision = 0;
-	function list(pair: string) {
-		return pairs.get(pair) ?? [];
+	function list(instrument: string) {
+		return instruments.get(instrument) ?? [];
 	}
-	function setList(pair: string, drawings: Drawing[]) {
-		pairs.set(pair, drawings);
-		if (state.pair === pair) state.drawings = drawings;
+	function setList(instrument: string, drawings: Drawing[]) {
+		instruments.set(instrument, drawings);
+		if (state.instrument === instrument) state.drawings = drawings;
 	}
 	function changed(id: string) {
 		revisions.set(id, ++revision);
@@ -181,14 +181,14 @@ export function createDrawingEditing(options: {
 
 	type Operation = { intent: DrawingIntent[]; finish: () => void };
 	type Updates = {
-		pair: string;
+		instrument: string;
 		confirmed: Drawing;
 		operations: Operation[];
 		creating?: boolean;
 		deletion?: { index: number; finish: () => void };
 	};
 	const updates = new Map<string, Updates>();
-	let pending: { pair: string; id: string; intent: DrawingIntent[] } | null = null;
+	let pending: { instrument: string; id: string; intent: DrawingIntent[] } | null = null;
 	type ErrorKey = 'updateError' | 'creationError' | 'deletionError';
 	const errorDismissals: Partial<Record<ErrorKey, () => void>> = {};
 	let cancelTimer: (() => void) | null = null;
@@ -210,7 +210,7 @@ export function createDrawingEditing(options: {
 	function visible(drawing: Drawing) {
 		const saving = updates.get(drawing.id);
 		let result =
-			saving?.pair === state.pair
+			saving?.instrument === state.instrument
 				? saving.operations.reduce((d, op) => applyIntent(d, op.intent), saving.confirmed)
 				: drawing;
 		if (pending?.id === drawing.id) result = applyIntent(result, pending.intent);
@@ -223,7 +223,7 @@ export function createDrawingEditing(options: {
 		if (!pending) return;
 		const edit = pending;
 		pending = null;
-		void enqueue(edit.id, edit.intent, edit.pair);
+		void enqueue(edit.id, edit.intent, edit.instrument);
 	}
 	function select(id: string | null) {
 		if (pending && pending.id !== id) flush();
@@ -257,7 +257,7 @@ export function createDrawingEditing(options: {
 			style,
 			updates.get(id)?.confirmed.style ?? drawing.style
 		);
-		pending = { pair: state.pair, id, intent: [...(pending?.intent ?? []), ...intent] };
+		pending = { instrument: state.instrument, id, intent: [...(pending?.intent ?? []), ...intent] };
 		cancelTimer?.();
 		cancelTimer = scheduler.schedule(flush, 150);
 		publish();
@@ -292,12 +292,12 @@ export function createDrawingEditing(options: {
 		const drawing = state.drawings.find((d) => d.id === id);
 		return drawing ? enqueue(id, pointIntent(visible(drawing).points, points)) : Promise.resolve();
 	}
-	function enqueue(id: string, intent: DrawingIntent[], pair = state.pair): Promise<void> {
-		const drawing = list(pair).find((d) => d.id === id);
+	function enqueue(id: string, intent: DrawingIntent[], instrument = state.instrument): Promise<void> {
+		const drawing = list(instrument).find((d) => d.id === id);
 		if (!drawing || !intent.length) return Promise.resolve();
 		let saving = updates.get(id);
-		if (!saving || saving.pair !== pair) {
-			saving = { pair, confirmed: drawing, operations: [] };
+		if (!saving || saving.instrument !== instrument) {
+			saving = { instrument, confirmed: drawing, operations: [] };
 			updates.set(id, saving);
 		}
 		changed(id);
@@ -323,8 +323,8 @@ export function createDrawingEditing(options: {
 		saving.operations.shift();
 		changed(id);
 		setList(
-			saving.pair,
-			list(saving.pair).map((d) => (d.id === id ? saving.confirmed : d))
+			saving.instrument,
+			list(saving.instrument).map((d) => (d.id === id ? saving.confirmed : d))
 		);
 		publish();
 		operation.finish();
@@ -332,53 +332,53 @@ export function createDrawingEditing(options: {
 		else if (saving.operations.length) void saveNext(id, saving);
 		else if (updates.get(id) === saving) updates.delete(id);
 	}
-	function activate(pair: string) {
-		if (state.pair !== pair) {
+	function activate(instrument: string) {
+		if (state.instrument !== instrument) {
 			state.selectedDrawingId = null;
 			state.settingsDrawingId = null;
 			state.identityReplacement = null;
 		}
-		state.pair = pair;
-		state.drawings = list(pair);
+		state.instrument = instrument;
+		state.drawings = list(instrument);
 		publish();
 	}
 	// Controlled-list chart hosts retain their existing contract.
-	function replace(pair: string, drawings: Drawing[]) {
-		setList(pair, drawings);
-		activate(pair);
+	function replace(instrument: string, drawings: Drawing[]) {
+		setList(instrument, drawings);
+		activate(instrument);
 	}
-	async function loadPair(pair: string) {
-		activate(pair);
+	async function loadInstrument(instrument: string) {
+		activate(instrument);
 		const started = revision;
 		const protectedIds = new Set(
-			[...updates].filter(([, saving]) => saving.pair === pair).map(([id]) => id)
+			[...updates].filter(([, saving]) => saving.instrument === instrument).map(([id]) => id)
 		);
-		if (pending?.pair === pair) protectedIds.add(pending.id);
+		if (pending?.instrument === instrument) protectedIds.add(pending.id);
 		const token = {};
-		loads.set(pair, token);
-		deferredLoads.delete(pair);
+		loads.set(instrument, token);
+		deferredLoads.delete(instrument);
 		try {
-			const loaded = await options.persistence.load?.(pair);
-			if (!loaded || loads.get(pair) !== token) return;
+			const loaded = await options.persistence.load?.(instrument);
+			if (!loaded || loads.get(instrument) !== token) return;
 			function reconcile() {
-				if (loads.get(pair) !== token) return;
+				if (loads.get(instrument) !== token) return;
 				for (const [id, version] of revisions) if (version > started) protectedIds.add(id);
-				const saving = [...updates].filter(([, operation]) => operation.pair === pair);
+				const saving = [...updates].filter(([, operation]) => operation.instrument === instrument);
 				for (const [id] of saving) protectedIds.add(id);
-				if (pending?.pair === pair) protectedIds.add(pending.id);
+				if (pending?.instrument === instrument) protectedIds.add(pending.id);
 				const creating = saving.some(([, operation]) => operation.creating);
-				const current = list(pair);
+				const current = list(instrument);
 				const known = new Set(current.map((drawing) => drawing.id));
 				// A load can see a creation's saved row before its response supplies the
 				// identity. Defer unfamiliar rows until those identities are known.
-				setList(pair, [
+				setList(instrument, [
 					...loaded!.filter(
 						(drawing) => !protectedIds.has(drawing.id) && (!creating || known.has(drawing.id))
 					),
 					...current.filter((drawing) => protectedIds.has(drawing.id))
 				]);
-				if (creating) deferredLoads.set(pair, reconcile);
-				else deferredLoads.delete(pair);
+				if (creating) deferredLoads.set(instrument, reconcile);
+				else deferredLoads.delete(instrument);
 				publish();
 			}
 			reconcile();
@@ -395,7 +395,7 @@ export function createDrawingEditing(options: {
 		const index = state.drawings.findIndex((d) => d.id === id);
 		if (index < 0) return Promise.resolve();
 		const saving = updates.get(id) ?? {
-			pair: state.pair,
+			instrument: state.instrument,
 			confirmed: state.drawings[index],
 			operations: []
 		};
@@ -409,8 +409,8 @@ export function createDrawingEditing(options: {
 		});
 		changed(id);
 		setList(
-			saving.pair,
-			list(saving.pair).filter((d) => d.id !== id)
+			saving.instrument,
+			list(saving.instrument).filter((d) => d.id !== id)
 		);
 		if (state.selectedDrawingId === id) state.selectedDrawingId = null;
 		if (state.settingsDrawingId === id) state.settingsDrawingId = null;
@@ -423,9 +423,9 @@ export function createDrawingEditing(options: {
 		try {
 			await options.persistence.delete(id);
 		} catch {
-			const restored = list(saving.pair).filter((d) => d.id !== id);
+			const restored = list(saving.instrument).filter((d) => d.id !== id);
 			restored.splice(Math.min(deletion.index, restored.length), 0, saving.confirmed);
-			setList(saving.pair, restored);
+			setList(saving.instrument, restored);
 			reportError('deletionError', 'Unable to delete Drawing.');
 		}
 		changed(id);
@@ -435,17 +435,17 @@ export function createDrawingEditing(options: {
 	}
 
 	async function create(draft: DrawingDraft) {
-		const pair = state.pair;
+		const instrument = state.instrument;
 		const id = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 		const now = Date.now();
-		const drawing = { ...draft, id, pair, createdAt: now, updatedAt: now };
-		const saving: Updates = { pair, confirmed: drawing, operations: [], creating: true };
+		const drawing = { ...draft, id, instrument, createdAt: now, updatedAt: now };
+		const saving: Updates = { instrument, confirmed: drawing, operations: [], creating: true };
 		updates.set(id, saving);
 		changed(id);
-		setList(pair, [...list(pair), drawing]);
+		setList(instrument, [...list(instrument), drawing]);
 		publish();
 		try {
-			const saved = await options.persistence.create({ ...draft, pair });
+			const saved = await options.persistence.create({ ...draft, instrument });
 			// Callback-only hosts supply their own list. Without a saved identity,
 			// keep intent local rather than passing a temporary ID to update transport.
 			if (!saved) return;
@@ -457,10 +457,10 @@ export function createDrawingEditing(options: {
 			changed(id);
 			changed(saved.id);
 			setList(
-				pair,
-				list(pair).map((d) => (d.id === id ? saved : d))
+				instrument,
+				list(instrument).map((d) => (d.id === id ? saved : d))
 			);
-			if (state.pair === pair) {
+			if (state.instrument === instrument) {
 				if (state.selectedDrawingId === id) state.selectedDrawingId = saved.id;
 				if (state.settingsDrawingId === id) state.settingsDrawingId = saved.id;
 				state.identityReplacement = { temporaryId: id, savedId: saved.id };
@@ -469,7 +469,7 @@ export function createDrawingEditing(options: {
 			if (saving.deletion) void deleteSaved(saved.id, saving);
 			else if (saving.operations.length) void saveNext(saved.id, saving);
 			else updates.delete(saved.id);
-			deferredLoads.get(pair)?.();
+			deferredLoads.get(instrument)?.();
 		} catch {
 			updates.delete(id);
 			for (const operation of saving.operations) operation.finish();
@@ -481,14 +481,14 @@ export function createDrawingEditing(options: {
 			}
 			changed(id);
 			setList(
-				pair,
-				list(pair).filter((d) => d.id !== id)
+				instrument,
+				list(instrument).filter((d) => d.id !== id)
 			);
-			if (state.pair === pair) {
+			if (state.instrument === instrument) {
 				if (state.selectedDrawingId === id) state.selectedDrawingId = null;
 				if (state.settingsDrawingId === id) state.settingsDrawingId = null;
 			}
-			deferredLoads.get(pair)?.();
+			deferredLoads.get(instrument)?.();
 			reportError('creationError', 'Unable to create Drawing.');
 			publish();
 		}
@@ -498,7 +498,7 @@ export function createDrawingEditing(options: {
 		select,
 		create,
 		replace,
-		loadPair,
+		loadInstrument,
 		openSettings,
 		closeSettings,
 		previewStyle,
