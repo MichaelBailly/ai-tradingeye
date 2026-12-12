@@ -1,8 +1,8 @@
 # Server-Proxied Kraken Market Data with Synthesized Monthly Candles
 
-We source all cryptocurrency market data exclusively from Kraken's public APIs, with all external connections originating from the SvelteKit server. The server proxies and caches REST `/0/public/OHLC` and `/0/public/AssetPairs` in SQLite, while a single shared server-side Kraken WebSocket v2 (`wss://ws.kraken.com/v2`) hub maintains reference-counted subscriptions and streams live **Forming Candle** updates to browsers over same-origin SSE (`GET /api/live?pair=<Pair>&tf=<Timeframe>`). Because Kraken does not offer a native monthly **Timeframe**, `1M` **Candles** are synthesized by aggregating `1D` **Candles** into UTC calendar months.
+We source all cryptocurrency market data exclusively from Kraken's public APIs, with all external connections originating from the SvelteKit server. The server proxies and caches REST `/0/public/OHLC` and `/0/public/AssetPairs` in SQLite, while a single shared server-side Kraken WebSocket v2 (`wss://ws.kraken.com/v2`) hub maintains reference-counted subscriptions and streams live **Forming Candle** updates to browsers over same-origin SSE (`GET /api/live`). Because Kraken does not offer a native monthly **Timeframe**, `1M` **Candles** are synthesized by aggregating `1D` **Candles** into UTC calendar months.
 
-This supersedes ADR-0002's direct browser WebSocket decision and preserves the Market Data Session boundary in ADR-0007.
+This supersedes ADR-0002's direct browser WebSocket decision, preserves the Market Data Session boundary in ADR-0007, and is extended to multi-provider **Instruments** (with Kraken-only sourcing superseded) in [ADR-0009](0009-multi-provider-instruments-and-alpaca-stocks.md).
 
 ## Considered Options
 
