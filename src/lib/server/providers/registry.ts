@@ -72,7 +72,9 @@ export function getAlpacaConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Al
 		apiKeyId: env.ALPACA_API_KEY_ID,
 		apiSecretKey: env.ALPACA_API_SECRET_KEY,
 		dataFeed: env.ALPACA_DATA_FEED,
-		paper: env.ALPACA_PAPER
+		paper: env.ALPACA_PAPER,
+		tradingBaseUrl: env.ALPACA_TRADING_BASE_URL,
+		dataBaseUrl: env.ALPACA_DATA_BASE_URL
 	});
 }
 

@@ -1,7 +1,5 @@
 import type { Instrument } from '#lib/types/market.ts';
-import { fetchKrakenJson, type FetchFn } from './client';
-
-const KRAKEN_ASSET_PAIRS_ENDPOINT = 'https://api.kraken.com/0/public/AssetPairs';
+import { fetchKrakenJson, getKrakenApiBaseUrl, type FetchFn } from './client';
 
 interface KrakenAssetPairRaw {
 	altname?: string;
@@ -27,7 +25,7 @@ export async function fetchKrakenAssetPairs(
 	options: FetchKrakenAssetPairsOptions = {}
 ): Promise<Instrument[]> {
 	const result = await fetchKrakenJson<Record<string, KrakenAssetPairRaw>>(
-		KRAKEN_ASSET_PAIRS_ENDPOINT,
+		`${getKrakenApiBaseUrl()}/0/public/AssetPairs`,
 		'AssetPairs',
 		options.fetch
 	);

@@ -4,7 +4,11 @@ import {
 	type NativeKrakenTimeframe
 } from '#lib/types/market.ts';
 
-const KRAKEN_OHLC_ENDPOINT = 'https://api.kraken.com/0/public/OHLC';
+export const DEFAULT_KRAKEN_API_BASE_URL = 'https://api.kraken.com';
+
+export function getKrakenApiBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+	return env.KRAKEN_API_BASE_URL?.trim().replace(/\/+$/, '') || DEFAULT_KRAKEN_API_BASE_URL;
+}
 
 export type FetchFn = typeof fetch;
 
@@ -77,7 +81,7 @@ export interface FetchKrakenOhlcResult {
 export async function fetchKrakenOhlc(
 	options: FetchKrakenOhlcOptions
 ): Promise<FetchKrakenOhlcResult> {
-	const url = new URL(KRAKEN_OHLC_ENDPOINT);
+	const url = new URL(`${getKrakenApiBaseUrl()}/0/public/OHLC`);
 	url.searchParams.set('pair', options.pair);
 	url.searchParams.set('interval', String(KRAKEN_INTERVAL_MINUTES[options.timeframe]));
 	if (options.since !== undefined) {

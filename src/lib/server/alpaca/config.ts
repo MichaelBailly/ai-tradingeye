@@ -11,6 +11,8 @@ export interface AlpacaConfigInput {
 	apiSecretKey?: string;
 	dataFeed?: string;
 	paper?: string | boolean;
+	tradingBaseUrl?: string;
+	dataBaseUrl?: string;
 }
 
 export interface AlpacaConfig {
@@ -48,13 +50,17 @@ export function createAlpacaConfig(input: AlpacaConfigInput): AlpacaConfig | nul
 
 	const dataFeed = parseAlpacaDataFeed(input.dataFeed);
 	const paper = parseAlpacaPaper(input.paper);
+	const tradingBaseUrl =
+		input.tradingBaseUrl?.trim().replace(/\/+$/, '') ||
+		(paper ? ALPACA_PAPER_TRADING_BASE_URL : ALPACA_LIVE_TRADING_BASE_URL);
+	const dataBaseUrl = input.dataBaseUrl?.trim().replace(/\/+$/, '') || ALPACA_DATA_BASE_URL;
 
 	return {
 		apiKeyId,
 		apiSecretKey,
 		dataFeed,
 		paper,
-		tradingBaseUrl: paper ? ALPACA_PAPER_TRADING_BASE_URL : ALPACA_LIVE_TRADING_BASE_URL,
-		dataBaseUrl: ALPACA_DATA_BASE_URL
+		tradingBaseUrl,
+		dataBaseUrl
 	};
 }
