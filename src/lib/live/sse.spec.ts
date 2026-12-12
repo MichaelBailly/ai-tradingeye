@@ -161,3 +161,52 @@ it('leaves no retry or stream when an error status callback disconnects', () => 
 	expect(streams[0].closed).toBe(true);
 	expect([...streams[0].listeners.values()].every((listeners) => listeners.size === 0)).toBe(true);
 });
+
+it.each(['delayed', 'market_closed'] as const)(
+	'surfaces "%s" status and preserves stale > reconnecting precedence',
+	(upstreamStatus) => {
+		vi.useFakeTimers();
+		const transitions: ConnectionStatus[] = [];
+		const { client, streams } = harness((status) => transitions.push(status));
+
+		client.connect('NASDAQ:AAPL', '1D');
+		expect(streams[0].url).toBe('/api/live?instrument=NASDAQ%3AAAPL&tf=1D');
+		expect(client.getStatus()).toBe('reconnecting');
+
+		// While link is still connecting, reconnecting overrides delayed/market_closed
+		streams[0].emit('status', upstreamStatus);
+		expect(client.getStatus()).toBe('reconnecting');
+
+		// Once link opens, upstream status surfaces
+		streams[0].emit('open');
+		expect(client.getStatus()).toBe(upstreamStatus);
+
+		// Upstream stale overrides delayed/market_closed
+		streams[0].emit('status', 'stale');
+		expect(client.getStatus()).toBe('stale');
+
+		// Recovers back to delayed/market_closed
+		streams[0].emit('status', upstreamStatus);
+		expect(client.getStatus()).toBe(upstreamStatus);
+
+		// Link drop transitions to reconnecting and escalates to stale after 3 failures
+		streams[0].emit('error');
+		expect(client.getStatus()).toBe('reconnecting');
+		vi.advanceTimersByTime(1000);
+		streams[1].emit('error');
+		expect(client.getStatus()).toBe('reconnecting');
+		vi.advanceTimersByTime(2000);
+		streams[2].emit('error');
+		expect(client.getStatus()).toBe('stale');
+
+		expect(transitions).toEqual([
+			'reconnecting',
+			upstreamStatus,
+			'stale',
+			upstreamStatus,
+			'reconnecting',
+			'stale'
+		]);
+		client.disconnect();
+	}
+);
