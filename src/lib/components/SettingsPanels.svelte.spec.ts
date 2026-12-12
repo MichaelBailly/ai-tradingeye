@@ -65,7 +65,7 @@ describe('Chart settings panels normalization', () => {
 		};
 		const rectDrawing: RectangleDrawing = {
 			id: 'rect-focus-reset',
-			pair: 'BTC/USD',
+			instrument: 'KRAKEN:BTC/USD',
 			type: 'rectangle',
 			points: [
 				{ time: candles[10].openTime, price: 42500 },
@@ -80,7 +80,7 @@ describe('Chart settings panels normalization', () => {
 		await render(CandlestickChart, {
 			target: host,
 			props: {
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				timezone: 'utc',
 				candles,
@@ -134,7 +134,7 @@ describe('Chart settings panels normalization', () => {
 		const controller = new ChartController();
 		const customFib: FibonacciRetracementDrawing = {
 			id: 'fib-temp-1',
-			pair: 'BTC/USD',
+			instrument: 'KRAKEN:BTC/USD',
 			type: 'fibonacci_retracement',
 			points: [
 				{ time: candles[12].openTime, price: 43000 },
@@ -160,7 +160,7 @@ describe('Chart settings panels normalization', () => {
 		const mounted = await render(CandlestickChart, {
 			target: host,
 			props: {
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				timezone: 'utc',
 				candles,
@@ -286,7 +286,7 @@ describe('Chart settings panels normalization', () => {
 			target: host,
 			props: {
 				candles: makeCandles(),
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				indicatorSettings,
 				onRsiLengthChange: (length: number) => {
@@ -378,7 +378,7 @@ describe('Chart settings panels normalization', () => {
 			target: host,
 			props: {
 				candles: makeCandles(),
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				indicatorSettings,
 				onBollingerLengthChange: (length: number) => {

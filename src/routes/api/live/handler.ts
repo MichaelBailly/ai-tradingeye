@@ -1,24 +1,35 @@
 import { json } from '@sveltejs/kit';
-import type { KrakenLiveHub } from '#lib/server/kraken/liveHub.ts';
+import type { ProviderRegistry } from '#lib/server/providers/types.ts';
 import {
-	DEFAULT_PAIR,
+	DEFAULT_INSTRUMENT,
 	DEFAULT_TIMEFRAME,
-	KRAKEN_INTERVAL_MINUTES,
 	isTimeframe,
-	normalizePairParam
+	parseInstrumentId
 } from '#lib/types/market.ts';
 
-export function handleGetLive(url: URL, signal: AbortSignal, hub: KrakenLiveHub): Response {
-	const rawPair = url.searchParams.get('pair');
+export function handleGetLive(url: URL, signal: AbortSignal, registry: ProviderRegistry): Response {
+	const rawInstrument = url.searchParams.get('instrument');
 	const rawTf = url.searchParams.get('tf');
-	const pair = rawPair ? normalizePairParam(rawPair) : DEFAULT_PAIR;
+	const parsed = rawInstrument
+		? parseInstrumentId(rawInstrument)
+		: parseInstrumentId(DEFAULT_INSTRUMENT);
 	const tf = rawTf ? rawTf.trim().toUpperCase() : DEFAULT_TIMEFRAME;
-	if (!/^[A-Z0-9]+\/[A-Z0-9]+$/.test(pair)) {
-		return json({ error: 'Invalid pair. Expected BASE/QUOTE.' }, { status: 400 });
+	if (!parsed) {
+		return json(
+			{ error: 'Invalid instrument. Expected EXCHANGE:SYMBOL (e.g. KRAKEN:BTC/USD).' },
+			{ status: 400 }
+		);
 	}
 	if (!isTimeframe(tf)) {
 		return json(
 			{ error: `Unsupported timeframe "${tf}". Supported: 1H, 4H, 1D, 1W, 1M.` },
+			{ status: 400 }
+		);
+	}
+	const provider = registry.resolveInstrument(parsed.id);
+	if (!provider) {
+		return json(
+			{ error: `Unsupported instrument exchange "${parsed.exchange}".` },
 			{ status: 400 }
 		);
 	}
@@ -52,7 +63,7 @@ export function handleGetLive(url: URL, signal: AbortSignal, hub: KrakenLiveHub)
 				if (!stopped) controller.enqueue(encoder.encode(frame));
 			};
 			keepalive = setInterval(() => emit(': keepalive\n\n'), 15_000);
-			unsubscribe = hub.subscribe(pair, KRAKEN_INTERVAL_MINUTES[tf === '1M' ? '1D' : tf], {
+			unsubscribe = provider.liveHub.subscribe(parsed.id, tf, {
 				onStatusChange: (status) => emit(`event: status\ndata: ${JSON.stringify(status)}\n\n`),
 				onUpdate: (updates) => emit(`event: ohlc\ndata: ${JSON.stringify(updates)}\n\n`)
 			});

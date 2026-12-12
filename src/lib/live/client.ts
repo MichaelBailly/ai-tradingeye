@@ -6,8 +6,8 @@ export interface LiveClientCallbacks {
 	onStatusChange?(status: ConnectionStatus): void;
 }
 export interface LiveClient {
-	connect(pair: string, timeframe: Timeframe): void;
-	subscribe(pair: string, timeframe: Timeframe): void;
+	connect(instrument: string, timeframe: Timeframe): void;
+	subscribe(instrument: string, timeframe: Timeframe): void;
 	disconnect(): void;
 	getStatus(): ConnectionStatus;
 }

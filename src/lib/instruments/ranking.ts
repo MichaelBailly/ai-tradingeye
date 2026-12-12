@@ -1,0 +1,155 @@
+import type { Instrument } from '#lib/types/market.ts';
+
+const POPULAR_BASES = [
+	'BTC',
+	'ETH',
+	'SOL',
+	'XRP',
+	'ADA',
+	'DOGE',
+	'AVAX',
+	'DOT',
+	'LINK',
+	'LTC',
+	'UNI',
+	'ATOM',
+	'XLM',
+	'BCH',
+	'SUI',
+	'NEAR',
+	'APT',
+	'ARB',
+	'OP',
+	'PEPE',
+	'SHIB',
+	'USDT',
+	'USDC'
+] as const;
+
+const POPULAR_BASE_RANK = new Map<string, number>(
+	POPULAR_BASES.map((base, index) => [base, index])
+);
+
+function getPopularityScore(instrument: Instrument): number {
+	const base = instrument.base;
+	const quote = instrument.quote;
+
+	if (base && quote) {
+		const baseRank = POPULAR_BASE_RANK.get(base);
+		const isPopularBase = baseRank !== undefined;
+
+		if (isPopularBase && quote === 'USD') {
+			return baseRank;
+		}
+		if (isPopularBase && quote === 'EUR') {
+			return 100 + baseRank;
+		}
+		if (quote === 'USD') {
+			return 200;
+		}
+		if (quote === 'EUR') {
+			return 300;
+		}
+		if (quote === 'USDT' || quote === 'USDC') {
+			return 400;
+		}
+		return 500;
+	}
+
+	return 600;
+}
+
+export function compareInstrumentsByPopularity(a: Instrument, b: Instrument): number {
+	const scoreDiff = getPopularityScore(a) - getPopularityScore(b);
+	if (scoreDiff !== 0) return scoreDiff;
+	return a.symbol.localeCompare(b.symbol) || a.id.localeCompare(b.id);
+}
+
+export function rankInstruments(instruments: readonly Instrument[]): Instrument[] {
+	return [...instruments].sort(compareInstrumentsByPopularity);
+}
+
+function normalizeQuery(raw: string): { upper: string; normalized: string; compact: string } {
+	const upper = raw
+		.trim()
+		.toUpperCase()
+		.replace(/\bXBT\b/g, 'BTC');
+	const slashNormalized = upper.replace(/[-\s]+/g, '/');
+	const compact = slashNormalized.replace(/[:/]/g, '');
+	return { upper, normalized: slashNormalized, compact };
+}
+
+function getSearchMatchTier(
+	instrument: Instrument,
+	upper: string,
+	normalized: string,
+	compact: string
+): number | null {
+	const id = instrument.id.toUpperCase();
+	const symbol = instrument.symbol.toUpperCase();
+	const display = instrument.displayName.toUpperCase();
+	const compactSymbol =
+		instrument.base && instrument.quote
+			? `${instrument.base}${instrument.quote}`.toUpperCase()
+			: symbol.replace(/\./g, '');
+	const base = instrument.base?.toUpperCase() ?? '';
+	const quote = instrument.quote?.toUpperCase() ?? '';
+
+	if (id === upper || id === normalized || symbol === normalized || compactSymbol === compact) {
+		return 0;
+	}
+	if (
+		(base && (base === compact || base.startsWith(compact))) ||
+		symbol === upper ||
+		symbol.startsWith(upper)
+	) {
+		return 1;
+	}
+	if (
+		symbol.startsWith(normalized) ||
+		compactSymbol.startsWith(compact) ||
+		display.startsWith(upper)
+	) {
+		return 2;
+	}
+	if (quote && (quote === compact || quote.startsWith(compact))) {
+		return 3;
+	}
+	if (
+		symbol.includes(normalized) ||
+		compactSymbol.includes(compact) ||
+		display.includes(upper) ||
+		id.includes(upper) ||
+		id.includes(normalized)
+	) {
+		return 4;
+	}
+	return null;
+}
+
+export function filterAndRankInstruments(
+	instruments: readonly Instrument[],
+	query: string
+): Instrument[] {
+	const trimmed = query.trim();
+	if (!trimmed) {
+		return rankInstruments(instruments);
+	}
+
+	const { upper, normalized, compact } = normalizeQuery(trimmed);
+	const scored: Array<{ instrument: Instrument; tier: number }> = [];
+
+	for (const instrument of instruments) {
+		const tier = getSearchMatchTier(instrument, upper, normalized, compact);
+		if (tier !== null) {
+			scored.push({ instrument, tier });
+		}
+	}
+
+	scored.sort((a, b) => {
+		if (a.tier !== b.tier) return a.tier - b.tier;
+		return compareInstrumentsByPopularity(a.instrument, b.instrument);
+	});
+
+	return scored.map((entry) => entry.instrument);
+}

@@ -1,28 +1,23 @@
 import {
-	DEFAULT_PAIR,
+	DEFAULT_INSTRUMENT,
 	DEFAULT_TIMEFRAME,
-	formatPairForUrl,
+	formatInstrumentForUrl,
 	isTimeframe,
-	normalizePairParam,
+	parseInstrumentId,
 	type Timeframe
 } from '#lib/types/market.ts';
 
-export { formatPairForUrl };
-
-const VALID_PAIR_PATTERN = /^[A-Z0-9]+\/[A-Z0-9]+$/;
+export { formatInstrumentForUrl };
 
 export interface ChartQueryState {
-	pair: string;
+	instrument: string;
 	timeframe: Timeframe;
 }
 
-export function parsePairFromUrl(raw: string | null | undefined): string {
-	if (!raw) return DEFAULT_PAIR;
-	const normalized = normalizePairParam(raw);
-	if (!VALID_PAIR_PATTERN.test(normalized)) {
-		return DEFAULT_PAIR;
-	}
-	return normalized;
+export function parseInstrumentFromUrl(raw: string | null | undefined): string {
+	if (!raw) return DEFAULT_INSTRUMENT;
+	const parsed = parseInstrumentId(raw);
+	return parsed ? parsed.id : DEFAULT_INSTRUMENT;
 }
 
 export function parseTimeframeFromUrl(raw: string | null | undefined): Timeframe {
@@ -33,16 +28,18 @@ export function parseTimeframeFromUrl(raw: string | null | undefined): Timeframe
 
 export function parseChartQuery(searchParams: URLSearchParams): ChartQueryState {
 	return {
-		pair: parsePairFromUrl(searchParams.get('pair')),
+		instrument: parseInstrumentFromUrl(searchParams.get('instrument')),
 		timeframe: parseTimeframeFromUrl(searchParams.get('tf'))
 	};
 }
 
 export function buildChartQueryUrl(baseUrl: URL, state: ChartQueryState): string {
 	const next = new URL(baseUrl.toString());
-	next.searchParams.set('pair', formatPairForUrl(state.pair));
+	next.searchParams.delete('pair');
+	next.searchParams.set('instrument', formatInstrumentForUrl(state.instrument));
 	next.searchParams.set('tf', state.timeframe);
-	return `${next.pathname}${next.search}${next.hash}`;
+	const search = next.search.replace(/%3A/gi, ':');
+	return `${next.pathname}${search}${next.hash}`;
 }
 
 export async function syncChartUrlInBrowser(

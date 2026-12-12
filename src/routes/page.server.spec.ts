@@ -1,25 +1,33 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CandleService } from '#lib/server/candles/service.ts';
-import type { PairService } from '#lib/server/pairs/service.ts';
-import type { Candle, Pair } from '#lib/types/market.ts';
+import type { InstrumentService } from '#lib/server/instruments/service.ts';
+import type { Candle, Instrument } from '#lib/types/market.ts';
 import { loadChartPage } from './pageLoad';
 
-const SAMPLE_PAIRS: Pair[] = [
+const SAMPLE_INSTRUMENTS: Instrument[] = [
 	{
-		id: 'XXBTZUSD',
+		id: 'KRAKEN:BTC/USD',
+		provider: 'kraken',
+		assetClass: 'crypto',
+		exchange: 'KRAKEN',
+		symbol: 'BTC/USD',
 		displayName: 'BTC/USD',
 		base: 'BTC',
 		quote: 'USD',
-		wsSymbol: 'BTC/USD',
+		wireSymbol: 'BTC/USD',
 		priceDecimals: 1,
 		volumeDecimals: 8
 	},
 	{
-		id: 'XETHZUSD',
+		id: 'KRAKEN:ETH/USD',
+		provider: 'kraken',
+		assetClass: 'crypto',
+		exchange: 'KRAKEN',
+		symbol: 'ETH/USD',
 		displayName: 'ETH/USD',
 		base: 'ETH',
 		quote: 'USD',
-		wsSymbol: 'ETH/USD',
+		wireSymbol: 'ETH/USD',
 		priceDecimals: 2,
 		volumeDecimals: 8
 	}
@@ -38,70 +46,76 @@ const SAMPLE_CANDLES: Candle[] = [
 ];
 
 describe('+page.server.ts loadChartPage', () => {
-	it('falls back to BTC/USD when URL pair is not in the loaded Kraken catalog', async () => {
+	it('falls back to KRAKEN:BTC/USD when URL instrument is not in the loaded catalog', async () => {
 		const getCandles = vi.fn<CandleService['getCandles']>().mockResolvedValue({
-			pair: 'BTC/USD',
+			instrument: 'KRAKEN:BTC/USD',
 			timeframe: '1D',
 			candles: SAMPLE_CANDLES,
 			stale: false
 		});
-		const getPairs = vi.fn<PairService['getPairs']>().mockResolvedValue({
-			pairs: SAMPLE_PAIRS,
+		const getInstruments = vi.fn<InstrumentService['getInstruments']>().mockResolvedValue({
+			instruments: SAMPLE_INSTRUMENTS,
 			stale: false,
 			syncedAt: 1704067200
 		});
 
-		const result = await loadChartPage(new URL('http://localhost/?pair=FOO-BAR&tf=1D'), {
-			candleService: { getCandles },
-			pairService: { getPairs }
-		});
+		const result = await loadChartPage(
+			new URL('http://localhost/?instrument=KRAKEN:FOO-BAR&tf=1D'),
+			{
+				candleService: { getCandles },
+				instrumentService: { getInstruments }
+			}
+		);
 
-		expect(getCandles).toHaveBeenCalledWith({ pair: 'BTC/USD', timeframe: '1D' });
-		expect(result.pair).toBe('BTC/USD');
+		expect(getCandles).toHaveBeenCalledWith({ instrument: 'KRAKEN:BTC/USD', timeframe: '1D' });
+		expect(result.instrument).toBe('KRAKEN:BTC/USD');
 		expect(result.priceDecimals).toBe(1);
 		expect(result.candles).toEqual(SAMPLE_CANDLES);
 		expect(result.stale).toBe(false);
 	});
 
-	it('uses the requested pair when it exists in the Kraken catalog', async () => {
+	it('uses the requested instrument when it exists in the catalog', async () => {
 		const getCandles = vi.fn<CandleService['getCandles']>().mockResolvedValue({
-			pair: 'ETH/USD',
+			instrument: 'KRAKEN:ETH/USD',
 			timeframe: '4H',
 			candles: SAMPLE_CANDLES,
 			stale: false
 		});
-		const getPairs = vi.fn<PairService['getPairs']>().mockResolvedValue({
-			pairs: SAMPLE_PAIRS,
+		const getInstruments = vi.fn<InstrumentService['getInstruments']>().mockResolvedValue({
+			instruments: SAMPLE_INSTRUMENTS,
 			stale: false,
 			syncedAt: 1704067200
 		});
 
-		const result = await loadChartPage(new URL('http://localhost/?pair=ETH-USD&tf=4H'), {
-			candleService: { getCandles },
-			pairService: { getPairs }
-		});
+		const result = await loadChartPage(
+			new URL('http://localhost/?instrument=KRAKEN:ETH-USD&tf=4H'),
+			{
+				candleService: { getCandles },
+				instrumentService: { getInstruments }
+			}
+		);
 
-		expect(getCandles).toHaveBeenCalledWith({ pair: 'ETH/USD', timeframe: '4H' });
-		expect(result.pair).toBe('ETH/USD');
+		expect(getCandles).toHaveBeenCalledWith({ instrument: 'KRAKEN:ETH/USD', timeframe: '4H' });
+		expect(result.instrument).toBe('KRAKEN:ETH/USD');
 		expect(result.priceDecimals).toBe(2);
 	});
 
-	it('hydrates Drawings for the resolved Pair on initial page load', async () => {
+	it('hydrates Drawings for the resolved Instrument on initial page load', async () => {
 		const getCandles = vi.fn<CandleService['getCandles']>().mockResolvedValue({
-			pair: 'ETH/USD',
+			instrument: 'KRAKEN:ETH/USD',
 			timeframe: '1D',
 			candles: SAMPLE_CANDLES,
 			stale: false
 		});
-		const getPairs = vi.fn<PairService['getPairs']>().mockResolvedValue({
-			pairs: SAMPLE_PAIRS,
+		const getInstruments = vi.fn<InstrumentService['getInstruments']>().mockResolvedValue({
+			instruments: SAMPLE_INSTRUMENTS,
 			stale: false,
 			syncedAt: 1704067200
 		});
 		const sampleDrawings = [
 			{
 				id: 'rect-1',
-				pair: 'ETH/USD',
+				instrument: 'KRAKEN:ETH/USD',
 				type: 'rectangle' as const,
 				points: [
 					{ time: 1704067200, price: 2200 },
@@ -118,15 +132,18 @@ describe('+page.server.ts loadChartPage', () => {
 				updatedAt: 1704067200000
 			}
 		];
-		const listByPair = vi.fn().mockReturnValue(sampleDrawings);
+		const listByInstrument = vi.fn().mockReturnValue(sampleDrawings);
 
-		const result = await loadChartPage(new URL('http://localhost/?pair=ETH-USD&tf=1D'), {
-			candleService: { getCandles },
-			pairService: { getPairs },
-			drawingService: { listByPair }
-		});
+		const result = await loadChartPage(
+			new URL('http://localhost/?instrument=KRAKEN:ETH-USD&tf=1D'),
+			{
+				candleService: { getCandles },
+				instrumentService: { getInstruments },
+				drawingService: { listByInstrument }
+			}
+		);
 
-		expect(listByPair).toHaveBeenCalledWith('ETH/USD');
+		expect(listByInstrument).toHaveBeenCalledWith('KRAKEN:ETH/USD');
 		expect(result.drawings).toEqual(sampleDrawings);
 	});
 });

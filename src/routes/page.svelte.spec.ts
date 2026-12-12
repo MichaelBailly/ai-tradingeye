@@ -20,7 +20,7 @@ import type {
 	RectangleDrawing,
 	FibonacciRetracementDrawing
 } from '#lib/types/drawings.ts';
-import type { Candle, CandlesResponse, Pair, Timeframe } from '#lib/types/market.ts';
+import type { Candle, CandlesResponse, Instrument, Timeframe } from '#lib/types/market.ts';
 import Page from './+page.svelte';
 // These component tests run without an initialized SvelteKit router. Exercise the
 // URL helper's History API fallback without importing the router's global patches.
@@ -67,31 +67,43 @@ const DOGE_CANDLES: Candle[] = [
 	}
 ];
 
-const SAMPLE_PAIRS: Pair[] = [
+const SAMPLE_INSTRUMENTS: Instrument[] = [
 	{
-		id: 'XXBTZUSD',
+		id: 'KRAKEN:BTC/USD',
+		provider: 'kraken',
+		assetClass: 'crypto',
+		exchange: 'KRAKEN',
+		symbol: 'BTC/USD',
 		displayName: 'BTC/USD',
 		base: 'BTC',
 		quote: 'USD',
-		wsSymbol: 'BTC/USD',
+		wireSymbol: 'BTC/USD',
 		priceDecimals: 1,
 		volumeDecimals: 8
 	},
 	{
-		id: 'XETHZUSD',
+		id: 'KRAKEN:ETH/USD',
+		provider: 'kraken',
+		assetClass: 'crypto',
+		exchange: 'KRAKEN',
+		symbol: 'ETH/USD',
 		displayName: 'ETH/USD',
 		base: 'ETH',
 		quote: 'USD',
-		wsSymbol: 'ETH/USD',
+		wireSymbol: 'ETH/USD',
 		priceDecimals: 2,
 		volumeDecimals: 8
 	},
 	{
-		id: 'DOGEUSD',
+		id: 'KRAKEN:DOGE/USD',
+		provider: 'kraken',
+		assetClass: 'crypto',
+		exchange: 'KRAKEN',
+		symbol: 'DOGE/USD',
 		displayName: 'DOGE/USD',
 		base: 'DOGE',
 		quote: 'USD',
-		wsSymbol: 'DOGE/USD',
+		wireSymbol: 'DOGE/USD',
 		priceDecimals: 5,
 		volumeDecimals: 8
 	}
@@ -277,7 +289,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		configureSseDefaults({ eventSourceFactory: createFakeSseHarness().eventSourceFactory });
 		async function mount(
 			id = 'source',
-			pair = 'BTC/USD',
+			instrument = 'KRAKEN:BTC/USD',
 			timeframe: Timeframe = '1D',
 			style: DrawingStyleByType[T] = structuredClone(
 				type === 'rectangle' ? DEFAULT_RECTANGLE_STYLE : DEFAULT_FIBONACCI_RETRACEMENT_STYLE
@@ -285,7 +297,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		) {
 			const drawing = {
 				id,
-				pair,
+				instrument,
 				type,
 				points: [
 					{ time: candles[20].openTime, price: candles[39].high + 200 },
@@ -304,14 +316,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				target: host,
 				props: {
 					data: {
-						pair,
+						instrument,
 						timeframe,
 						candles,
 						drawings: [drawing],
 						stale: false,
 						error: null,
-						pairs: SAMPLE_PAIRS,
-						pairsStale: false,
+						instruments: SAMPLE_INSTRUMENTS,
+						instrumentsStale: false,
 						priceDecimals: 1
 					},
 					params: {},
@@ -378,7 +390,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		installation.drawingGate = new Promise((resolve) => {
 			finishDrawingSave = resolve;
 		});
-		const source = await mount('source', 'BTC/USD', '1D', completeFibonacciTemplateStyle);
+		const source = await mount('source', 'KRAKEN:BTC/USD', '1D', completeFibonacciTemplateStyle);
 		await expect
 			.element(page.getByText('No Drawing Templates yet. Save the current settings to create one.'))
 			.toBeVisible();
@@ -416,7 +428,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await source.mounted.unmount();
 		// Independent browser preferences do not carry the named collection.
 		localStorage.removeItem('tradingeye:fibonacci-retracement-style');
-		const target = await mount('target', 'ETH/USD', '4H');
+		const target = await mount('target', 'KRAKEN:ETH/USD', '4H');
 		let finishTemplateSave!: () => void;
 		installation.drawingGate = new Promise((resolve) => {
 			finishTemplateSave = resolve;
@@ -487,7 +499,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			.toEqual({ ratio: 0.9, enabled: true, color: '#123456' });
 		expect(installation.templates[0].style).toEqual(completeFibonacciTemplateStyle);
 		await source.mounted.unmount();
-		const target = await mount('target', 'ETH/USD');
+		const target = await mount('target', 'KRAKEN:ETH/USD');
 		await page
 			.getByRole('combobox', { name: 'Drawing Template', exact: true })
 			.selectOptions('extensions');
@@ -516,7 +528,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.poll(() => installation.drawings.get('target')?.style.lineWidth).toBe(4);
 		await page.getByRole('button', { name: 'Close settings', exact: true }).click();
 		await target.mounted.unmount();
-		const restored = await mount('restored', 'ETH/USD', '1H');
+		const restored = await mount('restored', 'KRAKEN:ETH/USD', '1H');
 		await page.getByRole('button', { name: 'Close settings', exact: true }).click();
 		await page
 			.getByRole('button', { name: 'Fibonacci Retracement tool (Alt+F)', exact: true })
@@ -574,7 +586,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			installation.drawingGate = new Promise((resolve) => {
 				finishDrawingSave = resolve;
 			});
-			const { drawing } = await mount('source', 'BTC/USD', '1D', saved.style);
+			const { drawing } = await mount('source', 'KRAKEN:BTC/USD', '1D', saved.style);
 			await page
 				.getByRole('combobox', { name: 'Drawing Template', exact: true })
 				.selectOptions('support');
@@ -656,7 +668,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		installation.drawingGate = new Promise((resolve) => {
 			finishDrawingSave = resolve;
 		});
-		const editor = await mount('editor', 'ETH/USD', '4H', replacement);
+		const editor = await mount('editor', 'KRAKEN:ETH/USD', '4H', replacement);
 		await page.getByRole('tab', { name: 'Levels', exact: true }).click();
 		await page.getByRole('spinbutton', { name: 'Level 1 ratio', exact: true }).fill('2.75');
 		await page.getByRole('tab', { name: 'Coordinates', exact: true }).click();
@@ -1250,7 +1262,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		expect(installation.saves).toEqual([{ type: 'rectangle', name: 'Support', style: expected }]);
 		expect(installation.drawings.get('source')?.points).toEqual(source.drawing.points);
 		await source.mounted.unmount();
-		const target = await mount('target', 'ETH/USD', '4H');
+		const target = await mount('target', 'KRAKEN:ETH/USD', '4H');
 		await page
 			.getByRole('combobox', { name: 'Drawing Template', exact: true })
 			.selectOptions('template-1');
@@ -1578,14 +1590,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		hosts.push(host);
 		const props = {
 			data: {
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D' as const,
 				candles: makeCandles(86400),
 				drawings: [],
 				stale: false,
 				error: null,
-				pairs: SAMPLE_PAIRS,
-				pairsStale: false,
+				instruments: SAMPLE_INSTRUMENTS,
+				instrumentsStale: false,
 				priceDecimals: 1
 			},
 			params: {},
@@ -1640,7 +1652,12 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			target: host,
 			props: {
 				...props,
-				data: { ...props.data, pair: 'ETH/USD', timeframe: '1M', candles: makeCandles(2592000) }
+				data: {
+					...props.data,
+					instrument: 'KRAKEN:ETH/USD',
+					timeframe: '1M',
+					candles: makeCandles(2592000)
+				}
 			}
 		});
 		await page.getByRole('button', { name: 'Indicators' }).click();
@@ -1709,14 +1726,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				target: host,
 				props: {
 					data: {
-						pair: 'BTC/USD',
+						instrument: 'KRAKEN:BTC/USD',
 						timeframe: '1D',
 						candles: makeCandles(86400),
 						drawings: [],
 						stale: false,
 						error: null,
-						pairs: SAMPLE_PAIRS,
-						pairsStale: false,
+						instruments: SAMPLE_INSTRUMENTS,
+						instrumentsStale: false,
 						priceDecimals: 1
 					},
 					params: {},
@@ -1803,14 +1820,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 					.toHaveTextContent(`RSI (${length}) 100.00`);
 				await mounted.rerender({
 					data: {
-						pair: 'ETH/USD',
+						instrument: 'KRAKEN:ETH/USD',
 						timeframe: '1M',
 						candles: [],
 						drawings: [],
 						stale: false,
 						error: null,
-						pairs: SAMPLE_PAIRS,
-						pairsStale: false,
+						instruments: SAMPLE_INSTRUMENTS,
+						instrumentsStale: false,
 						priceDecimals: 1
 					}
 				});
@@ -1818,9 +1835,16 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				await expect
 					.element(page.getByTestId('rsi-readout'))
 					.toHaveTextContent(`RSI (${length}) 100.00`);
-				expect(host.querySelector('.chart-container')?.getAttribute('data-pair')).toBe('BTC/USD');
+				expect(host.querySelector('.chart-container')?.getAttribute('data-instrument')).toBe(
+					'KRAKEN:BTC/USD'
+				);
 				vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-					Response.json({ pair: 'BTC/USD', timeframe: '1M', candles: [], stale: false })
+					Response.json({
+						instrument: 'KRAKEN:BTC/USD',
+						timeframe: '1M',
+						candles: [],
+						stale: false
+					})
 				);
 				await page.getByTestId('timeframe-btn-1M').click();
 				await expect
@@ -1839,14 +1863,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		hosts.push(host);
 		const props = {
 			data: {
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D' as const,
 				candles: makeCandles(86400),
 				drawings: [],
 				stale: false,
 				error: null,
-				pairs: SAMPLE_PAIRS,
-				pairsStale: false,
+				instruments: SAMPLE_INSTRUMENTS,
+				instrumentsStale: false,
 				priceDecimals: 1
 			},
 			params: {},
@@ -1989,7 +2013,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				...props,
 				data: {
 					...props.data,
-					pair: 'ETH/USD',
+					instrument: 'KRAKEN:ETH/USD',
 					timeframe: '1M',
 					candles: []
 				}
@@ -2054,7 +2078,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			return Promise.resolve(
 				new Response(
 					JSON.stringify({
-						pair: 'BTC/USD',
+						instrument: 'KRAKEN:BTC/USD',
 						timeframe: tf,
 						candles: makeCandles(step),
 						stale: false
@@ -2077,14 +2101,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			target: host,
 			props: {
 				data: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeCandles(86400),
 					drawings: [],
 					stale: false,
 					error: null,
-					pairs: SAMPLE_PAIRS,
-					pairsStale: false,
+					instruments: SAMPLE_INSTRUMENTS,
+					instrumentsStale: false,
 					priceDecimals: 1
 				},
 				params: {},
@@ -2143,15 +2167,18 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
 			const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 			const url = new URL(raw, window.location.origin);
-			const pair = url.searchParams.get('pair') === 'ETH-USD' ? 'ETH/USD' : 'BTC/USD';
+			const instrument =
+				url.searchParams.get('instrument') === 'KRAKEN:ETH-USD'
+					? 'KRAKEN:ETH/USD'
+					: 'KRAKEN:BTC/USD';
 			const timeframe = (url.searchParams.get('tf') ?? '1D') as Timeframe;
 			return Promise.resolve(
 				new Response(
 					JSON.stringify(
 						url.pathname === '/api/drawings'
-							? { pair, drawings: [] }
+							? { instrument, drawings: [] }
 							: {
-									pair,
+									instrument,
 									timeframe,
 									candles: makeCandles(timeframe === '4H' ? 14400 : 86400),
 									stale: false
@@ -2169,14 +2196,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			target: host,
 			props: {
 				data: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeCandles(86400),
 					drawings: [],
 					stale: false,
 					error: null,
-					pairs: SAMPLE_PAIRS,
-					pairsStale: false,
+					instruments: SAMPLE_INSTRUMENTS,
+					instrumentsStale: false,
 					priceDecimals: 1
 				},
 				params: {},
@@ -2227,11 +2254,11 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (2) 100.00');
 		await expect.element(page.getByTestId('bollinger-readout')).toMatchTextContent('(2, 1.5)');
 		await userEvent.keyboard('/');
-		await page.getByTestId('pair-search-input').fill('ETH');
+		await page.getByTestId('instrument-search-input').fill('ETH');
 		await userEvent.keyboard('{Enter}');
 		await expect
-			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-pair'))
-			.toBe('ETH/USD');
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-instrument'))
+			.toBe('KRAKEN:ETH/USD');
 		await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (2) 100.00');
 		await page.getByRole('button', { name: 'Indicators' }).click();
 		await expect.element(page.getByRole('checkbox', { name: 'RSI', exact: true })).toBeChecked();
@@ -2301,14 +2328,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			target: host,
 			props: {
 				data: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: INITIAL_CANDLES,
 					drawings: [],
 					stale: false,
 					error: null,
-					pairs: SAMPLE_PAIRS,
-					pairsStale: false,
+					instruments: SAMPLE_INSTRUMENTS,
+					instrumentsStale: false,
 					priceDecimals: 1
 				},
 				params: {},
@@ -2320,7 +2347,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 
 	async function choosePair(search: string) {
 		await userEvent.keyboard('/');
-		await userEvent.fill(page.getByTestId('pair-search-input'), search);
+		await userEvent.fill(page.getByTestId('instrument-search-input'), search);
 		await userEvent.keyboard('{Enter}');
 	}
 
@@ -2352,7 +2379,12 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		expect(new URLSearchParams(window.location.search).get('tf')).toBe('4H');
 		await page.getByTestId('timeframe-btn-4H').click();
 		finish(
-			Response.json({ pair: 'BTC/USD', timeframe: '4H', candles: INITIAL_CANDLES, stale: false })
+			Response.json({
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '4H',
+				candles: INITIAL_CANDLES,
+				stale: false
+			})
 		);
 		await expect
 			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-timeframe'))
@@ -2389,13 +2421,18 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		expect(host.querySelector('.chart-container')).toBeNull();
 		pending[1](Response.json({ error: 'Pair unavailable' }, { status: 503 }));
 		await expect
-			.element(page.getByText('Unable to load ETH/USD (4H)', { exact: true }))
+			.element(page.getByText('Unable to load KRAKEN:ETH/USD (4H)', { exact: true }))
 			.toBeVisible();
 		expect(host.querySelector('.chart-container')).toBeNull();
-		expect(new URLSearchParams(window.location.search).get('pair')).toBe('ETH-USD');
+		expect(new URLSearchParams(window.location.search).get('instrument')).toBe('KRAKEN:ETH-USD');
 		expect(new URLSearchParams(window.location.search).get('tf')).toBe('4H');
 		pending[0](
-			Response.json({ pair: 'ETH/USD', timeframe: '1D', candles: INITIAL_CANDLES, stale: false })
+			Response.json({
+				instrument: 'KRAKEN:ETH/USD',
+				timeframe: '1D',
+				candles: INITIAL_CANDLES,
+				stale: false
+			})
 		);
 	});
 
@@ -2407,9 +2444,12 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
 				window.location.origin
 			);
-			const pair = url.searchParams.get('pair') === 'ETH-USD' ? 'ETH/USD' : 'DOGE/USD';
+			const instrument =
+				url.searchParams.get('instrument') === 'KRAKEN:ETH-USD'
+					? 'KRAKEN:ETH/USD'
+					: 'KRAKEN:DOGE/USD';
 			if (url.pathname === '/api/drawings') {
-				if (pair === 'ETH/USD')
+				if (instrument === 'KRAKEN:ETH/USD')
 					return new Promise<Response>((resolve) => {
 						finishEthDrawings = resolve;
 					}).then((response) => {
@@ -2419,22 +2459,22 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				return Promise.reject(new Error('Drawing unavailable'));
 			}
 			return Promise.resolve(
-				Response.json({ pair, timeframe: '1D', candles: DOGE_CANDLES, stale: false })
+				Response.json({ instrument, timeframe: '1D', candles: DOGE_CANDLES, stale: false })
 			);
 		});
 		const { host } = await mountMarketPage();
 		await choosePair('eth');
 		await expect
-			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-pair'))
-			.toBe('ETH/USD');
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-instrument'))
+			.toBe('KRAKEN:ETH/USD');
 		await choosePair('doge');
 		await expect
-			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-pair'))
-			.toBe('DOGE/USD');
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-instrument'))
+			.toBe('KRAKEN:DOGE/USD');
 		const drawings: Drawing[] = [
 			{
 				id: 'late-eth',
-				pair: 'ETH/USD',
+				instrument: 'KRAKEN:ETH/USD',
 				type: 'rectangle',
 				points: [
 					{ time: 1704067200, price: 1 },
@@ -2445,9 +2485,11 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				updatedAt: 1
 			}
 		];
-		finishEthDrawings(Response.json({ pair: 'ETH/USD', drawings }));
+		finishEthDrawings(Response.json({ instrument: 'KRAKEN:ETH/USD', drawings }));
 		await expect.poll(() => ethDrawingsCompleted).toBe(true);
-		expect(host.querySelector('.chart-container')?.getAttribute('data-pair')).toBe('DOGE/USD');
+		expect(host.querySelector('.chart-container')?.getAttribute('data-instrument')).toBe(
+			'KRAKEN:DOGE/USD'
+		);
 		expect(host.querySelector('.chart-container')?.getAttribute('data-drawing-count')).toBe('0');
 		await expect
 			.element(page.getByTestId('connection-status'))
@@ -2469,7 +2511,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			return Promise.resolve(
 				new Response(
 					JSON.stringify({
-						pair: 'BTC/USD',
+						instrument: 'KRAKEN:BTC/USD',
 						timeframe: tf,
 						candles: makeCandles(step),
 						stale: false
@@ -2492,14 +2534,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			target: host,
 			props: {
 				data: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeCandles(86400),
 					drawings: [],
 					stale: false,
 					error: null,
-					pairs: SAMPLE_PAIRS,
-					pairsStale: false,
+					instruments: SAMPLE_INSTRUMENTS,
+					instrumentsStale: false,
 					priceDecimals: 1
 				},
 				params: {},
@@ -2509,8 +2551,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 
 		// URL synced on mount
 		await expect
-			.poll(() => new URLSearchParams(window.location.search).get('pair'))
-			.toBe('BTC-USD');
+			.poll(() => new URLSearchParams(window.location.search).get('instrument'))
+			.toBe('KRAKEN:BTC-USD');
 		expect(new URLSearchParams(window.location.search).get('tf')).toBe('1D');
 
 		// Click 4H button
@@ -2522,8 +2564,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			.element(page.getByTestId('timeframe-btn-4H'))
 			.toHaveAttribute('aria-pressed', 'true');
 		expect(new URLSearchParams(window.location.search).get('tf')).toBe('4H');
-		expect(new URLSearchParams(window.location.search).get('pair')).toBe('BTC-USD');
-		expect(requestedUrls[0]).toContain('/api/candles?pair=BTC-USD&tf=4H');
+		expect(new URLSearchParams(window.location.search).get('instrument')).toBe('KRAKEN:BTC-USD');
+		expect(requestedUrls[0]).toContain('/api/candles?instrument=KRAKEN%3ABTC-USD&tf=4H');
 
 		// Press '5' to switch to 1M
 		await userEvent.keyboard('5');
@@ -2534,8 +2576,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			.element(page.getByTestId('timeframe-btn-1M'))
 			.toHaveAttribute('aria-pressed', 'true');
 		expect(new URLSearchParams(window.location.search).get('tf')).toBe('1M');
-		expect(new URLSearchParams(window.location.search).get('pair')).toBe('BTC-USD');
-		expect(requestedUrls[1]).toContain('/api/candles?pair=BTC-USD&tf=1M');
+		expect(new URLSearchParams(window.location.search).get('instrument')).toBe('KRAKEN:BTC-USD');
+		expect(requestedUrls[1]).toContain('/api/candles?instrument=KRAKEN%3ABTC-USD&tf=1M');
 	});
 
 	it('searches a Pair, selects via keyboard, reloads Candles with priceDecimals, and keeps pair & tf URL params in sync', async () => {
@@ -2549,10 +2591,10 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		document.body.appendChild(host);
 		hosts.push(host);
 
-		window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');
+		window.history.replaceState(null, '', '/?instrument=KRAKEN:BTC-USD&tf=1D');
 
 		const candlesPayload: CandlesResponse = {
-			pair: 'DOGE/USD',
+			instrument: 'KRAKEN:DOGE/USD',
 			timeframe: '1D',
 			candles: DOGE_CANDLES,
 			stale: false
@@ -2564,7 +2606,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			const parsed = new URL(urlStr, window.location.origin);
 			if (parsed.pathname === '/api/drawings') {
 				return Promise.resolve(
-					new Response(JSON.stringify({ pair: 'DOGE/USD', drawings: [] }), {
+					new Response(JSON.stringify({ instrument: 'KRAKEN:DOGE/USD', drawings: [] }), {
 						status: 200,
 						headers: { 'content-type': 'application/json' }
 					})
@@ -2585,14 +2627,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			target: host,
 			props: {
 				data: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: INITIAL_CANDLES,
 					drawings: [],
 					stale: false,
 					error: null,
-					pairs: SAMPLE_PAIRS,
-					pairsStale: false,
+					instruments: SAMPLE_INSTRUMENTS,
+					instrumentsStale: false,
 					priceDecimals: 1
 				},
 				params: {},
@@ -2600,18 +2642,20 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			}
 		});
 
-		await expect.element(page.getByTestId('active-pair')).toHaveTextContent('BTC/USD');
+		await expect.element(page.getByTestId('active-instrument')).toHaveTextContent('KRAKEN:BTC/USD');
 
 		// Open switcher via '/' keyboard shortcut
 		await userEvent.keyboard('/');
-		const searchInput = page.getByTestId('pair-search-input');
+		const searchInput = page.getByTestId('instrument-search-input');
 		await expect.element(searchInput).toBeVisible();
 
 		// Search for DOGE and select via Enter
 		await userEvent.fill(searchInput, 'doge');
 		await userEvent.keyboard('{Enter}');
 
-		await expect.element(page.getByTestId('active-pair')).toHaveTextContent('DOGE/USD');
+		await expect
+			.element(page.getByTestId('active-instrument'))
+			.toHaveTextContent('KRAKEN:DOGE/USD');
 
 		const requestedUrls = fetchSpy.mock.calls.map(([arg]) => {
 			const raw = typeof arg === 'string' ? arg : arg instanceof URL ? arg.toString() : arg.url;
@@ -2619,23 +2663,23 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		});
 		const candlesUrl = requestedUrls.find((u) => u.pathname === '/api/candles');
 		expect(candlesUrl).toBeDefined();
-		expect(candlesUrl!.searchParams.get('pair')).toBe('DOGE-USD');
+		expect(candlesUrl!.searchParams.get('instrument')).toBe('KRAKEN:DOGE-USD');
 		expect(candlesUrl!.searchParams.get('tf')).toBe('1D');
 
-		// Verify chart container received updated pair and priceDecimals
+		// Verify chart container received updated instrument and priceDecimals
 		await expect
-			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-pair'))
-			.toBe('DOGE/USD');
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-instrument'))
+			.toBe('KRAKEN:DOGE/USD');
 		expect(host.querySelector('.chart-container')?.getAttribute('data-price-decimals')).toBe('5');
 
-		// Verify URL query string updated to pair=DOGE-USD while preserving tf=1D
+		// Verify URL query string updated to instrument=KRAKEN:DOGE-USD while preserving tf=1D
 		const currentUrl = new URL(window.location.href);
-		expect(currentUrl.searchParams.get('pair')).toBe('DOGE-USD');
+		expect(currentUrl.searchParams.get('instrument')).toBe('KRAKEN:DOGE-USD');
 		expect(currentUrl.searchParams.get('tf')).toBe('1D');
 	});
 
 	it('keeps failure swings, divergence and highlights together through live closure, navigation and Pair/Timeframe changes', async () => {
-		window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');
+		window.history.replaceState(null, '', '/?instrument=KRAKEN:BTC-USD&tf=1D');
 		localStorage.setItem(
 			RSI_STORAGE_KEY,
 			JSON.stringify({
@@ -2665,7 +2709,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
 				location.origin
 			);
-			const pair = (url.searchParams.get('pair') ?? 'BTC/USD').replace('-', '/');
+			const instrument = (url.searchParams.get('instrument') ?? 'KRAKEN:BTC/USD').replace('-', '/');
 			const timeframe = url.searchParams.get('tf') ?? '1D';
 			return Promise.resolve(
 				new Response(
@@ -2673,9 +2717,12 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 						url.pathname === '/api/drawings'
 							? { drawings: [] }
 							: {
-									pair,
+									instrument,
 									timeframe,
-									candles: fixture(timeframe === '4H' ? 14400 : 86400, pair === 'ETH/USD'),
+									candles: fixture(
+										timeframe === '4H' ? 14400 : 86400,
+										instrument === 'KRAKEN:ETH/USD'
+									),
 									stale: false
 								}
 					),
@@ -2694,14 +2741,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			.map((c, i) => ({ ...c, isClosed: i < 7 }));
 		const props = {
 			data: {
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D' as const,
 				candles: initial,
 				drawings: [],
 				stale: false,
 				error: null,
-				pairs: SAMPLE_PAIRS,
-				pairsStale: false,
+				instruments: SAMPLE_INSTRUMENTS,
+				instrumentsStale: false,
 				priceDecimals: 2
 			},
 			params: {},
@@ -2736,8 +2783,8 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		const tick = (index: number, close: number) =>
 			streams[0].pushUpdates([
 				{
-					pair: 'BTC/USD',
-					intervalMinutes: 1440,
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1D',
 					openTime: 1704067200 + index * 86400,
 					open: close,
 					close,
@@ -2776,11 +2823,11 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			.toBe('4H');
 		await expect.poll(colors).toEqual({ divergence: true, failure: true, highlight: true });
 		await userEvent.keyboard('/');
-		await page.getByTestId('pair-search-input').fill('ETH');
+		await page.getByTestId('instrument-search-input').fill('ETH');
 		await userEvent.keyboard('{Enter}');
 		await expect
-			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-pair'))
-			.toBe('ETH/USD');
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-instrument'))
+			.toBe('KRAKEN:ETH/USD');
 		await expect.poll(colors).toEqual({ divergence: true, failure: true, highlight: true });
 		expect(localStorage.getItem(RSI_STORAGE_KEY)).toBe(preferences);
 		expect(host.querySelector('.chart-container')?.getAttribute('data-drawing-count')).toBe('0');
@@ -2789,14 +2836,19 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			target: host,
 			props: {
 				...props,
-				data: { ...props.data, pair: 'ETH/USD', timeframe: '4H', candles: fixture(14400, true) }
+				data: {
+					...props.data,
+					instrument: 'KRAKEN:ETH/USD',
+					timeframe: '4H',
+					candles: fixture(14400, true)
+				}
 			}
 		});
 		await expect.poll(colors).toEqual({ divergence: true, failure: true, highlight: true });
 	}, 30000);
 
 	it('activates Rectangle tool via Drawing Toolbar or Alt+R (suppressed in inputs), creates & persists via POST /api/drawings, and returns to Pointer', async () => {
-		window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');
+		window.history.replaceState(null, '', '/?instrument=KRAKEN:BTC-USD&tf=1D');
 
 		const postBodies: Array<Record<string, unknown>> = [];
 		vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
@@ -2835,14 +2887,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			target: host,
 			props: {
 				data: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeCandles(86400, 30),
 					drawings: [],
 					stale: false,
 					error: null,
-					pairs: SAMPLE_PAIRS,
-					pairsStale: false,
+					instruments: SAMPLE_INSTRUMENTS,
+					instrumentsStale: false,
 					priceDecimals: 1
 				},
 				params: {},
@@ -2857,7 +2909,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 
 		// Alt+R suppressed when Pair search input is focused
 		await userEvent.keyboard('/');
-		const searchInput = page.getByTestId('pair-search-input');
+		const searchInput = page.getByTestId('instrument-search-input');
 		await expect.element(searchInput).toBeVisible();
 		searchInput
 			.element()
@@ -2908,7 +2960,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.element(pointerBtn).toHaveAttribute('aria-pressed', 'true');
 		await expect.element(rectBtn).toHaveAttribute('aria-pressed', 'false');
 		await expect.poll(() => postBodies.length).toBe(1);
-		expect(postBodies[0].pair).toBe('BTC/USD');
+		expect(postBodies[0].instrument).toBe('KRAKEN:BTC/USD');
 		expect(postBodies[0].type).toBe('rectangle');
 		expect(Array.isArray(postBodies[0].points)).toBe(true);
 		await expect
@@ -2917,7 +2969,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 	});
 
 	it('activates Fibonacci Retracement tool via Drawing Toolbar or Alt+F (suppressed in inputs), creates & persists via POST /api/drawings, and returns to Pointer', async () => {
-		window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');
+		window.history.replaceState(null, '', '/?instrument=KRAKEN:BTC-USD&tf=1D');
 
 		const postBodies: Array<Record<string, unknown>> = [];
 		vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
@@ -2956,14 +3008,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			target: host,
 			props: {
 				data: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeCandles(86400, 30),
 					drawings: [],
 					stale: false,
 					error: null,
-					pairs: SAMPLE_PAIRS,
-					pairsStale: false,
+					instruments: SAMPLE_INSTRUMENTS,
+					instrumentsStale: false,
 					priceDecimals: 1
 				},
 				params: {},
@@ -2979,7 +3031,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 
 		// Alt+F suppressed when Pair search input is focused
 		await userEvent.keyboard('/');
-		const searchInput = page.getByTestId('pair-search-input');
+		const searchInput = page.getByTestId('instrument-search-input');
 		await expect.element(searchInput).toBeVisible();
 		searchInput
 			.element()
@@ -3053,7 +3105,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		await expect.element(pointerBtn).toHaveAttribute('aria-pressed', 'true');
 		await expect.element(fibBtn).toHaveAttribute('aria-pressed', 'false');
 		await expect.poll(() => postBodies.length).toBe(1);
-		expect(postBodies[0].pair).toBe('BTC/USD');
+		expect(postBodies[0].instrument).toBe('KRAKEN:BTC/USD');
 		expect(postBodies[0].type).toBe('fibonacci_retracement');
 		expect(Array.isArray(postBodies[0].points)).toBe(true);
 		await expect
@@ -3073,14 +3125,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			target: host,
 			props: {
 				data: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeCandles(86400, 30),
 					drawings: [persisted],
 					stale: false,
 					error: null,
-					pairs: SAMPLE_PAIRS,
-					pairsStale: false,
+					instruments: SAMPLE_INSTRUMENTS,
+					instrumentsStale: false,
 					priceDecimals: 1
 				},
 				params: {},
@@ -3114,11 +3166,11 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 	});
 
 	it('hydrates Pair Drawings on load, keeps them across Timeframes, and isolates them on Pair switch', async () => {
-		window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');
+		window.history.replaceState(null, '', '/?instrument=KRAKEN:BTC-USD&tf=1D');
 
 		const btcRect: RectangleDrawing = {
 			id: 'btc-rect-1',
-			pair: 'BTC/USD',
+			instrument: 'KRAKEN:BTC/USD',
 			type: 'rectangle',
 			points: [
 				{ time: 1704067200, price: 42000 },
@@ -3137,7 +3189,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		const dogeRects: Drawing[] = [
 			{
 				id: 'doge-rect-1',
-				pair: 'DOGE/USD',
+				instrument: 'KRAKEN:DOGE/USD',
 				type: 'rectangle',
 				points: [
 					{ time: 1704067200, price: 0.14 },
@@ -3155,7 +3207,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			},
 			{
 				id: 'doge-rect-2',
-				pair: 'DOGE/USD',
+				instrument: 'KRAKEN:DOGE/USD',
 				type: 'rectangle',
 				points: [
 					{ time: 1704067200, price: 0.135 },
@@ -3180,7 +3232,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			const parsed = new URL(urlStr, window.location.origin);
 			if (parsed.pathname === '/api/drawings') {
 				drawingsFetches.push(urlStr);
-				const payload: DrawingsResponse = { pair: 'DOGE/USD', drawings: dogeRects };
+				const payload: DrawingsResponse = { instrument: 'KRAKEN:DOGE/USD', drawings: dogeRects };
 				return Promise.resolve(
 					new Response(JSON.stringify(payload), {
 						status: 200,
@@ -3188,13 +3240,13 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 					})
 				);
 			}
-			const pairParam = parsed.searchParams.get('pair');
+			const instrumentParam = parsed.searchParams.get('instrument');
 			const tf = (parsed.searchParams.get('tf') ?? '1D') as Timeframe;
-			const isDoge = pairParam === 'DOGE-USD';
+			const isDoge = instrumentParam === 'KRAKEN:DOGE-USD';
 			return Promise.resolve(
 				new Response(
 					JSON.stringify({
-						pair: isDoge ? 'DOGE/USD' : 'BTC/USD',
+						instrument: isDoge ? 'KRAKEN:DOGE/USD' : 'KRAKEN:BTC/USD',
 						timeframe: tf,
 						candles: isDoge ? DOGE_CANDLES : makeCandles(14400, 30),
 						stale: false
@@ -3217,14 +3269,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			target: host,
 			props: {
 				data: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeCandles(86400, 30),
 					drawings: [btcRect],
 					stale: false,
 					error: null,
-					pairs: SAMPLE_PAIRS,
-					pairsStale: false,
+					instruments: SAMPLE_INSTRUMENTS,
+					instrumentsStale: false,
 					priceDecimals: 1
 				},
 				params: {},
@@ -3245,24 +3297,24 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 
 		// Switch Pair BTC/USD -> DOGE/USD: fetches DOGE/USD drawings and isolates them
 		await userEvent.keyboard('/');
-		const searchInput = page.getByTestId('pair-search-input');
+		const searchInput = page.getByTestId('instrument-search-input');
 		await userEvent.fill(searchInput, 'doge');
 		await userEvent.keyboard('{Enter}');
 
 		await expect
-			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-pair'))
-			.toBe('DOGE/USD');
+			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-instrument'))
+			.toBe('KRAKEN:DOGE/USD');
 		await expect
 			.poll(() => host.querySelector('.chart-container')?.getAttribute('data-drawing-count'))
 			.toBe('2');
 		expect(drawingsFetches).toHaveLength(1);
-		expect(drawingsFetches[0]).toContain('/api/drawings?pair=DOGE-USD');
+		expect(drawingsFetches[0]).toContain('/api/drawings?instrument=KRAKEN%3ADOGE-USD');
 	});
 
 	it.each(['candles', 'drawings'] as const)(
 		'publishes Candles independently of delayed %s while isolating the destination Pair',
 		async (delayed) => {
-			window.history.replaceState(null, '', '/?pair=BTC-USD&tf=1D');
+			window.history.replaceState(null, '', '/?instrument=KRAKEN:BTC-USD&tf=1D');
 			const { eventSourceFactory } = createFakeSseHarness();
 			configureSseDefaults({ eventSourceFactory });
 			let release!: () => void;
@@ -3275,15 +3327,20 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 					typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
 					window.location.origin
 				);
-				if (url.pathname === '/api/pairs')
-					return Response.json({ pairs: SAMPLE_PAIRS, stale: false });
+				if (url.pathname === '/api/instruments')
+					return Response.json({ instruments: SAMPLE_INSTRUMENTS, stale: false });
 				const resource = url.pathname.endsWith('drawings') ? 'drawings' : 'candles';
 				if (resource === delayed) await gate;
 				completed.push(resource);
 				return Response.json(
 					resource === 'drawings'
-						? { pair: 'DOGE/USD', drawings: [] }
-						: { pair: 'DOGE/USD', timeframe: '1D', candles: DOGE_CANDLES, stale: false }
+						? { instrument: 'KRAKEN:DOGE/USD', drawings: [] }
+						: {
+								instrument: 'KRAKEN:DOGE/USD',
+								timeframe: '1D',
+								candles: DOGE_CANDLES,
+								stale: false
+							}
 				);
 			});
 			const host = document.createElement('div');
@@ -3295,39 +3352,41 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				target: host,
 				props: {
 					data: {
-						pair: 'BTC/USD',
+						instrument: 'KRAKEN:BTC/USD',
 						timeframe: '1D',
 						candles: makeCandles(86400),
 						drawings: [],
 						stale: false,
 						error: null,
-						pairs: SAMPLE_PAIRS,
-						pairsStale: false,
+						instruments: SAMPLE_INSTRUMENTS,
+						instrumentsStale: false,
 						priceDecimals: 1
 					},
 					params: {},
 					form: undefined
 				}
 			});
-			expect(host.querySelector('.chart-container')?.getAttribute('data-pair')).toBe('BTC/USD');
+			expect(host.querySelector('.chart-container')?.getAttribute('data-instrument')).toBe(
+				'KRAKEN:BTC/USD'
+			);
 			await userEvent.keyboard('/');
-			await userEvent.fill(page.getByTestId('pair-search-input'), 'doge');
+			await userEvent.fill(page.getByTestId('instrument-search-input'), 'doge');
 			await userEvent.keyboard('{Enter}');
 			await expect.poll(() => completed.length).toBe(1);
 			if (delayed === 'candles') {
 				expect(host.querySelector('.chart-container')).toBeNull();
 			} else {
 				await expect
-					.poll(() => host.querySelector('.chart-container')?.getAttribute('data-pair'))
-					.toBe('DOGE/USD');
+					.poll(() => host.querySelector('.chart-container')?.getAttribute('data-instrument'))
+					.toBe('KRAKEN:DOGE/USD');
 				expect(host.querySelector('.chart-container')?.getAttribute('data-drawing-count')).toBe(
 					'0'
 				);
 			}
 			release();
 			await expect
-				.poll(() => host.querySelector('.chart-container')?.getAttribute('data-pair'))
-				.toBe('DOGE/USD');
+				.poll(() => host.querySelector('.chart-container')?.getAttribute('data-instrument'))
+				.toBe('KRAKEN:DOGE/USD');
 		}
 	);
 
@@ -3336,7 +3395,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		const rectId = 'rect-manip-1';
 		const initialRect: Drawing = {
 			id: rectId,
-			pair: 'BTC/USD',
+			instrument: 'KRAKEN:BTC/USD',
 			type: 'rectangle',
 			points: [
 				{ time: candles[20].openTime, price: candles[39].high + 200 },
@@ -3405,14 +3464,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			target: host,
 			props: {
 				data: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
 					drawings: [initialRect],
 					stale: false,
 					error: null,
-					pairs: SAMPLE_PAIRS,
-					pairsStale: false,
+					instruments: SAMPLE_INSTRUMENTS,
+					instrumentsStale: false,
 					priceDecimals: 1
 				},
 				params: {},
@@ -3479,7 +3538,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		const rectId = 'rect-style-page-1';
 		const initialRect: Drawing = {
 			id: rectId,
-			pair: 'BTC/USD',
+			instrument: 'KRAKEN:BTC/USD',
 			type: 'rectangle',
 			points: [
 				{ time: candles[20].openTime, price: candles[39].high + 200 },
@@ -3565,14 +3624,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				target: host1,
 				props: {
 					data: {
-						pair: 'BTC/USD',
+						instrument: 'KRAKEN:BTC/USD',
 						timeframe: '1D',
 						candles,
 						drawings: [initialRect],
 						stale: false,
 						error: null,
-						pairs: SAMPLE_PAIRS,
-						pairsStale: false,
+						instruments: SAMPLE_INSTRUMENTS,
+						instrumentsStale: false,
 						priceDecimals: 1
 					},
 					params: {},
@@ -3680,14 +3739,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				target: host2,
 				props: {
 					data: {
-						pair: 'BTC/USD',
+						instrument: 'KRAKEN:BTC/USD',
 						timeframe: '1D',
 						candles,
 						drawings: [],
 						stale: false,
 						error: null,
-						pairs: SAMPLE_PAIRS,
-						pairsStale: false,
+						instruments: SAMPLE_INSTRUMENTS,
+						instrumentsStale: false,
 						priceDecimals: 1
 					},
 					params: {},
@@ -3745,7 +3804,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		const rectId = 'rect-settings-page-1';
 		let serverRect: RectangleDrawing = {
 			id: rectId,
-			pair: 'BTC/USD',
+			instrument: 'KRAKEN:BTC/USD',
 			type: 'rectangle',
 			points: [
 				{ time: candles[20].openTime, price: candles[39].high + 200 },
@@ -3821,14 +3880,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				target: host,
 				props: {
 					data: {
-						pair: 'BTC/USD',
+						instrument: 'KRAKEN:BTC/USD',
 						timeframe: '1D',
 						candles,
 						drawings: [serverRect],
 						stale: false,
 						error: null,
-						pairs: SAMPLE_PAIRS,
-						pairsStale: false,
+						instruments: SAMPLE_INSTRUMENTS,
+						instrumentsStale: false,
 						priceDecimals: 1
 					},
 					params: {},
@@ -4071,14 +4130,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				target: host,
 				props: {
 					data: {
-						pair: 'BTC/USD',
+						instrument: 'KRAKEN:BTC/USD',
 						timeframe: '1D',
 						candles: makeCandles(86400, 40),
 						drawings: [],
 						stale: false,
 						error: null,
-						pairs: SAMPLE_PAIRS,
-						pairsStale: false,
+						instruments: SAMPLE_INSTRUMENTS,
+						instrumentsStale: false,
 						priceDecimals: 1
 					},
 					params: {},
@@ -4269,14 +4328,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 			target: host,
 			props: {
 				data: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeCandles(86400, 40),
 					drawings: [],
 					stale: false,
 					error: null,
-					pairs: SAMPLE_PAIRS,
-					pairsStale: false,
+					instruments: SAMPLE_INSTRUMENTS,
+					instrumentsStale: false,
 					priceDecimals: 1
 				},
 				params: {},
@@ -4619,14 +4678,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				target: host,
 				props: {
 					data: {
-						pair: 'BTC/USD',
+						instrument: 'KRAKEN:BTC/USD',
 						timeframe: '1D',
 						candles: makeCandles(86400, 40),
 						drawings: [],
 						stale: false,
 						error: null,
-						pairs: SAMPLE_PAIRS,
-						pairsStale: false,
+						instruments: SAMPLE_INSTRUMENTS,
+						instrumentsStale: false,
 						priceDecimals: 1
 					},
 					params: {},
@@ -4708,14 +4767,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				target: host,
 				props: {
 					data: {
-						pair: 'BTC/USD',
+						instrument: 'KRAKEN:BTC/USD',
 						timeframe: '1D',
 						candles: makeCandles(86400, 40),
 						drawings: [],
 						stale: false,
 						error: null,
-						pairs: SAMPLE_PAIRS,
-						pairsStale: false,
+						instruments: SAMPLE_INSTRUMENTS,
+						instrumentsStale: false,
 						priceDecimals: 1
 					},
 					params: {},
@@ -4778,14 +4837,14 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 		hosts.push(host);
 		const props = {
 			data: {
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D' as const,
 				candles: makeCandles(86400),
 				drawings: [],
 				stale: false,
 				error: null,
-				pairs: SAMPLE_PAIRS,
-				pairsStale: false,
+				instruments: SAMPLE_INSTRUMENTS,
+				instrumentsStale: false,
 				priceDecimals: 1
 			},
 			params: {},

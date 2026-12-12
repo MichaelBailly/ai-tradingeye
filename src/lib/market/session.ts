@@ -1,5 +1,4 @@
 import {
-	getKrakenWsInterval,
 	mergeLiveCandleUpdate,
 	type LiveOhlcUpdate,
 	type MonthlyRollupTracker
@@ -8,14 +7,14 @@ import type {
 	Candle,
 	CandlesResponse,
 	ConnectionStatus,
-	Pair,
-	PairsResponse,
+	Instrument,
+	InstrumentsResponse,
 	Timeframe
 } from '#lib/types/market.ts';
 import type { LiveClient, LiveClientCallbacks } from '#lib/live/client.ts';
 
 export interface MarketSelection {
-	pair: string;
+	instrument: string;
 	timeframe: Timeframe;
 	priceDecimals?: number;
 }
@@ -24,24 +23,24 @@ export interface MarketDataSeed extends MarketSelection {
 	candles: Candle[];
 	stale: boolean;
 	error: string | null;
-	pairs: Pair[];
-	pairsStale: boolean;
+	instruments: Instrument[];
+	instrumentsStale: boolean;
 }
 
 export interface MarketDataSnapshot {
-	selectedPair: string;
+	selectedInstrument: string;
 	selectedTimeframe: Timeframe;
-	loadedPair: string;
+	loadedInstrument: string;
 	loadedTimeframe: Timeframe;
 	candles: Candle[];
 	priceDecimals: number | undefined;
 	stale: boolean;
 	error: string | null;
-	pairs: Pair[];
-	pairsStale: boolean;
-	pairsError: string | null;
-	loadingPairs: boolean;
-	loadingPair: boolean;
+	instruments: Instrument[];
+	instrumentsStale: boolean;
+	instrumentsError: string | null;
+	loadingInstruments: boolean;
+	loadingInstrument: boolean;
 	loadingTimeframe: Timeframe | null;
 	connectionStatus: ConnectionStatus;
 	status: ConnectionStatus;
@@ -50,7 +49,7 @@ export interface MarketDataSnapshot {
 type HttpResponse = Pick<Response, 'ok' | 'json'>;
 export interface MarketDataHttp {
 	candles(selection: MarketSelection, signal: AbortSignal): Promise<HttpResponse>;
-	pairs(signal: AbortSignal): Promise<HttpResponse>;
+	instruments(signal: AbortSignal): Promise<HttpResponse>;
 }
 export interface MarketDataAdapters {
 	http: MarketDataHttp;
@@ -60,19 +59,19 @@ export interface MarketDataAdapters {
 /** One page's market state. Construction and subscription never start I/O. */
 export function createMarketDataSession(initial: MarketDataSeed, adapters: MarketDataAdapters) {
 	let state: MarketDataSnapshot = {
-		selectedPair: initial.pair,
-		loadedPair: initial.pair,
+		selectedInstrument: initial.instrument,
+		loadedInstrument: initial.instrument,
 		selectedTimeframe: initial.timeframe,
 		loadedTimeframe: initial.timeframe,
 		candles: initial.candles,
 		priceDecimals: initial.priceDecimals,
 		stale: initial.stale,
 		error: initial.error,
-		pairs: initial.pairs,
-		pairsStale: initial.pairsStale,
-		pairsError: null,
-		loadingPairs: false,
-		loadingPair: false,
+		instruments: initial.instruments,
+		instrumentsStale: initial.instrumentsStale,
+		instrumentsError: null,
+		loadingInstruments: false,
+		loadingInstrument: false,
 		loadingTimeframe: null,
 		connectionStatus: 'reconnecting',
 		status: initial.stale ? 'stale' : 'reconnecting'
@@ -83,24 +82,17 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 	let disposed = false;
 	let liveClient: LiveClient | null = null;
 	const listeners = new Set<(value: MarketDataSnapshot) => void>();
-	function wirePair(snapshot = state) {
-		return (
-			snapshot.pairs.find((pair) => pair.displayName === snapshot.loadedPair)?.wsSymbol ??
-			snapshot.loadedPair
-		);
-	}
 	function publish(patch: Partial<MarketDataSnapshot>) {
 		if (disposed) return;
 		const previous = state;
 		state = { ...state, ...patch };
 		state.status = state.stale ? 'stale' : state.connectionStatus;
 		if (
-			previous.loadedPair !== state.loadedPair ||
-			previous.loadedTimeframe !== state.loadedTimeframe ||
-			wirePair(previous) !== wirePair()
+			previous.loadedInstrument !== state.loadedInstrument ||
+			previous.loadedTimeframe !== state.loadedTimeframe
 		) {
 			monthlyTracker = null;
-			liveClient?.subscribe(wirePair(), state.loadedTimeframe);
+			liveClient?.subscribe(state.loadedInstrument, state.loadedTimeframe);
 		}
 		for (const listener of listeners) listener(state);
 	}
@@ -109,8 +101,8 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		let candles = state.candles;
 		for (const update of updates) {
 			if (
-				update.pair !== wirePair() ||
-				update.intervalMinutes !== getKrakenWsInterval(state.loadedTimeframe)
+				update.instrument !== state.loadedInstrument ||
+				update.timeframe !== state.loadedTimeframe
 			)
 				continue;
 			const merged = mergeLiveCandleUpdate(candles, state.loadedTimeframe, update, monthlyTracker);
@@ -121,11 +113,11 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		}
 		if (candles !== state.candles) publish({ candles });
 	}
-	function precision(selection: MarketSelection, pair = selection.pair) {
+	function precision(selection: MarketSelection, instrument = selection.instrument) {
 		return (
 			selection.priceDecimals ??
-			state.pairs.find((item) => item.displayName === pair)?.priceDecimals ??
-			(pair === state.loadedPair ? state.priceDecimals : undefined)
+			state.instruments.find((item) => item.id === instrument)?.priceDecimals ??
+			(instrument === state.loadedInstrument ? state.priceDecimals : undefined)
 		);
 	}
 	return {
@@ -135,7 +127,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				onUpdate: handleLiveUpdates,
 				onStatusChange: (connectionStatus) => publish({ connectionStatus })
 			});
-			liveClient.connect(wirePair(), state.loadedTimeframe);
+			liveClient.connect(state.loadedInstrument, state.loadedTimeframe);
 		},
 		dispose() {
 			if (disposed) return;
@@ -146,13 +138,14 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		},
 		async select(selection: MarketSelection) {
 			if (disposed) return;
-			const { pair, timeframe } = selection;
-			const sameSelection = pair === state.selectedPair && timeframe === state.selectedTimeframe;
+			const { instrument, timeframe } = selection;
+			const sameSelection =
+				instrument === state.selectedInstrument && timeframe === state.selectedTimeframe;
 			if (sameSelection && candleRequest) return;
 			if (
 				sameSelection &&
 				!state.error &&
-				pair === state.loadedPair &&
+				instrument === state.loadedInstrument &&
 				timeframe === state.loadedTimeframe
 			)
 				return;
@@ -162,11 +155,11 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			previous?.abort();
 			const ownsRequest = () => !disposed && candleRequest === controller;
 			publish({
-				selectedPair: pair,
+				selectedInstrument: instrument,
 				selectedTimeframe: timeframe,
-				loadingPair: pair !== state.loadedPair,
-				loadingTimeframe: pair === state.loadedPair ? timeframe : null,
-				error: pair === state.loadedPair ? state.error : null
+				loadingInstrument: instrument !== state.loadedInstrument,
+				loadingTimeframe: instrument === state.loadedInstrument ? timeframe : null,
+				error: instrument === state.loadedInstrument ? state.error : null
 			});
 			try {
 				const response = await adapters.http.candles(selection, controller.signal);
@@ -174,29 +167,28 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				const payload = (await response.json()) as Partial<CandlesResponse>;
 				if (!ownsRequest()) return;
 				if (!response.ok || !Array.isArray(payload.candles)) {
-					throw new Error(payload.error ?? `Unable to load ${pair} (${timeframe})`);
+					throw new Error(payload.error ?? `Unable to load ${instrument} (${timeframe})`);
 				}
 				monthlyTracker = null;
 				publish({
-					loadedPair: payload.pair ?? pair,
+					loadedInstrument: payload.instrument ?? instrument,
 					loadedTimeframe: payload.timeframe ?? timeframe,
 					candles: payload.candles,
 					stale: Boolean(payload.stale),
 					error: payload.error ?? null,
-					priceDecimals: precision(selection, payload.pair ?? pair)
+					priceDecimals: precision(selection, payload.instrument ?? instrument)
 				});
 			} catch (error) {
 				if (!ownsRequest()) return;
-				const message =
-					error instanceof Error ? error.message : 'Unable to load market data from Kraken';
-				const retained = pair === state.loadedPair;
+				const message = error instanceof Error ? error.message : 'Unable to load market data';
+				const retained = instrument === state.loadedInstrument;
 				publish({
 					error: message,
 					stale: true,
 					...(retained
 						? {}
 						: {
-								loadedPair: pair,
+								loadedInstrument: instrument,
 								loadedTimeframe: timeframe,
 								candles: [],
 								priceDecimals: precision(selection)
@@ -205,39 +197,39 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			} finally {
 				if (ownsRequest()) {
 					candleRequest = null;
-					publish({ loadingPair: false, loadingTimeframe: null });
+					publish({ loadingInstrument: false, loadingTimeframe: null });
 				}
 			}
 		},
-		async ensurePairsLoaded() {
-			if (disposed || catalogRequest || state.pairs.length > 0) return;
+		async ensureInstrumentsLoaded() {
+			if (disposed || catalogRequest || state.instruments.length > 0) return;
 			const controller = new AbortController();
 			catalogRequest = controller;
 			const ownsRequest = () => !disposed && catalogRequest === controller;
-			publish({ loadingPairs: true, pairsError: null });
+			publish({ loadingInstruments: true, instrumentsError: null });
 			try {
-				const response = await adapters.http.pairs(controller.signal);
+				const response = await adapters.http.instruments(controller.signal);
 				if (!ownsRequest()) return;
-				if (!response.ok) throw new Error('Unable to load Pairs from Kraken');
-				const payload = (await response.json()) as PairsResponse;
+				if (!response.ok) throw new Error('Unable to load Instruments');
+				const payload = (await response.json()) as InstrumentsResponse;
 				if (!ownsRequest()) return;
-				if (!Array.isArray(payload.pairs)) throw new Error('Unable to load Pairs from Kraken');
-				const match = payload.pairs.find((pair) => pair.displayName === state.loadedPair);
+				if (!Array.isArray(payload.instruments)) throw new Error('Unable to load Instruments');
+				const match = payload.instruments.find((item) => item.id === state.loadedInstrument);
 				publish({
-					pairs: payload.pairs,
-					pairsStale: payload.stale,
+					instruments: payload.instruments,
+					instrumentsStale: payload.stale,
 					priceDecimals: state.priceDecimals ?? match?.priceDecimals
 				});
 			} catch (error) {
 				if (!ownsRequest()) return;
 				publish({
-					pairsStale: true,
-					pairsError: error instanceof Error ? error.message : 'Unable to load Pairs from Kraken'
+					instrumentsStale: true,
+					instrumentsError: error instanceof Error ? error.message : 'Unable to load Instruments'
 				});
 			} finally {
 				if (ownsRequest()) {
 					catalogRequest = null;
-					publish({ loadingPairs: false });
+					publish({ loadingInstruments: false });
 				}
 			}
 		},

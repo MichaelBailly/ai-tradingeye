@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createKrakenLiveHub } from '#lib/server/kraken/liveHub.ts';
+import { createDefaultProviderRegistry } from '#lib/server/providers/registry.ts';
 import { handleGetLive } from './handler';
 
 class FakeWebSocket {
@@ -39,10 +40,11 @@ function setup() {
 			return socket;
 		}
 	});
+	const registry = createDefaultProviderRegistry({ krakenLiveHub: hub });
 	return {
 		sockets,
 		get: (query = '', signal = new AbortController().signal) =>
-			handleGetLive(new URL(`http://localhost/api/live${query}`), signal, hub)
+			handleGetLive(new URL(`http://localhost/api/live${query}`), signal, registry)
 	};
 }
 
@@ -105,13 +107,15 @@ describe('GET /api/live handler', () => {
 	});
 
 	it.each([
-		'?pair=BTCUSD',
-		'?pair=BTC/',
-		'?pair=/USD',
-		'?pair=BTC/USD/EUR',
-		'?pair=BTC%20USD/USD',
-		'?pair=BTC_ABC/USD',
-		'?pair=%20',
+		'?instrument=BTCUSD',
+		'?instrument=BTC/USD',
+		'?instrument=KRAKEN:BTC/',
+		'?instrument=KRAKEN:/USD',
+		'?instrument=KRAKEN:BTC/USD/EUR',
+		'?instrument=KRAKEN:BTC%20USD/USD',
+		'?instrument=KRAKEN:BTC_ABC/USD',
+		'?instrument=%20',
+		'?instrument=UNKNOWN:AAPL',
 		'?tf=5m',
 		'?tf=%20'
 	])('rejects invalid parameters before opening an upstream connection: %s', async (query) => {
@@ -165,7 +169,7 @@ it.each([
 	'normalizes the Pair and streams OHLC batches for %s using Kraken interval %i',
 	async (tf, interval) => {
 		const { get, sockets } = setup();
-		const response = get(`?pair=%20eth-usd%20&tf=%20${tf.toLowerCase()}%20`);
+		const response = get(`?instrument=%20kraken:eth-usd%20&tf=%20${tf.toLowerCase()}%20`);
 		const reader = response.body!.getReader();
 		try {
 			await reader.read();
@@ -197,7 +201,7 @@ it.each([
 				})
 			});
 			expect(new TextDecoder().decode((await reader.read()).value)).toBe(
-				`event: ohlc\ndata: [{"pair":"ETH/USD","intervalMinutes":${interval},"openTime":1704067200,"open":100,"high":120,"low":90,"close":110,"volume":5}]\n\n`
+				`event: ohlc\ndata: [{"instrument":"KRAKEN:ETH/USD","timeframe":"${tf}","openTime":1704067200,"open":100,"high":120,"low":90,"close":110,"volume":5}]\n\n`
 			);
 		} finally {
 			await reader.cancel();
@@ -304,7 +308,7 @@ it('retains a channel during a 5s grace period, then clears its cache and closes
 it('keeps SSE streams open through exponential reconnects, escalates after three failures, and recovers every channel', async () => {
 	const { get, sockets } = setup();
 	const btc = get('?tf=1H').body!.getReader();
-	const eth = get('?pair=ETH/USD&tf=4H').body!.getReader();
+	const eth = get('?instrument=KRAKEN:ETH/USD&tf=4H').body!.getReader();
 	await btc.read();
 	await eth.read();
 	sockets[0].open();
@@ -346,7 +350,7 @@ it('keeps SSE streams open through exponential reconnects, escalates after three
 		}
 	]);
 	sockets[7].emit('message', { data: ohlcFrame('ETH/USD', 240) });
-	expect(await readFrame(eth)).toContain('"pair":"ETH/USD"');
+	expect(await readFrame(eth)).toContain('"instrument":"KRAKEN:ETH/USD"');
 	sockets[7].close();
 	expect(await readFrame(btc)).toBe('event: status\ndata: "reconnecting"\n\n');
 	vi.advanceTimersByTime(999);
@@ -361,8 +365,8 @@ it('keeps SSE streams open through exponential reconnects, escalates after three
 
 it('isolates a rejected Pair and interval, keeps it stale across recovery, and allows a fresh subscription after teardown', async () => {
 	const { get, sockets } = setup();
-	const rejected = get('?pair=ETH/USD&tf=1H').body!.getReader();
-	const healthy = get('?pair=ETH/USD&tf=4H').body!.getReader();
+	const rejected = get('?instrument=KRAKEN:ETH/USD&tf=1H').body!.getReader();
+	const healthy = get('?instrument=KRAKEN:ETH/USD&tf=4H').body!.getReader();
 	await rejected.read();
 	await healthy.read();
 	sockets[0].open();
@@ -380,7 +384,7 @@ it('isolates a rejected Pair and interval, keeps it stale across recovery, and a
 	expect(await readFrame(rejected)).toBe('event: status\ndata: "stale"\n\n');
 	expect(await readFrame(healthy)).toBe(': keepalive\n\n');
 	await rejected.read(); // keepalive
-	const late = get('?pair=ETH/USD&tf=1H').body!.getReader();
+	const late = get('?instrument=KRAKEN:ETH/USD&tf=1H').body!.getReader();
 	expect(await readFrame(late)).toBe('event: status\ndata: "stale"\n\n');
 	expect(sockets[0].sent).toHaveLength(2);
 	sockets[0].close();
@@ -391,12 +395,12 @@ it('isolates a rejected Pair and interval, keeps it stale across recovery, and a
 	expect(sockets[1].sent).toHaveLength(1);
 	expect(sockets[1].sent[0]).toMatchObject({ params: { symbol: ['ETH/USD'], interval: 240 } });
 	sockets[1].emit('message', { data: ohlcFrame('ETH/USD', 240) });
-	expect(await readFrame(healthy)).toContain('"intervalMinutes":240');
+	expect(await readFrame(healthy)).toContain('"timeframe":"4H"');
 	vi.advanceTimersByTime(14_000);
 	expect(await readFrame(rejected)).toBe(': keepalive\n\n');
 	await Promise.all([rejected.cancel(), late.cancel()]);
 	vi.advanceTimersByTime(5_000);
-	const fresh = get('?pair=ETH/USD&tf=1H').body!.getReader();
+	const fresh = get('?instrument=KRAKEN:ETH/USD&tf=1H').body!.getReader();
 	expect(await readFrame(fresh)).toBe('event: status\ndata: "live"\n\n');
 	expect(sockets[1].sent.at(-1)).toMatchObject({
 		method: 'subscribe',
@@ -408,7 +412,7 @@ it('isolates a rejected Pair and interval, keeps it stale across recovery, and a
 
 it('correlates rejection acknowledgements without a result to the original subscription request', async () => {
 	const { get, sockets } = setup();
-	const rejected = get('?pair=BAD/USD&tf=1H').body!.getReader();
+	const rejected = get('?instrument=KRAKEN:BAD/USD&tf=1H').body!.getReader();
 	const healthy = get('?tf=1H').body!.getReader();
 	await rejected.read();
 	await healthy.read();
@@ -450,11 +454,12 @@ it('retries an initial connection failure after 1s and cancels pending recovery 
 			return socket;
 		}
 	});
+	const registry = createDefaultProviderRegistry({ krakenLiveHub: hub });
 	const get = () =>
 		handleGetLive(
 			new URL('http://localhost/api/live'),
 			new AbortController().signal,
-			hub
+			registry
 		).body!.getReader();
 	const reader = get();
 	expect(await readFrame(reader)).toBe('event: status\ndata: "reconnecting"\n\n');

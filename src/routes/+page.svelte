@@ -10,7 +10,7 @@
 	import ConnectionStatusBadge from '#lib/components/ConnectionStatusBadge.svelte';
 	import DrawingToolbar from '#lib/components/DrawingToolbar.svelte';
 	import IndicatorsMenu from '#lib/components/IndicatorsMenu.svelte';
-	import PairSwitcher from '#lib/components/PairSwitcher.svelte';
+	import InstrumentSwitcher from '#lib/components/InstrumentSwitcher.svelte';
 	import SettingsGearIcon from '#lib/components/SettingsGearIcon.svelte';
 	import TimeframeSelector from '#lib/components/TimeframeSelector.svelte';
 	import TimezoneToggle from '#lib/components/TimezoneToggle.svelte';
@@ -20,7 +20,7 @@
 	import type { DrawingTool } from '#lib/types/drawings.ts';
 	import { createDrawingEditing } from '#lib/drawings/editing.ts';
 	import { createHttpDrawingPersistence } from '#lib/drawings/http.ts';
-	import type { Pair, Timeframe } from '#lib/types/market.ts';
+	import type { Instrument, Timeframe } from '#lib/types/market.ts';
 	import { syncChartUrlInBrowser } from '#lib/url/chartQuery.ts';
 	import type { PageProps } from './$types';
 
@@ -41,12 +41,16 @@
 	const drawingPersistence = createHttpDrawingPersistence();
 	const editing = createDrawingEditing(initialDrawings());
 	function initialDrawings() {
-		return { pair: data.pair, drawings: data.drawings ?? [], persistence: drawingPersistence };
+		return {
+			instrument: data.instrument,
+			drawings: data.drawings ?? [],
+			persistence: drawingPersistence
+		};
 	}
 	let activeTool = $state<DrawingTool>('pointer');
 
-	function syncUrl(pair: string, timeframe: Timeframe): void {
-		void syncChartUrlInBrowser({ pair, timeframe }, (nextUrl) => {
+	function syncUrl(instrument: string, timeframe: Timeframe): void {
+		void syncChartUrlInBrowser({ instrument, timeframe }, (nextUrl) => {
 			const queryIndex = nextUrl.indexOf('?');
 			const query = queryIndex >= 0 ? nextUrl.slice(queryIndex + 1) : '';
 			return goto(resolve(`/?${query}`), {
@@ -59,26 +63,26 @@
 	onMount(() => {
 		settings.restore();
 		chartAppearance.restore();
-		syncUrl($market.selectedPair, $market.selectedTimeframe);
+		syncUrl($market.selectedInstrument, $market.selectedTimeframe);
 		market.start();
 		return () => market.dispose();
 	});
 
 	function handleTimeframeSelect(timeframe: Timeframe): void {
-		const pair = $market.selectedPair;
-		void market.select({ pair, timeframe });
-		syncUrl(pair, timeframe);
+		const instrument = $market.selectedInstrument;
+		void market.select({ instrument, timeframe });
+		syncUrl(instrument, timeframe);
 	}
 
-	function handleSelectPair(selected: Pair): void {
-		const pair = selected.displayName;
+	function handleSelectInstrument(selected: Instrument): void {
+		const instrument = selected.id;
 		const timeframe = $market.selectedTimeframe;
-		const pairChanged = pair !== $market.selectedPair;
-		void market.select({ pair, timeframe, priceDecimals: selected.priceDecimals });
-		syncUrl(pair, timeframe);
-		if (pairChanged) {
+		const instrumentChanged = instrument !== $market.selectedInstrument;
+		void market.select({ instrument, timeframe, priceDecimals: selected.priceDecimals });
+		syncUrl(instrument, timeframe);
+		if (instrumentChanged) {
 			activeTool = 'pointer';
-			void editing.loadPair(pair);
+			void editing.loadInstrument(instrument);
 		}
 	}
 </script>
@@ -88,13 +92,13 @@
 		class="flex h-11 shrink-0 items-center justify-between border-b border-[#2a2e39] px-3 text-sm"
 	>
 		<div class="flex items-center gap-3">
-			<PairSwitcher
-				activePair={$market.selectedPair}
-				pairs={$market.pairs}
-				loading={$market.loadingPairs}
-				stale={$market.pairsStale}
-				onSelect={handleSelectPair}
-				onOpen={() => market.ensurePairsLoaded()}
+			<InstrumentSwitcher
+				activeInstrument={$market.selectedInstrument}
+				instruments={$market.instruments}
+				loading={$market.loadingInstruments}
+				stale={$market.instrumentsStale}
+				onSelect={handleSelectInstrument}
+				onOpen={() => market.ensureInstrumentsLoaded()}
 			/>
 			<TimeframeSelector timeframe={$market.selectedTimeframe} onSelect={handleTimeframeSelect} />
 			<IndicatorsMenu
@@ -108,7 +112,7 @@
 			/>
 			{#if $market.loadingTimeframe !== null}
 				<span class="text-xs text-[#787b86]" data-testid="timeframe-loading">Loading…</span>
-			{:else if $market.loadingPair}
+			{:else if $market.loadingInstrument}
 				<span class="text-xs text-[#787b86]" data-testid="loading-candles">Loading…</span>
 			{/if}
 		</div>
@@ -158,18 +162,18 @@
 			}}
 		/>
 		<div class="relative min-h-0 min-w-0 flex-1">
-			{#if $market.loadingPair}
+			{#if $market.loadingInstrument}
 				<div
 					class="flex h-full w-full items-center justify-center text-sm text-[#787b86]"
 					role="status"
 				>
-					Loading {$market.selectedPair}…
+					Loading {$market.selectedInstrument}…
 				</div>
 			{:else if $market.candles.length === 0 && $market.error}
 				<div class="flex h-full w-full items-center justify-center p-6 text-center">
 					<div class="max-w-md rounded border border-[#2a2e39] bg-[#1e222d] p-4">
 						<p class="font-medium text-white">
-							Unable to load {$market.selectedPair} ({$market.selectedTimeframe})
+							Unable to load {$market.selectedInstrument} ({$market.selectedTimeframe})
 						</p>
 						<p class="mt-1 text-xs text-[#787b86]">{$market.error}</p>
 					</div>
@@ -190,7 +194,7 @@
 					onRsiThresholdsChange={settings.setRsiThresholds}
 					onRsiAppearanceChange={settings.setRsiAppearance}
 					onRsiReset={settings.resetRsi}
-					pair={$market.loadedPair}
+					instrument={$market.loadedInstrument}
 					timeframe={$market.loadedTimeframe}
 					priceDecimals={$market.priceDecimals}
 					stale={$market.stale}

@@ -1,17 +1,26 @@
 import { json } from '@sveltejs/kit';
 import type { CandleService } from '#lib/server/candles/service.ts';
 import {
-	DEFAULT_PAIR,
+	DEFAULT_INSTRUMENT,
 	DEFAULT_TIMEFRAME,
 	isTimeframe,
-	normalizePairParam
+	parseInstrumentId
 } from '#lib/types/market.ts';
 
 export async function handleGetCandles(url: URL, service: CandleService): Promise<Response> {
-	const rawPair = url.searchParams.get('pair');
+	const rawInstrument = url.searchParams.get('instrument');
 	const rawTf = url.searchParams.get('tf');
 
-	const pair = rawPair ? normalizePairParam(rawPair) : DEFAULT_PAIR;
+	const parsed = rawInstrument
+		? parseInstrumentId(rawInstrument)
+		: parseInstrumentId(DEFAULT_INSTRUMENT);
+	if (!parsed) {
+		return json(
+			{ error: 'Invalid instrument. Expected EXCHANGE:SYMBOL (e.g. KRAKEN:BTC/USD).' },
+			{ status: 400 }
+		);
+	}
+	const instrument = parsed.id;
 	const tf = rawTf ? rawTf.trim().toUpperCase() : DEFAULT_TIMEFRAME;
 
 	if (!isTimeframe(tf)) {
@@ -22,7 +31,7 @@ export async function handleGetCandles(url: URL, service: CandleService): Promis
 	}
 
 	try {
-		const payload = await service.getCandles({ pair, timeframe: tf });
+		const payload = await service.getCandles({ instrument, timeframe: tf });
 		return json(payload, { status: 200 });
 	} catch (err) {
 		const message = err instanceof Error ? err.message : 'Failed to load candles';

@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDb } from '#lib/server/db/factory.ts';
-import { createPairService } from '#lib/server/pairs/service.ts';
-import type { PairsResponse } from '#lib/types/market.ts';
-import { handleGetPairs } from './handler';
+import { createInstrumentService } from '#lib/server/instruments/service.ts';
+import type { InstrumentsResponse } from '#lib/types/market.ts';
+import { handleGetInstruments } from './handler';
 
-describe('GET /api/pairs handler', () => {
+describe('GET /api/instruments handler', () => {
 	const openClients: Array<{ close: () => void }> = [];
 
 	afterEach(() => {
@@ -13,7 +13,7 @@ describe('GET /api/pairs handler', () => {
 		}
 	});
 
-	it('returns ranked Kraken pairs and caches them in SQLite', async () => {
+	it('returns ranked Kraken instruments and caches them in SQLite', async () => {
 		const { db, client } = createDb(':memory:');
 		openClients.push(client);
 
@@ -46,17 +46,20 @@ describe('GET /api/pairs handler', () => {
 			)
 		);
 
-		const service = createPairService({ db, fetch: mockFetch, now: () => 1_700_000_000_000 });
-		const response = await handleGetPairs(new URL('http://localhost/api/pairs'), service);
+		const service = createInstrumentService({ db, fetch: mockFetch, now: () => 1_700_000_000_000 });
+		const response = await handleGetInstruments(
+			new URL('http://localhost/api/instruments'),
+			service
+		);
 
 		expect(response.status).toBe(200);
-		const body = (await response.json()) as PairsResponse;
+		const body = (await response.json()) as InstrumentsResponse;
 		expect(body.stale).toBe(false);
 		expect(body.syncedAt).toBe(1_700_000_000_000);
-		expect(body.pairs.map((p) => p.displayName)).toEqual(['BTC/USD', 'ETH/EUR']);
+		expect(body.instruments.map((i) => i.id)).toEqual(['KRAKEN:BTC/USD', 'KRAKEN:ETH/EUR']);
 	});
 
-	it('filters pairs when optional q query parameter is provided', async () => {
+	it('filters instruments when optional q query parameter is provided', async () => {
 		const { db, client } = createDb(':memory:');
 		openClients.push(client);
 
@@ -89,12 +92,15 @@ describe('GET /api/pairs handler', () => {
 			)
 		);
 
-		const service = createPairService({ db, fetch: mockFetch });
-		const response = await handleGetPairs(new URL('http://localhost/api/pairs?q=eth'), service);
+		const service = createInstrumentService({ db, fetch: mockFetch });
+		const response = await handleGetInstruments(
+			new URL('http://localhost/api/instruments?q=eth'),
+			service
+		);
 
 		expect(response.status).toBe(200);
-		const body = (await response.json()) as PairsResponse;
-		expect(body.pairs.map((p) => p.displayName)).toEqual(['ETH/EUR']);
+		const body = (await response.json()) as InstrumentsResponse;
+		expect(body.instruments.map((i) => i.id)).toEqual(['KRAKEN:ETH/EUR']);
 	});
 
 	it('returns 502 when Kraken fails and cache is empty', async () => {
@@ -102,8 +108,11 @@ describe('GET /api/pairs handler', () => {
 		openClients.push(client);
 
 		const mockFetch = vi.fn<typeof fetch>().mockRejectedValueOnce(new Error('Kraken offline'));
-		const service = createPairService({ db, fetch: mockFetch });
-		const response = await handleGetPairs(new URL('http://localhost/api/pairs'), service);
+		const service = createInstrumentService({ db, fetch: mockFetch });
+		const response = await handleGetInstruments(
+			new URL('http://localhost/api/instruments'),
+			service
+		);
 
 		expect(response.status).toBe(502);
 		const body = (await response.json()) as { error: string };

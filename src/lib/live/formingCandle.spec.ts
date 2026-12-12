@@ -1,21 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Candle } from '#lib/types/market.ts';
 import {
-	getKrakenWsInterval,
 	mergeLiveCandleUpdate,
 	type LiveOhlcUpdate,
 	type MonthlyRollupTracker
 } from './formingCandle';
 
 describe('formingCandle (live Forming Candle merge & 1D -> 1M rollup)', () => {
-	it('maps Timeframes to Kraken WS v2 OHLC intervals (1M subscribes to 1D / 1440)', () => {
-		expect(getKrakenWsInterval('1H')).toBe(60);
-		expect(getKrakenWsInterval('4H')).toBe(240);
-		expect(getKrakenWsInterval('1D')).toBe(1440);
-		expect(getKrakenWsInterval('1W')).toBe(10080);
-		expect(getKrakenWsInterval('1M')).toBe(1440);
-	});
-
 	it('updates the active Forming Candle high, low, close, and volume in place for native Timeframes', () => {
 		const initial: Candle[] = [
 			{
@@ -39,8 +30,8 @@ describe('formingCandle (live Forming Candle merge & 1D -> 1M rollup)', () => {
 		];
 
 		const update: LiveOhlcUpdate = {
-			pair: 'BTC/USD',
-			intervalMinutes: 60,
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1H',
 			openTime: 1704070800,
 			open: 42300,
 			high: 42750,
@@ -81,8 +72,8 @@ describe('formingCandle (live Forming Candle merge & 1D -> 1M rollup)', () => {
 		];
 
 		const nextHour: LiveOhlcUpdate = {
-			pair: 'BTC/USD',
-			intervalMinutes: 60,
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1H',
 			openTime: 1704070800, // 2024-01-01T01:00:00Z
 			open: 42300,
 			high: 42420,
@@ -122,8 +113,8 @@ describe('formingCandle (live Forming Candle merge & 1D -> 1M rollup)', () => {
 		];
 
 		const staleTick: LiveOhlcUpdate = {
-			pair: 'BTC/USD',
-			intervalMinutes: 60,
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1H',
 			openTime: 1704067200,
 			open: 42000,
 			high: 42200,
@@ -162,8 +153,8 @@ describe('formingCandle (live Forming Candle merge & 1D -> 1M rollup)', () => {
 			candles,
 			'1M',
 			{
-				pair: 'BTC/USD',
-				intervalMinutes: 1440,
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1M',
 				openTime: jan30,
 				open: 43000,
 				high: 43600,
@@ -185,8 +176,8 @@ describe('formingCandle (live Forming Candle merge & 1D -> 1M rollup)', () => {
 			candles,
 			'1M',
 			{
-				pair: 'BTC/USD',
-				intervalMinutes: 1440,
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1M',
 				openTime: jan30,
 				open: 43000,
 				high: 46800,
@@ -207,8 +198,8 @@ describe('formingCandle (live Forming Candle merge & 1D -> 1M rollup)', () => {
 			candles,
 			'1M',
 			{
-				pair: 'BTC/USD',
-				intervalMinutes: 1440,
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1M',
 				openTime: jan31,
 				open: 46700,
 				high: 46900,
@@ -231,8 +222,8 @@ describe('formingCandle (live Forming Candle merge & 1D -> 1M rollup)', () => {
 			candles,
 			'1M',
 			{
-				pair: 'BTC/USD',
-				intervalMinutes: 1440,
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1M',
 				openTime: feb1,
 				open: 45000,
 				high: 45400,
