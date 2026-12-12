@@ -1,6 +1,6 @@
 import { parseInstrumentId } from './market';
 
-export const DRAWING_TYPES = ['rectangle', 'fibonacci_retracement'] as const;
+export const DRAWING_TYPES = ['rectangle', 'fibonacci_retracement', 'ray'] as const;
 
 export type DrawingType = (typeof DRAWING_TYPES)[number];
 
@@ -103,7 +103,31 @@ export interface FibonacciRetracementDrawing {
 	updatedAt: number;
 }
 
-export type Drawing = RectangleDrawing | FibonacciRetracementDrawing;
+export interface RayStyle {
+	color: string;
+	opacity: number;
+	lineWidth: number;
+	lineStyle: 'solid' | 'dashed' | 'dotted';
+}
+
+export const DEFAULT_RAY_STYLE: RayStyle = {
+	color: '#2962ff',
+	opacity: 1,
+	lineWidth: 1,
+	lineStyle: 'solid'
+};
+
+export interface RayDrawing {
+	id: string;
+	instrument: string;
+	type: 'ray';
+	points: DrawingPoints;
+	style: RayStyle;
+	createdAt: number;
+	updatedAt: number;
+}
+
+export type Drawing = RectangleDrawing | FibonacciRetracementDrawing | RayDrawing;
 
 export interface RectangleDraft {
 	type: 'rectangle';
@@ -180,6 +204,41 @@ export function validateDrawingPoints(raw: unknown): ValidationResult<DrawingPoi
 	const p2 = validateDrawingPoint(raw[1]);
 	if (!p2.ok) return p2;
 	return { ok: true, value: [p1.value, p2.value] };
+}
+
+export function validateRayPoints(raw: unknown): ValidationResult<DrawingPoints> {
+	const points = validateDrawingPoints(raw);
+	if (!points.ok) return points;
+	const [origin, direction] = points.value;
+	return origin.time === direction.time && origin.price === direction.price
+		? { ok: false, error: 'Ray Origin and Direction point must be different.' }
+		: points;
+}
+
+export function validateRayStyle(
+	raw: unknown,
+	fallback: RayStyle = DEFAULT_RAY_STYLE
+): ValidationResult<RayStyle> {
+	if (raw !== undefined && !isRecord(raw))
+		return { ok: false, error: 'Ray style must be an object.' };
+	const style = { ...fallback, ...(raw ?? {}) };
+	if (!isValidHexColor(style.color))
+		return { ok: false, error: 'color must be a 6-digit hex color.' };
+	if (!isFiniteInRange(style.opacity, 0, 1))
+		return { ok: false, error: 'opacity must be between 0 and 1.' };
+	if (!isFiniteInRange(style.lineWidth, 1, 4) || !Number.isInteger(style.lineWidth))
+		return { ok: false, error: 'lineWidth must be an integer from 1 to 4.' };
+	if (!['solid', 'dashed', 'dotted'].includes(style.lineStyle))
+		return { ok: false, error: 'lineStyle must be solid, dashed or dotted.' };
+	return {
+		ok: true,
+		value: {
+			color: style.color.toLowerCase(),
+			opacity: style.opacity,
+			lineWidth: style.lineWidth,
+			lineStyle: style.lineStyle
+		}
+	};
 }
 
 /** @deprecated Use validateDrawingPoints for the shared two-anchor contract. */
@@ -317,6 +376,16 @@ export function validateCreateDrawingInput(raw: unknown): ValidationResult<Creat
 	const instrument = parsedInstrument.id;
 
 	switch (raw.type) {
+		case 'ray': {
+			const points = validateRayPoints(raw.points);
+			if (!points.ok) return points;
+			const style = validateRayStyle(raw.style);
+			if (!style.ok) return style;
+			return {
+				ok: true,
+				value: { instrument, type: raw.type, points: points.value, style: style.value }
+			};
+		}
 		case 'fibonacci_retracement': {
 			const points = validateDrawingPoints(raw.points);
 			if (!points.ok) return points;
@@ -365,6 +434,13 @@ export function validateUpdateDrawingInput(
 	}
 
 	switch (existing.type) {
+		case 'ray': {
+			const points = validateRayPoints(raw.points === undefined ? existing.points : raw.points);
+			if (!points.ok) return points;
+			const style = validateRayStyle(raw.style, existing.style);
+			if (!style.ok) return style;
+			return { ok: true, value: { points: points.value, style: style.value } };
+		}
 		case 'fibonacci_retracement': {
 			const points =
 				raw.points === undefined
@@ -404,6 +480,14 @@ function validateUpdateRectangleInput(
 /** Apply a validated update while retaining the Drawing discriminator. */
 export function applyDrawingUpdate(drawing: Drawing, update: UpdateDrawingInput): Drawing {
 	switch (drawing.type) {
+		case 'ray': {
+			const style = validateRayStyle(update.style, drawing.style);
+			return {
+				...drawing,
+				points: update.points ? [{ ...update.points[0] }, { ...update.points[1] }] : drawing.points,
+				style: style.ok ? style.value : drawing.style
+			};
+		}
 		case 'fibonacci_retracement': {
 			const style = validateFibonacciRetracementStyle(update.style, drawing.style);
 			return {

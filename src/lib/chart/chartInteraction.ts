@@ -1,3 +1,4 @@
+import { validateRayPoints } from '#lib/types/drawings.ts';
 import {
 	applyDrawingUpdate,
 	type Drawing,
@@ -293,6 +294,12 @@ export class ChartInteraction {
 		} else {
 			const point = this.pixelToDrawingPoint(x, y);
 			if (!point) return false;
+			if (drag.initialDrawing.type === 'ray') {
+				const other = drag.initialDrawing.points[drag.handle === 'p1' ? 1 : 0];
+				// Preserve an exact collision despite price/pixel round-trip rounding.
+				if (point.time === other.time && Math.abs(this.controller.priceToY(other.price) - y) < 1e-6)
+					point.price = other.price;
+			}
 			nextPoints = resizeDrawingPoints(drag.initialDrawing, drag.handle, point);
 		}
 
@@ -314,6 +321,10 @@ export class ChartInteraction {
 		if (!drag.changed) return null;
 		const drawing = this.drawings.find((d) => d.id === drag.drawingId);
 		if (!drawing) return null;
+		if (drawing.type === 'ray' && !validateRayPoints(drawing.points).ok) {
+			this.updateDrawing(drag.drawingId, { points: drag.initialDrawing.points });
+			return null;
+		}
 
 		return {
 			id: drawing.id,
@@ -676,7 +687,7 @@ export class ChartInteraction {
 							command.type === 'pointerup' ? this.pixelToDrawingPoint(command.x, command.y) : null;
 						const committed = point ? updateDrawingDraft(this.draft, point) : null;
 						this.cancelPlacement();
-						if (committed) {
+						if (committed && (committed.type !== 'ray' || validateRayPoints(committed.points).ok)) {
 							this.controller.setActiveTool('pointer');
 							effects.push(
 								{ type: 'active-tool', tool: 'pointer' },

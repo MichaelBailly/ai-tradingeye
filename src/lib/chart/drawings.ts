@@ -1,5 +1,6 @@
 import {
 	validateRectangleStyle,
+	validateRayStyle,
 	validateFibonacciRetracementStyle,
 	type FibonacciRetracementStyle
 } from '#lib/types/drawings.ts';
@@ -68,11 +69,90 @@ export function resolveDrawingGeometry(
 	context: DrawingProjectionContext
 ): DrawingGeometry | null {
 	switch (drawing.type) {
+		case 'ray':
+			return resolveRayGeometry(drawing.points, context);
 		case 'fibonacci_retracement':
 			return resolveFibonacciGeometry(drawing.points, drawing.style, context);
 		case 'rectangle':
 			return resolveRectangleGeometry(drawing.points, context);
 	}
+}
+
+interface ScreenPoint {
+	x: number;
+	y: number;
+}
+
+export interface RayGeometry extends DrawingGeometry {
+	anchors: [ScreenPoint, ScreenPoint];
+	/** The visible portion of the half-line, clipped to the price plot. */
+	segment: [ScreenPoint, ScreenPoint];
+	collapsed: boolean;
+}
+
+export function resolveRayGeometry(
+	points: Drawing['points'],
+	context: DrawingProjectionContext
+): RayGeometry | null {
+	const { candles, timeframe, viewport, priceScale, layout } = context;
+	if (!candles.length || layout.plotWidth <= 0 || layout.plotHeight <= 0) return null;
+	const anchors = points.map((point) => {
+		const index = timestampToIndex(point.time, candles, timeframe);
+		return {
+			x: index === null ? NaN : indexToX(index, viewport, layout.plotWidth),
+			y: priceToY(point.price, priceScale.min, priceScale.max, layout.plotHeight, priceScale.mode)
+		};
+	}) as [ScreenPoint, ScreenPoint];
+	if (anchors.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return null;
+	const [origin, direction] = anchors;
+	const length = Math.hypot(direction.x - origin.x, direction.y - origin.y);
+	let segment: [ScreenPoint, ScreenPoint];
+	const collapsed = length === 0;
+	if (collapsed) {
+		if (origin.x < 0 || origin.x > layout.plotWidth || origin.y < 0 || origin.y > layout.plotHeight)
+			return null;
+		segment = [origin, origin];
+	} else {
+		// Intersect the forward half-line with both plot slabs. Finite endpoints
+		// avoid arbitrary large extensions and retain Rays entering from offscreen.
+		const dx = (direction.x - origin.x) / length;
+		const dy = (direction.y - origin.y) / length;
+		let enter = 0;
+		let exit = Infinity;
+		for (const [position, delta, limit] of [
+			[origin.x, dx, layout.plotWidth],
+			[origin.y, dy, layout.plotHeight]
+		]) {
+			if (delta === 0) {
+				if (position < 0 || position > limit) return null;
+			} else {
+				const a = -position / delta;
+				const b = (limit - position) / delta;
+				enter = Math.max(enter, Math.min(a, b));
+				exit = Math.min(exit, Math.max(a, b));
+			}
+		}
+		if (exit < enter || !Number.isFinite(exit)) return null;
+		segment = [
+			{ x: origin.x + enter * dx, y: origin.y + enter * dy },
+			{ x: origin.x + exit * dx, y: origin.y + exit * dy }
+		];
+	}
+	const left = Math.min(segment[0].x, segment[1].x);
+	const right = Math.max(segment[0].x, segment[1].x);
+	const top = Math.min(segment[0].y, segment[1].y);
+	const bottom = Math.max(segment[0].y, segment[1].y);
+	return {
+		anchors,
+		segment,
+		collapsed,
+		left,
+		right,
+		top,
+		bottom,
+		width: right - left,
+		height: bottom - top
+	};
 }
 
 export interface FibonacciGeometry extends DrawingGeometry {
@@ -147,6 +227,17 @@ export function getDrawingHandles(
 	context: DrawingProjectionContext
 ): DrawingHandle[] {
 	switch (drawing.type) {
+		case 'ray': {
+			const geometry = resolveRayGeometry(drawing.points, context);
+			return geometry
+				? geometry.collapsed
+					? [{ id: 'p1', ...geometry.anchors[0] }]
+					: [
+							{ id: 'p1', ...geometry.anchors[0] },
+							{ id: 'p2', ...geometry.anchors[1] }
+						]
+				: [];
+		}
 		case 'fibonacci_retracement': {
 			const geometry = resolveFibonacciGeometry(drawing.points, drawing.style, context);
 			return geometry
@@ -170,6 +261,19 @@ function isPointOnDrawingBorder(
 	context: DrawingProjectionContext
 ): boolean {
 	switch (drawing.type) {
+		case 'ray': {
+			if (x < 0 || y < 0 || x > context.layout.plotWidth || y > context.layout.plotHeight)
+				return false;
+			const geometry = resolveRayGeometry(drawing.points, context);
+			if (!geometry) return false;
+			const [a, b] = geometry.segment;
+			const dx = b.x - a.x;
+			const dy = b.y - a.y;
+			const squared = dx * dx + dy * dy;
+			const t =
+				squared === 0 ? 0 : Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / squared));
+			return Math.hypot(x - (a.x + t * dx), y - (a.y + t * dy)) <= BORDER_HIT_TOLERANCE_PX;
+		}
 		case 'fibonacci_retracement': {
 			const geometry = resolveFibonacciGeometry(drawing.points, drawing.style, context);
 			if (!geometry) return false;
@@ -214,6 +318,8 @@ function isPointInDrawing(
 	context: DrawingProjectionContext
 ): boolean {
 	switch (drawing.type) {
+		case 'ray':
+			return false;
 		case 'fibonacci_retracement': {
 			const geometry = resolveFibonacciGeometry(drawing.points, drawing.style, context);
 			return geometry !== null && isPointInInterior(x, y, geometry);
@@ -231,6 +337,11 @@ export function createDrawingDraft(
 	style: DrawingDraft['style']
 ): DrawingDraft {
 	switch (type) {
+		case 'ray': {
+			const validated = validateRayStyle(style);
+			if (!validated.ok) throw new Error(validated.error);
+			return { type, points: [{ ...point }, { ...point }], style: validated.value };
+		}
 		case 'fibonacci_retracement': {
 			const validated = validateFibonacciRetracementStyle(style);
 			if (!validated.ok) throw new Error(validated.error);
@@ -246,6 +357,7 @@ export function createDrawingDraft(
 
 export function updateDrawingDraft(draft: DrawingDraft, point: DrawingPoint): DrawingDraft {
 	switch (draft.type) {
+		case 'ray':
 		case 'fibonacci_retracement':
 			return { ...draft, points: [{ ...draft.points[0] }, { ...point }] };
 		case 'rectangle':
@@ -270,6 +382,7 @@ export function moveDrawingPoints(
 	context: DrawingProjectionContext
 ): Drawing['points'] {
 	switch (drawing.type) {
+		case 'ray':
 		case 'fibonacci_retracement':
 		case 'rectangle': {
 			const { points } = drawing;
@@ -319,6 +432,7 @@ export function resizeDrawingPoints(
 	point: DrawingPoint
 ): Drawing['points'] {
 	switch (drawing.type) {
+		case 'ray':
 		case 'fibonacci_retracement':
 			return handle === 'p1'
 				? [{ ...point }, { ...drawing.points[1] }]
@@ -679,6 +793,27 @@ function drawDrawing(
 	state: ChartRenderState
 ): void {
 	switch (drawing.type) {
+		case 'ray': {
+			const geometry = resolveRayGeometry(drawing.points, state);
+			if (!geometry) return;
+			const { color, opacity, lineWidth, lineStyle } = drawing.style;
+			ctx.save();
+			ctx.strokeStyle = hexToRgba(color, opacity);
+			ctx.fillStyle = hexToRgba(color, opacity);
+			ctx.lineWidth = lineWidth;
+			ctx.setLineDash(lineStyle === 'dashed' ? [6, 4] : lineStyle === 'dotted' ? [2, 3] : []);
+			ctx.beginPath();
+			if (geometry.collapsed) {
+				ctx.arc(geometry.anchors[0].x, geometry.anchors[0].y, HANDLE_RADIUS_PX, 0, Math.PI * 2);
+				ctx.fill();
+			} else {
+				ctx.moveTo(geometry.segment[0].x, geometry.segment[0].y);
+				ctx.lineTo(geometry.segment[1].x, geometry.segment[1].y);
+				ctx.stroke();
+			}
+			ctx.restore();
+			return;
+		}
 		case 'fibonacci_retracement':
 			drawFibonacciRetracement(ctx, drawing, state);
 			return;
@@ -764,6 +899,7 @@ export function drawSelectedDrawingOverlay(
 	const selected = drawings.find((d) => d.id === selectedDrawingId);
 	if (!selected) return;
 	switch (selected.type) {
+		case 'ray':
 		case 'fibonacci_retracement':
 			ctx.save();
 			ctx.fillStyle = '#ffffff';

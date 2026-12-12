@@ -11,6 +11,9 @@ import {
 } from './bollinger';
 import {
 	DEFAULT_RECTANGLE_STYLE,
+	DEFAULT_RAY_STYLE,
+	validateRayStyle,
+	type RayStyle,
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	validateFibonacciRetracementStyle,
 	type FibonacciRetracementStyle,
@@ -29,6 +32,7 @@ import { DEFAULT_RSI_PANE_HEIGHT, isValidRsiPaneHeight } from './rsiPaneHeight';
 
 export const PRICE_SCALE_STORAGE_KEY = 'tradingeye:price-scale';
 export const FIBONACCI_STYLE_STORAGE_KEY = 'tradingeye:fibonacci-retracement-style';
+export const RAY_STYLE_STORAGE_KEY = 'tradingeye:ray-style';
 export const RECTANGLE_STYLE_STORAGE_KEY = 'tradingeye:rectangle-style';
 
 export interface PriceScalePreferences {
@@ -128,6 +132,9 @@ export function saveDefaultDrawingStyle(
 	storage: StorageLike | null = getDefaultStorage()
 ): void {
 	switch (drawing.type) {
+		case 'ray':
+			if ('lineStyle' in style) saveDefaultRayStyle(style, storage);
+			return;
 		case 'fibonacci_retracement':
 			if ('levels' in style) saveDefaultFibonacciStyle(style, storage);
 			return;
@@ -292,6 +299,31 @@ export function saveBollingerPreferences(
 		return;
 	try {
 		storage?.setItem(BOLLINGER_STORAGE_KEY, JSON.stringify(prefs));
+	} catch {
+		// Ignore quota or privacy-mode storage errors.
+	}
+}
+
+export function loadDefaultRayStyle(storage: StorageLike | null = getDefaultStorage()): RayStyle {
+	try {
+		const raw: unknown = JSON.parse(storage?.getItem(RAY_STYLE_STORAGE_KEY) ?? '{}');
+		const result = validateRayStyle(raw);
+		return result.ok ? result.value : { ...DEFAULT_RAY_STYLE };
+	} catch {
+		return { ...DEFAULT_RAY_STYLE };
+	}
+}
+
+export function saveDefaultRayStyle(
+	style: RayStyle,
+	storage: StorageLike | null = getDefaultStorage()
+): void {
+	try {
+		const result = validateRayStyle(style);
+		storage?.setItem(
+			RAY_STYLE_STORAGE_KEY,
+			JSON.stringify(result.ok ? result.value : DEFAULT_RAY_STYLE)
+		);
 	} catch {
 		// Ignore quota or privacy-mode storage errors.
 	}

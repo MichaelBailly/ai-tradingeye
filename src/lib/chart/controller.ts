@@ -1,3 +1,4 @@
+import { DEFAULT_RAY_STYLE, type RayStyle } from '#lib/types/drawings.ts';
 import {
 	ChartInteraction,
 	type InteractionCommand,
@@ -73,6 +74,7 @@ export class ChartController {
 		return this.model.setRsiHeightFraction(fraction);
 	}
 
+	private defaultRayStyle: RayStyle = { ...DEFAULT_RAY_STYLE };
 	private defaultFibonacciStyle: FibonacciRetracementStyle = structuredClone(
 		DEFAULT_FIBONACCI_RETRACEMENT_STYLE
 	);
@@ -190,6 +192,10 @@ export class ChartController {
 		return this.interaction.getActiveTool();
 	}
 
+	setDefaultRayStyle(style: RayStyle): void {
+		this.defaultRayStyle = { ...style };
+	}
+
 	setDefaultFibonacciStyle(style: FibonacciRetracementStyle): void {
 		this.defaultFibonacciStyle = { ...style, levels: style.levels.map((level) => ({ ...level })) };
 	}
@@ -204,6 +210,8 @@ export class ChartController {
 
 	private getDefaultDrawingStyle(type: Exclude<DrawingTool, 'pointer'>): DrawingDraft['style'] {
 		switch (type) {
+			case 'ray':
+				return { ...this.defaultRayStyle };
 			case 'fibonacci_retracement':
 				return structuredClone(this.defaultFibonacciStyle);
 			case 'rectangle':

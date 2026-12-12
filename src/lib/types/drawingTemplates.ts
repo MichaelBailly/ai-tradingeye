@@ -1,5 +1,7 @@
 import {
 	DRAWING_TYPES,
+	DEFAULT_RAY_STYLE,
+	validateRayStyle,
 	DEFAULT_RECTANGLE_STYLE,
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	validateRectangleStyle,
@@ -59,7 +61,11 @@ export function validateCreateDrawingTemplateInput(
 			error: 'Drawing Templates accept only type, name and complete style settings.'
 		};
 	const expected = Object.keys(
-		input.type === 'rectangle' ? DEFAULT_RECTANGLE_STYLE : DEFAULT_FIBONACCI_RETRACEMENT_STYLE
+		{
+			rectangle: DEFAULT_RECTANGLE_STYLE,
+			fibonacci_retracement: DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
+			ray: DEFAULT_RAY_STYLE
+		}[input.type]
 	);
 	if (typeof input.style !== 'object' || input.style === null || Array.isArray(input.style))
 		return { ok: false, error: 'Complete Drawing Template style settings are required.' };
@@ -73,6 +79,12 @@ export function validateCreateDrawingTemplateInput(
 			error: 'Complete, compatible Drawing Template style settings are required.'
 		};
 	switch (input.type) {
+		case 'ray': {
+			const style = validateRayStyle(settings);
+			return style.ok
+				? { ok: true, value: { type: input.type, name: name.value, style: style.value } }
+				: style;
+		}
 		case 'rectangle': {
 			const style = validateRectangleStyle(settings);
 			return style.ok
