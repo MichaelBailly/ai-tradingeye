@@ -1,23 +1,43 @@
-# Crypto Chart Viewer
+# Chart Viewer
 
-A single-chart cryptocurrency price viewer displaying OHLCV candlesticks across multiple timeframes with interactive pan and zoom.
+A single-chart market price viewer displaying OHLCV candlesticks across cryptocurrencies and US equities over multiple timeframes with interactive pan and zoom.
 
 ## Language
 
+**Exchange**:
+The trading venue for a cryptocurrency **Pair** (e.g., `KRAKEN`) or the primary listing venue for a US **Stock** (e.g., `NASDAQ`, `NYSE`, `ARCA`).
+_Avoid_: Data Provider, broker, feed
+
+**Data Provider**:
+An upstream market-data source that supplies **Instrument** metadata, historical **Candles**, and live updates (e.g., Kraken, Alpaca).
+_Avoid_: Exchange, venue
+
+**Instrument**:
+A chartable financial asset on an **Exchange** — either a cryptocurrency **Pair** on a crypto **Exchange** (e.g., `KRAKEN:BTC/USD`) or a **Stock** on a stock **Exchange** (e.g., `NASDAQ:AAPL`).
+_Avoid_: Symbol, coin, market, asset
+
 **Pair**:
-A tradable cryptocurrency pair quoted as base asset over quote asset (e.g., `BTC/USD`).
-_Avoid_: Symbol, ticker, coin, instrument, market
+A tradable cryptocurrency pair quoted as base asset over quote asset (e.g., `BTC/USD`), traded on a crypto **Exchange**.
+_Avoid_: Ticker, coin, instrument, market
+
+**Stock**:
+A US equity or ETF traded on US stock markets, identified by its **Ticker** and primary listing **Exchange** (e.g., `NASDAQ:AAPL`, `ARCA:SPY`).
+_Avoid_: Pair, coin, security
+
+**Ticker**:
+The exchange symbol identifying a **Stock** (e.g., `AAPL`, `BRK.B`, `SPY`).
+_Avoid_: Pair, code
 
 **Timeframe**:
 The duration represented by each **Candle** (`1H`, `4H`, `1D`, `1W`, or `1M`), aligned to UTC boundaries.
 _Avoid_: Interval, resolution, granularity, period
 
 **Candle**:
-An OHLCV price summary (open, high, low, close, volume) for a **Pair** over a single **Timeframe** bucket.
+An OHLCV price summary (open, high, low, close, volume) for an **Instrument** over a single **Timeframe** bucket.
 _Avoid_: Bar, kline, candlestick, tick
 
 **Forming Candle**:
-The currently active, unclosed **Candle** for a **Pair** and **Timeframe** whose high, low, close, and volume update in real time.
+The currently active, unclosed **Candle** for an **Instrument** and **Timeframe** whose high, low, close, and volume update in real time or on a delayed feed.
 _Avoid_: Live bar, current candle, pending candle
 
 **Viewport**:
@@ -33,23 +53,23 @@ The slot-based horizontal mapping from sequential **Candle** indices to screen p
 _Avoid_: X-axis, horizontal axis
 
 **Chart Appearance**:
-The remembered visual styling of the chart canvas — background, grid lines, and **Candles** — shared across all **Pairs** and **Timeframes**.
+The remembered visual styling of the chart canvas — background, grid lines, and **Candles** — shared across all **Instruments** and **Timeframes**.
 _Avoid_: Chart theme, color scheme, skin
 
 **Drawing**:
-A user-created geometric annotation anchored to a **Pair** by UTC timestamp and price, visible across all **Timeframes** of that **Pair**.
+A user-created geometric annotation anchored to an **Instrument** by UTC timestamp and price, visible across all **Timeframes** of that **Instrument**.
 _Avoid_: Annotation, overlay, shape, object
 
 **Drawing Template**:
-A named, reusable, complete set of settings for one **Drawing** type, excluding timestamp and price anchors and shared across all **Pairs** and **Timeframes**. Applying it gives an existing **Drawing** an independent copy of those settings.
+A named, reusable, complete set of settings for one **Drawing** type, excluding timestamp and price anchors and shared across all **Instruments** and **Timeframes**. Applying it gives an existing **Drawing** an independent copy of those settings.
 _Avoid_: Drawing preset, Drawing copy
 
 **Indicator**:
-A chart study derived from **Candle** price or volume data for a **Pair** and **Timeframe**, displayed alongside price or in a separate pane.
+A chart study derived from **Candle** price or volume data for an **Instrument** and **Timeframe**, displayed alongside price or in a separate pane.
 _Avoid_: Signal, Drawing
 
 **Indicator Parameters**:
-The valid calculation inputs currently applied to an **Indicator**, shared across all **Pairs** and **Timeframes**, independently of **Indicator Visibility** or whether preferences can be remembered. These are the latest valid values, excluding invalid input still being edited.
+The valid calculation inputs currently applied to an **Indicator**, shared across all **Instruments** and **Timeframes**, independently of **Indicator Visibility** or whether preferences can be remembered. These are the latest valid values, excluding invalid input still being edited.
 _Avoid_: Draft settings, Indicator Preferences
 
 **Indicator Appearance**:
@@ -61,8 +81,8 @@ Whether an **Indicator** is displayed on the chart, independently of its retaine
 _Avoid_: Indicator activation
 
 **Indicator Preferences**:
-The remembered **Indicator Parameters**, **Indicator Appearance**, and **Indicator Visibility** for each **Indicator**, shared across all **Pairs** and **Timeframes**.
-_Avoid_: Pair settings, Timeframe settings
+The remembered **Indicator Parameters**, **Indicator Appearance**, and **Indicator Visibility** for each **Indicator**, shared across all **Instruments** and **Timeframes**.
+_Avoid_: Instrument settings, Pair settings, Timeframe settings
 
 **Relative Strength Index (RSI)**:
 A momentum **Indicator** ranging from 0 to 100 that compares smoothed gains and losses in **Candle** closing prices using Wilder’s method.
@@ -101,7 +121,7 @@ A chart region below the price chart that displays the **Relative Strength Index
 _Avoid_: RSI overlay, RSI window
 
 **RSI Pane Height**:
-The remembered share of chart height allocated to the **RSI Pane**, shared across all **Pairs** and **Timeframes**. It is a chart layout preference independent of **Indicator Parameters** and **Indicator Visibility**.
+The remembered share of chart height allocated to the **RSI Pane**, shared across all **Instruments** and **Timeframes**. It is a chart layout preference independent of **Indicator Parameters** and **Indicator Visibility**.
 _Avoid_: RSI size, RSI length
 
 **Rectangle**:

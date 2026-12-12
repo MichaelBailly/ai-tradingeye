@@ -1,6 +1,6 @@
 # Server-Proxied Kraken Market Data with Synthesized Monthly Candles
 
-All external Kraken connections originate from the SvelteKit server. The server proxies REST market data and shares one lazy, reference-counted Kraken WebSocket v2 connection across active live subscriptions. Browsers receive live updates through same-origin `GET /api/live?pair=<Pair>&tf=<Timeframe>` Server-Sent Events. This supersedes ADR-0002's direct browser WebSocket decision and preserves the Market Data Session boundary in ADR-0007.
+All external Kraken connections originate from the SvelteKit server. The server proxies REST market data and shares one lazy, reference-counted Kraken WebSocket v2 connection across active live subscriptions. Browsers receive live updates through same-origin `GET /api/live` Server-Sent Events (extended to multi-provider **Instruments** in [ADR-0009](0009-multi-provider-instruments-and-alpaca-stocks.md)). This supersedes ADR-0002's direct browser WebSocket decision and preserves the Market Data Session boundary in ADR-0007.
 
 ## Considered Options
 
