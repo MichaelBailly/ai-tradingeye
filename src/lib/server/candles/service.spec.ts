@@ -61,9 +61,9 @@ describe('CandleService (SQLite cache + Kraken HTTP seam)', () => {
 			);
 
 		const service = createCandleService({ db, fetch: mockFetch });
-		const response = await service.getCandles({ pair: 'BTC/USD', timeframe: '1D' });
+		const response = await service.getCandles({ instrument: 'KRAKEN:BTC/USD', timeframe: '1D' });
 
-		expect(response.pair).toBe('BTC/USD');
+		expect(response.instrument).toBe('KRAKEN:BTC/USD');
 		expect(response.timeframe).toBe('1D');
 		expect(response.stale).toBe(false);
 		expect(response.candles).toHaveLength(3);
@@ -94,10 +94,10 @@ describe('CandleService (SQLite cache + Kraken HTTP seam)', () => {
 
 		const service = createCandleService({ db, fetch: mockFetch });
 
-		const first = await service.getCandles({ pair: 'BTC/USD', timeframe: '1D' });
+		const first = await service.getCandles({ instrument: 'KRAKEN:BTC/USD', timeframe: '1D' });
 		expect(first.candles).toHaveLength(721);
 
-		const second = await service.getCandles({ pair: 'BTC/USD', timeframe: '1D' });
+		const second = await service.getCandles({ instrument: 'KRAKEN:BTC/USD', timeframe: '1D' });
 		expect(second.stale).toBe(false);
 		expect(second.candles).toHaveLength(771);
 		expect(second.candles[0]?.openTime).toBe(BASE_TIME);
@@ -130,10 +130,10 @@ describe('CandleService (SQLite cache + Kraken HTTP seam)', () => {
 		const service = createCandleService({ db, fetch: mockFetch });
 
 		// Seed cache
-		await service.getCandles({ pair: 'BTC/USD', timeframe: '1D' });
+		await service.getCandles({ instrument: 'KRAKEN:BTC/USD', timeframe: '1D' });
 
 		// Trigger failure -> should serve the 2 closed cached candles marked stale
-		const fallback = await service.getCandles({ pair: 'BTC/USD', timeframe: '1D' });
+		const fallback = await service.getCandles({ instrument: 'KRAKEN:BTC/USD', timeframe: '1D' });
 		expect(fallback.stale).toBe(true);
 		expect(fallback.error).toMatch(/429/);
 		expect(fallback.candles).toHaveLength(2);
@@ -148,9 +148,9 @@ describe('CandleService (SQLite cache + Kraken HTTP seam)', () => {
 		const mockFetch = vi.fn<typeof fetch>().mockRejectedValueOnce(new Error('network down'));
 		const service = createCandleService({ db, fetch: mockFetch });
 
-		await expect(service.getCandles({ pair: 'BTC/USD', timeframe: '1D' })).rejects.toThrow(
-			/network down/
-		);
+		await expect(
+			service.getCandles({ instrument: 'KRAKEN:BTC/USD', timeframe: '1D' })
+		).rejects.toThrow(/network down/);
 	});
 
 	it('serves 1H, 4H, 1D, and 1W from Kraken with isolated SQLite caching per (pair, timeframe)', async () => {
@@ -185,7 +185,7 @@ describe('CandleService (SQLite cache + Kraken HTTP seam)', () => {
 		const service = createCandleService({ db, fetch: mockFetch });
 
 		for (const c of cases) {
-			const res = await service.getCandles({ pair: 'BTC/USD', timeframe: c.timeframe });
+			const res = await service.getCandles({ instrument: 'KRAKEN:BTC/USD', timeframe: c.timeframe });
 			expect(res.timeframe).toBe(c.timeframe);
 			expect(res.stale).toBe(false);
 			expect(res.candles).toHaveLength(2);
@@ -198,7 +198,10 @@ describe('CandleService (SQLite cache + Kraken HTTP seam)', () => {
 		// Verify each timeframe cache is isolated when Kraken later fails
 		mockFetch.mockRejectedValue(new Error('upstream down'));
 		for (const c of cases) {
-			const cached = await service.getCandles({ pair: 'BTC/USD', timeframe: c.timeframe });
+			const cached = await service.getCandles({
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: c.timeframe
+			});
 			expect(cached.stale).toBe(true);
 			expect(cached.candles).toHaveLength(1);
 			expect(cached.candles[0]?.open).toBe(c.basePrice);
@@ -227,7 +230,7 @@ describe('CandleService (SQLite cache + Kraken HTTP seam)', () => {
 			.mockRejectedValueOnce(new Error('Kraken offline'));
 
 		const service = createCandleService({ db, fetch: mockFetch });
-		const monthly = await service.getCandles({ pair: 'BTC/USD', timeframe: '1M' });
+		const monthly = await service.getCandles({ instrument: 'KRAKEN:BTC/USD', timeframe: '1M' });
 
 		// Requested 1D (interval=1440) from Kraken
 		const firstArg = mockFetch.mock.calls[0]?.[0];
@@ -240,7 +243,7 @@ describe('CandleService (SQLite cache + Kraken HTTP seam)', () => {
 		const calledUrl = new URL(rawCalledUrl);
 		expect(calledUrl.searchParams.get('interval')).toBe('1440');
 
-		expect(monthly.pair).toBe('BTC/USD');
+		expect(monthly.instrument).toBe('KRAKEN:BTC/USD');
 		expect(monthly.timeframe).toBe('1M');
 		expect(monthly.stale).toBe(false);
 		expect(monthly.candles).toEqual([
@@ -265,7 +268,10 @@ describe('CandleService (SQLite cache + Kraken HTTP seam)', () => {
 		]);
 
 		// Stale fallback rolls up cached closed 1D candles
-		const staleMonthly = await service.getCandles({ pair: 'BTC/USD', timeframe: '1M' });
+		const staleMonthly = await service.getCandles({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1M'
+		});
 		expect(staleMonthly.timeframe).toBe('1M');
 		expect(staleMonthly.stale).toBe(true);
 		expect(staleMonthly.candles).toHaveLength(2);
@@ -301,13 +307,13 @@ describe('CandleService (SQLite cache + Kraken HTTP seam)', () => {
 			cacheTtlMs: 30_000
 		});
 
-		const first = await service.getCandles({ pair: 'BTC/USD', timeframe: '1D' });
+		const first = await service.getCandles({ instrument: 'KRAKEN:BTC/USD', timeframe: '1D' });
 		expect(first.candles).toHaveLength(3);
 		expect(mockFetch).toHaveBeenCalledTimes(1);
 
 		// Within TTL (10s later): served directly from SQLite cache + forming candle without Kraken HTTP call
 		currentNowMs += 10_000;
-		const cachedHit = await service.getCandles({ pair: 'BTC/USD', timeframe: '1D' });
+		const cachedHit = await service.getCandles({ instrument: 'KRAKEN:BTC/USD', timeframe: '1D' });
 		expect(mockFetch).toHaveBeenCalledTimes(1);
 		expect(cachedHit.stale).toBe(false);
 		expect(cachedHit.candles).toHaveLength(3);
@@ -315,14 +321,14 @@ describe('CandleService (SQLite cache + Kraken HTTP seam)', () => {
 		expect(cachedHit.candles[2]?.isClosed).toBe(false);
 
 		// 1M also benefits from fresh 1D cache without calling Kraken
-		const monthlyHit = await service.getCandles({ pair: 'BTC/USD', timeframe: '1M' });
+		const monthlyHit = await service.getCandles({ instrument: 'KRAKEN:BTC/USD', timeframe: '1M' });
 		expect(mockFetch).toHaveBeenCalledTimes(1);
 		expect(monthlyHit.stale).toBe(false);
 		expect(monthlyHit.candles).toHaveLength(1);
 
 		// Past TTL (35s after initial sync): fetches again from Kraken
 		currentNowMs += 25_000;
-		const refreshed = await service.getCandles({ pair: 'BTC/USD', timeframe: '1D' });
+		const refreshed = await service.getCandles({ instrument: 'KRAKEN:BTC/USD', timeframe: '1D' });
 		expect(mockFetch).toHaveBeenCalledTimes(2);
 		expect(refreshed.stale).toBe(false);
 		expect(refreshed.candles[2]?.open).toBe(44500);

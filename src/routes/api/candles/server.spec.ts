@@ -12,7 +12,7 @@ describe('GET /api/candles handler', () => {
 		}
 	});
 
-	it('defaults to BTC/USD and 1D when query parameters are omitted', async () => {
+	it('defaults to KRAKEN:BTC/USD and 1D when query parameters are omitted', async () => {
 		const { db, client } = createDb(':memory:');
 		openClients.push(client);
 
@@ -34,12 +34,12 @@ describe('GET /api/candles handler', () => {
 
 		expect(response.status).toBe(200);
 		const body = (await response.json()) as {
-			pair: string;
+			instrument: string;
 			timeframe: string;
 			stale: boolean;
 			candles: Array<{ openTime: number }>;
 		};
-		expect(body.pair).toBe('BTC/USD');
+		expect(body.instrument).toBe('KRAKEN:BTC/USD');
 		expect(body.timeframe).toBe('1D');
 		expect(body.stale).toBe(false);
 		expect(body.candles).toHaveLength(1);
@@ -51,7 +51,7 @@ describe('GET /api/candles handler', () => {
 
 		const service = createCandleService({ db, fetch: vi.fn<typeof fetch>() });
 		const response = await handleGetCandles(
-			new URL('http://localhost/api/candles?pair=BTC/USD&tf=5m'),
+			new URL('http://localhost/api/candles?instrument=KRAKEN:BTC/USD&tf=5m'),
 			service
 		);
 
@@ -65,7 +65,7 @@ describe('GET /api/candles handler', () => {
 		const mockFetch = vi.fn<typeof fetch>().mockRejectedValueOnce(new Error('Kraken unreachable'));
 		const service = createCandleService({ db, fetch: mockFetch });
 		const response = await handleGetCandles(
-			new URL('http://localhost/api/candles?pair=BTC/USD&tf=1D'),
+			new URL('http://localhost/api/candles?instrument=KRAKEN:BTC/USD&tf=1D'),
 			service
 		);
 
@@ -98,13 +98,13 @@ describe('GET /api/candles handler', () => {
 
 		const service = createCandleService({ db, fetch: mockFetch });
 		const response = await handleGetCandles(
-			new URL('http://localhost/api/candles?pair=BTC-USD&tf=1M'),
+			new URL('http://localhost/api/candles?instrument=KRAKEN:BTC-USD&tf=1M'),
 			service
 		);
 
 		expect(response.status).toBe(200);
 		const body = (await response.json()) as {
-			pair: string;
+			instrument: string;
 			timeframe: string;
 			candles: Array<{
 				openTime: number;
@@ -115,7 +115,7 @@ describe('GET /api/candles handler', () => {
 				volume: number;
 			}>;
 		};
-		expect(body.pair).toBe('BTC/USD');
+		expect(body.instrument).toBe('KRAKEN:BTC/USD');
 		expect(body.timeframe).toBe('1M');
 		expect(body.candles).toEqual([
 			{

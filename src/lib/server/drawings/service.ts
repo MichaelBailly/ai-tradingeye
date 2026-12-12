@@ -9,7 +9,7 @@ import {
 	type Drawing,
 	type UpdateDrawingInput
 } from '#lib/types/drawings.ts';
-import { normalizePairParam } from '#lib/types/market.ts';
+import { normalizeInstrumentParam } from '#lib/types/market.ts';
 
 export interface DrawingServiceDeps {
 	db: AppDb;
@@ -18,7 +18,7 @@ export interface DrawingServiceDeps {
 }
 
 export interface DrawingService {
-	listByPair(pair: string): Drawing[];
+	listByInstrument(instrument: string): Drawing[];
 	getById(id: string): Drawing | null;
 	create(input: CreateDrawingInput): Drawing;
 	update(id: string, input: UpdateDrawingInput): Drawing | null;
@@ -30,7 +30,7 @@ function hydrateRow(row: typeof drawings.$inferSelect): Drawing | null {
 		const parsedPoints: unknown = JSON.parse(row.points);
 		const parsedStyle: unknown = JSON.parse(row.style);
 		const validated = validateCreateDrawingInput({
-			pair: row.pair,
+			instrument: row.instrument,
 			type: row.type,
 			points: parsedPoints,
 			style: parsedStyle
@@ -40,7 +40,7 @@ function hydrateRow(row: typeof drawings.$inferSelect): Drawing | null {
 		return {
 			id: row.id,
 			...validated.value,
-			pair: row.pair,
+			instrument: row.instrument,
 			createdAt: row.createdAt,
 			updatedAt: row.updatedAt
 		};
@@ -53,12 +53,12 @@ export function createDrawingService(deps: DrawingServiceDeps): DrawingService {
 	const { db, now = () => Date.now(), generateId = () => randomUUID() } = deps;
 
 	return {
-		listByPair(rawPair: string): Drawing[] {
-			const pair = normalizePairParam(rawPair);
+		listByInstrument(rawInstrument: string): Drawing[] {
+			const instrument = normalizeInstrumentParam(rawInstrument);
 			const rows = db
 				.select()
 				.from(drawings)
-				.where(eq(drawings.pair, pair))
+				.where(eq(drawings.instrument, instrument))
 				.orderBy(asc(drawings.createdAt), asc(drawings.id))
 				.all();
 
@@ -79,12 +79,12 @@ export function createDrawingService(deps: DrawingServiceDeps): DrawingService {
 		create(input: CreateDrawingInput): Drawing {
 			const timestamp = now();
 			const id = generateId();
-			const pair = normalizePairParam(input.pair);
+			const instrument = normalizeInstrumentParam(input.instrument);
 
 			db.insert(drawings)
 				.values({
 					id,
-					pair,
+					instrument,
 					type: input.type,
 					points: JSON.stringify(input.points),
 					style: JSON.stringify(input.style),
@@ -96,7 +96,7 @@ export function createDrawingService(deps: DrawingServiceDeps): DrawingService {
 			return {
 				id,
 				...input,
-				pair,
+				instrument,
 				createdAt: timestamp,
 				updatedAt: timestamp
 			};
