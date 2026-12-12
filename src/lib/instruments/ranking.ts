@@ -1,4 +1,6 @@
-import type { Instrument } from '#lib/types/market.ts';
+import type { AssetClass, Instrument } from '#lib/types/market.ts';
+
+export type MarketFilter = 'all' | AssetClass;
 
 const POPULAR_BASES = [
 	'BTC',
@@ -30,7 +32,46 @@ const POPULAR_BASE_RANK = new Map<string, number>(
 	POPULAR_BASES.map((base, index) => [base, index])
 );
 
+const POPULAR_US_STOCKS = [
+	'SPY',
+	'QQQ',
+	'AAPL',
+	'MSFT',
+	'NVDA',
+	'AMZN',
+	'GOOGL',
+	'GOOG',
+	'META',
+	'TSLA',
+	'BRK.B',
+	'AVGO',
+	'JPM',
+	'V',
+	'LLY',
+	'IWM',
+	'DIA',
+	'AMD',
+	'NFLX',
+	'COST',
+	'DIS',
+	'INTC',
+	'GLD',
+	'TLT'
+] as const;
+
+const POPULAR_US_STOCK_RANK = new Map<string, number>(
+	POPULAR_US_STOCKS.map((ticker, index) => [ticker, index])
+);
+
 function getPopularityScore(instrument: Instrument): number {
+	if (instrument.assetClass === 'us_equity') {
+		const stockRank = POPULAR_US_STOCK_RANK.get(instrument.symbol.toUpperCase());
+		if (stockRank !== undefined) {
+			return 50 + stockRank;
+		}
+		return 550;
+	}
+
 	const base = instrument.base;
 	const quote = instrument.quote;
 
@@ -129,17 +170,23 @@ function getSearchMatchTier(
 
 export function filterAndRankInstruments(
 	instruments: readonly Instrument[],
-	query: string
+	query: string,
+	marketFilter: MarketFilter = 'all'
 ): Instrument[] {
+	const scoped =
+		marketFilter === 'all'
+			? instruments
+			: instruments.filter((instrument) => instrument.assetClass === marketFilter);
+
 	const trimmed = query.trim();
 	if (!trimmed) {
-		return rankInstruments(instruments);
+		return rankInstruments(scoped);
 	}
 
 	const { upper, normalized, compact } = normalizeQuery(trimmed);
 	const scored: Array<{ instrument: Instrument; tier: number }> = [];
 
-	for (const instrument of instruments) {
+	for (const instrument of scoped) {
 		const tier = getSearchMatchTier(instrument, upper, normalized, compact);
 		if (tier !== null) {
 			scored.push({ instrument, tier });

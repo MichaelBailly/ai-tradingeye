@@ -19,6 +19,37 @@ function makeKrakenInstrument(base: string, quote: string, priceDecimals = 2): I
 	};
 }
 
+function makeStockInstrument(
+	exchange: string,
+	symbol: string,
+	displayName: string
+): Instrument {
+	return {
+		id: `${exchange}:${symbol}`,
+		provider: 'alpaca',
+		assetClass: 'us_equity',
+		exchange,
+		symbol,
+		displayName,
+		base: null,
+		quote: null,
+		wireSymbol: symbol,
+		priceDecimals: 2,
+		volumeDecimals: 0
+	};
+}
+
+const SAMPLE_STOCKS: Instrument[] = [
+	makeStockInstrument('NYSE', 'ZZZ', 'Zebra Corp'),
+	makeStockInstrument('NASDAQ', 'NVDA', 'NVIDIA Corporation'),
+	makeStockInstrument('NASDAQ', 'AAPL', 'Apple Inc.'),
+	makeStockInstrument('ARCA', 'SPY', 'SPDR S&P 500 ETF Trust'),
+	makeStockInstrument('NASDAQ', 'QQQ', 'Invesco QQQ Trust'),
+	makeStockInstrument('NASDAQ', 'MSFT', 'Microsoft Corporation'),
+	makeStockInstrument('NYSE', 'BRK.B', 'Berkshire Hathaway Inc. Class B'),
+	makeStockInstrument('NYSE', 'IBM', 'International Business Machines')
+];
+
 const SAMPLE_INSTRUMENTS: Instrument[] = [
 	makeKrakenInstrument('AAVE', 'JPY'),
 	makeKrakenInstrument('ETH', 'EUR'),
@@ -69,5 +100,48 @@ describe('Instrument ranking and search', () => {
 		expect(filterAndRankInstruments(SAMPLE_INSTRUMENTS, 'KRAKEN:BTC/USD').map((i) => i.id)).toEqual(
 			['KRAKEN:BTC/USD']
 		);
+	});
+
+	it('ranks popular US Stocks and ETFs first when browsing with an empty query', () => {
+		const ranked = rankInstruments(SAMPLE_STOCKS);
+		expect(ranked.map((i) => i.id)).toEqual([
+			'ARCA:SPY',
+			'NASDAQ:QQQ',
+			'NASDAQ:AAPL',
+			'NASDAQ:MSFT',
+			'NASDAQ:NVDA',
+			'NYSE:BRK.B',
+			'NYSE:IBM',
+			'NYSE:ZZZ'
+		]);
+	});
+
+	it('matches US Stocks by Ticker, dotted Ticker, Exchange-qualified ID, and company name', () => {
+		const combined = [...SAMPLE_INSTRUMENTS, ...SAMPLE_STOCKS];
+
+		expect(filterAndRankInstruments(combined, 'Apple').map((i) => i.id)).toEqual(['NASDAQ:AAPL']);
+		expect(filterAndRankInstruments(combined, 'Berkshire Hathaway').map((i) => i.id)).toEqual([
+			'NYSE:BRK.B'
+		]);
+		expect(filterAndRankInstruments(combined, 'BRK.B').map((i) => i.id)).toEqual(['NYSE:BRK.B']);
+		expect(filterAndRankInstruments(combined, 'BRKB').map((i) => i.id)).toEqual(['NYSE:BRK.B']);
+		expect(filterAndRankInstruments(combined, 'NASDAQ:NVDA').map((i) => i.id)).toEqual([
+			'NASDAQ:NVDA'
+		]);
+	});
+
+	it('filters by market tab (all, crypto, us_equity)', () => {
+		const combined = [...SAMPLE_INSTRUMENTS, ...SAMPLE_STOCKS];
+
+		const cryptoOnly = filterAndRankInstruments(combined, '', 'crypto');
+		expect(cryptoOnly.every((i) => i.assetClass === 'crypto')).toBe(true);
+		expect(cryptoOnly).toHaveLength(SAMPLE_INSTRUMENTS.length);
+
+		const stocksOnly = filterAndRankInstruments(combined, '', 'us_equity');
+		expect(stocksOnly.every((i) => i.assetClass === 'us_equity')).toBe(true);
+		expect(stocksOnly[0]?.id).toBe('ARCA:SPY');
+
+		const allMarkets = filterAndRankInstruments(combined, '', 'all');
+		expect(allMarkets).toHaveLength(combined.length);
 	});
 });
