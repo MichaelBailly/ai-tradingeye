@@ -2,8 +2,22 @@ import { describe, expect, it, vi } from 'vitest';
 import { createAlpacaConfig } from '#lib/server/alpaca/config.ts';
 import { createKrakenLiveHub } from '#lib/server/kraken/liveHub.ts';
 import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
-import { createDefaultProviderRegistry, createProviderRegistry } from './registry';
+import {
+	createDefaultProviderRegistry,
+	createProviderRegistry,
+	defaultProviderRegistry,
+	getAlpacaConfigFromEnv
+} from './registry';
 import { createKrakenProvider } from './kraken';
+
+vi.mock('$app/env/private', () => ({
+	ALPACA_API_KEY_ID: 'PK_DOTENV_TEST',
+	ALPACA_API_SECRET_KEY: 'SECRET_DOTENV_TEST',
+	ALPACA_DATA_FEED: 'iex',
+	ALPACA_PAPER: false,
+	ALPACA_TRADING_BASE_URL: 'https://trading.example.test',
+	ALPACA_DATA_BASE_URL: 'https://data.example.test'
+}));
 
 class FakeWebSocket {
 	readyState = 0;
@@ -34,6 +48,30 @@ class FakeWebSocket {
 }
 
 describe('ProviderRegistry', () => {
+	it('enables US Stocks using SvelteKit private environment variables without shell exports', () => {
+		vi.stubEnv('ALPACA_API_KEY_ID', undefined);
+		vi.stubEnv('ALPACA_API_SECRET_KEY', undefined);
+		try {
+			expect(getAlpacaConfigFromEnv()).toEqual({
+				apiKeyId: 'PK_DOTENV_TEST',
+				apiSecretKey: 'SECRET_DOTENV_TEST',
+				dataFeed: 'iex',
+				paper: false,
+				tradingBaseUrl: 'https://trading.example.test',
+				dataBaseUrl: 'https://data.example.test'
+			});
+			expect(defaultProviderRegistry.resolveInstrument('NASDAQ:AAPL')?.provider).toBe('alpaca');
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
+	it('keeps US Stocks disabled when either credential is missing', () => {
+		expect(getAlpacaConfigFromEnv({})).toBeNull();
+		expect(getAlpacaConfigFromEnv({ ALPACA_API_KEY_ID: 'PK_TEST' })).toBeNull();
+		expect(getAlpacaConfigFromEnv({ ALPACA_API_SECRET_KEY: 'SECRET_TEST' })).toBeNull();
+	});
+
 	it('resolves KRAKEN:* instruments to the Kraken provider and returns undefined for unregistered exchanges', () => {
 		const registry = createDefaultProviderRegistry();
 		const kraken = registry.resolveInstrument('KRAKEN:BTC/USD');

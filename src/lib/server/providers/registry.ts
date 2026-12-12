@@ -1,3 +1,4 @@
+import * as privateEnv from '$app/env/private';
 import { createAlpacaConfig, type AlpacaConfig } from '#lib/server/alpaca/config.ts';
 import type { KrakenLiveHub } from '#lib/server/kraken/liveHub.ts';
 import type { DataProvider } from '#lib/types/market.ts';
@@ -70,7 +71,9 @@ export function createDefaultProviderRegistry(
  * Builds Alpaca configuration from environment variables (including optional
  * `ALPACA_TRADING_BASE_URL` / `ALPACA_DATA_BASE_URL` internal/test overrides declared in `src/env.ts`).
  */
-export function getAlpacaConfigFromEnv(env: NodeJS.ProcessEnv = process.env): AlpacaConfig | null {
+export function getAlpacaConfigFromEnv(
+	env: NodeJS.ProcessEnv | typeof privateEnv = privateEnv
+): AlpacaConfig | null {
 	return createAlpacaConfig({
 		apiKeyId: env.ALPACA_API_KEY_ID,
 		apiSecretKey: env.ALPACA_API_SECRET_KEY,
