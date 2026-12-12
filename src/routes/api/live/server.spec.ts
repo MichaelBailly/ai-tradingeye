@@ -559,6 +559,21 @@ describe('GET /api/live Alpaca US Stock WebSocket Hub & Clock status', () => {
 		ws.emit('message', { data: JSON.stringify([{ T: 'success', msg: 'authenticated' }]) });
 	}
 
+	function acknowledgeAlpaca(
+		ws: FakeWebSocket,
+		state: {
+			bars?: string[];
+			updatedBars?: string[];
+			dailyBars?: string[];
+		}
+	) {
+		ws.emit('message', {
+			data: JSON.stringify([
+				{ T: 'subscription', bars: [], updatedBars: [], dailyBars: [], ...state }
+			])
+		});
+	}
+
 	it.each([
 		{ isOpen: false, dataFeed: 'delayed_sip', expected: 'market_closed' },
 		{ isOpen: true, dataFeed: 'delayed_sip', expected: 'delayed' },
@@ -581,6 +596,7 @@ describe('GET /api/live Alpaca US Stock WebSocket Hub & Clock status', () => {
 					expect(alpacaSockets).toHaveLength(1);
 					expect(alpacaSockets[0].url).toBe(`wss://stream.data.alpaca.markets/v2/${dataFeed}`);
 					authenticateAlpaca(alpacaSockets[0]);
+					acknowledgeAlpaca(alpacaSockets[0], { dailyBars: ['AAPL'] });
 					expect(await readFrame(reader)).toBe(
 						`event: status\ndata: ${JSON.stringify(expected)}\n\n`
 					);
@@ -628,15 +644,19 @@ describe('GET /api/live Alpaca US Stock WebSocket Hub & Clock status', () => {
 			// Single shared WebSocket for all 5 timeframes
 			expect(alpacaSockets).toHaveLength(1);
 			authenticateAlpaca(alpacaSockets[0]);
-			for (const r of [r1H, r4H, r1D, r1W, r1M]) {
-				expect(await readFrame(r)).toBe('event: status\ndata: "delayed"\n\n');
-			}
-			expect(alpacaSockets[0].sent[1]).toEqual({
-				action: 'subscribe',
+			acknowledgeAlpaca(alpacaSockets[0], { bars: ['AAPL'], updatedBars: ['AAPL'] });
+			acknowledgeAlpaca(alpacaSockets[0], {
 				bars: ['AAPL'],
 				updatedBars: ['AAPL'],
 				dailyBars: ['AAPL']
 			});
+			for (const r of [r1H, r4H, r1D, r1W, r1M]) {
+				expect(await readFrame(r)).toBe('event: status\ndata: "delayed"\n\n');
+			}
+			expect(alpacaSockets[0].sent.slice(1)).toEqual([
+				{ action: 'subscribe', bars: ['AAPL'], updatedBars: ['AAPL'] },
+				{ action: 'subscribe', dailyBars: ['AAPL'] }
+			]);
 
 			// Push 1-minute bar + updatedBar -> updates 1H and 4H
 			alpacaSockets[0].emit('message', {
@@ -734,19 +754,22 @@ describe('GET /api/live Alpaca US Stock WebSocket Hub & Clock status', () => {
 			await aapl.read();
 			await msft.read();
 			authenticateAlpaca(alpacaSockets[0]);
+			acknowledgeAlpaca(alpacaSockets[0], { bars: ['AAPL'], updatedBars: ['AAPL'] });
 			await aapl.read();
-			await msft.read();
 			alpacaSockets[0].emit('message', {
 				data: JSON.stringify([
 					{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: ['MSFT'] }
 				])
 			});
 
+			await msft.read();
+
 			// AAPL enters 5s idle grace period; subscribing NVDA immediately evicts AAPL
 			await aapl.cancel();
 			vi.advanceTimersByTime(1_000);
 			const nvda = get('?instrument=NASDAQ:NVDA&tf=1H').body!.getReader();
-			expect(await readFrame(nvda)).toBe('event: status\ndata: "delayed"\n\n');
+			expect(await readFrame(nvda)).toBe('event: status\ndata: "reconnecting"\n\n');
+			acknowledgeAlpaca(alpacaSockets[0], { dailyBars: ['MSFT'] });
 			expect(alpacaSockets[0].sent.slice(-2)).toEqual([
 				{ action: 'unsubscribe', bars: ['AAPL'], updatedBars: ['AAPL'] },
 				{ action: 'subscribe', bars: ['NVDA'], updatedBars: ['NVDA'] }
@@ -757,9 +780,11 @@ describe('GET /api/live Alpaca US Stock WebSocket Hub & Clock status', () => {
 				])
 			});
 
+			expect(await readFrame(nvda)).toBe('event: status\ndata: "delayed"\n\n');
+
 			// Cap full with active MSFT + NVDA; TSLA receives 405 -> stale over SSE
 			const tsla = get('?instrument=NASDAQ:TSLA&tf=1H').body!.getReader();
-			expect(await readFrame(tsla)).toBe('event: status\ndata: "delayed"\n\n');
+			expect(await readFrame(tsla)).toBe('event: status\ndata: "reconnecting"\n\n');
 			alpacaSockets[0].emit('message', {
 				data: JSON.stringify([{ T: 'error', code: 405, msg: 'symbol limit exceeded' }])
 			});
@@ -777,6 +802,7 @@ describe('GET /api/live Alpaca US Stock WebSocket Hub & Clock status', () => {
 		try {
 			expect(await readFrame(reader)).toBe('event: status\ndata: "reconnecting"\n\n');
 			authenticateAlpaca(alpacaSockets[0]);
+			acknowledgeAlpaca(alpacaSockets[0], { dailyBars: ['SPY'] });
 			expect(await readFrame(reader)).toBe('event: status\ndata: "delayed"\n\n');
 
 			alpacaSockets[0].close();
@@ -792,6 +818,7 @@ describe('GET /api/live Alpaca US Stock WebSocket Hub & Clock status', () => {
 			}
 
 			authenticateAlpaca(alpacaSockets[4]);
+			acknowledgeAlpaca(alpacaSockets[4], { dailyBars: ['SPY'] });
 			let frame: string;
 			do {
 				frame = await readFrame(reader);
@@ -818,6 +845,7 @@ describe('GET /api/live Alpaca US Stock WebSocket Hub & Clock status', () => {
 		const alpacaStream = get('?instrument=NASDAQ:AAPL&tf=1H').body!.getReader();
 		expect(await readFrame(alpacaStream)).toBe('event: status\ndata: "reconnecting"\n\n');
 		authenticateAlpaca(alpacaSockets[0]);
+		acknowledgeAlpaca(alpacaSockets[0], { bars: ['AAPL'], updatedBars: ['AAPL'] });
 		expect(await readFrame(alpacaStream)).toBe('event: status\ndata: "delayed"\n\n');
 
 		// After 5s grace period, Kraken unsubscribes & closes while Alpaca stays active
