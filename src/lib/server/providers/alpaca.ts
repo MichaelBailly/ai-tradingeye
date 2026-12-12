@@ -2,7 +2,9 @@ import { fetchAlpacaAssets } from '#lib/server/alpaca/assets.ts';
 import { fetchAlpacaBars } from '#lib/server/alpaca/bars.ts';
 import { createAlpacaMarketClock, type AlpacaMarketClock } from '#lib/server/alpaca/clock.ts';
 import type { AlpacaConfig } from '#lib/server/alpaca/config.ts';
+import { createAlpacaLiveHub } from '#lib/server/alpaca/liveHub.ts';
 import type { FetchFn } from '#lib/server/kraken/client.ts';
+import type { ReconnectScheduler, WebSocketFactory } from '#lib/server/kraken/wsProtocol.ts';
 import { parseInstrumentId } from '#lib/types/market.ts';
 import type { MarketDataProvider, ProviderCandleFetchParams, ProviderLiveHub } from './types';
 
@@ -24,26 +26,10 @@ export interface AlpacaProviderOptions {
 	fetch?: FetchFn;
 	clock?: AlpacaMarketClock;
 	liveHub?: ProviderLiveHub;
+	webSocketFactory?: WebSocketFactory;
+	scheduleTimer?: ReconnectScheduler;
+	maxSymbols?: number;
 	now?: () => number;
-}
-
-function createClockLiveHub(clock: AlpacaMarketClock): ProviderLiveHub {
-	return {
-		subscribe(_instrument, _timeframe, subscriber) {
-			let active = true;
-			void clock
-				.getMarketStatus()
-				.then((status) => {
-					if (active) subscriber.onStatusChange(status);
-				})
-				.catch(() => {
-					if (active) subscriber.onStatusChange('stale');
-				});
-			return () => {
-				active = false;
-			};
-		}
-	};
 }
 
 export function createAlpacaProvider(options: AlpacaProviderOptions): MarketDataProvider {
@@ -51,7 +37,19 @@ export function createAlpacaProvider(options: AlpacaProviderOptions): MarketData
 		options.clock ??
 		createAlpacaMarketClock({
 			config: options.config,
-			fetch: options.fetch
+			fetch: options.fetch,
+			now: options.now
+		});
+
+	const liveHub =
+		options.liveHub ??
+		createAlpacaLiveHub({
+			config: options.config,
+			clock,
+			webSocketFactory: options.webSocketFactory,
+			scheduleTimer: options.scheduleTimer,
+			maxSymbols: options.maxSymbols,
+			now: options.now
 		});
 
 	return {
@@ -81,6 +79,6 @@ export function createAlpacaProvider(options: AlpacaProviderOptions): MarketData
 			});
 		},
 
-		liveHub: options.liveHub ?? createClockLiveHub(clock)
+		liveHub
 	};
 }

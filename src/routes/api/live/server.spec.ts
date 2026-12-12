@@ -487,17 +487,26 @@ it('retries an initial connection failure after 1s and cancels pending recovery 
 	await fresh.cancel();
 });
 
-describe('GET /api/live Alpaca US Market Clock status', () => {
-	it.each([
-		{ isOpen: false, dataFeed: 'delayed_sip', expected: 'market_closed' },
-		{ isOpen: true, dataFeed: 'delayed_sip', expected: 'delayed' },
-		{ isOpen: true, dataFeed: 'sip', expected: 'live' },
-		{ isOpen: true, dataFeed: 'iex', expected: 'live' }
-	] as const)(
-		'emits "$expected" for US stock streams when is_open=$isOpen and feed=$dataFeed',
-		async ({ isOpen, dataFeed, expected }) => {
-			vi.setSystemTime(new Date('2025-01-21T15:00:00Z'));
-			const fetchImpl = vi.fn<FetchFn>().mockResolvedValue(
+describe('GET /api/live Alpaca US Stock WebSocket Hub & Clock status', () => {
+	function setupAlpaca(
+		options: {
+			isOpen?: boolean;
+			dataFeed?: 'delayed_sip' | 'sip' | 'iex';
+			maxSymbols?: number;
+			clockFailure?: boolean;
+		} = {}
+	) {
+		vi.setSystemTime(new Date('2025-01-21T15:00:00Z'));
+		const isOpen = options.isOpen ?? true;
+		const dataFeed = options.dataFeed ?? 'delayed_sip';
+		const krakenSockets: FakeWebSocket[] = [];
+		const alpacaSockets: FakeWebSocket[] = [];
+
+		const fetchImpl = vi.fn<FetchFn>().mockImplementation(() => {
+			if (options.clockFailure) {
+				return Promise.resolve(new Response('upstream error', { status: 503 }));
+			}
+			return Promise.resolve(
 				new Response(
 					JSON.stringify({
 						timestamp: '2025-01-21T10:00:00-05:00',
@@ -508,27 +517,78 @@ describe('GET /api/live Alpaca US Market Clock status', () => {
 					{ status: 200, headers: { 'content-type': 'application/json' } }
 				)
 			);
-			const registry = createDefaultProviderRegistry({
-				alpacaConfig: createAlpacaConfig({
-					apiKeyId: 'PKTEST',
-					apiSecretKey: 'SECRET',
-					dataFeed,
-					paper: true
-				}),
-				fetch: fetchImpl
-			});
+		});
 
-			const response = handleGetLive(
-				new URL('http://localhost/api/live?instrument=NASDAQ:AAPL&tf=1D'),
-				new AbortController().signal,
-				registry
-			);
+		const krakenHub = createKrakenLiveHub({
+			webSocketFactory: (url) => {
+				const socket = new FakeWebSocket(url);
+				krakenSockets.push(socket);
+				return socket;
+			}
+		});
+
+		const registry = createDefaultProviderRegistry({
+			krakenLiveHub: krakenHub,
+			alpacaConfig: createAlpacaConfig({
+				apiKeyId: 'PKTEST',
+				apiSecretKey: 'SECRET',
+				dataFeed,
+				paper: true
+			}),
+			alpacaWebSocketFactory: (url) => {
+				const socket = new FakeWebSocket(url);
+				alpacaSockets.push(socket);
+				return socket;
+			},
+			alpacaMaxSymbols: options.maxSymbols,
+			fetch: fetchImpl
+		});
+
+		return {
+			fetchImpl,
+			krakenSockets,
+			alpacaSockets,
+			get: (query: string, signal = new AbortController().signal) =>
+				handleGetLive(new URL(`http://localhost/api/live${query}`), signal, registry)
+		};
+	}
+
+	function authenticateAlpaca(ws: FakeWebSocket) {
+		ws.open();
+		ws.emit('message', { data: JSON.stringify([{ T: 'success', msg: 'connected' }]) });
+		ws.emit('message', { data: JSON.stringify([{ T: 'success', msg: 'authenticated' }]) });
+	}
+
+	it.each([
+		{ isOpen: false, dataFeed: 'delayed_sip', expected: 'market_closed' },
+		{ isOpen: true, dataFeed: 'delayed_sip', expected: 'delayed' },
+		{ isOpen: true, dataFeed: 'sip', expected: 'live' },
+		{ isOpen: true, dataFeed: 'iex', expected: 'live' }
+	] as const)(
+		'emits "$expected" for US stock streams when is_open=$isOpen and feed=$dataFeed',
+		async ({ isOpen, dataFeed, expected }) => {
+			const { get, fetchImpl, alpacaSockets } = setupAlpaca({ isOpen, dataFeed });
+
+			const response = get('?instrument=NASDAQ:AAPL&tf=1D');
 			expect(response.status).toBe(200);
 			const reader = response.body!.getReader();
 			try {
-				expect(await readFrame(reader)).toBe(
-					`event: status\ndata: ${JSON.stringify(expected)}\n\n`
-				);
+				if (!isOpen) {
+					expect(await readFrame(reader)).toBe('event: status\ndata: "market_closed"\n\n');
+					expect(alpacaSockets).toHaveLength(0);
+				} else {
+					expect(await readFrame(reader)).toBe('event: status\ndata: "reconnecting"\n\n');
+					expect(alpacaSockets).toHaveLength(1);
+					expect(alpacaSockets[0].url).toBe(`wss://stream.data.alpaca.markets/v2/${dataFeed}`);
+					authenticateAlpaca(alpacaSockets[0]);
+					expect(await readFrame(reader)).toBe(
+						`event: status\ndata: ${JSON.stringify(expected)}\n\n`
+					);
+					expect(alpacaSockets[0].sent).toEqual([
+						{ action: 'auth', key: 'PKTEST', secret: 'SECRET' },
+						{ action: 'subscribe', dailyBars: ['AAPL'] }
+					]);
+				}
 			} finally {
 				await reader.cancel();
 			}
@@ -540,30 +600,249 @@ describe('GET /api/live Alpaca US Market Clock status', () => {
 		}
 	);
 
-	it('emits "stale" when the Alpaca /v2/clock request fails', async () => {
-		const fetchImpl = vi
-			.fn<FetchFn>()
-			.mockResolvedValue(new Response('upstream error', { status: 503 }));
-		const registry = createDefaultProviderRegistry({
-			alpacaConfig: createAlpacaConfig({
-				apiKeyId: 'PKTEST',
-				apiSecretKey: 'SECRET',
-				dataFeed: 'delayed_sip',
-				paper: true
-			}),
-			fetch: fetchImpl
-		});
-
-		const response = handleGetLive(
-			new URL('http://localhost/api/live?instrument=NYSE:BRK.B&tf=1H'),
-			new AbortController().signal,
-			registry
-		);
-		const reader = response.body!.getReader();
+	it('emits "stale" when the Alpaca /v2/clock request fails without opening a WebSocket', async () => {
+		const { get, alpacaSockets } = setupAlpaca({ clockFailure: true });
+		const reader = get('?instrument=NYSE:BRK.B&tf=1H').body!.getReader();
 		try {
 			expect(await readFrame(reader)).toBe('event: status\ndata: "stale"\n\n');
+			expect(alpacaSockets).toHaveLength(0);
 		} finally {
 			await reader.cancel();
 		}
+	});
+
+	it('aggregates Alpaca bars/updatedBars and dailyBars server-side across all 5 Timeframes into SSE ohlc events', async () => {
+		const { get, alpacaSockets } = setupAlpaca({ isOpen: true, dataFeed: 'delayed_sip' });
+
+		const r1H = get('?instrument=NASDAQ:AAPL&tf=1H').body!.getReader();
+		const r4H = get('?instrument=NASDAQ:AAPL&tf=4H').body!.getReader();
+		const r1D = get('?instrument=NASDAQ:AAPL&tf=1D').body!.getReader();
+		const r1W = get('?instrument=NASDAQ:AAPL&tf=1W').body!.getReader();
+		const r1M = get('?instrument=NASDAQ:AAPL&tf=1M').body!.getReader();
+
+		try {
+			// Drain initial reconnecting statuses
+			for (const r of [r1H, r4H, r1D, r1W, r1M]) {
+				expect(await readFrame(r)).toBe('event: status\ndata: "reconnecting"\n\n');
+			}
+			// Single shared WebSocket for all 5 timeframes
+			expect(alpacaSockets).toHaveLength(1);
+			authenticateAlpaca(alpacaSockets[0]);
+			for (const r of [r1H, r4H, r1D, r1W, r1M]) {
+				expect(await readFrame(r)).toBe('event: status\ndata: "delayed"\n\n');
+			}
+			expect(alpacaSockets[0].sent[1]).toEqual({
+				action: 'subscribe',
+				bars: ['AAPL'],
+				updatedBars: ['AAPL'],
+				dailyBars: ['AAPL']
+			});
+
+			// Push 1-minute bar + updatedBar -> updates 1H and 4H
+			alpacaSockets[0].emit('message', {
+				data: JSON.stringify([
+					{
+						T: 'b',
+						S: 'AAPL',
+						o: 200,
+						h: 202,
+						l: 199,
+						c: 201,
+						v: 1000,
+						t: '2025-01-21T15:00:00Z'
+					},
+					{
+						T: 'u',
+						S: 'AAPL',
+						o: 200,
+						h: 203,
+						l: 199,
+						c: 202.5,
+						v: 1500,
+						t: '2025-01-21T15:00:00Z'
+					}
+				])
+			});
+
+			const frame1H = await readFrame(r1H);
+			expect(frame1H).toContain('event: ohlc\n');
+			expect(frame1H).toContain(`"openTime":${Date.UTC(2025, 0, 21, 15, 0, 0) / 1000}`);
+			expect(frame1H).toContain('"timeframe":"1H"');
+			expect(frame1H).toContain('"close":202.5');
+			expect(frame1H).toContain('"volume":1500');
+
+			const frame4H = await readFrame(r4H);
+			expect(frame4H).toContain(`"openTime":${Date.UTC(2025, 0, 21, 12, 0, 0) / 1000}`);
+			expect(frame4H).toContain('"timeframe":"4H"');
+			expect(frame4H).toContain('"volume":1500');
+
+			// Push two dailyBars across two days -> updates 1D, 1W, 1M
+			alpacaSockets[0].emit('message', {
+				data: JSON.stringify([
+					{
+						T: 'd',
+						S: 'AAPL',
+						o: 198,
+						h: 204,
+						l: 197,
+						c: 203,
+						v: 100_000,
+						t: '2025-01-21T05:00:00Z'
+					},
+					{
+						T: 'd',
+						S: 'AAPL',
+						o: 203,
+						h: 208,
+						l: 202,
+						c: 207,
+						v: 120_000,
+						t: '2025-01-22T05:00:00Z'
+					}
+				])
+			});
+
+			const frame1D = await readFrame(r1D);
+			expect(frame1D).toContain('"timeframe":"1D"');
+			expect(frame1D).toContain(`"openTime":${Date.UTC(2025, 0, 22, 5, 0, 0) / 1000}`);
+			expect(frame1D).toContain('"volume":120000');
+
+			const frame1W = await readFrame(r1W);
+			expect(frame1W).toContain('"timeframe":"1W"');
+			expect(frame1W).toContain(`"openTime":${Date.UTC(2025, 0, 20, 0, 0, 0) / 1000}`);
+			expect(frame1W).toContain('"volume":220000');
+
+			const frame1M = await readFrame(r1M);
+			expect(frame1M).toContain('"timeframe":"1M"');
+			expect(frame1M).toContain(`"openTime":${Date.UTC(2025, 0, 1, 0, 0, 0) / 1000}`);
+			expect(frame1M).toContain('"volume":220000');
+		} finally {
+			await Promise.all([r1H.cancel(), r4H.cancel(), r1D.cancel(), r1W.cancel(), r1M.cancel()]);
+		}
+	});
+
+	it('evicts idle grace-period symbols at the symbol cap and surfaces 405 limit rejections as stale over SSE', async () => {
+		const { get, alpacaSockets } = setupAlpaca({
+			isOpen: true,
+			dataFeed: 'delayed_sip',
+			maxSymbols: 2
+		});
+
+		const aapl = get('?instrument=NASDAQ:AAPL&tf=1H').body!.getReader();
+		const msft = get('?instrument=NASDAQ:MSFT&tf=1D').body!.getReader();
+		try {
+			await aapl.read();
+			await msft.read();
+			authenticateAlpaca(alpacaSockets[0]);
+			await aapl.read();
+			await msft.read();
+			alpacaSockets[0].emit('message', {
+				data: JSON.stringify([
+					{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: ['MSFT'] }
+				])
+			});
+
+			// AAPL enters 5s idle grace period; subscribing NVDA immediately evicts AAPL
+			await aapl.cancel();
+			vi.advanceTimersByTime(1_000);
+			const nvda = get('?instrument=NASDAQ:NVDA&tf=1H').body!.getReader();
+			expect(await readFrame(nvda)).toBe('event: status\ndata: "delayed"\n\n');
+			expect(alpacaSockets[0].sent.slice(-2)).toEqual([
+				{ action: 'unsubscribe', bars: ['AAPL'], updatedBars: ['AAPL'] },
+				{ action: 'subscribe', bars: ['NVDA'], updatedBars: ['NVDA'] }
+			]);
+			alpacaSockets[0].emit('message', {
+				data: JSON.stringify([
+					{ T: 'subscription', bars: ['NVDA'], updatedBars: ['NVDA'], dailyBars: ['MSFT'] }
+				])
+			});
+
+			// Cap full with active MSFT + NVDA; TSLA receives 405 -> stale over SSE
+			const tsla = get('?instrument=NASDAQ:TSLA&tf=1H').body!.getReader();
+			expect(await readFrame(tsla)).toBe('event: status\ndata: "delayed"\n\n');
+			alpacaSockets[0].emit('message', {
+				data: JSON.stringify([{ T: 'error', code: 405, msg: 'symbol limit exceeded' }])
+			});
+			expect(await readFrame(tsla)).toBe('event: status\ndata: "stale"\n\n');
+
+			await Promise.all([nvda.cancel(), tsla.cancel()]);
+		} finally {
+			await msft.cancel();
+		}
+	});
+
+	it('reconnects Alpaca WS with exponential backoff and recovers SSE stream after outage', async () => {
+		const { get, alpacaSockets } = setupAlpaca({ isOpen: true, dataFeed: 'delayed_sip' });
+		const reader = get('?instrument=ARCA:SPY&tf=1D').body!.getReader();
+		try {
+			expect(await readFrame(reader)).toBe('event: status\ndata: "reconnecting"\n\n');
+			authenticateAlpaca(alpacaSockets[0]);
+			expect(await readFrame(reader)).toBe('event: status\ndata: "delayed"\n\n');
+
+			alpacaSockets[0].close();
+			expect(await readFrame(reader)).toBe('event: status\ndata: "reconnecting"\n\n');
+
+			for (const [index, delay] of [1_000, 2_000, 4_000, 8_000].entries()) {
+				vi.advanceTimersByTime(delay);
+				expect(alpacaSockets).toHaveLength(index + 2);
+				if (index < 3) alpacaSockets[index + 1].close();
+				if (index === 2) {
+					expect(await readFrame(reader)).toBe('event: status\ndata: "stale"\n\n');
+				}
+			}
+
+			authenticateAlpaca(alpacaSockets[4]);
+			let frame: string;
+			do {
+				frame = await readFrame(reader);
+			} while (frame === ': keepalive\n\n');
+			expect(frame).toBe('event: status\ndata: "delayed"\n\n');
+		} finally {
+			await reader.cancel();
+		}
+	});
+
+	it('cleanly tears down Kraken subscriptions when switching to Alpaca US Stocks and vice versa', async () => {
+		const { get, krakenSockets, alpacaSockets } = setupAlpaca({
+			isOpen: true,
+			dataFeed: 'delayed_sip'
+		});
+
+		const krakenStream = get('?instrument=KRAKEN:BTC/USD&tf=1H').body!.getReader();
+		expect(await readFrame(krakenStream)).toBe('event: status\ndata: "reconnecting"\n\n');
+		krakenSockets[0].open();
+		expect(await readFrame(krakenStream)).toBe('event: status\ndata: "live"\n\n');
+
+		// Switch to Alpaca US Stock: cancel Kraken SSE, open Alpaca SSE
+		await krakenStream.cancel();
+		const alpacaStream = get('?instrument=NASDAQ:AAPL&tf=1H').body!.getReader();
+		expect(await readFrame(alpacaStream)).toBe('event: status\ndata: "reconnecting"\n\n');
+		authenticateAlpaca(alpacaSockets[0]);
+		expect(await readFrame(alpacaStream)).toBe('event: status\ndata: "delayed"\n\n');
+
+		// After 5s grace period, Kraken unsubscribes & closes while Alpaca stays active
+		vi.advanceTimersByTime(5_000);
+		expect(krakenSockets[0].readyState).toBe(3);
+		expect(alpacaSockets[0].readyState).toBe(1);
+
+		alpacaSockets[0].emit('message', {
+			data: JSON.stringify([
+				{
+					T: 'b',
+					S: 'AAPL',
+					o: 210,
+					h: 211,
+					l: 209,
+					c: 210.5,
+					v: 500,
+					t: '2025-01-21T15:05:00Z'
+				}
+			])
+		});
+		expect(await readFrame(alpacaStream)).toContain('"instrument":"NASDAQ:AAPL"');
+
+		await alpacaStream.cancel();
+		vi.advanceTimersByTime(5_000);
+		expect(alpacaSockets[0].readyState).toBe(3);
 	});
 });
