@@ -530,7 +530,7 @@ describe('ChartController normalized interactions', () => {
 		const controller = chart();
 		const drawing: RectangleDrawing = {
 			id: 'rectangle',
-			pair: 'BTC/USD',
+			instrument: 'KRAKEN:BTC/USD',
 			type: 'rectangle',
 			points: [pointAt(controller, 300, 200), pointAt(controller, 500, 300)],
 			style: { ...DEFAULT_RECTANGLE_STYLE },
@@ -586,7 +586,7 @@ describe('ChartController normalized interactions', () => {
 		const controller = chart();
 		const drawing: RectangleDrawing = {
 			id: 'delete-me',
-			pair: 'BTC/USD',
+			instrument: 'KRAKEN:BTC/USD',
 			type: 'rectangle',
 			points: [pointAt(controller, 300, 200), pointAt(controller, 500, 300)],
 			style: { ...DEFAULT_RECTANGLE_STYLE },
@@ -647,7 +647,7 @@ describe('ChartController normalized interactions', () => {
 		controller.setDrawings([
 			{
 				id: 'rectangle',
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				points: [pointAt(controller, 300, 200), pointAt(controller, 500, 300)],
 				style: { ...DEFAULT_RECTANGLE_STYLE },
@@ -676,7 +676,7 @@ function drawingChart(type: Drawing['type']) {
 	const controller = chart();
 	const drawing = {
 		id: 'temporary',
-		pair: 'BTC/USD',
+		instrument: 'KRAKEN:BTC/USD',
 		type,
 		points: [pointAt(controller, 300, 200), pointAt(controller, 500, 300)],
 		style:

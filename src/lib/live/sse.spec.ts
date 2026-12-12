@@ -17,15 +17,15 @@ function harness(onStatusChange?: (status: ConnectionStatus) => void) {
 afterEach(() => vi.useRealTimers());
 it('connects to same-origin SSE and delivers OHLC arrays through the live adapter', () => {
 	const { client, streams, updates } = harness();
-	client.connect('BTC/USD', '1H');
-	expect(streams[0].url).toBe('/api/live?pair=BTC%2FUSD&tf=1H');
+	client.connect('KRAKEN:BTC/USD', '1H');
+	expect(streams[0].url).toBe('/api/live?instrument=KRAKEN%3ABTC-USD&tf=1H');
 	streams[0].emit('open');
 	expect(client.getStatus()).toBe('reconnecting');
 	streams[0].emit('status', 'live');
 	expect(client.getStatus()).toBe('live');
-	const update = {
-		pair: 'BTC/USD',
-		intervalMinutes: 60,
+	const update: LiveOhlcUpdate = {
+		instrument: 'KRAKEN:BTC/USD',
+		timeframe: '1H',
 		openTime: 1704070800,
 		open: 42000,
 		high: 43000,
@@ -40,7 +40,7 @@ it('connects to same-origin SSE and delivers OHLC arrays through the live adapte
 it('combines both hops, backs off to 30s, becomes stale after three failures and recovers', () => {
 	vi.useFakeTimers();
 	const { client, streams } = harness();
-	client.connect('BTC/USD', '1D');
+	client.connect('KRAKEN:BTC/USD', '1D');
 	streams[0].emit('status', 'live');
 	expect(client.getStatus()).toBe('reconnecting');
 	streams[0].emit('open');
@@ -73,7 +73,7 @@ it('combines both hops, backs off to 30s, becomes stale after three failures and
 it('counts local failures independently, resets on selection, and cancels all activity on disconnect', () => {
 	vi.useFakeTimers();
 	const { client, streams, updates } = harness();
-	client.connect('BTC/USD', '1H');
+	client.connect('KRAKEN:BTC/USD', '1H');
 	streams[0].emit('error');
 	expect(client.getStatus()).toBe('reconnecting');
 	vi.advanceTimersByTime(1000);
@@ -82,8 +82,8 @@ it('counts local failures independently, resets on selection, and cancels all ac
 	vi.advanceTimersByTime(2000);
 	streams[2].emit('error');
 	expect(client.getStatus()).toBe('stale');
-	client.subscribe('ETH/USD', '1M');
-	expect(streams[3].url).toBe('/api/live?pair=ETH%2FUSD&tf=1M');
+	client.subscribe('KRAKEN:ETH/USD', '1M');
+	expect(streams[3].url).toBe('/api/live?instrument=KRAKEN%3AETH-USD&tf=1M');
 	expect(client.getStatus()).toBe('reconnecting');
 	streams[3].emit('status', 'live');
 	streams[3].emit('open');
@@ -92,7 +92,7 @@ it('counts local failures independently, resets on selection, and cancels all ac
 	streams[0].emit('ohlc', [{}]);
 	expect(updates).toEqual([]);
 	expect(client.getStatus()).toBe('live');
-	client.subscribe('ETH/USD', '1D');
+	client.subscribe('KRAKEN:ETH/USD', '1D');
 	expect(streams[3].closed).toBe(true);
 	expect(streams[3].listeners.get('ohlc')?.size).toBe(0);
 	streams[4].emit('error');
@@ -103,36 +103,36 @@ it('counts local failures independently, resets on selection, and cancels all ac
 });
 it('ignores malformed SSE payloads and delivers only valid OHLC entries', () => {
 	const { client, streams, updates } = harness();
-	client.connect('BTC/USD', '1H');
+	client.connect('KRAKEN:BTC/USD', '1H');
 	streams[0].emit('open');
 	streams[0].emit('status', { status: 'live' });
 	expect(client.getStatus()).toBe('reconnecting');
-	for (const payload of [null, {}, 'bad', [null, {}, { pair: 'BTC/USD' }]])
+	for (const payload of [null, {}, 'bad', [null, {}, { instrument: 'KRAKEN:BTC/USD' }]])
 		streams[0].emit('ohlc', payload);
 	expect(updates).toEqual([]);
 	client.disconnect();
 });
 
-it.each(['ETH/USD', 'BTC/USD'])(
+it.each(['KRAKEN:ETH/USD', 'KRAKEN:BTC/USD'])(
 	'keeps only the replacement stream when an error status callback subscribes to %s',
-	(pair) => {
+	(instrument) => {
 		vi.useFakeTimers();
 		let switchOnError = false;
 		const { client, streams } = harness((status) => {
 			if (switchOnError && status === 'reconnecting') {
 				switchOnError = false;
-				client.subscribe(pair, '1H');
+				client.subscribe(instrument, '1H');
 			}
 		});
-		client.connect('BTC/USD', '1H');
+		client.connect('KRAKEN:BTC/USD', '1H');
 		streams[0].emit('open');
 		streams[0].emit('status', 'live');
 		switchOnError = true;
 		streams[0].emit('error');
 		vi.advanceTimersByTime(60000);
 		expect(streams.map((stream) => stream.url)).toEqual([
-			'/api/live?pair=BTC%2FUSD&tf=1H',
-			`/api/live?pair=${encodeURIComponent(pair)}&tf=1H`
+			'/api/live?instrument=KRAKEN%3ABTC-USD&tf=1H',
+			`/api/live?instrument=${encodeURIComponent(instrument.replace('/', '-'))}&tf=1H`
 		]);
 		expect(streams[0].closed).toBe(true);
 		expect(streams[1].closed).toBe(false);
@@ -150,7 +150,7 @@ it('leaves no retry or stream when an error status callback disconnects', () => 
 	const { client, streams } = harness((status) => {
 		if (disconnectOnError && status === 'reconnecting') client.disconnect();
 	});
-	client.connect('BTC/USD', '1H');
+	client.connect('KRAKEN:BTC/USD', '1H');
 	streams[0].emit('open');
 	streams[0].emit('status', 'live');
 	disconnectOnError = true;
@@ -161,3 +161,52 @@ it('leaves no retry or stream when an error status callback disconnects', () => 
 	expect(streams[0].closed).toBe(true);
 	expect([...streams[0].listeners.values()].every((listeners) => listeners.size === 0)).toBe(true);
 });
+
+it.each(['delayed', 'market_closed'] as const)(
+	'surfaces "%s" status and preserves stale > reconnecting precedence',
+	(upstreamStatus) => {
+		vi.useFakeTimers();
+		const transitions: ConnectionStatus[] = [];
+		const { client, streams } = harness((status) => transitions.push(status));
+
+		client.connect('NASDAQ:AAPL', '1D');
+		expect(streams[0].url).toBe('/api/live?instrument=NASDAQ%3AAAPL&tf=1D');
+		expect(client.getStatus()).toBe('reconnecting');
+
+		// While link is still connecting, reconnecting overrides delayed/market_closed
+		streams[0].emit('status', upstreamStatus);
+		expect(client.getStatus()).toBe('reconnecting');
+
+		// Once link opens, upstream status surfaces
+		streams[0].emit('open');
+		expect(client.getStatus()).toBe(upstreamStatus);
+
+		// Upstream stale overrides delayed/market_closed
+		streams[0].emit('status', 'stale');
+		expect(client.getStatus()).toBe('stale');
+
+		// Recovers back to delayed/market_closed
+		streams[0].emit('status', upstreamStatus);
+		expect(client.getStatus()).toBe(upstreamStatus);
+
+		// Link drop transitions to reconnecting and escalates to stale after 3 failures
+		streams[0].emit('error');
+		expect(client.getStatus()).toBe('reconnecting');
+		vi.advanceTimersByTime(1000);
+		streams[1].emit('error');
+		expect(client.getStatus()).toBe('reconnecting');
+		vi.advanceTimersByTime(2000);
+		streams[2].emit('error');
+		expect(client.getStatus()).toBe('stale');
+
+		expect(transitions).toEqual([
+			'reconnecting',
+			upstreamStatus,
+			'stale',
+			upstreamStatus,
+			'reconnecting',
+			'stale'
+		]);
+		client.disconnect();
+	}
+);

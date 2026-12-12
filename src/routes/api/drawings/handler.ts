@@ -1,17 +1,24 @@
 import { json } from '@sveltejs/kit';
 import type { DrawingService } from '#lib/server/drawings/service.ts';
 import { validateCreateDrawingInput } from '#lib/types/drawings.ts';
-import { normalizePairParam } from '#lib/types/market.ts';
+import { parseInstrumentId } from '#lib/types/market.ts';
 
 export function handleGetDrawings(url: URL, service: DrawingService): Response {
-	const rawPair = url.searchParams.get('pair');
-	if (!rawPair || rawPair.trim().length === 0) {
-		return json({ error: 'Missing required "pair" query parameter.' }, { status: 400 });
+	const rawInstrument = url.searchParams.get('instrument');
+	if (!rawInstrument || rawInstrument.trim().length === 0) {
+		return json({ error: 'Missing required "instrument" query parameter.' }, { status: 400 });
 	}
 
-	const pair = normalizePairParam(rawPair);
-	const drawings = service.listByPair(pair);
-	return json({ pair, drawings }, { status: 200 });
+	const parsed = parseInstrumentId(rawInstrument);
+	if (!parsed) {
+		return json(
+			{ error: 'Invalid instrument. Expected EXCHANGE:SYMBOL (e.g. KRAKEN:BTC/USD).' },
+			{ status: 400 }
+		);
+	}
+	const instrument = parsed.id;
+	const drawings = service.listByInstrument(instrument);
+	return json({ instrument, drawings }, { status: 200 });
 }
 
 export async function handlePostDrawing(

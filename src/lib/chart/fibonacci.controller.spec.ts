@@ -43,7 +43,7 @@ function setup() {
 	);
 	const drawing: FibonacciRetracementDrawing = {
 		id: 'fib',
-		pair: 'BTC/USD',
+		instrument: 'KRAKEN:BTC/USD',
 		type: 'fibonacci_retracement',
 		points: [
 			{ time: 1704067200, price: 100 },

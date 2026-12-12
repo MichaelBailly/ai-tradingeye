@@ -39,18 +39,22 @@ test('streams live Forming Candle updates, rolls 1D into 1M, displays countdown,
 	if (!address || typeof address === 'string') throw new Error('Missing fixture address');
 	const fixtureOrigin = `http://127.0.0.1:${address.port}`;
 	try {
-		await page.route('**/api/pairs', async (route) => {
+		await page.route('**/api/instruments', async (route) => {
 			await route.fulfill({
 				status: 200,
 				contentType: 'application/json',
 				body: JSON.stringify({
-					pairs: [
+					instruments: [
 						{
-							id: 'XXBTZUSD',
+							id: 'KRAKEN:BTC/USD',
+							provider: 'kraken',
+							assetClass: 'crypto',
+							exchange: 'KRAKEN',
+							symbol: 'BTC/USD',
 							displayName: 'BTC/USD',
 							base: 'BTC',
 							quote: 'USD',
-							wsSymbol: 'BTC/USD',
+							wireSymbol: 'BTC/USD',
 							priceDecimals: 1,
 							volumeDecimals: 8
 						}
@@ -70,7 +74,7 @@ test('streams live Forming Candle updates, rolls 1D into 1M, displays countdown,
 					status: 200,
 					contentType: 'application/json',
 					body: JSON.stringify({
-						pair: 'BTC/USD',
+						instrument: 'KRAKEN:BTC/USD',
 						timeframe: '1H',
 						stale: false,
 						candles: [
@@ -102,7 +106,7 @@ test('streams live Forming Candle updates, rolls 1D into 1M, displays countdown,
 				status: 200,
 				contentType: 'application/json',
 				body: JSON.stringify({
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1M',
 					stale: false,
 					candles: [
@@ -127,7 +131,7 @@ test('streams live Forming Candle updates, rolls 1D into 1M, displays countdown,
 		const send = (event: string, value: unknown) =>
 			streams.at(-1)!.response.write(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`);
 
-		await page.goto('/?pair=BTC-USD&tf=1D');
+		await page.goto('/?instrument=KRAKEN:BTC-USD&tf=1D');
 
 		// Both the SSE link and upstream status must be healthy.
 		const statusBadge = page.getByTestId('connection-status');
@@ -142,8 +146,8 @@ test('streams live Forming Candle updates, rolls 1D into 1M, displays countdown,
 		await expect.poll(() => streams.at(-1)?.tf).toBe('1H');
 		send('ohlc', [
 			{
-				pair: 'BTC/USD',
-				intervalMinutes: 60,
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1H',
 				openTime: currentHourOpenSec,
 				open: 42200,
 				high: 43000,
@@ -163,8 +167,8 @@ test('streams live Forming Candle updates, rolls 1D into 1M, displays countdown,
 		await expect.poll(() => streams.at(-1)?.tf).toBe('1M');
 		send('ohlc', [
 			{
-				pair: 'BTC/USD',
-				intervalMinutes: 1440,
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1M',
 				openTime: currentDayOpenSec,
 				open: 43000,
 				high: 46500,

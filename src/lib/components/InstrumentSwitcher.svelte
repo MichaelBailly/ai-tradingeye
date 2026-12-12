@@ -1,0 +1,316 @@
+<script lang="ts">
+	import { tick } from 'svelte';
+	import { filterAndRankInstruments, type MarketFilter } from '#lib/instruments/ranking.ts';
+	import { ALPACA_UNCONFIGURED_HINT, type Instrument } from '#lib/types/market.ts';
+	import { shouldSuppressChartShortcuts } from '#lib/utils/keyboard.ts';
+
+	interface Props {
+		activeInstrument: string;
+		instruments: Instrument[];
+		loading?: boolean;
+		stale?: boolean;
+		usStocksAvailable?: boolean;
+		usStocksUnavailableReason?: string;
+		onSelect: (instrument: Instrument) => void;
+		onOpen?: () => void;
+	}
+
+	const MAX_VISIBLE_RESULTS = 150;
+
+	const MARKET_TABS: ReadonlyArray<{ id: MarketFilter; label: string }> = [
+		{ id: 'all', label: 'All' },
+		{ id: 'crypto', label: 'Crypto' },
+		{ id: 'us_equity', label: 'US Stocks' }
+	];
+
+	let {
+		activeInstrument,
+		instruments,
+		loading = false,
+		stale = false,
+		usStocksAvailable = true,
+		usStocksUnavailableReason = ALPACA_UNCONFIGURED_HINT,
+		onSelect,
+		onOpen
+	}: Props = $props();
+
+	let open = $state(false);
+	let query = $state('');
+	let activeMarket = $state<MarketFilter>('all');
+	let highlightedIndex = $state(0);
+
+	let rootEl: HTMLDivElement | undefined = $state();
+	let inputEl: HTMLInputElement | undefined = $state();
+	let listEl: HTMLUListElement | undefined = $state();
+
+	const filteredInstruments = $derived(
+		filterAndRankInstruments(instruments, query, activeMarket).slice(0, MAX_VISIBLE_RESULTS)
+	);
+
+	$effect(() => {
+		if (!usStocksAvailable && activeMarket === 'us_equity') {
+			activeMarket = 'all';
+		}
+	});
+
+	$effect(() => {
+		const maxIdx = Math.max(0, filteredInstruments.length - 1);
+		if (highlightedIndex > maxIdx) {
+			highlightedIndex = maxIdx;
+		}
+	});
+
+	async function openSwitcher(): Promise<void> {
+		if (!open) {
+			open = true;
+			query = '';
+			highlightedIndex = 0;
+			onOpen?.();
+		}
+		await tick();
+		inputEl?.focus();
+	}
+
+	function closeSwitcher(): void {
+		open = false;
+		query = '';
+		highlightedIndex = 0;
+	}
+
+	function selectInstrument(instrument: Instrument): void {
+		closeSwitcher();
+		onSelect(instrument);
+	}
+
+	function scrollHighlightedIntoView(index: number): void {
+		if (!listEl) return;
+		const item = listEl.children[index] as HTMLElement | undefined;
+		item?.scrollIntoView({ block: 'nearest' });
+	}
+
+	function handleInputKeydown(event: KeyboardEvent): void {
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			closeSwitcher();
+			return;
+		}
+
+		if (event.key === 'ArrowDown') {
+			event.preventDefault();
+			if (filteredInstruments.length === 0) return;
+			highlightedIndex = (highlightedIndex + 1) % filteredInstruments.length;
+			scrollHighlightedIntoView(highlightedIndex);
+			return;
+		}
+
+		if (event.key === 'ArrowUp') {
+			event.preventDefault();
+			if (filteredInstruments.length === 0) return;
+			highlightedIndex =
+				(highlightedIndex - 1 + filteredInstruments.length) % filteredInstruments.length;
+			scrollHighlightedIntoView(highlightedIndex);
+			return;
+		}
+
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			const chosen = filteredInstruments[highlightedIndex];
+			if (chosen) {
+				selectInstrument(chosen);
+			}
+		}
+	}
+
+	function handleGlobalKeydown(event: KeyboardEvent): void {
+		const isCmdK = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k';
+		if (isCmdK) {
+			event.preventDefault();
+			if (open) {
+				closeSwitcher();
+			} else {
+				void openSwitcher();
+			}
+			return;
+		}
+
+		if (event.key === 'Escape' && open) {
+			event.preventDefault();
+			closeSwitcher();
+			return;
+		}
+
+		if (
+			event.key === '/' &&
+			!event.metaKey &&
+			!event.ctrlKey &&
+			!event.altKey &&
+			!open &&
+			!shouldSuppressChartShortcuts(event.target)
+		) {
+			event.preventDefault();
+			void openSwitcher();
+		}
+	}
+
+	function handleGlobalPointerDown(event: PointerEvent | MouseEvent): void {
+		if (!open) return;
+		const target = event.target;
+		if (target instanceof Node && rootEl?.contains(target)) {
+			return;
+		}
+		closeSwitcher();
+	}
+</script>
+
+<svelte:window onkeydown={handleGlobalKeydown} onpointerdown={handleGlobalPointerDown} />
+
+<div bind:this={rootEl} class="relative inline-flex items-center">
+	<button
+		type="button"
+		data-testid="instrument-switcher-trigger"
+		aria-haspopup="listbox"
+		aria-expanded={open}
+		onclick={() => (open ? closeSwitcher() : void openSwitcher())}
+		class="inline-flex items-center gap-2 rounded border border-transparent bg-[#1e222d] px-2.5 py-1 text-sm font-semibold tracking-tight text-white transition hover:border-[#363a45] hover:bg-[#2a2e39] focus:border-[#2962ff] focus:outline-none"
+	>
+		<span data-testid="active-instrument">{activeInstrument}</span>
+		<kbd
+			class="rounded border border-[#363a45] bg-[#131722] px-1 py-0.5 font-mono text-[10px] font-normal text-[#787b86]"
+		>
+			/
+		</kbd>
+	</button>
+
+	{#if open}
+		<div
+			role="dialog"
+			aria-label="Instrument switcher"
+			tabindex="-1"
+			data-testid="instrument-switcher-popover"
+			data-suppress-chart-shortcuts="true"
+			onpointerdown={(event) => event.stopPropagation()}
+			onmousedown={(event) => event.stopPropagation()}
+			onwheel={(event) => event.stopPropagation()}
+			class="absolute top-full left-0 z-50 mt-1.5 w-80 overflow-hidden rounded-md border border-[#2a2e39] bg-[#1e222d] shadow-2xl"
+		>
+			<div class="border-b border-[#2a2e39] p-2">
+				<input
+					bind:this={inputEl}
+					bind:value={query}
+					type="text"
+					data-testid="instrument-search-input"
+					data-suppress-chart-shortcuts="true"
+					placeholder="Search instruments (e.g. BTC/USD, AAPL, Apple)..."
+					aria-label="Search instruments"
+					autocomplete="off"
+					spellcheck="false"
+					onkeydown={handleInputKeydown}
+					oninput={() => {
+						highlightedIndex = 0;
+					}}
+					class="w-full rounded border border-[#363a45] bg-[#131722] px-2.5 py-1.5 text-xs text-white placeholder-[#787b86] focus:border-[#2962ff] focus:ring-0 focus:outline-none"
+				/>
+			</div>
+
+			<div
+				role="tablist"
+				aria-label="Market filter"
+				class="flex items-center gap-1 border-b border-[#2a2e39] px-2 py-1.5"
+			>
+				{#each MARKET_TABS as tab (tab.id)}
+					{@const isActive = activeMarket === tab.id}
+					{@const isDisabled = tab.id === 'us_equity' && !usStocksAvailable}
+					<button
+						type="button"
+						role="tab"
+						aria-selected={isActive}
+						disabled={isDisabled}
+						data-testid={`market-tab-${tab.id}`}
+						title={isDisabled ? usStocksUnavailableReason : undefined}
+						onclick={() => {
+							if (isDisabled) return;
+							activeMarket = tab.id;
+							highlightedIndex = 0;
+						}}
+						class="rounded px-2 py-1 text-[11px] font-medium transition {isDisabled
+							? 'cursor-not-allowed text-[#787b86]/50'
+							: isActive
+								? 'bg-[#2962ff] text-white'
+								: 'text-[#d1d4dc] hover:bg-[#2a2e39] hover:text-white'}"
+					>
+						{tab.label}
+					</button>
+				{/each}
+			</div>
+
+			{#if !usStocksAvailable}
+				<div
+					data-testid="us-stocks-config-hint"
+					class="border-b border-[#2a2e39] bg-[#131722]/70 px-2.5 py-1.5 text-[11px] text-[#787b86]"
+				>
+					{usStocksUnavailableReason}
+				</div>
+			{/if}
+
+			{#if stale}
+				<div
+					class="border-b border-[#2a2e39] bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-300"
+				>
+					Showing cached instrument list (upstream unreachable)
+				</div>
+			{/if}
+
+			{#if loading && instruments.length === 0}
+				<div class="px-3 py-6 text-center text-xs text-[#787b86]">Loading instruments...</div>
+			{:else if filteredInstruments.length === 0}
+				<div class="px-3 py-6 text-center text-xs text-[#787b86]">No matching instruments</div>
+			{:else}
+				<ul
+					bind:this={listEl}
+					role="listbox"
+					aria-label="Instruments"
+					class="max-h-72 overflow-y-auto py-1"
+				>
+					{#each filteredInstruments as instrument, index (instrument.id)}
+						{@const isSelected = instrument.id === activeInstrument}
+						{@const isHighlighted = index === highlightedIndex}
+						{@const showCompanyName =
+							instrument.displayName && instrument.displayName !== instrument.symbol}
+						<li role="option" aria-selected={isSelected}>
+							<button
+								type="button"
+								data-testid="instrument-option"
+								data-instrument={instrument.id}
+								data-highlighted={isHighlighted ? 'true' : 'false'}
+								onclick={() => selectInstrument(instrument)}
+								onmouseenter={() => {
+									highlightedIndex = index;
+								}}
+								class="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition {isHighlighted
+									? 'bg-[#2962ff]/25 text-white'
+									: 'text-[#d1d4dc] hover:bg-[#2a2e39]'}"
+							>
+								<span class="min-w-0 flex-1">
+									<span class="flex items-center gap-1.5 font-medium">
+										<span class="truncate">{instrument.symbol}</span>
+										{#if isSelected}
+											<span class="h-1.5 w-1.5 shrink-0 rounded-full bg-[#2962ff]"></span>
+										{/if}
+									</span>
+									{#if showCompanyName}
+										<span class="block truncate text-[11px] text-[#787b86]">
+											{instrument.displayName}
+										</span>
+									{/if}
+								</span>
+								<span class="shrink-0 font-mono text-[10px] text-[#787b86]">
+									{instrument.exchange}
+								</span>
+							</button>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</div>
+	{/if}
+</div>

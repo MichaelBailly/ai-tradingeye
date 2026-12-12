@@ -9,7 +9,7 @@ import {
 	type EventSourceFactory,
 	type EventSourceLike
 } from '#lib/live/sse.ts';
-import type { Candle, Pair } from '#lib/types/market.ts';
+import type { Candle, Instrument } from '#lib/types/market.ts';
 import Page from './+page.svelte';
 
 // These component tests run without an initialized SvelteKit router. Exercise the
@@ -54,22 +54,30 @@ function makeCandles(stepSeconds = 86400, count = 40): Candle[] {
 	});
 }
 
-const SAMPLE_PAIRS: Pair[] = [
+const SAMPLE_INSTRUMENTS: Instrument[] = [
 	{
-		id: 'XXBTZUSD',
+		id: 'KRAKEN:BTC/USD',
+		provider: 'kraken',
+		assetClass: 'crypto',
+		exchange: 'KRAKEN',
+		symbol: 'BTC/USD',
 		displayName: 'BTC/USD',
 		base: 'BTC',
 		quote: 'USD',
-		wsSymbol: 'BTC/USD',
+		wireSymbol: 'BTC/USD',
 		priceDecimals: 1,
 		volumeDecimals: 8
 	},
 	{
-		id: 'XETHZUSD',
+		id: 'KRAKEN:ETH/USD',
+		provider: 'kraken',
+		assetClass: 'crypto',
+		exchange: 'KRAKEN',
+		symbol: 'ETH/USD',
 		displayName: 'ETH/USD',
 		base: 'ETH',
 		quote: 'USD',
-		wsSymbol: 'ETH/USD',
+		wireSymbol: 'ETH/USD',
 		priceDecimals: 2,
 		volumeDecimals: 8
 	}
@@ -130,12 +138,12 @@ describe('+page.svelte Chart Appearance', () => {
 			target: host,
 			props: {
 				data: {
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					priceDecimals: 1,
 					candles,
-					pairs: SAMPLE_PAIRS,
-					pairsStale: false,
+					instruments: SAMPLE_INSTRUMENTS,
+					instrumentsStale: false,
 					drawings: [],
 					stale: false,
 					error: null
@@ -371,11 +379,14 @@ describe('+page.svelte Chart Appearance', () => {
 				if (url.startsWith('/api/candles')) {
 					const parsed = new URL(url, window.location.origin);
 					const tf = (parsed.searchParams.get('tf') ?? '1D') as '1H' | '4H' | '1D' | '1W' | '1M';
-					const pair = (parsed.searchParams.get('pair') ?? 'BTC-USD').replace('-', '/');
+					const instrument = (parsed.searchParams.get('instrument') ?? 'KRAKEN:BTC-USD').replace(
+						'-',
+						'/'
+					);
 					return Promise.resolve(
 						new Response(
 							JSON.stringify({
-								pair,
+								instrument,
 								timeframe: tf,
 								candles: makeCandles(3600, 30),
 								stale: false
@@ -1143,11 +1154,14 @@ describe('+page.svelte Chart Appearance', () => {
 				if (url.startsWith('/api/candles')) {
 					const parsed = new URL(url, window.location.origin);
 					const tf = (parsed.searchParams.get('tf') ?? '1D') as '1H' | '4H' | '1D' | '1W' | '1M';
-					const pair = (parsed.searchParams.get('pair') ?? 'BTC-USD').replace('-', '/');
+					const instrument = (parsed.searchParams.get('instrument') ?? 'KRAKEN:BTC-USD').replace(
+						'-',
+						'/'
+					);
 					return Promise.resolve(
 						new Response(
 							JSON.stringify({
-								pair,
+								instrument,
 								timeframe: tf,
 								candles: makeCandles(3600, 30),
 								stale: false

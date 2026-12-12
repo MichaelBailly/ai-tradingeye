@@ -1,80 +1,100 @@
 import type { CandleService } from '#lib/server/candles/service.ts';
 import type { DrawingService } from '#lib/server/drawings/service.ts';
-import type { PairService } from '#lib/server/pairs/service.ts';
+import type { InstrumentService } from '#lib/server/instruments/service.ts';
 import type { Drawing } from '#lib/types/drawings.ts';
-import { DEFAULT_PAIR, type Candle, type Pair, type Timeframe } from '#lib/types/market.ts';
+import {
+	DEFAULT_INSTRUMENT,
+	type Candle,
+	type Instrument,
+	type ProviderCatalogMetadata,
+	type Timeframe
+} from '#lib/types/market.ts';
 import { parseChartQuery } from '#lib/url/chartQuery.ts';
 
 export interface ChartPageData {
-	pair: string;
+	instrument: string;
 	timeframe: Timeframe;
 	candles: Candle[];
 	drawings: Drawing[];
 	stale: boolean;
 	error: string | null;
-	pairs: Pair[];
-	pairsStale: boolean;
+	instruments: Instrument[];
+	instrumentsStale: boolean;
+	providers?: ProviderCatalogMetadata;
 	priceDecimals: number | undefined;
+	volumeDecimals?: number;
 }
 
 export interface LoadChartPageDeps {
 	candleService: CandleService;
-	pairService: PairService;
-	drawingService?: Pick<DrawingService, 'listByPair'>;
+	instrumentService: InstrumentService;
+	drawingService?: Pick<DrawingService, 'listByInstrument'>;
 }
 
 export async function loadChartPage(url: URL, deps: LoadChartPageDeps): Promise<ChartPageData> {
-	const { pair: requestedPair, timeframe } = parseChartQuery(url.searchParams);
+	const { instrument: requestedInstrument, timeframe } = parseChartQuery(url.searchParams);
 
-	let pairs: Pair[];
-	let pairsStale: boolean;
+	let instruments: Instrument[];
+	let instrumentsStale: boolean;
+	let providers: ProviderCatalogMetadata | undefined;
 
 	try {
-		const pairCatalog = await deps.pairService.getPairs();
-		pairs = pairCatalog.pairs;
-		pairsStale = pairCatalog.stale;
+		const catalog = await deps.instrumentService.getInstruments();
+		instruments = catalog.instruments;
+		instrumentsStale = catalog.stale;
+		providers = catalog.providers;
 	} catch {
-		pairs = [];
-		pairsStale = true;
+		instruments = [];
+		instrumentsStale = true;
+		providers = undefined;
 	}
 
-	const requestedPairMeta = pairs.find((p) => p.displayName === requestedPair);
-	const resolvedPair = pairs.length > 0 && !requestedPairMeta ? DEFAULT_PAIR : requestedPair;
-	const activePairMeta = pairs.find((p) => p.displayName === resolvedPair);
-	const priceDecimals = activePairMeta?.priceDecimals;
+	const requestedMeta = instruments.find((i) => i.id === requestedInstrument);
+	const resolvedInstrument =
+		instruments.length > 0 && !requestedMeta ? DEFAULT_INSTRUMENT : requestedInstrument;
+	const activeMeta = instruments.find((i) => i.id === resolvedInstrument);
+	const priceDecimals = activeMeta?.priceDecimals;
+	const volumeDecimals = activeMeta?.volumeDecimals;
 
 	let drawings: Drawing[];
 	try {
-		drawings = deps.drawingService ? deps.drawingService.listByPair(resolvedPair) : [];
+		drawings = deps.drawingService ? deps.drawingService.listByInstrument(resolvedInstrument) : [];
 	} catch {
 		drawings = [];
 	}
 
 	try {
-		const result = await deps.candleService.getCandles({ pair: resolvedPair, timeframe });
+		const result = await deps.candleService.getCandles({
+			instrument: resolvedInstrument,
+			timeframe
+		});
 		return {
-			pair: result.pair,
+			instrument: result.instrument,
 			timeframe: result.timeframe,
 			candles: result.candles,
 			drawings,
 			stale: result.stale,
 			error: result.error ?? null,
-			pairs,
-			pairsStale,
-			priceDecimals
+			instruments,
+			instrumentsStale,
+			providers,
+			priceDecimals,
+			volumeDecimals
 		};
 	} catch (err) {
-		const message = err instanceof Error ? err.message : 'Unable to load market data from Kraken';
+		const message = err instanceof Error ? err.message : 'Unable to load market data';
 		return {
-			pair: resolvedPair,
+			instrument: resolvedInstrument,
 			timeframe,
 			candles: [] as Candle[],
 			drawings,
 			stale: true,
 			error: message,
-			pairs,
-			pairsStale,
-			priceDecimals
+			instruments,
+			instrumentsStale,
+			providers,
+			priceDecimals,
+			volumeDecimals
 		};
 	}
 }

@@ -1,4 +1,4 @@
-import type { Candle, Timeframe } from '#lib/types/market.ts';
+import type { AssetClass, Candle, Timeframe } from '#lib/types/market.ts';
 import { snapPixel } from './canvas';
 import { formatPrice } from './priceScale';
 import { indexToX, xToIndex } from './timeScale';
@@ -26,6 +26,7 @@ export function resolveCrosshair(params: {
 	timezone: TimezoneMode;
 	timeframe?: Timeframe;
 	priceDecimals?: number;
+	assetClass?: AssetClass;
 }): CrosshairState | null {
 	const {
 		pointer,
@@ -36,7 +37,8 @@ export function resolveCrosshair(params: {
 		yToPrice,
 		timezone,
 		timeframe,
-		priceDecimals
+		priceDecimals,
+		assetClass
 	} = params;
 
 	if (!pointer || candles.length === 0 || layout.plotWidth <= 0 || layout.plotHeight <= 0) {
@@ -74,7 +76,7 @@ export function resolveCrosshair(params: {
 		x,
 		y,
 		price,
-		priceLabel: formatPrice(price, priceDecimals),
+		priceLabel: formatPrice(price, priceDecimals, assetClass),
 		timeLabel: formatCrosshairTime(candle.openTime, timezone, timeframe)
 	};
 }

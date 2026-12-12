@@ -23,12 +23,12 @@ describe('Fibonacci Retracement HTTP / SQLite / SSR', () => {
 		try {
 			const service = createDrawingService({ db });
 			const rectangle = await handlePostDrawing(
-				request({ pair: 'BTC/USD', type: 'rectangle', points }),
+				request({ instrument: 'KRAKEN:BTC/USD', type: 'rectangle', points }),
 				service
 			);
 			expect(rectangle.status).toBe(201);
 			const response = await handlePostDrawing(
-				request({ pair: 'BTC-USD', type: 'fibonacci_retracement', points }),
+				request({ instrument: 'KRAKEN:BTC-USD', type: 'fibonacci_retracement', points }),
 				service
 			);
 			expect(response.status).toBe(201);
@@ -72,7 +72,7 @@ describe('Fibonacci Retracement HTTP / SQLite / SSR', () => {
 			});
 			const reopened = createDrawingService({ db });
 			const listing = (await handleGetDrawings(
-				new URL('http://localhost/api/drawings?pair=BTC-USD'),
+				new URL('http://localhost/api/drawings?instrument=KRAKEN:BTC-USD'),
 				reopened
 			).json()) as DrawingsResponse;
 			expect(listing.drawings.map((d: { type: string }) => d.type).sort()).toEqual([
@@ -80,26 +80,29 @@ describe('Fibonacci Retracement HTTP / SQLite / SSR', () => {
 				'rectangle'
 			]);
 			for (const tf of ['1D', '1W']) {
-				const page = await loadChartPage(new URL(`http://localhost/?pair=BTC-USD&tf=${tf}`), {
-					drawingService: reopened,
-					pairService: {
-						getPairs: () => Promise.resolve({ pairs: [], stale: false, syncedAt: 0 })
-					},
-					candleService: {
-						getCandles: () =>
-							Promise.resolve({
-								pair: 'BTC/USD',
-								timeframe: '1D' as const,
-								candles: [],
-								stale: false
-							})
+				const page = await loadChartPage(
+					new URL(`http://localhost/?instrument=KRAKEN:BTC-USD&tf=${tf}`),
+					{
+						drawingService: reopened,
+						instrumentService: {
+							getInstruments: () => Promise.resolve({ instruments: [], stale: false, syncedAt: 0 })
+						},
+						candleService: {
+							getCandles: () =>
+								Promise.resolve({
+									instrument: 'KRAKEN:BTC/USD',
+									timeframe: '1D' as const,
+									candles: [],
+									stale: false
+								})
+						}
 					}
-				});
+				);
 				expect(page.drawings).toEqual(listing.drawings);
 			}
 			expect(handleDeleteDrawing(created.id, reopened).status).toBe(204);
 			const remaining = (await handleGetDrawings(
-				new URL('http://localhost/api/drawings?pair=BTC-USD'),
+				new URL('http://localhost/api/drawings?instrument=KRAKEN:BTC-USD'),
 				reopened
 			).json()) as DrawingsResponse;
 			expect(remaining.drawings).toHaveLength(1);
@@ -117,7 +120,12 @@ describe('Fibonacci Retracement HTTP / SQLite / SSR', () => {
 				color: '#AABBCC'
 			}));
 			const response = await handlePostDrawing(
-				request({ pair: 'BTC/USD', type: 'fibonacci_retracement', points, style: { levels } }),
+				request({
+					instrument: 'KRAKEN:BTC/USD',
+					type: 'fibonacci_retracement',
+					points,
+					style: { levels }
+				}),
 				service
 			);
 			expect(response.status).toBe(201);
@@ -155,7 +163,12 @@ describe('Fibonacci Retracement HTTP / SQLite / SSR', () => {
 				expect(
 					(
 						await handlePostDrawing(
-							request({ pair: 'BTC/USD', type: 'fibonacci_retracement', points, style }),
+							request({
+								instrument: 'KRAKEN:BTC/USD',
+								type: 'fibonacci_retracement',
+								points,
+								style
+							}),
 							service
 						)
 					).status
@@ -174,7 +187,11 @@ describe('Fibonacci Retracement HTTP / SQLite / SSR', () => {
 				expect(
 					(
 						await handlePostDrawing(
-							request({ pair: 'BTC/USD', type: 'fibonacci_retracement', points: invalidPoints }),
+							request({
+								instrument: 'KRAKEN:BTC/USD',
+								type: 'fibonacci_retracement',
+								points: invalidPoints
+							}),
 							service
 						)
 					).status

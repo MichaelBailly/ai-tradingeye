@@ -466,6 +466,35 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 		}
 	});
 
+	it('formats sub-$1 US Stock prices to 4 decimal places across Price Scale, crosshair, and last price when priceDecimals is 2', () => {
+		const controller = new ChartController();
+		controller.resize(800, 500);
+		controller.setPriceDecimals(2);
+		controller.setAssetClass('us_equity');
+		controller.setCandles(
+			Array.from({ length: 20 }, (_, i) => ({
+				openTime: 1704067200 + i * 86400,
+				open: 0.45 + i * 0.005,
+				high: 0.47 + i * 0.005,
+				low: 0.44 + i * 0.005,
+				close: 0.4625 + i * 0.005,
+				volume: 125000,
+				isClosed: true
+			}))
+		);
+
+		const state = controller.getRenderState();
+		expect(state.priceTicks.length).toBeGreaterThan(0);
+		for (const tick of state.priceTicks) {
+			expect(tick.label).toMatch(/^0\.\d{4}$/);
+		}
+		expect(state.lastPrice?.priceLabel).toBe('0.5575');
+
+		controller.setCrosshairPointer(state.layout.plotWidth / 2, state.layout.plotHeight / 2);
+		const hovered = controller.getRenderState();
+		expect(hovered.crosshair?.priceLabel).toMatch(/^0\.\d{4}$/);
+	});
+
 	it('updates Forming Candle live without resetting pan/zoom, shifts rightIndex on rollover, and exposes lastPrice countdown', () => {
 		const controller = new ChartController();
 		controller.resize(1000, 600);
@@ -495,6 +524,11 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 		expect(stateAfterTick.lastPrice?.price).toBe(last.open + 500);
 		expect(stateAfterTick.lastPrice?.isBullish).toBe(true);
 		expect(stateAfterTick.lastPrice?.countdownLabel).toBe('01:01:05');
+
+		controller.setShowCountdown(false);
+		expect(controller.getRenderState().lastPrice?.countdownLabel).toBeNull();
+		controller.setShowCountdown(true);
+		expect(controller.getRenderState().lastPrice?.countdownLabel).toBe('01:01:05');
 
 		// Appending a new rolled-over Candle shifts rightIndex by +1 while viewing right edge
 		const rolledOver = [

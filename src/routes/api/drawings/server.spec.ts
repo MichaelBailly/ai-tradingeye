@@ -24,7 +24,7 @@ describe('/api/drawings handlers', () => {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
-					pair: 'btc-usd',
+					instrument: 'kraken:btc-usd',
 					type: 'rectangle',
 					points: [
 						{ time: 1704067200, price: 42000 },
@@ -45,7 +45,7 @@ describe('/api/drawings handlers', () => {
 		expect(firstRes.status).toBe(201);
 		const first = (await firstRes.json()) as {
 			id: string;
-			pair: string;
+			instrument: string;
 			type: string;
 			points: Array<{ time: number; price: number }>;
 			style: {
@@ -59,7 +59,7 @@ describe('/api/drawings handlers', () => {
 			updatedAt: number;
 		};
 		expect(first.id).toBeTruthy();
-		expect(first.pair).toBe('BTC/USD');
+		expect(first.instrument).toBe('KRAKEN:BTC/USD');
 		expect(first.type).toBe('rectangle');
 		expect(first.points).toEqual([
 			{ time: 1704067200, price: 42000 },
@@ -74,7 +74,7 @@ describe('/api/drawings handlers', () => {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					type: 'rectangle',
 					points: [
 						{ time: 1704326400, price: 45000 },
@@ -93,7 +93,7 @@ describe('/api/drawings handlers', () => {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
-					pair: 'ETH-USD',
+					instrument: 'KRAKEN:ETH-USD',
 					type: 'rectangle',
 					points: [
 						{ time: 1704067200, price: 2200 },
@@ -106,17 +106,17 @@ describe('/api/drawings handlers', () => {
 		expect(ethRes.status).toBe(201);
 
 		const listRes = handleGetDrawings(
-			new URL('http://localhost/api/drawings?pair=BTC-USD'),
+			new URL('http://localhost/api/drawings?instrument=KRAKEN:BTC-USD'),
 			service
 		);
 		expect(listRes.status).toBe(200);
 		const listBody = (await listRes.json()) as {
-			pair: string;
-			drawings: Array<{ id: string; pair: string; createdAt: number }>;
+			instrument: string;
+			drawings: Array<{ id: string; instrument: string; createdAt: number }>;
 		};
-		expect(listBody.pair).toBe('BTC/USD');
+		expect(listBody.instrument).toBe('KRAKEN:BTC/USD');
 		expect(listBody.drawings.map((d) => d.id)).toEqual([first.id, second.id]);
-		expect(listBody.drawings.every((d) => d.pair === 'BTC/USD')).toBe(true);
+		expect(listBody.drawings.every((d) => d.instrument === 'KRAKEN:BTC/USD')).toBe(true);
 	});
 
 	it('returns 400 when GET omits pair or POST receives invalid payloads', async () => {
@@ -130,7 +130,7 @@ describe('/api/drawings handlers', () => {
 		const invalidBodies: unknown[] = [
 			// unsupported type
 			{
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'trendline',
 				points: [
 					{ time: 1704067200, price: 42000 },
@@ -139,7 +139,7 @@ describe('/api/drawings handlers', () => {
 			},
 			// non-positive price
 			{
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				points: [
 					{ time: 1704067200, price: 0 },
@@ -148,7 +148,7 @@ describe('/api/drawings handlers', () => {
 			},
 			// negative price
 			{
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				points: [
 					{ time: 1704067200, price: -10 },
@@ -157,13 +157,13 @@ describe('/api/drawings handlers', () => {
 			},
 			// wrong number of points
 			{
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				points: [{ time: 1704067200, price: 42000 }]
 			},
 			// out-of-range opacity
 			{
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				points: [
 					{ time: 1704067200, price: 42000 },
@@ -179,7 +179,7 @@ describe('/api/drawings handlers', () => {
 			},
 			// out-of-range borderWidth
 			{
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				points: [
 					{ time: 1704067200, price: 42000 },
@@ -195,7 +195,7 @@ describe('/api/drawings handlers', () => {
 			},
 			// invalid hex color
 			{
-				pair: 'BTC/USD',
+				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
 				points: [
 					{ time: 1704067200, price: 42000 },

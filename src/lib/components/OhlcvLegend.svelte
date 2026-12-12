@@ -5,29 +5,38 @@
 	} from '#lib/chart/appearance.ts';
 	import { hexToRgba } from '#lib/chart/drawings.ts';
 	import { formatPrice } from '#lib/chart/priceScale.ts';
-	import type { Candle, Timeframe } from '#lib/types/market.ts';
+	import type { AssetClass, Candle, Timeframe } from '#lib/types/market.ts';
 
 	interface Props {
-		pair: string;
+		instrument: string;
 		timeframe: Timeframe;
 		candle: Candle | null;
 		priceDecimals?: number;
+		volumeDecimals?: number;
+		assetClass?: AssetClass;
 		backdropColor?: string;
 		bullishColor?: string;
 		bearishColor?: string;
 	}
 
 	let {
-		pair,
+		instrument,
 		timeframe,
 		candle,
 		priceDecimals = undefined,
+		volumeDecimals = undefined,
+		assetClass = undefined,
 		backdropColor = DEFAULT_BACKGROUND_APPEARANCE.solidColor,
 		bullishColor = DEFAULT_CANDLES_APPEARANCE.body.bullish,
 		bearishColor = DEFAULT_CANDLES_APPEARANCE.body.bearish
 	}: Props = $props();
 
-	function formatVolume(volume: number): string {
+	function formatVolume(volume: number, decimals?: number): string {
+		if (decimals === 0) {
+			return Math.round(volume).toLocaleString('en-US', {
+				maximumFractionDigits: 0
+			});
+		}
 		if (volume >= 1_000_000_000) return `${(volume / 1_000_000_000).toFixed(2)}B`;
 		if (volume >= 1_000_000) return `${(volume / 1_000_000).toFixed(2)}M`;
 		if (volume >= 1_000) return `${(volume / 1_000).toFixed(2)}K`;
@@ -51,32 +60,34 @@
 	style:background-color={legendBackdropStyle}
 	class="pointer-events-none absolute top-2 left-3 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 rounded px-2 py-1 font-mono text-xs tabular-nums backdrop-blur-[2px]"
 >
-	<span class="font-sans font-semibold text-white" data-testid="legend-pair">{pair}</span>
+	<span class="font-sans font-semibold text-white" data-testid="legend-instrument">
+		{instrument}
+	</span>
 	<span class="font-sans text-[#787b86]" data-testid="legend-timeframe">{timeframe}</span>
 
 	{#if candle}
 		<span class="text-[#787b86]">
 			O
 			<span style:color={valueColor} data-testid="legend-open">
-				{formatPrice(candle.open, priceDecimals)}
+				{formatPrice(candle.open, priceDecimals, assetClass)}
 			</span>
 		</span>
 		<span class="text-[#787b86]">
 			H
 			<span style:color={valueColor} data-testid="legend-high">
-				{formatPrice(candle.high, priceDecimals)}
+				{formatPrice(candle.high, priceDecimals, assetClass)}
 			</span>
 		</span>
 		<span class="text-[#787b86]">
 			L
 			<span style:color={valueColor} data-testid="legend-low">
-				{formatPrice(candle.low, priceDecimals)}
+				{formatPrice(candle.low, priceDecimals, assetClass)}
 			</span>
 		</span>
 		<span class="text-[#787b86]">
 			C
 			<span style:color={valueColor} data-testid="legend-close">
-				{formatPrice(candle.close, priceDecimals)}
+				{formatPrice(candle.close, priceDecimals, assetClass)}
 			</span>
 		</span>
 		<span style:color={valueColor} data-testid="legend-change">
@@ -84,7 +95,7 @@
 		</span>
 		<span class="text-[#787b86]">
 			Vol <span class="text-[#d1d4dc]" data-testid="legend-volume">
-				{formatVolume(candle.volume)}
+				{formatVolume(candle.volume, volumeDecimals)}
 			</span>
 		</span>
 	{/if}

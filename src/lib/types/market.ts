@@ -4,8 +4,20 @@ export type Timeframe = (typeof TIMEFRAMES)[number];
 
 export type NativeKrakenTimeframe = Exclude<Timeframe, '1M'>;
 
-export const DEFAULT_PAIR = 'BTC/USD';
+export const DATA_PROVIDERS = ['kraken', 'alpaca'] as const;
+
+export type DataProvider = (typeof DATA_PROVIDERS)[number];
+
+export const ASSET_CLASSES = ['crypto', 'us_equity'] as const;
+
+export type AssetClass = (typeof ASSET_CLASSES)[number];
+
+export type Exchange = string;
+
+export const DEFAULT_INSTRUMENT = 'KRAKEN:BTC/USD';
 export const DEFAULT_TIMEFRAME: Timeframe = '1D';
+export const ALPACA_UNCONFIGURED_HINT =
+	'Set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY to enable US Stocks';
 
 export const TIMEFRAME_SECONDS: Record<NativeKrakenTimeframe, number> = {
 	'1H': 3600,
@@ -21,19 +33,58 @@ export const KRAKEN_INTERVAL_MINUTES: Record<NativeKrakenTimeframe, number> = {
 	'1W': 10080
 };
 
+const VALID_EXCHANGE_PATTERN = /^[A-Z0-9]+$/;
+const VALID_SYMBOL_PATTERN = /^(?:[A-Z0-9]+\/[A-Z0-9]+|[A-Z0-9]+(?:\.[A-Z0-9]+)*)$/;
+
 export function isTimeframe(value: string): value is Timeframe {
 	return (TIMEFRAMES as readonly string[]).includes(value);
 }
 
-export function normalizePairParam(raw: string): string {
-	const trimmed = raw.trim().toUpperCase();
-	if (trimmed.includes('/')) return trimmed;
-	if (trimmed.includes('-')) return trimmed.replace('-', '/');
-	return trimmed;
+export interface ParsedInstrumentId {
+	id: string;
+	exchange: Exchange;
+	symbol: string;
 }
 
-export function formatPairForUrl(pair: string): string {
-	return normalizePairParam(pair).replace('/', '-');
+export function normalizeInstrumentParam(raw: string): string {
+	const trimmed = raw.trim().toUpperCase();
+	const colonIndex = trimmed.indexOf(':');
+	if (colonIndex < 0) return trimmed;
+
+	const exchange = trimmed.slice(0, colonIndex);
+	const rawSymbol = trimmed.slice(colonIndex + 1);
+	const symbol = rawSymbol.includes('/')
+		? rawSymbol
+		: rawSymbol.includes('-')
+			? rawSymbol.replace('-', '/')
+			: rawSymbol;
+
+	return `${exchange}:${symbol}`;
+}
+
+export function parseInstrumentId(raw: string): ParsedInstrumentId | null {
+	const normalized = normalizeInstrumentParam(raw);
+	const parts = normalized.split(':');
+	if (parts.length !== 2) return null;
+
+	const [exchange, symbol] = parts;
+	if (!VALID_EXCHANGE_PATTERN.test(exchange) || !VALID_SYMBOL_PATTERN.test(symbol)) {
+		return null;
+	}
+
+	return {
+		id: `${exchange}:${symbol}`,
+		exchange,
+		symbol
+	};
+}
+
+export function isValidInstrumentId(raw: string): boolean {
+	return parseInstrumentId(raw) !== null;
+}
+
+export function formatInstrumentForUrl(instrument: string): string {
+	return normalizeInstrumentParam(instrument).replace('/', '-');
 }
 
 /**
@@ -44,12 +95,22 @@ export function getUtcMonthStartSeconds(openTimeSeconds: number): number {
 	return Math.floor(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1) / 1000);
 }
 
-export interface Pair {
+export interface Instrument {
+	/** Canonical exchange-qualified key: `<EXCHANGE>:<SYMBOL>`, e.g. `KRAKEN:BTC/USD`, `NASDAQ:AAPL` */
 	id: string;
+	provider: DataProvider;
+	assetClass: AssetClass;
+	exchange: Exchange;
+	/** Trading symbol: crypto Pair (`BTC/USD`) or equity Ticker (`AAPL`, `BRK.B`) */
+	symbol: string;
+	/** Human-readable display/company name (e.g. `BTC/USD` or `Apple Inc.`) */
 	displayName: string;
-	base: string;
-	quote: string;
-	wsSymbol: string;
+	/** Crypto base asset (null for equities) */
+	base: string | null;
+	/** Crypto quote asset (null for equities) */
+	quote: string | null;
+	/** Provider-native REST/WebSocket wire symbol (e.g. `BTC/USD` for Kraken, `AAPL` for Alpaca) */
+	wireSymbol: string;
 	priceDecimals: number;
 	volumeDecimals: number;
 }
@@ -67,18 +128,38 @@ export interface Candle {
 }
 
 export interface CandlesResponse {
-	pair: string;
+	instrument: string;
 	timeframe: Timeframe;
 	candles: Candle[];
 	stale: boolean;
 	error?: string;
 }
 
-export interface PairsResponse {
-	pairs: Pair[];
+export interface ProviderAvailability {
+	available: boolean;
+	reason?: string;
+}
+
+export type ProviderCatalogMetadata = Partial<Record<DataProvider, ProviderAvailability>>;
+
+export interface InstrumentsResponse {
+	instruments: Instrument[];
 	stale: boolean;
 	syncedAt: number | null;
+	providers?: ProviderCatalogMetadata;
 	error?: string;
 }
 
-export type ConnectionStatus = 'live' | 'reconnecting' | 'stale';
+export const CONNECTION_STATUSES = [
+	'live',
+	'delayed',
+	'market_closed',
+	'reconnecting',
+	'stale'
+] as const;
+
+export type ConnectionStatus = (typeof CONNECTION_STATUSES)[number];
+
+export function isConnectionStatus(value: unknown): value is ConnectionStatus {
+	return typeof value === 'string' && (CONNECTION_STATUSES as readonly string[]).includes(value);
+}

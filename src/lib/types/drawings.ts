@@ -1,4 +1,4 @@
-import { normalizePairParam } from './market';
+import { parseInstrumentId } from './market';
 
 export const DRAWING_TYPES = ['rectangle', 'fibonacci_retracement'] as const;
 
@@ -35,7 +35,7 @@ export const DEFAULT_RECTANGLE_STYLE: RectangleStyle = {
 
 export interface RectangleDrawing {
 	id: string;
-	pair: string;
+	instrument: string;
 	type: 'rectangle';
 	points: RectanglePoints;
 	style: RectangleStyle;
@@ -95,7 +95,7 @@ export const DEFAULT_FIBONACCI_RETRACEMENT_STYLE: FibonacciRetracementStyle = {
 
 export interface FibonacciRetracementDrawing {
 	id: string;
-	pair: string;
+	instrument: string;
 	type: 'fibonacci_retracement';
 	points: DrawingPoints;
 	style: FibonacciRetracementStyle;
@@ -116,14 +116,14 @@ export type DrawingDraft = {
 }[DrawingType];
 
 export interface CreateRectangleInput {
-	pair: string;
+	instrument: string;
 	type: 'rectangle';
 	points: RectanglePoints;
 	style: RectangleStyle;
 }
 
 export type CreateDrawingInput = {
-	[T in DrawingType]: Extract<DrawingDraft, { type: T }> & { pair: string };
+	[T in DrawingType]: Extract<DrawingDraft, { type: T }> & { instrument: string };
 }[DrawingType];
 
 export interface UpdateRectangleInput {
@@ -137,7 +137,7 @@ export interface UpdateDrawingInput {
 }
 
 export interface DrawingsResponse {
-	pair: string;
+	instrument: string;
 	drawings: Drawing[];
 }
 
@@ -304,10 +304,17 @@ export function validateCreateDrawingInput(raw: unknown): ValidationResult<Creat
 		return { ok: false, error: 'Drawing payload must be a JSON object.' };
 	}
 
-	if (typeof raw.pair !== 'string' || raw.pair.trim().length === 0) {
-		return { ok: false, error: 'pair must be a non-empty string.' };
+	if (typeof raw.instrument !== 'string' || raw.instrument.trim().length === 0) {
+		return { ok: false, error: 'instrument must be a non-empty string.' };
 	}
-	const pair = normalizePairParam(raw.pair);
+	const parsedInstrument = parseInstrumentId(raw.instrument);
+	if (!parsedInstrument) {
+		return {
+			ok: false,
+			error: 'instrument must be an exchange-qualified identifier (e.g. KRAKEN:BTC/USD).'
+		};
+	}
+	const instrument = parsedInstrument.id;
 
 	switch (raw.type) {
 		case 'fibonacci_retracement': {
@@ -317,7 +324,7 @@ export function validateCreateDrawingInput(raw: unknown): ValidationResult<Creat
 			if (!style.ok) return style;
 			return {
 				ok: true,
-				value: { pair, type: raw.type, points: points.value, style: style.value }
+				value: { instrument, type: raw.type, points: points.value, style: style.value }
 			};
 		}
 		case 'rectangle': {
@@ -328,7 +335,7 @@ export function validateCreateDrawingInput(raw: unknown): ValidationResult<Creat
 			return {
 				ok: true,
 				value: {
-					pair,
+					instrument,
 					type: 'rectangle',
 					points: points.value,
 					style: style.value

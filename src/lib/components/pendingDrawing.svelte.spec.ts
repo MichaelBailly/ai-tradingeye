@@ -30,7 +30,7 @@ function setup() {
 	const deletions: string[] = [];
 	const updates: { id: string; patch: UpdateDrawingInput }[] = [];
 	const editing = createDrawingEditing({
-		pair: 'BTC/USD',
+		instrument: 'KRAKEN:BTC/USD',
 		storage: null,
 		persistence: {
 			create: (input) => {
@@ -62,7 +62,14 @@ it.each(['rectangle', 'fibonacci_retracement'] as const)(
 		const { editing, controller, host, updates, complete } = setup();
 		const mounted = await render(CandlestickChart, {
 			target: host,
-			props: { pair: 'BTC/USD', timeframe: '1D', candles, editing, controller, activeTool: type }
+			props: {
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				candles,
+				editing,
+				controller,
+				activeTool: type
+			}
 		});
 		try {
 			await paint();
@@ -129,7 +136,7 @@ it.each(['rectangle', 'fibonacci_retracement'] as const)(
 		const { editing, controller, host, updates, complete } = setup();
 		const mounted = await render(CandlestickChart, {
 			target: host,
-			props: { pair: 'BTC/USD', timeframe: '1D', candles, editing, controller }
+			props: { instrument: 'KRAKEN:BTC/USD', timeframe: '1D', candles, editing, controller }
 		});
 		try {
 			const creating = editing.create({
@@ -204,7 +211,7 @@ it.each([
 	const { editing, controller, host, updates, deletions, complete } = setup();
 	const mounted = await render(CandlestickChart, {
 		target: host,
-		props: { pair: 'BTC/USD', timeframe: '1D', candles, editing, controller }
+		props: { instrument: 'KRAKEN:BTC/USD', timeframe: '1D', candles, editing, controller }
 	});
 	try {
 		const creating = editing.create({
@@ -256,7 +263,7 @@ it('resets settings and selection across Pair transitions while retaining edited
 	const { editing, controller, host, complete } = setup();
 	const mounted = await render(CandlestickChart, {
 		target: host,
-		props: { pair: 'BTC/USD', timeframe: '1D', candles, editing, controller }
+		props: { instrument: 'KRAKEN:BTC/USD', timeframe: '1D', candles, editing, controller }
 	});
 	try {
 		const creating = editing.create({
@@ -282,14 +289,14 @@ it('resets settings and selection across Pair transitions while retaining edited
 		await paint();
 		expect(controller.getSelectedDrawingId()).toBe('saved');
 		expect(host.querySelector('[role="dialog"]')).toBeTruthy();
-		await editing.loadPair('ETH/USD');
-		await mounted.rerender({ pair: 'ETH/USD' });
+		await editing.loadInstrument('KRAKEN:ETH/USD');
+		await mounted.rerender({ instrument: 'KRAKEN:ETH/USD' });
 		await paint();
 		expect(controller.getSelectedDrawingId()).toBeNull();
 		expect(host.querySelector('[role="dialog"]')).toBeNull();
 		expect(controller.getRenderState().drawings).toEqual([]);
-		await editing.loadPair('BTC/USD');
-		await mounted.rerender({ pair: 'BTC/USD' });
+		await editing.loadInstrument('KRAKEN:BTC/USD');
+		await mounted.rerender({ instrument: 'KRAKEN:BTC/USD' });
 		await paint();
 		expect(controller.getRenderState().drawings[0].points).toEqual(points);
 		expect(controller.getSelectedDrawingId()).toBeNull();

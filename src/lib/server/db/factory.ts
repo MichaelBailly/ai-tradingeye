@@ -4,7 +4,7 @@ import * as schema from './schema';
 
 const INIT_SQL = `
 CREATE TABLE IF NOT EXISTS candles (
-	pair TEXT NOT NULL,
+	instrument TEXT NOT NULL,
 	timeframe TEXT NOT NULL,
 	open_time INTEGER NOT NULL,
 	open REAL NOT NULL,
@@ -13,15 +13,19 @@ CREATE TABLE IF NOT EXISTS candles (
 	close REAL NOT NULL,
 	volume REAL NOT NULL,
 	is_closed INTEGER NOT NULL DEFAULT 1,
-	PRIMARY KEY (pair, timeframe, open_time)
+	PRIMARY KEY (instrument, timeframe, open_time)
 );
 
-CREATE TABLE IF NOT EXISTS pairs (
+CREATE TABLE IF NOT EXISTS instruments (
 	id TEXT PRIMARY KEY,
+	provider TEXT NOT NULL,
+	asset_class TEXT NOT NULL,
+	exchange TEXT NOT NULL,
+	symbol TEXT NOT NULL,
 	display_name TEXT NOT NULL,
-	base TEXT NOT NULL,
-	quote TEXT NOT NULL,
-	ws_symbol TEXT NOT NULL,
+	base TEXT,
+	quote TEXT,
+	wire_symbol TEXT NOT NULL,
 	price_decimals INTEGER NOT NULL,
 	volume_decimals INTEGER NOT NULL,
 	updated_at INTEGER NOT NULL
@@ -29,7 +33,7 @@ CREATE TABLE IF NOT EXISTS pairs (
 
 CREATE TABLE IF NOT EXISTS drawings (
 	id TEXT PRIMARY KEY,
-	pair TEXT NOT NULL,
+	instrument TEXT NOT NULL,
 	type TEXT NOT NULL,
 	points TEXT NOT NULL,
 	style TEXT NOT NULL,
@@ -37,7 +41,7 @@ CREATE TABLE IF NOT EXISTS drawings (
 	updated_at INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_drawings_pair_created ON drawings (pair, created_at);
+CREATE INDEX IF NOT EXISTS idx_drawings_instrument_created ON drawings (instrument, created_at);
 
 CREATE TABLE IF NOT EXISTS drawing_templates (
 	id TEXT PRIMARY KEY,

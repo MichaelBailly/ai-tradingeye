@@ -1,4 +1,9 @@
-import { TIMEFRAME_SECONDS, type Candle, type Timeframe } from '#lib/types/market.ts';
+import {
+	TIMEFRAME_SECONDS,
+	type AssetClass,
+	type Candle,
+	type Timeframe
+} from '#lib/types/market.ts';
 import { snapPixel } from './canvas';
 import { formatPrice, priceToY } from './priceScale';
 import type { ChartLayout, ChartTheme, LastPriceState, PriceScaleState } from './types';
@@ -49,8 +54,19 @@ export function resolveLastPrice(params: {
 	layout: ChartLayout;
 	nowMs: number;
 	priceDecimals?: number;
+	assetClass?: AssetClass;
+	showCountdown?: boolean;
 }): LastPriceState | null {
-	const { candles, timeframe, priceScale, layout, nowMs, priceDecimals } = params;
+	const {
+		candles,
+		timeframe,
+		priceScale,
+		layout,
+		nowMs,
+		priceDecimals,
+		assetClass,
+		showCountdown = true
+	} = params;
 	if (candles.length === 0 || layout.plotWidth <= 0 || layout.plotHeight <= 0) {
 		return null;
 	}
@@ -69,8 +85,8 @@ export function resolveLastPrice(params: {
 		price: last.close,
 		y,
 		isBullish,
-		priceLabel: formatPrice(last.close, priceDecimals),
-		countdownLabel: formatCandleCountdown(timeframe, nowMs, last.openTime),
+		priceLabel: formatPrice(last.close, priceDecimals, assetClass),
+		countdownLabel: showCountdown ? formatCandleCountdown(timeframe, nowMs, last.openTime) : null,
 		isVisible: y >= 0 && y <= layout.plotHeight
 	};
 }
@@ -105,7 +121,8 @@ export function drawLastPriceBadge(
 ): void {
 	if (!lastPrice) return;
 
-	const badgeHeight = 32;
+	const hasCountdown = Boolean(lastPrice.countdownLabel);
+	const badgeHeight = hasCountdown ? 32 : 20;
 	const badgeWidth = Math.max(0, layout.priceScaleWidth - 1);
 	if (badgeWidth <= 0 || layout.plotHeight <= 0) return;
 
@@ -130,11 +147,16 @@ export function drawLastPriceBadge(
 	ctx.font = `600 ${theme.fontSize}px ${theme.fontFamily}`;
 	ctx.textAlign = 'left';
 	ctx.textBaseline = 'middle';
-	ctx.fillText(lastPrice.priceLabel, layout.plotWidth + 6, badgeY + 10);
 
-	ctx.fillStyle = countdownTextColor;
-	ctx.font = `${Math.max(9, theme.fontSize - 1)}px ${theme.fontFamily}`;
-	ctx.fillText(lastPrice.countdownLabel, layout.plotWidth + 6, badgeY + 23);
+	if (hasCountdown && lastPrice.countdownLabel) {
+		ctx.fillText(lastPrice.priceLabel, layout.plotWidth + 6, badgeY + 10);
+
+		ctx.fillStyle = countdownTextColor;
+		ctx.font = `${Math.max(9, theme.fontSize - 1)}px ${theme.fontFamily}`;
+		ctx.fillText(lastPrice.countdownLabel, layout.plotWidth + 6, badgeY + 23);
+	} else {
+		ctx.fillText(lastPrice.priceLabel, layout.plotWidth + 6, badgeY + badgeHeight / 2);
+	}
 
 	ctx.restore();
 }

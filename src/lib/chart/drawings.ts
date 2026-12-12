@@ -725,7 +725,7 @@ function drawFibonacciRetracement(
 					? `${Number((level.ratio * 100).toFixed(8))}%`
 					: String(level.ratio);
 			const label = style.showPrices
-				? `${ratio} (${formatPrice(level.price, state.priceDecimals)})`
+				? `${ratio} (${formatPrice(level.price, state.priceDecimals, state.assetClass)})`
 				: ratio;
 			let x = style.labelAlign === 'left' ? left + 4 : right - 4;
 			if (style.extendLeft || style.extendRight) {

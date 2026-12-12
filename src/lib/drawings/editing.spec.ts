@@ -11,7 +11,7 @@ import { loadDefaultRectangleStyle, loadDefaultFibonacciStyle } from '#lib/chart
 
 const rectangle: Drawing = {
 	id: 'saved',
-	pair: 'BTC/USD',
+	instrument: 'KRAKEN:BTC/USD',
 	type: 'rectangle',
 	points: [
 		{ time: 100, price: 10 },
@@ -32,14 +32,18 @@ it('shows a new Drawing immediately and replaces its selected temporary identity
 		update: () => Promise.resolve(),
 		delete: async () => {}
 	};
-	const editing = createDrawingEditing({ pair: rectangle.pair, persistence, storage: null });
+	const editing = createDrawingEditing({
+		instrument: rectangle.instrument,
+		persistence,
+		storage: null
+	});
 	const saving = editing.create({
 		type: rectangle.type,
 		points: rectangle.points,
 		style: rectangle.style
 	});
 	const temporary = get(editing).drawings[0];
-	expect(temporary).toMatchObject({ pair: 'BTC/USD', points: rectangle.points });
+	expect(temporary).toMatchObject({ instrument: 'KRAKEN:BTC/USD', points: rectangle.points });
 	editing.select(temporary.id);
 	finish(rectangle);
 	await saving;
@@ -51,7 +55,7 @@ it('previews style immediately, debounces for 150 ms, and flushes on settings cl
 	try {
 		const updates: { id: string; patch: UpdateDrawingInput }[] = [];
 		const editing = createDrawingEditing({
-			pair: rectangle.pair,
+			instrument: rectangle.instrument,
 			drawings: [rectangle],
 			storage: null,
 			persistence: {
@@ -87,7 +91,7 @@ it('previews style immediately, debounces for 150 ms, and flushes on settings cl
 });
 
 function controlledPersistence() {
-	const loads: { pair: string; result: ReturnType<typeof deferred<Drawing[]>> }[] = [];
+	const loads: { instrument: string; result: ReturnType<typeof deferred<Drawing[]>> }[] = [];
 	const creations: ReturnType<typeof deferred<Drawing>>[] = [];
 	const updates: {
 		id: string;
@@ -96,9 +100,9 @@ function controlledPersistence() {
 	}[] = [];
 	const deletions: { id: string; result: ReturnType<typeof deferred<void>> }[] = [];
 	const persistence: DrawingPersistence = {
-		load: (pair) => {
+		load: (instrument) => {
 			const result = deferred<Drawing[]>();
-			loads.push({ pair, result });
+			loads.push({ instrument, result });
 			return result.promise;
 		},
 		create: () => {
@@ -132,7 +136,7 @@ function deferred<T>() {
 it('removes a failed optimistic creation and clears its selection', async () => {
 	const adapter = controlledPersistence();
 	const editing = createDrawingEditing({
-		pair: rectangle.pair,
+		instrument: rectangle.instrument,
 		persistence: adapter.persistence,
 		storage: null
 	});
@@ -159,7 +163,7 @@ it.each([rectangle, fibonacci])(
 	async (drawing) => {
 		const adapter = controlledPersistence();
 		const editing = createDrawingEditing({
-			pair: drawing.pair,
+			instrument: drawing.instrument,
 			drawings: [drawing],
 			persistence: adapter.persistence,
 			storage: null
@@ -189,7 +193,7 @@ it.each([rectangle, fibonacci])(
 			}
 		};
 		const editing = createDrawingEditing({
-			pair: drawing.pair,
+			instrument: drawing.instrument,
 			drawings: [drawing],
 			persistence: adapter.persistence,
 			storage
@@ -219,7 +223,7 @@ it.each([rectangle, fibonacci])(
 	async (drawing) => {
 		const adapter = controlledPersistence();
 		const editing = createDrawingEditing({
-			pair: drawing.pair,
+			instrument: drawing.instrument,
 			drawings: [drawing],
 			persistence: adapter.persistence,
 			storage: null
@@ -244,7 +248,7 @@ it.each([rectangle, fibonacci])(
 
 it('continues editing with unavailable or throwing preference storage', () => {
 	const editing = createDrawingEditing({
-		pair: rectangle.pair,
+		instrument: rectangle.instrument,
 		drawings: [rectangle],
 		persistence: controlledPersistence().persistence,
 		storage: {
@@ -266,7 +270,7 @@ it.each([rectangle, fibonacci])(
 	async (drawing) => {
 		const adapter = controlledPersistence();
 		const editing = createDrawingEditing({
-			pair: drawing.pair,
+			instrument: drawing.instrument,
 			drawings: [drawing],
 			persistence: adapter.persistence,
 			storage: null
@@ -298,7 +302,7 @@ it.each([rectangle, fibonacci])(
 	async (drawing) => {
 		const adapter = controlledPersistence();
 		const editing = createDrawingEditing({
-			pair: drawing.pair,
+			instrument: drawing.instrument,
 			drawings: [drawing],
 			persistence: adapter.persistence,
 			storage: null
@@ -338,7 +342,7 @@ it.each([rectangle, fibonacci])(
 	async (drawing) => {
 		const adapter = controlledPersistence();
 		const editing = createDrawingEditing({
-			pair: drawing.pair,
+			instrument: drawing.instrument,
 			drawings: [drawing],
 			persistence: adapter.persistence,
 			storage: null
@@ -378,7 +382,7 @@ it.each([rectangle, fibonacci])(
 	async (drawing) => {
 		const adapter = controlledPersistence();
 		const editing = createDrawingEditing({
-			pair: drawing.pair,
+			instrument: drawing.instrument,
 			drawings: [drawing],
 			persistence: adapter.persistence,
 			storage: null
@@ -409,7 +413,7 @@ it('saves different Drawings independently and clears update feedback after four
 	try {
 		const adapter = controlledPersistence();
 		const editing = createDrawingEditing({
-			pair: rectangle.pair,
+			instrument: rectangle.instrument,
 			drawings: [rectangle, fibonacci],
 			persistence: adapter.persistence,
 			storage: null
@@ -440,7 +444,7 @@ it('saves different Drawings independently and clears update feedback after four
 it('keeps a later Fibonacci levels setting valid when an earlier list change fails', async () => {
 	const adapter = controlledPersistence();
 	const editing = createDrawingEditing({
-		pair: fibonacci.pair,
+		instrument: fibonacci.instrument,
 		drawings: [fibonacci],
 		persistence: adapter.persistence,
 		storage: null
@@ -469,7 +473,7 @@ it.each([rectangle, fibonacci])(
 	async (drawing) => {
 		const adapter = controlledPersistence();
 		const editing = createDrawingEditing({
-			pair: drawing.pair,
+			instrument: drawing.instrument,
 			drawings: [drawing],
 			persistence: adapter.persistence,
 			storage: null
@@ -497,7 +501,7 @@ it.each([rectangle, fibonacci])(
 it('rolls back a failed Fibonacci level color while retaining a later independent level setting', async () => {
 	const adapter = controlledPersistence();
 	const editing = createDrawingEditing({
-		pair: fibonacci.pair,
+		instrument: fibonacci.instrument,
 		drawings: [fibonacci],
 		persistence: adapter.persistence,
 		storage: null
@@ -524,7 +528,7 @@ it.each([rectangle, fibonacci])(
 	async (drawing) => {
 		const adapter = controlledPersistence();
 		const editing = createDrawingEditing({
-			pair: drawing.pair,
+			instrument: drawing.instrument,
 			persistence: adapter.persistence,
 			storage: null
 		});
@@ -574,7 +578,7 @@ it.each([rectangle, fibonacci])(
 		try {
 			const adapter = controlledPersistence();
 			const editing = createDrawingEditing({
-				pair: drawing.pair,
+				instrument: drawing.instrument,
 				persistence: adapter.persistence,
 				storage: null
 			});
@@ -619,7 +623,7 @@ it.each([rectangle, fibonacci])(
 		const adapter = controlledPersistence();
 		const other = { ...rectangle, id: 'other' };
 		const editing = createDrawingEditing({
-			pair: drawing.pair,
+			instrument: drawing.instrument,
 			drawings: [other],
 			persistence: adapter.persistence,
 			storage: null
@@ -665,7 +669,7 @@ it.each([rectangle, fibonacci])(
 it('holds updates when a controlled-list creation callback has not supplied a saved identity', async () => {
 	const adapter = controlledPersistence();
 	const editing = createDrawingEditing({
-		pair: rectangle.pair,
+		instrument: rectangle.instrument,
 		storage: null,
 		persistence: { ...adapter.persistence, create: async () => {} }
 	});
@@ -685,7 +689,7 @@ it.each([true, false])(
 	async (success) => {
 		const adapter = controlledPersistence();
 		const editing = createDrawingEditing({
-			pair: rectangle.pair,
+			instrument: rectangle.instrument,
 			drawings: [rectangle, fibonacci],
 			persistence: adapter.persistence,
 			storage: null
@@ -730,7 +734,7 @@ it.each([rectangle, fibonacci])(
 		try {
 			const adapter = controlledPersistence();
 			const editing = createDrawingEditing({
-				pair: drawing.pair,
+				instrument: drawing.instrument,
 				drawings: [drawing],
 				persistence: adapter.persistence,
 				storage: null
@@ -773,7 +777,7 @@ it.each([true, false])(
 	async (success) => {
 		const adapter = controlledPersistence();
 		const editing = createDrawingEditing({
-			pair: rectangle.pair,
+			instrument: rectangle.instrument,
 			persistence: adapter.persistence,
 			storage: null
 		});
@@ -808,7 +812,7 @@ it('treats deletion of an already absent server Drawing as success', async () =>
 	const { createHttpDrawingPersistence } = await import('./http');
 	const request: typeof fetch = () => Promise.resolve(new Response(null, { status: 404 }));
 	const editing = createDrawingEditing({
-		pair: rectangle.pair,
+		instrument: rectangle.instrument,
 		drawings: [rectangle],
 		persistence: createHttpDrawingPersistence(request),
 		storage: null
@@ -825,7 +829,7 @@ it('treats deletion of an already absent server Drawing as success', async () =>
 it('restores a newly saved Drawing under its saved identity if deletion fails after creation', async () => {
 	const adapter = controlledPersistence();
 	const editing = createDrawingEditing({
-		pair: fibonacci.pair,
+		instrument: fibonacci.instrument,
 		persistence: adapter.persistence,
 		storage: null
 	});
@@ -855,7 +859,7 @@ it('restores a newly saved Drawing under its saved identity if deletion fails af
 it('retains queued updates across A to B to A and reconciles a load begun before completion', async () => {
 	const adapter = controlledPersistence();
 	const editing = createDrawingEditing({
-		pair: rectangle.pair,
+		instrument: rectangle.instrument,
 		drawings: [rectangle],
 		persistence: adapter.persistence,
 		storage: null
@@ -867,23 +871,23 @@ it('retains queued updates across A to B to A and reconciles a load begun before
 	const saving = editing.commitPoints(rectangle.id, points);
 	editing.select(rectangle.id);
 	editing.openSettings(rectangle.id);
-	const away = editing.loadPair('ETH/USD');
+	const away = editing.loadInstrument('KRAKEN:ETH/USD');
 	expect(get(editing)).toMatchObject({
-		pair: 'ETH/USD',
+		instrument: 'KRAKEN:ETH/USD',
 		drawings: [],
 		selectedDrawingId: null,
 		settingsDrawingId: null
 	});
-	const returning = editing.loadPair(rectangle.pair);
+	const returning = editing.loadInstrument(rectangle.instrument);
 	expect(get(editing).drawings[0].points).toEqual(points);
 	adapter.updates[0].result.resolve({ ...rectangle, points });
 	await saving;
 	adapter.loads[1].result.resolve([rectangle]);
 	await returning;
-	adapter.loads[0].result.resolve([{ ...rectangle, id: 'eth', pair: 'ETH/USD' }]);
+	adapter.loads[0].result.resolve([{ ...rectangle, id: 'eth', instrument: 'KRAKEN:ETH/USD' }]);
 	await away;
 	expect(get(editing)).toMatchObject({
-		pair: rectangle.pair,
+		instrument: rectangle.instrument,
 		drawings: [{ ...rectangle, points }],
 		selectedDrawingId: null,
 		settingsDrawingId: null
@@ -897,7 +901,7 @@ it.each([rectangle, fibonacci])(
 		try {
 			const adapter = controlledPersistence();
 			const editing = createDrawingEditing({
-				pair: drawing.pair,
+				instrument: drawing.instrument,
 				persistence: adapter.persistence,
 				storage: null
 			});
@@ -908,7 +912,7 @@ it.each([rectangle, fibonacci])(
 					? { ...drawing.style, borderWidth: 3 }
 					: { ...drawing.style, lineWidth: 3 };
 			editing.previewStyle(id, style);
-			const away = editing.loadPair('ETH/USD');
+			const away = editing.loadInstrument('KRAKEN:ETH/USD');
 			adapter.loads[0].result.resolve([]);
 			await away;
 			await vi.advanceTimersByTimeAsync(150);
@@ -917,7 +921,7 @@ it.each([rectangle, fibonacci])(
 			await creating;
 			expect(get(editing).drawings).toEqual([]);
 			expect(adapter.updates[0]).toMatchObject({ id: drawing.id, patch: { style } });
-			const returning = editing.loadPair(drawing.pair);
+			const returning = editing.loadInstrument(drawing.instrument);
 			expect(get(editing).drawings).toHaveLength(1);
 			expect(get(editing).drawings[0]).toMatchObject({ id: drawing.id, style });
 			adapter.updates[0].result.resolve({ ...drawing, style } as Drawing);
@@ -937,23 +941,23 @@ it.each([true, false])(
 	async (success) => {
 		const adapter = controlledPersistence();
 		const editing = createDrawingEditing({
-			pair: rectangle.pair,
+			instrument: rectangle.instrument,
 			drawings: [rectangle],
 			persistence: adapter.persistence,
 			storage: null
 		});
 		const deleting = editing.delete(rectangle.id);
-		const returning = editing.loadPair(rectangle.pair);
-		const away = editing.loadPair('ETH/USD');
-		adapter.loads[1].result.resolve([{ ...fibonacci, pair: 'ETH/USD' }]);
+		const returning = editing.loadInstrument(rectangle.instrument);
+		const away = editing.loadInstrument('KRAKEN:ETH/USD');
+		adapter.loads[1].result.resolve([{ ...fibonacci, instrument: 'KRAKEN:ETH/USD' }]);
 		await away;
 		if (success) adapter.deletions[0].result.resolve();
 		else adapter.deletions[0].result.reject(new Error('offline'));
 		await deleting;
-		expect(get(editing).drawings).toEqual([{ ...fibonacci, pair: 'ETH/USD' }]);
+		expect(get(editing).drawings).toEqual([{ ...fibonacci, instrument: 'KRAKEN:ETH/USD' }]);
 		adapter.loads[0].result.resolve([rectangle]);
 		await returning;
-		const back = editing.loadPair(rectangle.pair);
+		const back = editing.loadInstrument(rectangle.instrument);
 		expect(get(editing)).toMatchObject({
 			drawings: success ? [] : [rectangle],
 			selectedDrawingId: null
@@ -969,7 +973,7 @@ it.each([rectangle, fibonacci])(
 	async (drawing) => {
 		const adapter = controlledPersistence();
 		const editing = createDrawingEditing({
-			pair: drawing.pair,
+			instrument: drawing.instrument,
 			drawings: [drawing],
 			persistence: adapter.persistence,
 			storage: null
@@ -977,14 +981,14 @@ it.each([rectangle, fibonacci])(
 		const creating = editing.create(drawing);
 		const id = get(editing).drawings[1].id;
 		const deleting = editing.delete(drawing.id);
-		const away = editing.loadPair('ETH/USD');
+		const away = editing.loadInstrument('KRAKEN:ETH/USD');
 		adapter.loads[0].result.resolve([]);
 		await away;
-		const returning = editing.loadPair(drawing.pair);
+		const returning = editing.loadInstrument(drawing.instrument);
 		adapter.loads[1].result.resolve([drawing]);
 		await returning;
 		expect(get(editing).drawings.map((d) => d.id)).toEqual([id]);
-		const again = editing.loadPair('ETH/USD');
+		const again = editing.loadInstrument('KRAKEN:ETH/USD');
 		adapter.loads[2].result.resolve([]);
 		await again;
 		adapter.creations[0].reject(new Error('offline'));
@@ -996,7 +1000,7 @@ it.each([rectangle, fibonacci])(
 			creationError: 'Unable to create Drawing.',
 			deletionError: 'Unable to delete Drawing.'
 		});
-		const back = editing.loadPair(drawing.pair);
+		const back = editing.loadInstrument(drawing.instrument);
 		expect(get(editing).drawings).toEqual([drawing]);
 		adapter.loads[3].result.reject(new Error('offline'));
 		await back;
@@ -1008,7 +1012,7 @@ it('retains selective failure rollback and debounce that expires while another P
 	try {
 		const adapter = controlledPersistence();
 		const editing = createDrawingEditing({
-			pair: rectangle.pair,
+			instrument: rectangle.instrument,
 			drawings: [rectangle],
 			persistence: adapter.persistence,
 			storage: null
@@ -1020,7 +1024,7 @@ it('retains selective failure rollback and debounce that expires while another P
 		];
 		const moved = editing.commitPoints(rectangle.id, points);
 		editing.previewStyle(rectangle.id, { ...rectangle.style, borderWidth: 3, fillOpacity: 0.4 });
-		const away = editing.loadPair('ETH/USD');
+		const away = editing.loadInstrument('KRAKEN:ETH/USD');
 		adapter.loads[0].result.resolve([]);
 		await away;
 		await vi.advanceTimersByTimeAsync(150);
@@ -1030,7 +1034,7 @@ it('retains selective failure rollback and debounce that expires while another P
 		adapter.updates[1].result.resolve({ ...rectangle, points });
 		await moved;
 		expect(adapter.updates[2].patch).toEqual({ style: { ...rectangle.style, fillOpacity: 0.4 } });
-		const returning = editing.loadPair(rectangle.pair);
+		const returning = editing.loadInstrument(rectangle.instrument);
 		adapter.updates[2].result.resolve({
 			...rectangle,
 			points,
@@ -1051,31 +1055,31 @@ it('retains selective failure rollback and debounce that expires while another P
 it('ignores an earlier same-Pair load that resolves after a newer visit', async () => {
 	const adapter = controlledPersistence();
 	const editing = createDrawingEditing({
-		pair: rectangle.pair,
+		instrument: rectangle.instrument,
 		persistence: adapter.persistence,
 		storage: null
 	});
-	const old = editing.loadPair(rectangle.pair);
-	const away = editing.loadPair('ETH/USD');
-	const latest = editing.loadPair(rectangle.pair);
+	const old = editing.loadInstrument(rectangle.instrument);
+	const away = editing.loadInstrument('KRAKEN:ETH/USD');
+	const latest = editing.loadInstrument(rectangle.instrument);
 	adapter.loads[2].result.resolve([fibonacci]);
 	await latest;
 	adapter.loads[0].result.resolve([rectangle]);
 	adapter.loads[1].result.reject(new Error('offline'));
 	await old;
 	await away;
-	expect(get(editing)).toMatchObject({ pair: rectangle.pair, drawings: [fibonacci] });
+	expect(get(editing)).toMatchObject({ instrument: rectangle.instrument, drawings: [fibonacci] });
 });
 
 it('does not duplicate a pending creation whose saved row arrives in a load before its identity response', async () => {
 	const adapter = controlledPersistence();
 	const editing = createDrawingEditing({
-		pair: rectangle.pair,
+		instrument: rectangle.instrument,
 		persistence: adapter.persistence,
 		storage: null
 	});
 	const creating = editing.create(rectangle);
-	const returning = editing.loadPair(rectangle.pair);
+	const returning = editing.loadInstrument(rectangle.instrument);
 	adapter.loads[0].result.resolve([rectangle, fibonacci]);
 	await returning;
 	expect(get(editing).drawings).toHaveLength(1);
@@ -1094,7 +1098,7 @@ it.each(['color', 'enabled'] as const)(
 	async (setting) => {
 		const adapter = controlledPersistence();
 		const editing = createDrawingEditing({
-			pair: fibonacci.pair,
+			instrument: fibonacci.instrument,
 			drawings: [fibonacci],
 			persistence: adapter.persistence,
 			storage: null

@@ -1,7 +1,5 @@
-import type { Pair } from '#lib/types/market.ts';
-import { fetchKrakenJson, type FetchFn } from './client';
-
-const KRAKEN_ASSET_PAIRS_ENDPOINT = 'https://api.kraken.com/0/public/AssetPairs';
+import type { Instrument } from '#lib/types/market.ts';
+import { fetchKrakenJson, getKrakenApiBaseUrl, type FetchFn } from './client';
 
 interface KrakenAssetPairRaw {
 	altname?: string;
@@ -25,16 +23,16 @@ function normalizeAsset(asset: string): string {
 
 export async function fetchKrakenAssetPairs(
 	options: FetchKrakenAssetPairsOptions = {}
-): Promise<Pair[]> {
+): Promise<Instrument[]> {
 	const result = await fetchKrakenJson<Record<string, KrakenAssetPairRaw>>(
-		KRAKEN_ASSET_PAIRS_ENDPOINT,
+		`${getKrakenApiBaseUrl()}/0/public/AssetPairs`,
 		'AssetPairs',
 		options.fetch
 	);
 
-	const pairs: Pair[] = [];
+	const instruments: Instrument[] = [];
 
-	for (const [id, info] of Object.entries(result)) {
+	for (const info of Object.values(result)) {
 		if (!info || info.status !== 'online') continue;
 		if (!info.wsname || !info.wsname.includes('/')) continue;
 
@@ -43,18 +41,22 @@ export async function fetchKrakenAssetPairs(
 
 		const base = normalizeAsset(rawBase);
 		const quote = normalizeAsset(rawQuote);
-		const displayName = `${base}/${quote}`;
+		const symbol = `${base}/${quote}`;
 
-		pairs.push({
-			id,
-			displayName,
+		instruments.push({
+			id: `KRAKEN:${symbol}`,
+			provider: 'kraken',
+			assetClass: 'crypto',
+			exchange: 'KRAKEN',
+			symbol,
+			displayName: symbol,
 			base,
 			quote,
-			wsSymbol: displayName,
+			wireSymbol: symbol,
 			priceDecimals: typeof info.pair_decimals === 'number' ? info.pair_decimals : 2,
 			volumeDecimals: typeof info.lot_decimals === 'number' ? info.lot_decimals : 8
 		});
 	}
 
-	return pairs;
+	return instruments;
 }

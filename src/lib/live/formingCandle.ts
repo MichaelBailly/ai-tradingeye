@@ -1,13 +1,8 @@
-import {
-	getUtcMonthStartSeconds,
-	KRAKEN_INTERVAL_MINUTES,
-	type Candle,
-	type Timeframe
-} from '#lib/types/market.ts';
+import { getUtcMonthStartSeconds, type Candle, type Timeframe } from '#lib/types/market.ts';
 
 export interface LiveOhlcUpdate {
-	pair: string;
-	intervalMinutes: number;
+	instrument: string;
+	timeframe: Timeframe;
 	/** UTC bucket open time in Unix seconds */
 	openTime: number;
 	open: number;
@@ -15,6 +10,11 @@ export interface LiveOhlcUpdate {
 	low: number;
 	close: number;
 	volume: number;
+	/**
+	 * When true, `volume` is only accumulated since the live stream joined mid-candle
+	 * and must not clobber a larger accumulated volume already loaded from REST.
+	 */
+	partialVolume?: boolean;
 }
 
 export interface MonthlyRollupTracker {
@@ -28,13 +28,6 @@ export interface MergeLiveCandleResult {
 	monthlyTracker: MonthlyRollupTracker | null;
 	changed: boolean;
 	rolledOver: boolean;
-}
-
-export function getKrakenWsInterval(timeframe: Timeframe): number {
-	if (timeframe === '1M') {
-		return KRAKEN_INTERVAL_MINUTES['1D'];
-	}
-	return KRAKEN_INTERVAL_MINUTES[timeframe];
 }
 
 export function mergeLiveCandleUpdate(
@@ -88,7 +81,7 @@ function mergeNativeCandleUpdate(candles: Candle[], update: LiveOhlcUpdate): Mer
 			high: Math.max(last.high, update.high),
 			low: Math.min(last.low, update.low),
 			close: update.close,
-			volume: update.volume,
+			volume: update.partialVolume ? Math.max(last.volume, update.volume) : update.volume,
 			isClosed: false
 		};
 		const next = candles.slice();
@@ -154,8 +147,9 @@ function mergeMonthlyRollupUpdate(
 
 	const lastIndex = candles.length - 1;
 	const last = candles[lastIndex];
+	const lastMonthOpenTime = getUtcMonthStartSeconds(last.openTime);
 
-	if (monthOpenTime < last.openTime) {
+	if (monthOpenTime < lastMonthOpenTime) {
 		return {
 			candles,
 			monthlyTracker: tracker,
@@ -164,7 +158,7 @@ function mergeMonthlyRollupUpdate(
 		};
 	}
 
-	if (monthOpenTime > last.openTime) {
+	if (monthOpenTime > lastMonthOpenTime) {
 		const next = candles.slice();
 		next[lastIndex] = { ...last, isClosed: true };
 		next.push({

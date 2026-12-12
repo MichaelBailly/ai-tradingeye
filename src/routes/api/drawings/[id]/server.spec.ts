@@ -25,7 +25,7 @@ describe('/api/drawings/[id] handlers', () => {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					type: 'rectangle',
 					points: [
 						{ time: 1704067200, price: 42000 },
@@ -120,7 +120,7 @@ describe('/api/drawings/[id] handlers', () => {
 
 		// Verify persisted via GET
 		const listRes = handleGetDrawings(
-			new URL('http://localhost/api/drawings?pair=BTC/USD'),
+			new URL('http://localhost/api/drawings?instrument=KRAKEN:BTC/USD'),
 			service
 		);
 		expect(listRes.status).toBe(200);
@@ -148,7 +148,7 @@ describe('/api/drawings/[id] handlers', () => {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					type: 'rectangle',
 					points: [
 						{ time: 1704067200, price: 42000 },
@@ -233,7 +233,7 @@ describe('/api/drawings/[id] handlers', () => {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
-					pair: 'BTC/USD',
+					instrument: 'KRAKEN:BTC/USD',
 					type: 'rectangle',
 					points: [
 						{ time: 1704067200, price: 42000 },
@@ -254,7 +254,7 @@ describe('/api/drawings/[id] handlers', () => {
 
 		// GET confirms it is gone
 		const listRes = handleGetDrawings(
-			new URL('http://localhost/api/drawings?pair=BTC/USD'),
+			new URL('http://localhost/api/drawings?instrument=KRAKEN:BTC/USD'),
 			service
 		);
 		const listBody = (await listRes.json()) as { drawings: unknown[] };
