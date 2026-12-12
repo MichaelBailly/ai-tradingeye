@@ -76,6 +76,7 @@ export function createAlpacaLiveHub(options: AlpacaLiveHubOptions): ProviderLive
 
 	let socket: WebSocketLike | null = null;
 	let authenticated = false;
+	let subscriptionProgress = false;
 	let hubStatus: ProviderLiveStatus | null = null;
 	let marketSession: AlpacaMarketSessionStatus | 'unknown' | 'clock_error' = 'unknown';
 	let clockCheckInFlight = false;
@@ -95,6 +96,7 @@ export function createAlpacaLiveHub(options: AlpacaLiveHubOptions): ProviderLive
 		send: sendFeedAction,
 		changed: publishStatuses,
 		progress() {
+			subscriptionProgress = true;
 			failedAttempts = 0;
 			if (marketSession === 'live' || marketSession === 'delayed') setHubStatus(marketSession);
 		},
@@ -187,6 +189,7 @@ export function createAlpacaLiveHub(options: AlpacaLiveHubOptions): ProviderLive
 
 		socket = ws;
 		authenticated = false;
+		subscriptionProgress = false;
 		subscriptions.stop();
 
 		const onOpen = () => {
@@ -202,13 +205,12 @@ export function createAlpacaLiveHub(options: AlpacaLiveHubOptions): ProviderLive
 
 		const onClose = () => {
 			if (socket !== ws) return;
-			const wasAuthenticated = authenticated;
 			detachSocket?.();
 			detachSocket = undefined;
 			socket = null;
 			authenticated = false;
 			subscriptions.stop();
-			if (!wasAuthenticated && isReconnect) failedAttempts += 1;
+			if (!subscriptionProgress && isReconnect) failedAttempts += 1;
 			scheduleReconnect();
 		};
 
@@ -236,6 +238,7 @@ export function createAlpacaLiveHub(options: AlpacaLiveHubOptions): ProviderLive
 				}
 			}
 			subscriptions.receive(controls);
+			if (socket !== ws) return;
 
 			if (bars.length === 0) return;
 

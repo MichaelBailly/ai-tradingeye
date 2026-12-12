@@ -21,6 +21,7 @@ interface Feed {
 
 interface PendingRequest extends AlpacaFeedRequest {
 	target: Feed;
+	partiallyApplied?: boolean;
 }
 
 interface SubscriptionOptions {
@@ -80,6 +81,9 @@ export function createAlpacaSubscriptions(options: SubscriptionOptions) {
 		const { symbol, feed, action, target } = pending;
 		const streams =
 			feed === 'intraday' ? (['bars', 'updatedBars'] as const) : (['dailyBars'] as const);
+		pending.partiallyApplied = streams.some(
+			(stream) => snapshot[stream].includes(symbol) !== confirmed[stream].has(symbol)
+		);
 		if (
 			!streams.every((stream) => snapshot[stream].includes(symbol) === (action === 'subscribe'))
 		) {
@@ -207,13 +211,15 @@ export function createAlpacaSubscriptions(options: SubscriptionOptions) {
 							control.code === 409 ||
 							/symbol limit|subscription limit/i.test(control.msg))
 					) {
-						if (!pending || pending.action === 'unsubscribe') {
+						if (!pending || pending.action === 'unsubscribe' || pending.partiallyApplied) {
 							fail();
 							continue;
 						}
 						pending.target.state = 'rejected';
 						finishRequest();
 						options.changed();
+					} else if (control.type === 'error') {
+						fail();
 					}
 				}
 			} finally {

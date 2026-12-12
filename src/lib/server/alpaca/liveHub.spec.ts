@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
-import type { ProviderLiveStatus } from '#lib/server/providers/types.ts';
+import type { ProviderLiveHub, ProviderLiveStatus } from '#lib/server/providers/types.ts';
+import type { Timeframe } from '#lib/types/market.ts';
 import type { AlpacaClockSnapshot, AlpacaMarketClock } from './clock';
 import { resolveAlpacaMarketStatus } from './clock';
 import { createAlpacaConfig, type AlpacaDataFeed } from './config';
@@ -125,6 +126,16 @@ function setupHub(
 	return { hub, sockets, fakeClock };
 }
 
+function observe(hub: ProviderLiveHub, instrument: string, timeframe: Timeframe) {
+	const statuses: ProviderLiveStatus[] = [];
+	const updates: LiveOhlcUpdate[][] = [];
+	const unsubscribe = hub.subscribe(instrument, timeframe, {
+		onStatusChange: (status) => statuses.push(status),
+		onUpdate: (next) => updates.push(next)
+	});
+	return { statuses, updates, unsubscribe };
+}
+
 beforeEach(() => {
 	vi.useFakeTimers();
 	vi.setSystemTime(new Date('2025-01-21T15:00:00Z'));
@@ -136,6 +147,301 @@ afterEach(() => {
 });
 
 describe('createAlpacaLiveHub', () => {
+	it.each(['error', 'timeout'])(
+		'recovers when unsubscribe ends in %s without sending the queued replacement',
+		async (failure) => {
+			const { hub, sockets } = setupHub();
+			const first = observe(hub, 'NASDAQ:AAPL', '1H');
+			const healthy = observe(hub, 'NASDAQ:MSFT', '1D');
+			await flushMicrotasks();
+			sockets[0].authenticate();
+			sockets[0].sendMessage([{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'] }]);
+			sockets[0].sendMessage([
+				{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: ['MSFT'] }
+			]);
+			first.unsubscribe();
+			vi.advanceTimersByTime(5_000);
+			observe(hub, 'NASDAQ:TSLA', '1D');
+			expect(sockets[0].sent.at(-1)).toMatchObject({ action: 'unsubscribe' });
+			if (failure === 'error')
+				sockets[0].sendMessage([{ T: 'error', code: 405, msg: 'symbol limit exceeded' }]);
+			else vi.advanceTimersByTime(10_000);
+			expect(sockets[0].readyState).toBe(3);
+			expect(sockets[0].sent.at(-1)).toMatchObject({ action: 'unsubscribe' });
+			expect(healthy.statuses.at(-1)).toBe('reconnecting');
+		}
+	);
+
+	it('cancels subscription deadlines and reports Stale when the market clock fails', async () => {
+		const start = Date.UTC(2025, 0, 21, 15, 0, 0);
+		const { hub, sockets, fakeClock } = setupHub({ nextCloseMs: start + 2_000 });
+		const chart = observe(hub, 'NASDAQ:AAPL', '1H');
+		await flushMicrotasks();
+		sockets[0].authenticate();
+		fakeClock.setError(new Error('Clock unavailable'));
+		vi.advanceTimersByTime(2_000);
+		await flushMicrotasks();
+		expect(sockets[0].readyState).toBe(3);
+		expect(chart.statuses.at(-1)).toBe('stale');
+		vi.advanceTimersByTime(60_000);
+		expect(sockets).toHaveLength(1);
+	});
+
+	it('recovers instead of assuming rollback when an error follows a partial subscription', async () => {
+		const { hub, sockets } = setupHub();
+		observe(hub, 'NASDAQ:TSLA', '1H');
+		observe(hub, 'NASDAQ:MSFT', '1D');
+		await flushMicrotasks();
+		sockets[0].authenticate();
+		sockets[0].sendMessage([{ T: 'subscription', bars: ['TSLA'], updatedBars: [] }]);
+		sockets[0].sendMessage([{ T: 'error', code: 405, msg: 'symbol limit exceeded' }]);
+		expect(sockets[0].readyState).toBe(3);
+		expect(sockets[0].sent).toHaveLength(2);
+	});
+
+	it.each([
+		{ T: 'error', code: 405, msg: 'symbol limit exceeded' },
+		{ T: 'error', code: 409, msg: 'insufficient subscription' },
+		{ T: 'error', code: 400, msg: 'invalid syntax' },
+		{ T: 'subscription', bars: ['AAPL', 'TSLA'], updatedBars: ['AAPL', 'TSLA'] }
+	])('recovers from uncorrelated upstream state: %j', async (control) => {
+		const { hub, sockets } = setupHub();
+		const chart = observe(hub, 'NASDAQ:AAPL', '1H');
+		await flushMicrotasks();
+		sockets[0].authenticate();
+		sockets[0].sendMessage([{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'] }]);
+		sockets[0].sendMessage([
+			control,
+			{
+				T: 'b',
+				S: 'AAPL',
+				o: 100,
+				h: 101,
+				l: 99,
+				c: 100,
+				v: 10,
+				t: '2025-01-21T15:00:00Z'
+			}
+		]);
+		expect(sockets[0].readyState).toBe(3);
+		expect(chart.statuses.at(-1)).toBe('reconnecting');
+		expect(chart.updates).toEqual([]);
+	});
+
+	it('cancels rejected and pending feeds at market close and retries both on reopening', async () => {
+		const start = Date.UTC(2025, 0, 21, 15, 0, 0);
+		const { hub, sockets, fakeClock } = setupHub({ nextCloseMs: start + 2_000 });
+		const rejected = observe(hub, 'NASDAQ:TSLA', '1H');
+		const pending = observe(hub, 'NASDAQ:MSFT', '1D');
+		await flushMicrotasks();
+		sockets[0].authenticate();
+		sockets[0].sendMessage([{ T: 'error', code: 405, msg: 'symbol limit exceeded' }]);
+		fakeClock.setSnapshot({ isOpen: false, nextOpenMs: start + 4_000 });
+		vi.advanceTimersByTime(2_000);
+		await flushMicrotasks();
+		expect([rejected.statuses.at(-1), pending.statuses.at(-1)]).toEqual([
+			'market_closed',
+			'market_closed'
+		]);
+		expect(sockets[0].readyState).toBe(3);
+		fakeClock.setSnapshot({ isOpen: true, nextCloseMs: start + 60_000 });
+		vi.advanceTimersByTime(2_000);
+		await flushMicrotasks();
+		expect(sockets).toHaveLength(2);
+		sockets[1].authenticate();
+		sockets[1].sendMessage([{ T: 'subscription', bars: ['TSLA'], updatedBars: ['TSLA'] }]);
+		sockets[1].sendMessage([
+			{ T: 'subscription', bars: ['TSLA'], updatedBars: ['TSLA'], dailyBars: ['MSFT'] }
+		]);
+		vi.advanceTimersByTime(10_000);
+		expect([rejected.statuses.at(-1), pending.statuses.at(-1)]).toEqual(['delayed', 'delayed']);
+		expect(sockets).toHaveLength(2);
+		expect(sockets[1].readyState).toBe(1);
+	});
+
+	it('counts a Ticker once across feeds and waits for all idle-feed removals before replacing it', async () => {
+		const { hub, sockets } = setupHub({ maxSymbols: 1 });
+		const hourly = observe(hub, 'NASDAQ:AAPL', '1H');
+		const daily = observe(hub, 'NASDAQ:AAPL', '1D');
+		await flushMicrotasks();
+		sockets[0].authenticate();
+		sockets[0].sendMessage([{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'] }]);
+		sockets[0].sendMessage([
+			{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: ['AAPL'] }
+		]);
+		hourly.unsubscribe();
+		const firstAttempt = observe(hub, 'NASDAQ:TSLA', '1H');
+		// AAPL still has an active daily chart and cannot be evicted.
+		expect(sockets[0].sent.at(-1)).toEqual({
+			action: 'subscribe',
+			bars: ['TSLA'],
+			updatedBars: ['TSLA']
+		});
+		sockets[0].sendMessage([{ T: 'error', code: 405, msg: 'symbol limit exceeded' }]);
+		daily.unsubscribe();
+		const replacement = observe(hub, 'NASDAQ:NVDA', '1D');
+		expect(sockets[0].sent.at(-1)).toEqual({
+			action: 'unsubscribe',
+			bars: ['AAPL'],
+			updatedBars: ['AAPL']
+		});
+		sockets[0].sendMessage([{ T: 'subscription', dailyBars: ['AAPL'] }]);
+		expect(sockets[0].sent.at(-1)).toEqual({ action: 'unsubscribe', dailyBars: ['AAPL'] });
+		sockets[0].sendMessage([{ T: 'subscription' }]);
+		expect(sockets[0].sent.at(-1)).toEqual({ action: 'subscribe', dailyBars: ['NVDA'] });
+		sockets[0].sendMessage([{ T: 'subscription', dailyBars: ['NVDA'] }]);
+		vi.advanceTimersByTime(10_000);
+		expect(replacement.statuses.at(-1)).toBe('delayed');
+		expect(firstAttempt.statuses.at(-1)).toBe('stale');
+		expect(sockets[0].sent.at(-1)).toEqual({ action: 'subscribe', dailyBars: ['NVDA'] });
+	});
+
+	it('cancels outstanding acknowledgement work after the final subscriber leaves', async () => {
+		const { hub, sockets } = setupHub();
+		const first = observe(hub, 'NASDAQ:AAPL', '1H');
+		await flushMicrotasks();
+		sockets[0].authenticate();
+		first.unsubscribe();
+		first.unsubscribe();
+		vi.advanceTimersByTime(4_999);
+		const returning = observe(hub, 'NASDAQ:AAPL', '1H');
+		expect(sockets[0].sent).toHaveLength(2);
+		returning.unsubscribe();
+		vi.advanceTimersByTime(5_000);
+		expect(sockets[0].readyState).toBe(3);
+		vi.advanceTimersByTime(60_000);
+		expect(sockets).toHaveLength(1);
+	});
+
+	it('waits for both intraday streams without advancing on partial or unrelated acknowledgements', async () => {
+		const { hub, sockets } = setupHub();
+		const daily = observe(hub, 'NASDAQ:TSLA', '1D');
+		const hourly = observe(hub, 'NASDAQ:TSLA', '1H');
+		observe(hub, 'NASDAQ:MSFT', '1D');
+		await flushMicrotasks();
+		sockets[0].authenticate();
+		sockets[0].sendMessage([{ T: 'subscription', dailyBars: ['TSLA'] }]);
+		const sentBeforePartial = sockets[0].sent.length;
+		vi.advanceTimersByTime(4_000);
+		sockets[0].sendMessage([
+			{ T: 'subscription', bars: ['TSLA'], updatedBars: [], dailyBars: ['TSLA'] }
+		]);
+		vi.advanceTimersByTime(4_000);
+		sockets[0].sendMessage([{ T: 'subscription', bars: [], updatedBars: [], dailyBars: ['TSLA'] }]);
+		expect(sockets[0].sent).toHaveLength(sentBeforePartial);
+		expect(hourly.statuses).toEqual(['reconnecting']);
+		expect(daily.statuses.at(-1)).toBe('delayed');
+		vi.advanceTimersByTime(1_999);
+		expect(sockets[0].readyState).toBe(1);
+		sockets[0].sendMessage([
+			{ T: 'subscription', bars: ['TSLA'], updatedBars: ['TSLA'], dailyBars: ['TSLA'] }
+		]);
+		expect(hourly.statuses.at(-1)).toBe('delayed');
+		expect(sockets[0].sent.at(-1)).toEqual({ action: 'subscribe', dailyBars: ['MSFT'] });
+	});
+
+	it('shares daily rejection with new Timeframes and retries only after a new connection', async () => {
+		const { hub, sockets } = setupHub();
+		const daily = observe(hub, 'NASDAQ:TSLA', '1D');
+		await flushMicrotasks();
+		sockets[0].authenticate();
+		sockets[0].sendMessage([{ T: 'error', code: 409, msg: 'insufficient subscription' }]);
+		const sentBeforeJoining = sockets[0].sent.length;
+		const weekly = observe(hub, 'NASDAQ:TSLA', '1W');
+		const monthly = observe(hub, 'NASDAQ:TSLA', '1M');
+		expect([weekly.statuses, monthly.statuses]).toEqual([['stale'], ['stale']]);
+		expect(sockets[0].sent).toHaveLength(sentBeforeJoining);
+		sockets[0].close();
+		vi.advanceTimersByTime(1_000);
+		sockets[1].authenticate();
+		expect(sockets[1].sent.at(-1)).toEqual({ action: 'subscribe', dailyBars: ['TSLA'] });
+		sockets[1].sendMessage([{ T: 'subscription', dailyBars: ['TSLA'] }]);
+		expect([daily.statuses.at(-1), weekly.statuses.at(-1), monthly.statuses.at(-1)]).toEqual([
+			'delayed',
+			'delayed',
+			'delayed'
+		]);
+	});
+
+	it('retains shared rejection during grace and discards it after the final channel is removed', async () => {
+		const { hub, sockets } = setupHub();
+		observe(hub, 'NASDAQ:AAPL', '1D');
+		await flushMicrotasks();
+		sockets[0].authenticate();
+		sockets[0].sendMessage([{ T: 'subscription', dailyBars: ['AAPL'] }]);
+		const first = observe(hub, 'NASDAQ:TSLA', '1H');
+		sockets[0].sendMessage([{ T: 'error', code: 405, msg: 'symbol limit exceeded' }]);
+		first.unsubscribe();
+		vi.advanceTimersByTime(4_999);
+		const sibling = observe(hub, 'NASDAQ:TSLA', '4H');
+		expect(sibling.statuses).toEqual(['stale']);
+		vi.advanceTimersByTime(1);
+		sibling.unsubscribe();
+		vi.advanceTimersByTime(5_000);
+		const fresh = observe(hub, 'NASDAQ:TSLA', '1H');
+		expect(fresh.statuses).toEqual(['reconnecting']);
+		expect(sockets[0].sent.at(-1)).toEqual({
+			action: 'subscribe',
+			bars: ['TSLA'],
+			updatedBars: ['TSLA']
+		});
+		sockets[0].sendMessage([
+			{ T: 'subscription', bars: ['TSLA'], updatedBars: ['TSLA'], dailyBars: ['AAPL'] }
+		]);
+		expect(fresh.statuses.at(-1)).toBe('delayed');
+	});
+
+	it('resolves an abandoned in-flight subscription before unsubscribing and accepts a returning channel', async () => {
+		const { hub, sockets } = setupHub();
+		const abandoned = observe(hub, 'NASDAQ:TSLA', '1H');
+		const daily = observe(hub, 'NASDAQ:MSFT', '1D');
+		await flushMicrotasks();
+		sockets[0].authenticate();
+		abandoned.unsubscribe();
+		vi.advanceTimersByTime(5_000);
+		expect(sockets[0].sent).toHaveLength(2);
+		sockets[0].sendMessage([{ T: 'subscription', bars: ['TSLA'], updatedBars: ['TSLA'] }]);
+		expect(sockets[0].sent.at(-1)).toEqual({
+			action: 'unsubscribe',
+			bars: ['TSLA'],
+			updatedBars: ['TSLA']
+		});
+		const returning = observe(hub, 'NASDAQ:TSLA', '1H');
+		sockets[0].sendMessage([{ T: 'subscription', bars: [], updatedBars: ['TSLA'] }]);
+		expect(sockets[0].sent.at(-1)).toMatchObject({ action: 'unsubscribe' });
+		sockets[0].sendMessage([{ T: 'subscription', bars: [], updatedBars: [] }]);
+		expect(sockets[0].sent.at(-1)).toEqual({
+			action: 'subscribe',
+			bars: ['TSLA'],
+			updatedBars: ['TSLA']
+		});
+		sockets[0].sendMessage([{ T: 'subscription', bars: ['TSLA'], updatedBars: ['TSLA'] }]);
+		expect(returning.statuses.at(-1)).toBe('delayed');
+		expect(sockets[0].sent.at(-1)).toEqual({ action: 'subscribe', dailyBars: ['MSFT'] });
+		sockets[0].sendMessage([
+			{ T: 'subscription', bars: ['TSLA'], updatedBars: ['TSLA'], dailyBars: ['MSFT'] }
+		]);
+		expect(daily.statuses.at(-1)).toBe('delayed');
+	});
+
+	it('counts authenticated reconnects that close before subscription confirmation as failures', async () => {
+		const { hub, sockets } = setupHub();
+		const statuses: ProviderLiveStatus[] = [];
+		hub.subscribe('NASDAQ:AAPL', '1H', { onStatusChange: (s) => statuses.push(s), onUpdate() {} });
+		await flushMicrotasks();
+		sockets[0].close();
+		vi.advanceTimersByTime(1_000);
+		for (const [index, delay] of [2_000, 4_000, 8_000].entries()) {
+			sockets[index + 1].authenticate();
+			sockets[index + 1].close();
+			vi.advanceTimersByTime(delay - 1);
+			expect(sockets).toHaveLength(index + 2);
+			vi.advanceTimersByTime(1);
+			expect(sockets).toHaveLength(index + 3);
+		}
+		expect(statuses.at(-1)).toBe('stale');
+	});
+
 	it('recovers when a pending acknowledgement removes an already confirmed feed', async () => {
 		const { hub, sockets } = setupHub();
 		const statuses: ProviderLiveStatus[] = [];
@@ -159,31 +465,31 @@ describe('createAlpacaLiveHub', () => {
 		const statuses: ProviderLiveStatus[] = [];
 		hub.subscribe('NASDAQ:AAPL', '1H', { onStatusChange: (s) => statuses.push(s), onUpdate() {} });
 		await flushMicrotasks();
-		for (const [index, backoff] of [2_000, 4_000, 8_000].entries()) {
+		for (const [index, backoff] of [2_000, 4_000, 8_000, 16_000, 30_000, 30_000].entries()) {
 			sockets[index].authenticate();
 			vi.advanceTimersByTime(9_999);
 			expect(sockets[index].readyState).toBe(1);
 			vi.advanceTimersByTime(1);
 			expect(sockets[index].readyState).toBe(3);
-			expect(statuses.at(-1)).toBe(index === 2 ? 'stale' : 'reconnecting');
+			expect(statuses.at(-1)).toBe(index >= 2 ? 'stale' : 'reconnecting');
 			vi.advanceTimersByTime(backoff - 1);
 			expect(sockets).toHaveLength(index + 1);
 			vi.advanceTimersByTime(1);
 			expect(sockets).toHaveLength(index + 2);
 		}
-		sockets[3].authenticate();
+		sockets[6].authenticate();
 		expect(statuses.at(-1)).toBe('stale');
 		sockets[0].sendMessage([
 			{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: [] }
 		]);
 		expect(statuses.at(-1)).toBe('stale');
-		sockets[3].sendMessage([
+		sockets[6].sendMessage([
 			{ T: 'subscription', bars: ['AAPL'], updatedBars: ['AAPL'], dailyBars: [] }
 		]);
 		expect(statuses.at(-1)).toBe('delayed');
-		sockets[3].close();
+		sockets[6].close();
 		vi.advanceTimersByTime(1_000);
-		expect(sockets).toHaveLength(5);
+		expect(sockets).toHaveLength(8);
 	});
 
 	it('serializes subscriptions so rejection affects one feed and the next feed can succeed', async () => {
