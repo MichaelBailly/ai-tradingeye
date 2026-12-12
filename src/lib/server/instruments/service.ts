@@ -1,11 +1,12 @@
 import { eq } from 'drizzle-orm';
 import type { AppDb } from '#lib/server/db/factory.ts';
 import { instruments as instrumentsTable } from '#lib/server/db/schema.ts';
-import type { FetchFn } from '#lib/server/kraken/client.ts';
+import type { FetchFn } from '#lib/server/providers/transport.ts';
 import { createDefaultProviderRegistry } from '#lib/server/providers/registry.ts';
 import type { ProviderRegistry } from '#lib/server/providers/types.ts';
 import { rankInstruments } from '#lib/instruments/ranking.ts';
 import {
+	ALPACA_UNCONFIGURED_HINT,
 	DATA_PROVIDERS,
 	type AssetClass,
 	type DataProvider,
@@ -31,7 +32,7 @@ const INSERT_CHUNK_SIZE = 100;
 
 const PROVIDER_UNAVAILABLE_REASONS: Record<DataProvider, string> = {
 	kraken: 'Kraken provider is not configured',
-	alpaca: 'Set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY to enable US Stocks'
+	alpaca: ALPACA_UNCONFIGURED_HINT
 };
 
 export function createInstrumentService(deps: InstrumentServiceDeps): InstrumentService {

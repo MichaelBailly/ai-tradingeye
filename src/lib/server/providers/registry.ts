@@ -1,10 +1,9 @@
 import { createAlpacaConfig, type AlpacaConfig } from '#lib/server/alpaca/config.ts';
-import type { FetchFn } from '#lib/server/kraken/client.ts';
 import type { KrakenLiveHub } from '#lib/server/kraken/liveHub.ts';
-import type { WebSocketFactory } from '#lib/server/kraken/wsProtocol.ts';
 import type { DataProvider } from '#lib/types/market.ts';
 import { createAlpacaProvider } from './alpaca';
 import { createKrakenProvider } from './kraken';
+import type { FetchFn, WebSocketFactory } from './transport';
 import type { MarketDataProvider, ProviderLiveHub, ProviderRegistry } from './types';
 
 export function createProviderRegistry(providers: readonly MarketDataProvider[]): ProviderRegistry {
@@ -67,6 +66,10 @@ export function createDefaultProviderRegistry(
 	return createProviderRegistry(providers);
 }
 
+/**
+ * Builds Alpaca configuration from environment variables (including optional
+ * `ALPACA_TRADING_BASE_URL` / `ALPACA_DATA_BASE_URL` internal/test overrides declared in `src/env.ts`).
+ */
 export function getAlpacaConfigFromEnv(env: NodeJS.ProcessEnv = process.env): AlpacaConfig | null {
 	return createAlpacaConfig({
 		apiKeyId: env.ALPACA_API_KEY_ID,

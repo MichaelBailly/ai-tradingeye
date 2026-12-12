@@ -22,5 +22,17 @@ export const variables = defineEnvVars({
 	ALPACA_PAPER: {
 		description: 'Whether to use the Alpaca paper Trading API (true | false).',
 		schema: (value): boolean => parseAlpacaPaper(value)
+	},
+	KRAKEN_API_BASE_URL: {
+		description: 'Optional internal/test override for the Kraken REST API base URL.',
+		schema: (value) => value?.trim().replace(/\/+$/, '') || undefined
+	},
+	ALPACA_TRADING_BASE_URL: {
+		description: 'Optional internal/test override for the Alpaca Trading API base URL.',
+		schema: (value) => value?.trim().replace(/\/+$/, '') || undefined
+	},
+	ALPACA_DATA_BASE_URL: {
+		description: 'Optional internal/test override for the Alpaca Market Data API base URL.',
+		schema: (value) => value?.trim().replace(/\/+$/, '') || undefined
 	}
 });

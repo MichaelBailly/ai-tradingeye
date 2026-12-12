@@ -16,6 +16,8 @@ export type Exchange = string;
 
 export const DEFAULT_INSTRUMENT = 'KRAKEN:BTC/USD';
 export const DEFAULT_TIMEFRAME: Timeframe = '1D';
+export const ALPACA_UNCONFIGURED_HINT =
+	'Set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY to enable US Stocks';
 
 export const TIMEFRAME_SECONDS: Record<NativeKrakenTimeframe, number> = {
 	'1H': 3600,

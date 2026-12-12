@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { filterAndRankInstruments, type MarketFilter } from '#lib/instruments/ranking.ts';
-	import type { Instrument } from '#lib/types/market.ts';
+	import { ALPACA_UNCONFIGURED_HINT, type Instrument } from '#lib/types/market.ts';
 	import { shouldSuppressChartShortcuts } from '#lib/utils/keyboard.ts';
 
 	interface Props {
@@ -16,8 +16,6 @@
 	}
 
 	const MAX_VISIBLE_RESULTS = 150;
-	const DEFAULT_US_STOCKS_HINT =
-		'Set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY to enable US Stocks';
 
 	const MARKET_TABS: ReadonlyArray<{ id: MarketFilter; label: string }> = [
 		{ id: 'all', label: 'All' },
@@ -31,7 +29,7 @@
 		loading = false,
 		stale = false,
 		usStocksAvailable = true,
-		usStocksUnavailableReason = DEFAULT_US_STOCKS_HINT,
+		usStocksUnavailableReason = ALPACA_UNCONFIGURED_HINT,
 		onSelect,
 		onOpen
 	}: Props = $props();
@@ -191,6 +189,7 @@
 			data-testid="instrument-switcher-popover"
 			data-suppress-chart-shortcuts="true"
 			onpointerdown={(event) => event.stopPropagation()}
+			onmousedown={(event) => event.stopPropagation()}
 			onwheel={(event) => event.stopPropagation()}
 			class="absolute top-full left-0 z-50 mt-1.5 w-80 overflow-hidden rounded-md border border-[#2a2e39] bg-[#1e222d] shadow-2xl"
 		>

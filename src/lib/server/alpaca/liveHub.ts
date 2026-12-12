@@ -3,7 +3,7 @@ import type {
 	ReconnectScheduler,
 	WebSocketFactory,
 	WebSocketLike
-} from '#lib/server/kraken/wsProtocol.ts';
+} from '#lib/server/providers/transport.ts';
 import type {
 	ProviderLiveHub,
 	ProviderLiveStatus,

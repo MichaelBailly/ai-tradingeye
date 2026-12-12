@@ -11,7 +11,9 @@ export interface AlpacaConfigInput {
 	apiSecretKey?: string;
 	dataFeed?: string;
 	paper?: string | boolean;
+	/** Optional internal/test override for the Trading API base URL (`ALPACA_TRADING_BASE_URL`). */
 	tradingBaseUrl?: string;
+	/** Optional internal/test override for the Market Data API base URL (`ALPACA_DATA_BASE_URL`). */
 	dataBaseUrl?: string;
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createAlpacaMarketClock, resolveAlpacaMarketStatus } from '#lib/server/alpaca/clock.ts';
 import { createAlpacaConfig } from '#lib/server/alpaca/config.ts';
-import type { FetchFn } from '#lib/server/kraken/client.ts';
+import type { FetchFn } from '#lib/server/providers/transport.ts';
 
 function jsonResponse(body: unknown, status = 200): Response {
 	return new Response(JSON.stringify(body), {

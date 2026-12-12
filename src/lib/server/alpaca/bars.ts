@@ -1,4 +1,4 @@
-import type { FetchFn } from '#lib/server/kraken/client.ts';
+import type { FetchFn } from '#lib/server/providers/transport.ts';
 import type { Candle, Timeframe } from '#lib/types/market.ts';
 import { fetchAlpacaJson } from './client';
 import type { AlpacaConfig, AlpacaDataFeed } from './config';

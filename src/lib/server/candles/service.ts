@@ -1,7 +1,7 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { AppDb } from '#lib/server/db/factory.ts';
 import { candles as candlesTable } from '#lib/server/db/schema.ts';
-import type { FetchFn } from '#lib/server/kraken/client.ts';
+import type { FetchFn } from '#lib/server/providers/transport.ts';
 import { createDefaultProviderRegistry } from '#lib/server/providers/registry.ts';
 import type { MarketDataProvider, ProviderRegistry } from '#lib/server/providers/types.ts';
 import {

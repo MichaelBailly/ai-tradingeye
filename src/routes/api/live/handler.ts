@@ -1,31 +1,13 @@
 import { json } from '@sveltejs/kit';
+import { parseMarketQueryParams } from '#lib/server/api/marketQuery.ts';
 import type { ProviderRegistry } from '#lib/server/providers/types.ts';
-import {
-	DEFAULT_INSTRUMENT,
-	DEFAULT_TIMEFRAME,
-	isTimeframe,
-	parseInstrumentId
-} from '#lib/types/market.ts';
 
 export function handleGetLive(url: URL, signal: AbortSignal, registry: ProviderRegistry): Response {
-	const rawInstrument = url.searchParams.get('instrument');
-	const rawTf = url.searchParams.get('tf');
-	const parsed = rawInstrument
-		? parseInstrumentId(rawInstrument)
-		: parseInstrumentId(DEFAULT_INSTRUMENT);
-	const tf = rawTf ? rawTf.trim().toUpperCase() : DEFAULT_TIMEFRAME;
-	if (!parsed) {
-		return json(
-			{ error: 'Invalid instrument. Expected EXCHANGE:SYMBOL (e.g. KRAKEN:BTC/USD).' },
-			{ status: 400 }
-		);
+	const parsedQuery = parseMarketQueryParams(url);
+	if (!parsedQuery.ok) {
+		return parsedQuery.response;
 	}
-	if (!isTimeframe(tf)) {
-		return json(
-			{ error: `Unsupported timeframe "${tf}". Supported: 1H, 4H, 1D, 1W, 1M.` },
-			{ status: 400 }
-		);
-	}
+	const { instrument: parsed, timeframe: tf } = parsedQuery;
 	const provider = registry.resolveInstrument(parsed.id);
 	if (!provider) {
 		return json(

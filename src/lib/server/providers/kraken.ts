@@ -1,6 +1,7 @@
-import { fetchKrakenOhlc, type FetchFn } from '#lib/server/kraken/client.ts';
+import { fetchKrakenOhlc } from '#lib/server/kraken/client.ts';
 import { krakenLiveHub, type KrakenLiveHub } from '#lib/server/kraken/liveHub.ts';
 import { fetchKrakenAssetPairs } from '#lib/server/kraken/pairs.ts';
+import type { FetchFn } from './transport';
 import {
 	KRAKEN_INTERVAL_MINUTES,
 	parseInstrumentId,
@@ -22,7 +23,7 @@ function createKrakenProviderLiveHub(hub: KrakenLiveHub): ProviderLiveHub {
 				subscriber.onStatusChange('stale');
 				return () => {};
 			}
-			const intervalMinutes = KRAKEN_INTERVAL_MINUTES[timeframe === '1M' ? '1D' : timeframe];
+			const intervalMinutes = KRAKEN_INTERVAL_MINUTES[getKrakenSubscriptionTimeframe(timeframe)];
 			return hub.subscribe(parsed.symbol, intervalMinutes, {
 				onStatusChange: (status) => subscriber.onStatusChange(status),
 				onUpdate: (updates) => {
@@ -62,7 +63,7 @@ export function createKrakenProvider(options: KrakenProviderOptions = {}): Marke
 		},
 
 		async fetchCandles({ symbol, timeframe, since }) {
-			const nativeTimeframe: NativeKrakenTimeframe = timeframe === '1M' ? '1D' : timeframe;
+			const nativeTimeframe = getKrakenSubscriptionTimeframe(timeframe);
 			const result = await fetchKrakenOhlc({
 				pair: symbol,
 				timeframe: nativeTimeframe,

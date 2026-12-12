@@ -1,16 +1,21 @@
+import type { FetchFn } from '#lib/server/providers/transport.ts';
 import {
 	KRAKEN_INTERVAL_MINUTES,
 	type Candle,
 	type NativeKrakenTimeframe
 } from '#lib/types/market.ts';
 
+export type { FetchFn };
+
 export const DEFAULT_KRAKEN_API_BASE_URL = 'https://api.kraken.com';
 
+/**
+ * Resolves the Kraken REST API base URL, honoring the optional `KRAKEN_API_BASE_URL`
+ * internal/test override declared in `src/env.ts`.
+ */
 export function getKrakenApiBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
 	return env.KRAKEN_API_BASE_URL?.trim().replace(/\/+$/, '') || DEFAULT_KRAKEN_API_BASE_URL;
 }
-
-export type FetchFn = typeof fetch;
 
 export class KrakenApiError extends Error {
 	readonly status?: number;

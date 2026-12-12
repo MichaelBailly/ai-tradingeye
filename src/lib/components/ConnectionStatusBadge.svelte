@@ -8,73 +8,56 @@
 
 	let { status, error = null }: Props = $props();
 
-	const label = $derived.by(() => {
-		switch (status) {
-			case 'live':
-				return 'Live';
-			case 'delayed':
-				return 'Delayed 15m';
-			case 'market_closed':
-				return 'Market Closed';
-			case 'reconnecting':
-				return 'Reconnecting';
-			case 'stale':
-				return 'Stale';
-		}
-	});
+	interface StatusMeta {
+		label: string;
+		tooltip: string;
+		badgeClass: string;
+		dotClass: string;
+	}
 
-	const tooltip = $derived.by(() => {
-		switch (status) {
-			case 'live':
-				return 'Connected to live stream';
-			case 'delayed':
-				return 'Streaming 15-minute delayed US market data';
-			case 'market_closed':
-				return 'US equity market is currently closed';
-			case 'reconnecting':
-				return 'Reconnecting to live stream…';
-			case 'stale':
-				return error ?? 'Serving cached SQLite data';
+	const STATUS_META: Record<ConnectionStatus, StatusMeta> = {
+		live: {
+			label: 'Live',
+			tooltip: 'Connected to live stream',
+			badgeClass: 'text-[#787b86]',
+			dotClass: 'bg-[#26a69a]'
+		},
+		delayed: {
+			label: 'Delayed 15m',
+			tooltip: 'Streaming 15-minute delayed US market data',
+			badgeClass: 'bg-sky-500/15 text-sky-300',
+			dotClass: 'bg-sky-400'
+		},
+		market_closed: {
+			label: 'Market Closed',
+			tooltip: 'US equity market is currently closed',
+			badgeClass: 'bg-[#2a2e39] text-[#787b86]',
+			dotClass: 'bg-[#787b86]'
+		},
+		reconnecting: {
+			label: 'Reconnecting',
+			tooltip: 'Reconnecting to live stream…',
+			badgeClass: 'bg-amber-500/15 text-amber-300',
+			dotClass: 'animate-pulse bg-amber-400'
+		},
+		stale: {
+			label: 'Stale',
+			tooltip: 'Serving cached SQLite data',
+			badgeClass: 'bg-rose-500/15 text-rose-300',
+			dotClass: 'bg-rose-400'
 		}
-	});
+	};
 
-	const badgeClass = $derived.by(() => {
-		switch (status) {
-			case 'live':
-				return 'text-[#787b86]';
-			case 'delayed':
-				return 'bg-sky-500/15 text-sky-300';
-			case 'market_closed':
-				return 'bg-[#2a2e39] text-[#787b86]';
-			case 'reconnecting':
-				return 'bg-amber-500/15 text-amber-300';
-			case 'stale':
-				return 'bg-rose-500/15 text-rose-300';
-		}
-	});
-
-	const dotClass = $derived.by(() => {
-		switch (status) {
-			case 'live':
-				return 'bg-[#26a69a]';
-			case 'delayed':
-				return 'bg-sky-400';
-			case 'market_closed':
-				return 'bg-[#787b86]';
-			case 'reconnecting':
-				return 'animate-pulse bg-amber-400';
-			case 'stale':
-				return 'bg-rose-400';
-		}
-	});
+	const meta = $derived(STATUS_META[status]);
+	const tooltip = $derived(status === 'stale' && error ? error : meta.tooltip);
 </script>
 
 <span
 	data-testid="connection-status"
 	data-status={status}
 	title={tooltip}
-	class="inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-xs transition-colors {badgeClass}"
+	class="inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-xs transition-colors {meta.badgeClass}"
 >
-	<span class="h-1.5 w-1.5 rounded-full {dotClass}"></span>
-	{label}
+	<span class="h-1.5 w-1.5 rounded-full {meta.dotClass}"></span>
+	{meta.label}
 </span>

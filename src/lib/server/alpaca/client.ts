@@ -1,4 +1,4 @@
-import type { FetchFn } from '#lib/server/kraken/client.ts';
+import type { FetchFn } from '#lib/server/providers/transport.ts';
 import type { AlpacaConfig } from './config';
 
 export class AlpacaApiError extends Error {

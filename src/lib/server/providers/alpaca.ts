@@ -7,9 +7,8 @@ import { fetchAlpacaBars } from '#lib/server/alpaca/bars.ts';
 import { createAlpacaMarketClock, type AlpacaMarketClock } from '#lib/server/alpaca/clock.ts';
 import type { AlpacaConfig } from '#lib/server/alpaca/config.ts';
 import { createAlpacaLiveHub } from '#lib/server/alpaca/liveHub.ts';
-import type { FetchFn } from '#lib/server/kraken/client.ts';
-import type { ReconnectScheduler, WebSocketFactory } from '#lib/server/kraken/wsProtocol.ts';
 import { parseInstrumentId } from '#lib/types/market.ts';
+import type { FetchFn, ReconnectScheduler, WebSocketFactory } from './transport';
 import type { MarketDataProvider, ProviderCandleFetchParams, ProviderLiveHub } from './types';
 
 export { ALPACA_US_EQUITY_EXCHANGES };

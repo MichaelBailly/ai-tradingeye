@@ -1,3 +1,9 @@
+export type {
+	ReconnectScheduler,
+	WebSocketFactory,
+	WebSocketLike
+} from '#lib/server/providers/transport.ts';
+
 export interface KrakenWsOhlcUpdate {
 	pair: string;
 	intervalMinutes: number;
@@ -11,24 +17,6 @@ export interface KrakenWsOhlcUpdate {
 }
 
 export const KRAKEN_WS_URL = 'wss://ws.kraken.com/v2';
-
-export interface WebSocketLike {
-	readonly readyState: number;
-	send(data: string): void;
-	close(code?: number, reason?: string): void;
-	addEventListener(
-		type: 'open' | 'message' | 'close' | 'error',
-		listener: (event: unknown) => void
-	): void;
-	removeEventListener(
-		type: 'open' | 'message' | 'close' | 'error',
-		listener: (event: unknown) => void
-	): void;
-}
-
-export type WebSocketFactory = (url: string) => WebSocketLike;
-
-export type ReconnectScheduler = (fn: () => void, delayMs: number) => () => void;
 
 interface KrakenWsOhlcEntry {
 	symbol?: unknown;
