@@ -97,6 +97,9 @@
 				instruments={$market.instruments}
 				loading={$market.loadingInstruments}
 				stale={$market.instrumentsStale}
+				usStocksAvailable={$market.providers.alpaca?.available ??
+					$market.instruments.some((i) => i.assetClass === 'us_equity')}
+				usStocksUnavailableReason={$market.providers.alpaca?.reason}
 				onSelect={handleSelectInstrument}
 				onOpen={() => market.ensureInstrumentsLoaded()}
 			/>
