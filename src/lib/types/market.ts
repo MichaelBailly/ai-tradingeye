@@ -148,4 +148,16 @@ export interface InstrumentsResponse {
 	error?: string;
 }
 
-export type ConnectionStatus = 'live' | 'reconnecting' | 'stale';
+export const CONNECTION_STATUSES = [
+	'live',
+	'delayed',
+	'market_closed',
+	'reconnecting',
+	'stale'
+] as const;
+
+export type ConnectionStatus = (typeof CONNECTION_STATUSES)[number];
+
+export function isConnectionStatus(value: unknown): value is ConnectionStatus {
+	return typeof value === 'string' && (CONNECTION_STATUSES as readonly string[]).includes(value);
+}

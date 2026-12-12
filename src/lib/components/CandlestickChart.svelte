@@ -60,6 +60,7 @@
 		timeframe: Timeframe;
 		priceDecimals?: number;
 		stale?: boolean;
+		showCountdown?: boolean;
 		chartAppearance?: ChartAppearance;
 		indicatorSettings?: AppliedIndicatorSettings;
 		onBollingerLengthChange?: (length: number) => void;
@@ -98,6 +99,7 @@
 		timeframe,
 		priceDecimals = undefined,
 		stale = false,
+		showCountdown = true,
 		chartAppearance = DEFAULT_CHART_APPEARANCE,
 		indicatorSettings = DEFAULT_APPLIED_INDICATOR_SETTINGS,
 		onBollingerLengthChange = undefined,
@@ -234,7 +236,9 @@
 		latestCandle ? formatPrice(latestCandle.close, priceDecimals) : ''
 	);
 	const countdownLabel = $derived(
-		latestCandle ? formatCandleCountdown(timeframe, nowMs, latestCandle.openTime) : ''
+		showCountdown && latestCandle
+			? formatCandleCountdown(timeframe, nowMs, latestCandle.openTime)
+			: ''
 	);
 
 	let previousInstrument: string | undefined;
@@ -283,6 +287,8 @@
 
 	$effect(startClock);
 	function startClock() {
+		controller.setShowCountdown(showCountdown);
+		if (!showCountdown) return;
 		const tick = () => {
 			const now = Date.now();
 			nowMs = now;
