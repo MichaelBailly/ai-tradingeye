@@ -9,6 +9,7 @@ import type {
 	ConnectionStatus,
 	Instrument,
 	InstrumentsResponse,
+	ProviderCatalogMetadata,
 	Timeframe
 } from '#lib/types/market.ts';
 import type { LiveClient, LiveClientCallbacks } from '#lib/live/client.ts';
@@ -25,6 +26,7 @@ export interface MarketDataSeed extends MarketSelection {
 	error: string | null;
 	instruments: Instrument[];
 	instrumentsStale: boolean;
+	providers?: ProviderCatalogMetadata;
 }
 
 export interface MarketDataSnapshot {
@@ -38,6 +40,7 @@ export interface MarketDataSnapshot {
 	error: string | null;
 	instruments: Instrument[];
 	instrumentsStale: boolean;
+	providers: ProviderCatalogMetadata;
 	instrumentsError: string | null;
 	loadingInstruments: boolean;
 	loadingInstrument: boolean;
@@ -69,6 +72,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		error: initial.error,
 		instruments: initial.instruments,
 		instrumentsStale: initial.instrumentsStale,
+		providers: initial.providers ?? {},
 		instrumentsError: null,
 		loadingInstruments: false,
 		loadingInstrument: false,
@@ -218,6 +222,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				publish({
 					instruments: payload.instruments,
 					instrumentsStale: payload.stale,
+					providers: payload.providers ?? state.providers,
 					priceDecimals: state.priceDecimals ?? match?.priceDecimals
 				});
 			} catch (error) {

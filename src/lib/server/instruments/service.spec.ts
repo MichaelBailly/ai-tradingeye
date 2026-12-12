@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createAlpacaConfig } from '#lib/server/alpaca/config.ts';
 import { createDb } from '#lib/server/db/factory.ts';
+import { createDefaultProviderRegistry } from '#lib/server/providers/registry.ts';
 import { createInstrumentService, INSTRUMENT_CATALOG_TTL_MS } from './service';
 
 function makeAssetPairsResponse(
@@ -187,5 +189,122 @@ describe('createInstrumentService (Provider registry + in-memory SQLite)', () =>
 		const service = createInstrumentService({ db, fetch: mockFetch });
 
 		await expect(service.getInstruments()).rejects.toThrow(/Network down/);
+	});
+
+	it('exposes Alpaca as unavailable in catalog metadata when credentials are not configured', async () => {
+		const { db, client } = createDb(':memory:');
+		openClients.push(client);
+
+		const mockFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+			makeAssetPairsResponse({
+				XXBTZUSD: {
+					altname: 'XBTUSD',
+					wsname: 'XBT/USD',
+					base: 'XXBT',
+					quote: 'ZUSD',
+					pair_decimals: 1,
+					lot_decimals: 8,
+					status: 'online'
+				}
+			})
+		);
+
+		const service = createInstrumentService({ db, fetch: mockFetch });
+		const result = await service.getInstruments();
+
+		expect(result.providers).toEqual({
+			kraken: { available: true },
+			alpaca: {
+				available: false,
+				reason: expect.stringMatching(/ALPACA_API_KEY_ID/)
+			}
+		});
+	});
+
+	it('syncs and caches Alpaca US Stocks alongside Kraken Pairs with 24h TTL and stale fallback', async () => {
+		const { db, client } = createDb(':memory:');
+		openClients.push(client);
+
+		let currentTime = 1_700_000_000_000;
+		const alpacaConfig = createAlpacaConfig({
+			apiKeyId: 'PK_TEST',
+			apiSecretKey: 'SECRET_TEST'
+		})!;
+
+		let alpacaFails = false;
+		const mockFetch = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+			const url = String(input);
+			if (url.includes('api.kraken.com')) {
+				return makeAssetPairsResponse({
+					XXBTZUSD: {
+						altname: 'XBTUSD',
+						wsname: 'XBT/USD',
+						base: 'XXBT',
+						quote: 'ZUSD',
+						pair_decimals: 1,
+						lot_decimals: 8,
+						status: 'online'
+					}
+				});
+			}
+			if (url.includes('paper-api.alpaca.markets/v2/assets')) {
+				if (alpacaFails) {
+					throw new Error('Alpaca rate limited');
+				}
+				return new Response(
+					JSON.stringify([
+						{
+							class: 'us_equity',
+							exchange: 'NASDAQ',
+							symbol: 'AAPL',
+							name: 'Apple Inc.',
+							status: 'active',
+							tradable: true
+						},
+						{
+							class: 'us_equity',
+							exchange: 'ARCA',
+							symbol: 'SPY',
+							name: 'SPDR S&P 500 ETF Trust',
+							status: 'active',
+							tradable: true
+						}
+					]),
+					{ status: 200, headers: { 'content-type': 'application/json' } }
+				);
+			}
+			throw new Error(`Unexpected URL: ${url}`);
+		});
+
+		const registry = createDefaultProviderRegistry({ fetch: mockFetch, alpacaConfig });
+		const service = createInstrumentService({ db, registry, now: () => currentTime });
+
+		const first = await service.getInstruments();
+		expect(mockFetch).toHaveBeenCalledTimes(2);
+		expect(first.stale).toBe(false);
+		expect(first.providers).toEqual({
+			kraken: { available: true },
+			alpaca: { available: true }
+		});
+		expect(first.instruments.map((i) => i.id)).toContain('KRAKEN:BTC/USD');
+		expect(first.instruments.map((i) => i.id)).toContain('NASDAQ:AAPL');
+		expect(first.instruments.map((i) => i.id)).toContain('ARCA:SPY');
+
+		// Within 24h TTL: served from SQLite without upstream calls
+		currentTime += INSTRUMENT_CATALOG_TTL_MS - 60_000;
+		const cached = await service.getInstruments();
+		expect(mockFetch).toHaveBeenCalledTimes(2);
+		expect(cached.stale).toBe(false);
+		expect(cached.instruments.map((i) => i.id)).toContain('NASDAQ:AAPL');
+
+		// After 24h TTL: Alpaca fails, serves stale cached US Stocks alongside fresh Kraken
+		currentTime += 120_000;
+		alpacaFails = true;
+		const fallback = await service.getInstruments();
+		expect(mockFetch).toHaveBeenCalledTimes(4);
+		expect(fallback.stale).toBe(true);
+		expect(fallback.error).toMatch(/Alpaca rate limited/);
+		expect(fallback.instruments.map((i) => i.id)).toContain('KRAKEN:BTC/USD');
+		expect(fallback.instruments.map((i) => i.id)).toContain('NASDAQ:AAPL');
 	});
 });

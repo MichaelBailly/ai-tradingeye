@@ -6,6 +6,7 @@ import {
 	DEFAULT_INSTRUMENT,
 	type Candle,
 	type Instrument,
+	type ProviderCatalogMetadata,
 	type Timeframe
 } from '#lib/types/market.ts';
 import { parseChartQuery } from '#lib/url/chartQuery.ts';
@@ -19,6 +20,7 @@ export interface ChartPageData {
 	error: string | null;
 	instruments: Instrument[];
 	instrumentsStale: boolean;
+	providers?: ProviderCatalogMetadata;
 	priceDecimals: number | undefined;
 }
 
@@ -33,14 +35,17 @@ export async function loadChartPage(url: URL, deps: LoadChartPageDeps): Promise<
 
 	let instruments: Instrument[];
 	let instrumentsStale: boolean;
+	let providers: ProviderCatalogMetadata | undefined;
 
 	try {
 		const catalog = await deps.instrumentService.getInstruments();
 		instruments = catalog.instruments;
 		instrumentsStale = catalog.stale;
+		providers = catalog.providers;
 	} catch {
 		instruments = [];
 		instrumentsStale = true;
+		providers = undefined;
 	}
 
 	const requestedMeta = instruments.find((i) => i.id === requestedInstrument);
@@ -70,6 +75,7 @@ export async function loadChartPage(url: URL, deps: LoadChartPageDeps): Promise<
 			error: result.error ?? null,
 			instruments,
 			instrumentsStale,
+			providers,
 			priceDecimals
 		};
 	} catch (err) {
@@ -83,6 +89,7 @@ export async function loadChartPage(url: URL, deps: LoadChartPageDeps): Promise<
 			error: message,
 			instruments,
 			instrumentsStale,
+			providers,
 			priceDecimals
 		};
 	}

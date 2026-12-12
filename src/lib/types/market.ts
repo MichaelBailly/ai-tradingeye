@@ -133,10 +133,18 @@ export interface CandlesResponse {
 	error?: string;
 }
 
+export interface ProviderAvailability {
+	available: boolean;
+	reason?: string;
+}
+
+export type ProviderCatalogMetadata = Partial<Record<DataProvider, ProviderAvailability>>;
+
 export interface InstrumentsResponse {
 	instruments: Instrument[];
 	stale: boolean;
 	syncedAt: number | null;
+	providers?: ProviderCatalogMetadata;
 	error?: string;
 }
 

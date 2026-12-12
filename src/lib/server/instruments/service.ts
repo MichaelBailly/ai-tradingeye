@@ -5,11 +5,13 @@ import type { FetchFn } from '#lib/server/kraken/client.ts';
 import { createDefaultProviderRegistry } from '#lib/server/providers/registry.ts';
 import type { ProviderRegistry } from '#lib/server/providers/types.ts';
 import { rankInstruments } from '#lib/instruments/ranking.ts';
-import type {
-	AssetClass,
-	DataProvider,
-	Instrument,
-	InstrumentsResponse
+import {
+	DATA_PROVIDERS,
+	type AssetClass,
+	type DataProvider,
+	type Instrument,
+	type InstrumentsResponse,
+	type ProviderCatalogMetadata
 } from '#lib/types/market.ts';
 
 export const INSTRUMENT_CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
@@ -26,6 +28,11 @@ export interface InstrumentService {
 }
 
 const INSERT_CHUNK_SIZE = 100;
+
+const PROVIDER_UNAVAILABLE_REASONS: Record<DataProvider, string> = {
+	kraken: 'Kraken provider is not configured',
+	alpaca: 'Set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY to enable US Stocks'
+};
 
 export function createInstrumentService(deps: InstrumentServiceDeps): InstrumentService {
 	const {
@@ -156,10 +163,22 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 				}
 			}
 
+			if (allInstruments.length === 0 && errors.length > 0) {
+				throw new Error(errors.join('; '));
+			}
+
+			const providerMeta: ProviderCatalogMetadata = {};
+			for (const name of DATA_PROVIDERS) {
+				providerMeta[name] = registry.getProvider(name)
+					? { available: true }
+					: { available: false, reason: PROVIDER_UNAVAILABLE_REASONS[name] };
+			}
+
 			return {
 				instruments: rankInstruments(allInstruments),
 				stale: anyStale,
 				syncedAt: latestSyncedAt,
+				providers: providerMeta,
 				...(errors.length > 0 ? { error: errors.join('; ') } : {})
 			};
 		}
