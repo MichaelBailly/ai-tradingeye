@@ -497,3 +497,137 @@ test('switches between KRAKEN:BTC/USD and NYSE:BRK.B, preserves ?instrument= on 
 		await upstream.close();
 	}
 });
+
+test('supports All/Crypto/US Stocks filtering, Ticker and company-name search, Delayed 15m / Market Closed badges, countdown suppression, and SSE Forming Candle updates', async ({
+	page
+}) => {
+	const nowSec = Math.floor(Date.now() / 1000);
+	const currentDayOpenSec = Math.floor(nowSec / 86400) * 86400;
+
+	const upstream = await startMockUpstream();
+	const sse = await startSseFixture('live');
+	const preview = await startPreviewServer({
+		KRAKEN_API_BASE_URL: upstream.origin,
+		ALPACA_API_KEY_ID: 'PK_E2E_TEST',
+		ALPACA_API_SECRET_KEY: 'SECRET_E2E_TEST',
+		ALPACA_DATA_FEED: 'delayed_sip',
+		ALPACA_PAPER: 'true',
+		ALPACA_TRADING_BASE_URL: upstream.origin,
+		ALPACA_DATA_BASE_URL: upstream.origin
+	});
+
+	const directUpstreamCalls: string[] = [];
+	const recordDirectUpstream = (url: string) => {
+		const hostname = new URL(url).hostname;
+		if (/(^|\.)kraken\.com$/.test(hostname) || /(^|\.)alpaca\.markets$/.test(hostname)) {
+			directUpstreamCalls.push(url);
+		}
+	};
+	page.on('request', (request) => recordDirectUpstream(request.url()));
+	page.on('websocket', (socket) => recordDirectUpstream(socket.url()));
+
+	try {
+		await page.route('**/api/live?**', (route) => {
+			const url = new URL(route.request().url());
+			return route.continue({ url: `${sse.origin}${url.pathname}${url.search}` });
+		});
+
+		await page.goto(`${preview.origin}/?instrument=KRAKEN:BTC-USD&tf=1D`);
+
+		const statusBadge = page.getByTestId('connection-status');
+		const chartContainer = page.locator('.chart-container');
+
+		await expect(statusBadge).toHaveAttribute('data-status', 'live');
+		await expect(statusBadge).toContainText('Live');
+		await expect(chartContainer).toHaveAttribute('data-countdown', /^\d{2}:\d{2}:\d{2}$/);
+
+		// Open InstrumentSwitcher and verify All / Crypto / US Stocks tabs
+		await page.getByTestId('instrument-switcher-trigger').click();
+		const options = page.getByTestId('instrument-option');
+
+		// All tab includes both crypto and US equities
+		await expect(page.getByTestId('market-tab-all')).toHaveAttribute('aria-selected', 'true');
+		await expect(
+			page.locator('[data-testid="instrument-option"][data-instrument="KRAKEN:BTC/USD"]')
+		).toBeVisible();
+		await expect(
+			page.locator('[data-testid="instrument-option"][data-instrument="NASDAQ:AAPL"]')
+		).toBeVisible();
+
+		// Crypto tab shows only Kraken crypto Pairs
+		await page.getByTestId('market-tab-crypto').click();
+		await expect(page.getByTestId('market-tab-crypto')).toHaveAttribute('aria-selected', 'true');
+		const cryptoIds = await options.evaluateAll((els) =>
+			els.map((el) => el.getAttribute('data-instrument'))
+		);
+		expect(cryptoIds.length).toBeGreaterThan(0);
+		expect(cryptoIds.every((id) => id?.startsWith('KRAKEN:'))).toBe(true);
+
+		// US Stocks tab shows only US equities, with popular tickers ranked before ACME
+		await page.getByTestId('market-tab-us_equity').click();
+		await expect(page.getByTestId('market-tab-us_equity')).toHaveAttribute('aria-selected', 'true');
+		const stockIds = await options.evaluateAll((els) =>
+			els.map((el) => el.getAttribute('data-instrument'))
+		);
+		expect(stockIds).toContain('ARCA:SPY');
+		expect(stockIds).toContain('NASDAQ:AAPL');
+		expect(stockIds).toContain('NYSE:ACME');
+		expect(stockIds.every((id) => !id?.startsWith('KRAKEN:'))).toBe(true);
+		expect(stockIds.indexOf('ARCA:SPY')).toBeLessThan(stockIds.indexOf('NYSE:ACME'));
+		expect(stockIds.indexOf('NASDAQ:AAPL')).toBeLessThan(stockIds.indexOf('NYSE:ACME'));
+
+		// Search by company name ("Apple") finds NASDAQ:AAPL
+		const searchInput = page.getByTestId('instrument-search-input');
+		await searchInput.fill('Apple');
+		await expect(options).toHaveCount(1);
+		await expect(options.first()).toHaveAttribute('data-instrument', 'NASDAQ:AAPL');
+
+		// Search by dotted Ticker ("BRK.B") finds NYSE:BRK.B
+		await searchInput.fill('BRK.B');
+		await expect(options).toHaveCount(1);
+		await expect(options.first()).toHaveAttribute('data-instrument', 'NYSE:BRK.B');
+
+		// Select NASDAQ:AAPL via company-name search with Delayed 15m status
+		sse.setInitialStatus('delayed');
+		await searchInput.fill('Apple');
+		await page.locator('[data-testid="instrument-option"][data-instrument="NASDAQ:AAPL"]').click();
+
+		await expect(chartContainer).toHaveAttribute('data-instrument', 'NASDAQ:AAPL');
+		await expect.poll(() => sse.streams.at(-1)?.instrument).toBe('NASDAQ:AAPL');
+		await expect(statusBadge).toHaveAttribute('data-status', 'delayed');
+		await expect(statusBadge).toContainText('Delayed 15m');
+		await expect(chartContainer).toHaveAttribute('data-countdown', /^\d{2}:\d{2}:\d{2}$/);
+
+		// Push a delayed SSE Forming Candle update for NASDAQ:AAPL
+		sse.send('ohlc', [
+			{
+				instrument: 'NASDAQ:AAPL',
+				timeframe: '1D',
+				openTime: currentDayOpenSec,
+				open: 218.0,
+				high: 224.5,
+				low: 217.25,
+				close: 223.45,
+				volume: 1_845_000
+			}
+		]);
+		await expect(chartContainer).toHaveAttribute('data-last-price', '223.45');
+
+		// Market Closed status renders "Market Closed" badge and suppresses countdown
+		sse.send('status', 'market_closed');
+		await expect(statusBadge).toHaveAttribute('data-status', 'market_closed');
+		await expect(statusBadge).toContainText('Market Closed');
+		await expect(chartContainer).toHaveAttribute('data-countdown', '');
+
+		// Returning to delayed restores countdown
+		sse.send('status', 'delayed');
+		await expect(statusBadge).toHaveAttribute('data-status', 'delayed');
+		await expect(chartContainer).toHaveAttribute('data-countdown', /^\d{2}:\d{2}:\d{2}$/);
+
+		expect(directUpstreamCalls).toEqual([]);
+	} finally {
+		await preview.close();
+		await sse.close();
+		await upstream.close();
+	}
+});
