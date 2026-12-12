@@ -30,6 +30,7 @@ function createKrakenProviderLiveHub(hub: KrakenLiveHub): ProviderLiveHub {
 					subscriber.onUpdate(
 						updates.map((u) => ({
 							instrument: parsed.id,
+							volumeMode: timeframe === '1M' ? 'daily' : 'total',
 							timeframe,
 							openTime: u.openTime,
 							open: u.open,

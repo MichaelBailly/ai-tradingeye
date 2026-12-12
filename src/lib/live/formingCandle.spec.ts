@@ -1,396 +1,201 @@
 import { describe, expect, it } from 'vitest';
 import type { Candle } from '#lib/types/market.ts';
-import {
-	mergeLiveCandleUpdate,
-	type LiveOhlcUpdate,
-	type MonthlyRollupTracker
-} from './formingCandle';
+import { createFormingCandleMerge, type LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 
-describe('formingCandle (live Forming Candle merge & 1D -> 1M rollup)', () => {
-	it('updates the active Forming Candle high, low, close, and volume in place for native Timeframes', () => {
-		const initial: Candle[] = [
-			{
-				openTime: 1704067200, // 2024-01-01T00:00:00Z
-				open: 42000,
-				high: 42500,
-				low: 41900,
-				close: 42300,
-				volume: 100,
-				isClosed: true
-			},
-			{
-				openTime: 1704070800, // 2024-01-01T01:00:00Z
-				open: 42300,
-				high: 42400,
-				low: 42200,
-				close: 42350,
-				volume: 12.5,
-				isClosed: false
-			}
-		];
+const jan1 = Date.UTC(2025, 0, 1) / 1000;
+const jan30 = Date.UTC(2025, 0, 30) / 1000;
+const jan31 = Date.UTC(2025, 0, 31) / 1000;
+const feb1 = Date.UTC(2025, 1, 1) / 1000;
+function candle(overrides: Partial<Candle> = {}): Candle {
+	return {
+		openTime: jan1,
+		open: 100,
+		high: 110,
+		low: 90,
+		close: 105,
+		volume: 1000,
+		isClosed: false,
+		...overrides
+	};
+}
+function update(overrides: Partial<LiveOhlcUpdate> = {}): LiveOhlcUpdate {
+	return {
+		instrument: 'ARCA:SPY',
+		timeframe: '1M',
+		volumeMode: 'total',
+		openTime: jan1,
+		open: 105,
+		high: 109,
+		low: 95,
+		close: 106,
+		volume: 90,
+		...overrides
+	};
+}
 
-		const update: LiveOhlcUpdate = {
-			instrument: 'KRAKEN:BTC/USD',
-			timeframe: '1H',
-			openTime: 1704070800,
-			open: 42300,
-			high: 42750,
-			low: 42100,
-			close: 42680,
-			volume: 28.75
-		};
-
-		const result = mergeLiveCandleUpdate(initial, '1H', update, null);
-
-		expect(result.changed).toBe(true);
-		expect(result.rolledOver).toBe(false);
-		expect(result.candles).toHaveLength(2);
-		expect(result.candles[1]).toEqual({
-			openTime: 1704070800,
-			open: 42300,
-			high: 42750,
-			low: 42100,
-			close: 42680,
-			volume: 28.75,
-			isClosed: false
+describe('Forming Candle merge', () => {
+	it('accepts a downward correction to a complete Alpaca monthly total', () => {
+		const initial = [candle({ openTime: feb1 + 5 * 3600, volume: 120 })];
+		const merge = createFormingCandleMerge({
+			instrument: 'ARCA:SPY',
+			timeframe: '1M',
+			candles: initial
 		});
-		// Does not mutate input array
-		expect(initial[1].close).toBe(42350);
+		const result = merge.apply([update({ openTime: feb1, volume: 90 })]);
+		expect(result[0]).toEqual(candle({ openTime: feb1 + 5 * 3600, volume: 90, close: 106 }));
+		expect(initial[0].volume).toBe(120);
 	});
 
-	it('marks previous Forming Candle closed and appends a new Forming Candle on UTC boundary rollover', () => {
-		const initial: Candle[] = [
-			{
-				openTime: 1704067200, // 2024-01-01T00:00:00Z
-				open: 42000,
-				high: 42500,
-				low: 41900,
-				close: 42300,
-				volume: 100,
-				isClosed: false
-			}
-		];
-
-		const nextHour: LiveOhlcUpdate = {
-			instrument: 'KRAKEN:BTC/USD',
-			timeframe: '1H',
-			openTime: 1704070800, // 2024-01-01T01:00:00Z
-			open: 42300,
-			high: 42420,
-			low: 42280,
-			close: 42410,
-			volume: 4.2
-		};
-
-		const result = mergeLiveCandleUpdate(initial, '1H', nextHour, null);
-
-		expect(result.changed).toBe(true);
-		expect(result.rolledOver).toBe(true);
-		expect(result.candles).toHaveLength(2);
-		expect(result.candles[0].isClosed).toBe(true);
-		expect(result.candles[1]).toEqual({
-			openTime: 1704070800,
-			open: 42300,
-			high: 42420,
-			low: 42280,
-			close: 42410,
-			volume: 4.2,
-			isClosed: false
-		});
-	});
-
-	it('ignores out-of-order updates older than the latest Candle', () => {
-		const initial: Candle[] = [
-			{
-				openTime: 1704070800,
-				open: 42300,
-				high: 42500,
-				low: 42100,
-				close: 42400,
-				volume: 50,
-				isClosed: false
-			}
-		];
-
-		const staleTick: LiveOhlcUpdate = {
-			instrument: 'KRAKEN:BTC/USD',
-			timeframe: '1H',
-			openTime: 1704067200,
-			open: 42000,
-			high: 42200,
-			low: 41900,
-			close: 42100,
-			volume: 80
-		};
-
-		const result = mergeLiveCandleUpdate(initial, '1H', staleTick, null);
-		expect(result.changed).toBe(false);
-		expect(result.candles).toBe(initial);
-	});
-
-	it('rolls 1D updates into the current UTC month Forming Candle without double-counting volume and rolls over on UTC month boundary', () => {
-		const jan1 = Date.UTC(2024, 0, 1) / 1000;
-		const jan30 = Date.UTC(2024, 0, 30) / 1000;
-		const jan31 = Date.UTC(2024, 0, 31) / 1000;
-		const feb1 = Date.UTC(2024, 1, 1) / 1000;
-
-		// Initial 1M candle from REST (already includes days 1..30, total volume 1000)
-		let candles: Candle[] = [
-			{
-				openTime: jan1,
-				open: 42000,
-				high: 46000,
-				low: 40500,
-				close: 43200,
-				volume: 1000,
-				isClosed: false
-			}
-		];
-		let tracker: MonthlyRollupTracker | null = null;
-
-		// 1. First WS 1D tick for Jan 30 establishes baseline daily volume (120) without double-counting
-		const step1 = mergeLiveCandleUpdate(
-			candles,
-			'1M',
-			{
-				instrument: 'KRAKEN:BTC/USD',
-				timeframe: '1M',
-				openTime: jan30,
-				open: 43000,
-				high: 43600,
-				low: 42800,
-				close: 43500,
-				volume: 120
-			},
-			tracker
-		);
-		candles = step1.candles;
-		tracker = step1.monthlyTracker;
-		expect(step1.rolledOver).toBe(false);
-		expect(candles[0].close).toBe(43500);
-		expect(candles[0].high).toBe(46000);
-		expect(candles[0].volume).toBe(1000);
-
-		// 2. Second WS 1D tick for Jan 30 adds only the volume delta (+15) and updates monthly high
-		const step2 = mergeLiveCandleUpdate(
-			candles,
-			'1M',
-			{
-				instrument: 'KRAKEN:BTC/USD',
-				timeframe: '1M',
-				openTime: jan30,
-				open: 43000,
-				high: 46800,
-				low: 42800,
-				close: 46700,
-				volume: 135
-			},
-			tracker
-		);
-		candles = step2.candles;
-		tracker = step2.monthlyTracker;
-		expect(candles[0].high).toBe(46800);
-		expect(candles[0].close).toBe(46700);
-		expect(candles[0].volume).toBe(1015);
-
-		// 3. New UTC day within January (Jan 31) adds Jan 31's full volume (+50)
-		const step3 = mergeLiveCandleUpdate(
-			candles,
-			'1M',
-			{
-				instrument: 'KRAKEN:BTC/USD',
-				timeframe: '1M',
-				openTime: jan31,
-				open: 46700,
-				high: 46900,
-				low: 40100,
-				close: 45000,
-				volume: 50
-			},
-			tracker
-		);
-		candles = step3.candles;
-		tracker = step3.monthlyTracker;
-		expect(step3.rolledOver).toBe(false);
-		expect(candles[0].high).toBe(46900);
-		expect(candles[0].low).toBe(40100);
-		expect(candles[0].close).toBe(45000);
-		expect(candles[0].volume).toBe(1065);
-
-		// 4. UTC month rollover (Feb 1) closes January and appends February Forming Candle
-		const step4 = mergeLiveCandleUpdate(
-			candles,
-			'1M',
-			{
-				instrument: 'KRAKEN:BTC/USD',
-				timeframe: '1M',
-				openTime: feb1,
-				open: 45000,
-				high: 45400,
-				low: 44900,
-				close: 45300,
-				volume: 22
-			},
-			tracker
-		);
-		candles = step4.candles;
-		expect(step4.rolledOver).toBe(true);
-		expect(candles).toHaveLength(2);
-		expect(candles[0].isClosed).toBe(true);
-		expect(candles[1]).toEqual({
-			openTime: feb1,
-			open: 45000,
-			high: 45400,
-			low: 44900,
-			close: 45300,
-			volume: 22,
-			isClosed: false
-		});
-	});
-
-	it('preserves accumulated REST volume on unseeded partialVolume updates while allowing exact corrections on full-bucket updates', () => {
-		const initial: Candle[] = [
-			{
-				openTime: Date.UTC(2025, 0, 21, 15, 0, 0) / 1000,
-				open: 190,
-				high: 192,
-				low: 189,
-				close: 191,
-				volume: 500_000,
-				isClosed: false
-			}
-		];
-
-		// Mid-candle WS join emits partialVolume: true -> must not clobber REST volume
-		const partial = mergeLiveCandleUpdate(
-			initial,
-			'1H',
-			{
-				instrument: 'NASDAQ:AAPL',
-				timeframe: '1H',
-				openTime: Date.UTC(2025, 0, 21, 15, 0, 0) / 1000,
-				open: 191,
-				high: 193,
-				low: 190.5,
-				close: 192.5,
-				volume: 12_000,
-				partialVolume: true
-			},
-			null
-		);
-		expect(partial.changed).toBe(true);
-		expect(partial.candles[0].close).toBe(192.5);
-		expect(partial.candles[0].high).toBe(193);
-		expect(partial.candles[0].volume).toBe(500_000);
-
-		// Rollover into 16:00Z starts a fresh bucket where full-bucket updatedBars corrections can adjust volume downward
-		const rolled = mergeLiveCandleUpdate(
-			partial.candles,
-			'1H',
-			{
-				instrument: 'NASDAQ:AAPL',
-				timeframe: '1H',
-				openTime: Date.UTC(2025, 0, 21, 16, 0, 0) / 1000,
-				open: 192.5,
-				high: 193.2,
-				low: 192.1,
-				close: 193.0,
-				volume: 1_500
-			},
-			null
-		);
-		expect(rolled.rolledOver).toBe(true);
-		expect(rolled.candles[1].volume).toBe(1_500);
-
-		const corrected = mergeLiveCandleUpdate(
-			rolled.candles,
-			'1H',
-			{
-				instrument: 'NASDAQ:AAPL',
-				timeframe: '1H',
-				openTime: Date.UTC(2025, 0, 21, 16, 0, 0) / 1000,
-				open: 192.5,
-				high: 193.2,
-				low: 192.1,
-				close: 192.9,
-				volume: 1_400
-			},
-			null
-		);
-		expect(corrected.candles[1].volume).toBe(1_400);
-	});
-
-	it('merges Alpaca 1W and 1M live updates into REST bars anchored at 00:00 America/New_York without dropping or clobbering volume', () => {
-		// Alpaca 1Week REST bar anchored at Monday 2025-01-20T05:00:00Z (00:00 EST)
-		const weeklyInitial: Candle[] = [
-			{
-				openTime: Date.UTC(2025, 0, 20, 5, 0, 0) / 1000,
-				open: 500,
-				high: 506,
-				low: 499,
-				close: 505,
-				volume: 10_000_000,
-				isClosed: false
-			}
-		];
-
-		const weeklyMerged = mergeLiveCandleUpdate(
-			weeklyInitial,
-			'1W',
-			{
-				instrument: 'ARCA:SPY',
-				timeframe: '1W',
-				openTime: Date.UTC(2025, 0, 20, 5, 0, 0) / 1000,
-				open: 505,
-				high: 510,
-				low: 504,
-				close: 509,
-				volume: 400_000,
-				partialVolume: true
-			},
-			null
-		);
-		expect(weeklyMerged.changed).toBe(true);
-		expect(weeklyMerged.rolledOver).toBe(false);
-		expect(weeklyMerged.candles[0].openTime).toBe(Date.UTC(2025, 0, 20, 5, 0, 0) / 1000);
-		expect(weeklyMerged.candles[0].high).toBe(510);
-		expect(weeklyMerged.candles[0].close).toBe(509);
-		expect(weeklyMerged.candles[0].volume).toBe(10_000_000);
-
-		// Alpaca 1Month REST bar anchored at 2025-01-01T05:00:00Z (00:00 EST)
-		const monthlyInitial: Candle[] = [
-			{
-				openTime: Date.UTC(2025, 0, 1, 5, 0, 0) / 1000,
-				open: 495,
-				high: 506,
-				low: 490,
-				close: 505,
-				volume: 50_000_000,
-				isClosed: false
-			}
-		];
-
-		const monthlyMerged = mergeLiveCandleUpdate(
-			monthlyInitial,
-			'1M',
-			{
+	it.each([5, 4])(
+		'protects partial monthly totals and preserves a history timestamp offset by %i hours',
+		(offset) => {
+			const start = offset === 5 ? jan1 : Date.UTC(2025, 6, 1) / 1000;
+			const historyTime = start + offset * 3600;
+			const merge = createFormingCandleMerge({
 				instrument: 'ARCA:SPY',
 				timeframe: '1M',
-				openTime: Date.UTC(2025, 0, 1, 0, 0, 0) / 1000,
-				open: 505,
-				high: 512,
-				low: 504,
-				close: 511,
-				volume: 300_000,
-				partialVolume: true
-			},
-			null
+				candles: [candle({ openTime: historyTime })]
+			});
+			expect(
+				merge.apply([update({ openTime: start, volume: 90, partialVolume: true })])[0].volume
+			).toBe(1000);
+			expect(
+				merge.apply([update({ openTime: start, volume: 1200, partialVolume: true })])[0].volume
+			).toBe(1200);
+			const corrected = merge.apply([update({ openTime: start, volume: 900 })]);
+			expect(corrected).toHaveLength(1);
+			expect(corrected[0]).toMatchObject({
+				openTime: historyTime,
+				volume: 900,
+				open: 100,
+				high: 110,
+				low: 90,
+				close: 106
+			});
+		}
+	);
+
+	it('merges prices and exact total volume for a native Timeframe without mutating history', () => {
+		const initial = [candle({ isClosed: true })];
+		const merge = createFormingCandleMerge({
+			instrument: 'ARCA:SPY',
+			timeframe: '1H',
+			candles: initial
+		});
+		const result = merge.apply([
+			update({ timeframe: '1H', open: 999, high: 120, low: 80, close: 115, volume: 50 })
+		]);
+		expect(result).toEqual([candle({ high: 120, low: 80, close: 115, volume: 50 })]);
+		expect(initial).toEqual([candle({ isClosed: true })]);
+	});
+
+	it.each(['1H', '1W'] as const)(
+		'protects partial %s volume and permits full corrections after rollover',
+		(timeframe) => {
+			const merge = createFormingCandleMerge({
+				instrument: 'ARCA:SPY',
+				timeframe,
+				candles: [candle()]
+			});
+			expect(merge.apply([update({ timeframe, partialVolume: true, volume: 20 })])[0].volume).toBe(
+				1000
+			);
+			const next = update({ timeframe, openTime: feb1, volume: 120 });
+			const rolled = merge.apply([next]);
+			expect(rolled).toHaveLength(2);
+			expect(rolled[0].isClosed).toBe(true);
+			expect(rolled[1].volume).toBe(120);
+			expect(merge.apply([{ ...next, volume: 90 }])[1].volume).toBe(90);
+		}
+	);
+
+	it('accepts full monthly totals after rollover and ignores an older month', () => {
+		const initial = [candle({ openTime: jan1 + 5 * 3600 })];
+		const merge = createFormingCandleMerge({
+			instrument: 'ARCA:SPY',
+			timeframe: '1M',
+			candles: initial
+		});
+		const next = update({ openTime: feb1, volume: 120 });
+		const rolled = merge.apply([next]);
+		expect(rolled[0]).toEqual({ ...initial[0], isClosed: true });
+		expect(rolled[1]).toEqual(
+			candle({ openTime: feb1, open: 105, high: 109, low: 95, close: 106, volume: 120 })
 		);
-		expect(monthlyMerged.changed).toBe(true);
-		expect(monthlyMerged.rolledOver).toBe(false);
-		expect(monthlyMerged.candles[0].openTime).toBe(Date.UTC(2025, 0, 1, 5, 0, 0) / 1000);
-		expect(monthlyMerged.candles[0].high).toBe(512);
-		expect(monthlyMerged.candles[0].close).toBe(511);
-		expect(monthlyMerged.candles[0].volume).toBe(50_000_000);
+		const corrected = merge.apply([{ ...next, volume: 90 }]);
+		expect(corrected[1].volume).toBe(90);
+		expect(merge.apply([update({ volume: 999 })])).toBe(corrected);
+	});
+
+	it.each(['1H', '1M'] as const)('starts empty %s history from the first update', (timeframe) => {
+		const merge = createFormingCandleMerge({ instrument: 'ARCA:SPY', timeframe, candles: [] });
+		expect(merge.apply([update({ timeframe })])).toEqual([
+			candle({ open: 105, high: 109, low: 95, close: 106, volume: 90 })
+		]);
+	});
+
+	it('ignores mismatched Instruments, Timeframes and older native updates', () => {
+		const initial = [candle({ openTime: jan30 })];
+		const merge = createFormingCandleMerge({
+			instrument: 'ARCA:SPY',
+			timeframe: '1H',
+			candles: initial
+		});
+		expect(
+			merge.apply([
+				update({ timeframe: '1H', instrument: 'NASDAQ:AAPL', openTime: jan30 }),
+				update({ openTime: jan30 }),
+				update({ timeframe: '1H' })
+			])
+		).toBe(initial);
+	});
+
+	it('rolls daily contributions into a month without counting repeated or older days twice', () => {
+		const merge = createFormingCandleMerge({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1M',
+			candles: [candle()]
+		});
+		const daily = update({
+			instrument: 'KRAKEN:BTC/USD',
+			volumeMode: 'daily',
+			openTime: jan30,
+			volume: 120
+		});
+		expect(merge.apply([daily])[0].volume).toBe(1000);
+		const increased = merge.apply([{ ...daily, high: 120, volume: 135 }]);
+		expect(increased[0]).toMatchObject({ openTime: jan1, high: 120, volume: 1015 });
+		expect(
+			merge.apply([
+				{ ...daily, volume: 135 },
+				{ ...daily, volume: 100 }
+			])[0].volume
+		).toBe(1015);
+		const nextDay = merge.apply([{ ...daily, openTime: jan31, low: 80, volume: 50 }]);
+		expect(nextDay[0]).toMatchObject({ open: 100, high: 120, low: 80, close: 106, volume: 1065 });
+		expect(merge.apply([{ ...daily, volume: 9999 }])).toBe(nextDay);
+		const rolled = merge.apply([{ ...daily, openTime: feb1, volume: 22 }]);
+		expect(rolled).toHaveLength(2);
+		expect(rolled[0].isClosed).toBe(true);
+		expect(rolled[1]).toMatchObject({ openTime: feb1, volume: 22 });
+		expect(merge.apply([{ ...daily, openTime: feb1, volume: 25 }])[1].volume).toBe(25);
+		const current = merge.apply([]);
+		expect(merge.apply([daily])).toBe(current);
+	});
+
+	it('starts an empty monthly history from a daily contribution', () => {
+		const merge = createFormingCandleMerge({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1M',
+			candles: []
+		});
+		const daily = update({
+			instrument: 'KRAKEN:BTC/USD',
+			volumeMode: 'daily',
+			openTime: jan30,
+			volume: 50
+		});
+		expect(merge.apply([daily])[0]).toMatchObject({ openTime: jan1, volume: 50 });
+		expect(merge.apply([{ ...daily, volume: 60 }])[0].volume).toBe(60);
 	});
 });

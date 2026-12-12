@@ -139,6 +139,7 @@ export function createAlpacaBarAggregator(
 			const update: LiveOhlcUpdate = {
 				instrument,
 				timeframe,
+				volumeMode: 'total',
 				openTime: bucket,
 				open: first.open,
 				high,

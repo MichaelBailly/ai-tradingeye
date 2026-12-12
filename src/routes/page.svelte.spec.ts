@@ -2812,6 +2812,7 @@ describe('+page.svelte (Pair switching, Timeframes & URL sync)', () => {
 				{
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
+					volumeMode: 'total',
 					openTime: 1704067200 + index * 86400,
 					open: close,
 					close,

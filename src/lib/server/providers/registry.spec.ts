@@ -160,6 +160,7 @@ describe('ProviderRegistry', () => {
 		expect(updates).toEqual([
 			{
 				instrument: 'KRAKEN:BTC/USD',
+				volumeMode: 'daily',
 				timeframe: '1M',
 				openTime: 1705276800,
 				open: 42000,

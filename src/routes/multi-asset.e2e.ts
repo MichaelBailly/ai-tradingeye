@@ -605,6 +605,7 @@ test('supports All/Crypto/US Stocks filtering, Ticker and company-name search, D
 			{
 				instrument: 'NASDAQ:AAPL',
 				timeframe: '1D',
+				volumeMode: 'total',
 				openTime: currentDayOpenSec,
 				open: 218.0,
 				high: 224.5,
@@ -614,6 +615,64 @@ test('supports All/Crypto/US Stocks filtering, Ticker and company-name search, D
 			}
 		]);
 		await expect(chartContainer).toHaveAttribute('data-last-price', '223.45');
+
+		// Monthly live totals match history despite different month-start timestamps.
+		const now = new Date();
+		const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) / 1000;
+		const nextMonthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) / 1000;
+		await page.route('**/api/candles**', (route) => {
+			if (new URL(route.request().url()).searchParams.get('tf') !== '1M') return route.fallback();
+			return route.fulfill({
+				json: {
+					instrument: 'NASDAQ:AAPL',
+					timeframe: '1M',
+					stale: false,
+					candles: [
+						{
+							openTime: monthStart + 5 * 3600,
+							open: 210,
+							high: 225,
+							low: 205,
+							close: 223.45,
+							volume: 120,
+							isClosed: false
+						}
+					]
+				}
+			});
+		});
+		await page.getByTestId('timeframe-btn-1M').click();
+		await expect(chartContainer).toHaveAttribute('data-timeframe', '1M');
+		await expect.poll(() => sse.streams.at(-1)?.tf).toBe('1M');
+		const volume = page.getByTestId('legend-volume');
+		const monthly = {
+			instrument: 'NASDAQ:AAPL',
+			timeframe: '1M',
+			volumeMode: 'total',
+			openTime: monthStart,
+			open: 220,
+			high: 224,
+			low: 219,
+			close: 222,
+			volume: 50,
+			partialVolume: true
+		};
+		sse.send('ohlc', [monthly]);
+		await expect(chartContainer).toHaveAttribute('data-last-price', '222.00');
+		await expect(volume).toHaveText('120');
+		sse.send('ohlc', [
+			{ ...monthly, openTime: nextMonthStart, partialVolume: false, volume: 120, close: 224 }
+		]);
+		await expect(chartContainer).toHaveAttribute('data-last-price', '224.00');
+		await expect(volume).toHaveText('120');
+		sse.send('ohlc', [
+			{ ...monthly, openTime: nextMonthStart, partialVolume: false, volume: 90, close: 223 }
+		]);
+		await expect(chartContainer).toHaveAttribute('data-last-price', '223.00');
+		await expect(volume).toHaveText('90');
+		await page.getByTestId('timeframe-btn-1D').click();
+		await expect(chartContainer).toHaveAttribute('data-timeframe', '1D');
+		await expect.poll(() => sse.streams.at(-1)?.tf).toBe('1D');
 
 		// Market Closed status renders "Market Closed" badge and suppresses countdown
 		sse.send('status', 'market_closed');
@@ -702,6 +761,7 @@ test('zero-config startup without Alpaca credentials keeps Kraken crypto operati
 			{
 				instrument: 'KRAKEN:ETH/USD',
 				timeframe: '1D',
+				volumeMode: 'total',
 				openTime: currentDayOpenSec,
 				open: 3600,
 				high: 3750,
