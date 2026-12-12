@@ -1,13 +1,8 @@
-import {
-	getUtcMonthStartSeconds,
-	KRAKEN_INTERVAL_MINUTES,
-	type Candle,
-	type Timeframe
-} from '#lib/types/market.ts';
+import { getUtcMonthStartSeconds, type Candle, type Timeframe } from '#lib/types/market.ts';
 
 export interface LiveOhlcUpdate {
-	pair: string;
-	intervalMinutes: number;
+	instrument: string;
+	timeframe: Timeframe;
 	/** UTC bucket open time in Unix seconds */
 	openTime: number;
 	open: number;
@@ -28,13 +23,6 @@ export interface MergeLiveCandleResult {
 	monthlyTracker: MonthlyRollupTracker | null;
 	changed: boolean;
 	rolledOver: boolean;
-}
-
-export function getKrakenWsInterval(timeframe: Timeframe): number {
-	if (timeframe === '1M') {
-		return KRAKEN_INTERVAL_MINUTES['1D'];
-	}
-	return KRAKEN_INTERVAL_MINUTES[timeframe];
 }
 
 export function mergeLiveCandleUpdate(

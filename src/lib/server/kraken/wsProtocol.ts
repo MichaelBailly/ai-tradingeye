@@ -1,4 +1,14 @@
-import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
+export interface KrakenWsOhlcUpdate {
+	pair: string;
+	intervalMinutes: number;
+	/** UTC bucket open time in Unix seconds */
+	openTime: number;
+	open: number;
+	high: number;
+	low: number;
+	close: number;
+	volume: number;
+}
 
 export const KRAKEN_WS_URL = 'wss://ws.kraken.com/v2';
 
@@ -41,7 +51,7 @@ function isFiniteNumber(value: unknown): value is number {
 	return typeof value === 'number' && Number.isFinite(value);
 }
 
-export function parseKrakenWsOhlcMessage(raw: string): LiveOhlcUpdate[] {
+export function parseKrakenWsOhlcMessage(raw: string): KrakenWsOhlcUpdate[] {
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(raw);
@@ -64,7 +74,7 @@ export function parseKrakenWsOhlcMessage(raw: string): LiveOhlcUpdate[] {
 		return [];
 	}
 
-	const updates: LiveOhlcUpdate[] = [];
+	const updates: KrakenWsOhlcUpdate[] = [];
 	for (const item of msg.data) {
 		if (typeof item !== 'object' || item === null) continue;
 		const entry = item as KrakenWsOhlcEntry;
