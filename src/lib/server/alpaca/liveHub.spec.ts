@@ -192,7 +192,8 @@ describe('createAlpacaLiveHub', () => {
 			high: 192,
 			low: 189.5,
 			close: 191.25,
-			volume: 1400
+			volume: 1400,
+			partialVolume: true
 		});
 
 		// Second subscriber shares the same socket and receives replayed latest candle

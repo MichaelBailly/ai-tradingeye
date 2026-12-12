@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAlpacaBarAggregator, getUtcWeekStartSeconds } from './aggregator';
+import { createAlpacaBarAggregator, getAlpacaWeekStartSeconds } from './aggregator';
 import type { AlpacaWsBar } from './wsProtocol';
 
 function bar(
@@ -25,15 +25,23 @@ function bar(
 }
 
 describe('Alpaca server-side bar aggregator', () => {
-	it('computes UTC Monday 00:00:00Z week starts across weekdays and Sundays', () => {
-		// 2025-01-20 is Monday
-		const mon = Date.UTC(2025, 0, 20, 0, 0, 0) / 1000;
-		expect(getUtcWeekStartSeconds(Date.UTC(2025, 0, 20, 5, 0, 0) / 1000)).toBe(mon);
-		expect(getUtcWeekStartSeconds(Date.UTC(2025, 0, 22, 5, 0, 0) / 1000)).toBe(mon);
-		expect(getUtcWeekStartSeconds(Date.UTC(2025, 0, 26, 23, 59, 0) / 1000)).toBe(mon);
-		// Next Monday 2025-01-27
-		const nextMon = Date.UTC(2025, 0, 27, 0, 0, 0) / 1000;
-		expect(getUtcWeekStartSeconds(Date.UTC(2025, 0, 27, 5, 0, 0) / 1000)).toBe(nextMon);
+	it('computes Alpaca Monday 00:00 America/New_York week starts across EST and EDT', () => {
+		// 2025-01-20 is Monday (EST -> 05:00:00Z)
+		const janMon = Date.UTC(2025, 0, 20, 5, 0, 0) / 1000;
+		expect(getAlpacaWeekStartSeconds(Date.UTC(2025, 0, 20, 5, 0, 0) / 1000)).toBe(janMon);
+		expect(getAlpacaWeekStartSeconds(Date.UTC(2025, 0, 22, 5, 0, 0) / 1000)).toBe(janMon);
+		expect(getAlpacaWeekStartSeconds(Date.UTC(2025, 0, 26, 23, 59, 0) / 1000)).toBe(janMon);
+		expect(getAlpacaWeekStartSeconds(Date.UTC(2025, 0, 27, 4, 59, 0) / 1000)).toBe(janMon);
+		// Next Monday 2025-01-27 (EST -> 05:00:00Z)
+		const nextJanMon = Date.UTC(2025, 0, 27, 5, 0, 0) / 1000;
+		expect(getAlpacaWeekStartSeconds(Date.UTC(2025, 0, 27, 5, 0, 0) / 1000)).toBe(nextJanMon);
+		// Summer week: 2025-07-07 is Monday (EDT -> 04:00:00Z)
+		const julMon = Date.UTC(2025, 6, 7, 4, 0, 0) / 1000;
+		expect(getAlpacaWeekStartSeconds(Date.UTC(2025, 6, 7, 4, 0, 0) / 1000)).toBe(julMon);
+		expect(getAlpacaWeekStartSeconds(Date.UTC(2025, 6, 9, 4, 0, 0) / 1000)).toBe(julMon);
+		// Monday right after spring-forward DST (2025-03-10 -> EDT 04:00:00Z)
+		const postDstMon = Date.UTC(2025, 2, 10, 4, 0, 0) / 1000;
+		expect(getAlpacaWeekStartSeconds(Date.UTC(2025, 2, 11, 4, 0, 0) / 1000)).toBe(postDstMon);
 	});
 
 	it('aggregates 1-minute bars and updatedBars into 1H Forming Candles with rollover', () => {
@@ -44,7 +52,7 @@ describe('Alpaca server-side bar aggregator', () => {
 			agg.apply(bar('dailyBar', '2025-01-21T05:00:00Z', 190, 195, 189, 194, 50000))
 		).toBeNull();
 
-		// 15:00Z minute bar
+		// 15:00Z minute bar (unseeded initial bucket -> partialVolume: true)
 		expect(agg.apply(bar('bar', '2025-01-21T15:00:00Z', 190, 191, 189.5, 190.5, 1000))).toEqual({
 			instrument: 'NASDAQ:AAPL',
 			timeframe: '1H',
@@ -53,7 +61,8 @@ describe('Alpaca server-side bar aggregator', () => {
 			high: 191,
 			low: 189.5,
 			close: 190.5,
-			volume: 1000
+			volume: 1000,
+			partialVolume: true
 		});
 
 		// 15:01Z minute bar
@@ -65,7 +74,8 @@ describe('Alpaca server-side bar aggregator', () => {
 			high: 192,
 			low: 189.5,
 			close: 191.5,
-			volume: 2500
+			volume: 2500,
+			partialVolume: true
 		});
 
 		// updatedBar revises 15:00Z without double-counting volume and preserves 15:01Z close
@@ -79,10 +89,11 @@ describe('Alpaca server-side bar aggregator', () => {
 			high: 192,
 			low: 189.0,
 			close: 191.5,
-			volume: 2700
+			volume: 2700,
+			partialVolume: true
 		});
 
-		// Rollover into 16:00Z bucket
+		// Rollover into 16:00Z bucket -> full bucket observed from start, so partialVolume is omitted
 		expect(agg.apply(bar('bar', '2025-01-21T16:00:00Z', 191.5, 193, 191.2, 192.5, 800))).toEqual({
 			instrument: 'NASDAQ:AAPL',
 			timeframe: '1H',
@@ -103,7 +114,7 @@ describe('Alpaca server-side bar aggregator', () => {
 	it('aggregates 1-minute bars into 4H UTC buckets and rolls over at 4H boundary', () => {
 		const agg = createAlpacaBarAggregator('NASDAQ:AAPL', '4H');
 
-		// 14:30Z -> 12:00Z bucket
+		// 14:30Z -> 12:00Z bucket (unseeded initial bucket -> partialVolume: true)
 		expect(agg.apply(bar('bar', '2025-01-21T14:30:00Z', 100, 102, 99, 101, 500))).toEqual({
 			instrument: 'NASDAQ:AAPL',
 			timeframe: '4H',
@@ -112,7 +123,8 @@ describe('Alpaca server-side bar aggregator', () => {
 			high: 102,
 			low: 99,
 			close: 101,
-			volume: 500
+			volume: 500,
+			partialVolume: true
 		});
 
 		// 15:45Z -> still 12:00Z bucket
@@ -124,7 +136,8 @@ describe('Alpaca server-side bar aggregator', () => {
 			high: 104,
 			low: 99,
 			close: 103.5,
-			volume: 1200
+			volume: 1200,
+			partialVolume: true
 		});
 
 		// 16:00Z -> rolls over to 16:00Z bucket
@@ -194,9 +207,9 @@ describe('Alpaca server-side bar aggregator', () => {
 			volume: 150_000
 		});
 
-		// 1W
-		const jan20Week = Date.UTC(2025, 0, 20, 0, 0, 0) / 1000;
-		const jan27Week = Date.UTC(2025, 0, 27, 0, 0, 0) / 1000;
+		// 1W (anchored at Monday 00:00 America/New_York -> 05:00:00Z in EST)
+		const jan20Week = Date.UTC(2025, 0, 20, 5, 0, 0) / 1000;
+		const jan27Week = Date.UTC(2025, 0, 27, 5, 0, 0) / 1000;
 		expect(weekly.apply(tue1)?.volume).toBe(100_000);
 		expect(weekly.apply(tue2)?.volume).toBe(250_000);
 		expect(weekly.apply(wed)).toEqual({
@@ -207,7 +220,8 @@ describe('Alpaca server-side bar aggregator', () => {
 			high: 512,
 			low: 498,
 			close: 510,
-			volume: 400_000
+			volume: 400_000,
+			partialVolume: true
 		});
 		expect(weekly.apply(nextMon)).toEqual({
 			instrument: 'ARCA:SPY',
@@ -234,7 +248,8 @@ describe('Alpaca server-side bar aggregator', () => {
 			high: 515,
 			low: 498,
 			close: 514,
-			volume: 520_000
+			volume: 520_000,
+			partialVolume: true
 		});
 		expect(monthly.apply(feb)).toEqual({
 			instrument: 'ARCA:SPY',

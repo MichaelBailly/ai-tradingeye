@@ -247,4 +247,150 @@ describe('formingCandle (live Forming Candle merge & 1D -> 1M rollup)', () => {
 			isClosed: false
 		});
 	});
+
+	it('preserves accumulated REST volume on unseeded partialVolume updates while allowing exact corrections on full-bucket updates', () => {
+		const initial: Candle[] = [
+			{
+				openTime: Date.UTC(2025, 0, 21, 15, 0, 0) / 1000,
+				open: 190,
+				high: 192,
+				low: 189,
+				close: 191,
+				volume: 500_000,
+				isClosed: false
+			}
+		];
+
+		// Mid-candle WS join emits partialVolume: true -> must not clobber REST volume
+		const partial = mergeLiveCandleUpdate(
+			initial,
+			'1H',
+			{
+				instrument: 'NASDAQ:AAPL',
+				timeframe: '1H',
+				openTime: Date.UTC(2025, 0, 21, 15, 0, 0) / 1000,
+				open: 191,
+				high: 193,
+				low: 190.5,
+				close: 192.5,
+				volume: 12_000,
+				partialVolume: true
+			},
+			null
+		);
+		expect(partial.changed).toBe(true);
+		expect(partial.candles[0].close).toBe(192.5);
+		expect(partial.candles[0].high).toBe(193);
+		expect(partial.candles[0].volume).toBe(500_000);
+
+		// Rollover into 16:00Z starts a fresh bucket where full-bucket updatedBars corrections can adjust volume downward
+		const rolled = mergeLiveCandleUpdate(
+			partial.candles,
+			'1H',
+			{
+				instrument: 'NASDAQ:AAPL',
+				timeframe: '1H',
+				openTime: Date.UTC(2025, 0, 21, 16, 0, 0) / 1000,
+				open: 192.5,
+				high: 193.2,
+				low: 192.1,
+				close: 193.0,
+				volume: 1_500
+			},
+			null
+		);
+		expect(rolled.rolledOver).toBe(true);
+		expect(rolled.candles[1].volume).toBe(1_500);
+
+		const corrected = mergeLiveCandleUpdate(
+			rolled.candles,
+			'1H',
+			{
+				instrument: 'NASDAQ:AAPL',
+				timeframe: '1H',
+				openTime: Date.UTC(2025, 0, 21, 16, 0, 0) / 1000,
+				open: 192.5,
+				high: 193.2,
+				low: 192.1,
+				close: 192.9,
+				volume: 1_400
+			},
+			null
+		);
+		expect(corrected.candles[1].volume).toBe(1_400);
+	});
+
+	it('merges Alpaca 1W and 1M live updates into REST bars anchored at 00:00 America/New_York without dropping or clobbering volume', () => {
+		// Alpaca 1Week REST bar anchored at Monday 2025-01-20T05:00:00Z (00:00 EST)
+		const weeklyInitial: Candle[] = [
+			{
+				openTime: Date.UTC(2025, 0, 20, 5, 0, 0) / 1000,
+				open: 500,
+				high: 506,
+				low: 499,
+				close: 505,
+				volume: 10_000_000,
+				isClosed: false
+			}
+		];
+
+		const weeklyMerged = mergeLiveCandleUpdate(
+			weeklyInitial,
+			'1W',
+			{
+				instrument: 'ARCA:SPY',
+				timeframe: '1W',
+				openTime: Date.UTC(2025, 0, 20, 5, 0, 0) / 1000,
+				open: 505,
+				high: 510,
+				low: 504,
+				close: 509,
+				volume: 400_000,
+				partialVolume: true
+			},
+			null
+		);
+		expect(weeklyMerged.changed).toBe(true);
+		expect(weeklyMerged.rolledOver).toBe(false);
+		expect(weeklyMerged.candles[0].openTime).toBe(Date.UTC(2025, 0, 20, 5, 0, 0) / 1000);
+		expect(weeklyMerged.candles[0].high).toBe(510);
+		expect(weeklyMerged.candles[0].close).toBe(509);
+		expect(weeklyMerged.candles[0].volume).toBe(10_000_000);
+
+		// Alpaca 1Month REST bar anchored at 2025-01-01T05:00:00Z (00:00 EST)
+		const monthlyInitial: Candle[] = [
+			{
+				openTime: Date.UTC(2025, 0, 1, 5, 0, 0) / 1000,
+				open: 495,
+				high: 506,
+				low: 490,
+				close: 505,
+				volume: 50_000_000,
+				isClosed: false
+			}
+		];
+
+		const monthlyMerged = mergeLiveCandleUpdate(
+			monthlyInitial,
+			'1M',
+			{
+				instrument: 'ARCA:SPY',
+				timeframe: '1M',
+				openTime: Date.UTC(2025, 0, 1, 0, 0, 0) / 1000,
+				open: 505,
+				high: 512,
+				low: 504,
+				close: 511,
+				volume: 300_000,
+				partialVolume: true
+			},
+			null
+		);
+		expect(monthlyMerged.changed).toBe(true);
+		expect(monthlyMerged.rolledOver).toBe(false);
+		expect(monthlyMerged.candles[0].openTime).toBe(Date.UTC(2025, 0, 1, 5, 0, 0) / 1000);
+		expect(monthlyMerged.candles[0].high).toBe(512);
+		expect(monthlyMerged.candles[0].close).toBe(511);
+		expect(monthlyMerged.candles[0].volume).toBe(50_000_000);
+	});
 });

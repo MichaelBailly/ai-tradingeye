@@ -8,15 +8,61 @@ export function getAlpacaFeedForTimeframe(timeframe: Timeframe): AlpacaSubscript
 	return timeframe === '1H' || timeframe === '4H' ? 'intraday' : 'daily';
 }
 
+const NY_DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
+	timeZone: 'America/New_York',
+	year: 'numeric',
+	month: '2-digit',
+	day: '2-digit',
+	weekday: 'short',
+	hour: '2-digit',
+	hourCycle: 'h23'
+});
+
+const DAYS_SINCE_MONDAY: Record<string, number> = {
+	Mon: 0,
+	Tue: 1,
+	Wed: 2,
+	Thu: 3,
+	Fri: 4,
+	Sat: 5,
+	Sun: 6
+};
+
+function getNyParts(timestampMs: number): {
+	year: number;
+	month: number;
+	day: number;
+	weekday: string;
+	hour: number;
+} {
+	const parts = NY_DATE_FORMATTER.formatToParts(new Date(timestampMs));
+	let year = 0;
+	let month = 1;
+	let day = 1;
+	let weekday = 'Mon';
+	let hour = 0;
+	for (const part of parts) {
+		if (part.type === 'year') year = Number(part.value);
+		else if (part.type === 'month') month = Number(part.value);
+		else if (part.type === 'day') day = Number(part.value);
+		else if (part.type === 'weekday') weekday = part.value;
+		else if (part.type === 'hour') hour = Number(part.value) % 24;
+	}
+	return { year, month, day, weekday, hour };
+}
+
 /**
- * Returns the UTC ISO-week Monday start (`YYYY-MM-DDT00:00:00Z`) in Unix seconds.
+ * Returns Alpaca's `1Week` bar open boundary: Monday `00:00:00 America/New_York`
+ * (`05:00:00Z` during EST, `04:00:00Z` during EDT) in Unix seconds.
  */
-export function getUtcWeekStartSeconds(openTimeSeconds: number): number {
-	const date = new Date(openTimeSeconds * 1000);
-	const daysSinceMonday = (date.getUTCDay() + 6) % 7;
-	return Math.floor(
-		Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() - daysSinceMonday) / 1000
-	);
+export function getAlpacaWeekStartSeconds(openTimeSeconds: number): number {
+	const { year, month, day, weekday } = getNyParts(openTimeSeconds * 1000);
+	const daysSinceMonday = DAYS_SINCE_MONDAY[weekday] ?? 0;
+	const mondayNoonUtcMs = Date.UTC(year, month - 1, day - daysSinceMonday, 12, 0, 0);
+	const nyHourAtNoonUtc = getNyParts(mondayNoonUtcMs).hour;
+	const utcOffsetHours = 12 - nyHourAtNoonUtc;
+	const mondayMidnightUtcMs = Date.UTC(year, month - 1, day - daysSinceMonday, utcOffsetHours, 0, 0);
+	return Math.floor(mondayMidnightUtcMs / 1000);
 }
 
 function getBucketOpenTime(openTimeSeconds: number, timeframe: Timeframe): number {
@@ -28,7 +74,7 @@ function getBucketOpenTime(openTimeSeconds: number, timeframe: Timeframe): numbe
 		case '1D':
 			return openTimeSeconds;
 		case '1W':
-			return getUtcWeekStartSeconds(openTimeSeconds);
+			return getAlpacaWeekStartSeconds(openTimeSeconds);
 		case '1M':
 			return getUtcMonthStartSeconds(openTimeSeconds);
 	}
@@ -45,6 +91,7 @@ export function createAlpacaBarAggregator(
 ): AlpacaBarAggregator {
 	const expectedFeed = getAlpacaFeedForTimeframe(timeframe);
 	let currentBucket: number | null = null;
+	let seededFromRollover = false;
 	const entriesByTime = new Map<number, AlpacaWsBar>();
 
 	return {
@@ -56,8 +103,13 @@ export function createAlpacaBarAggregator(
 			if (currentBucket !== null && bucket < currentBucket) {
 				return null;
 			}
-			if (currentBucket === null || bucket > currentBucket) {
+			if (currentBucket === null) {
 				currentBucket = bucket;
+				seededFromRollover = false;
+				entriesByTime.clear();
+			} else if (bucket > currentBucket) {
+				currentBucket = bucket;
+				seededFromRollover = true;
 				entriesByTime.clear();
 			}
 
@@ -77,7 +129,7 @@ export function createAlpacaBarAggregator(
 				volume += entry.volume;
 			}
 
-			return {
+			const update: LiveOhlcUpdate = {
 				instrument,
 				timeframe,
 				openTime: bucket,
@@ -87,9 +139,14 @@ export function createAlpacaBarAggregator(
 				close: last.close,
 				volume
 			};
+			if (timeframe !== '1D' && !seededFromRollover) {
+				update.partialVolume = true;
+			}
+			return update;
 		},
 		reset() {
 			currentBucket = null;
+			seededFromRollover = false;
 			entriesByTime.clear();
 		}
 	};
