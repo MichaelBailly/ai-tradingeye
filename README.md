@@ -24,7 +24,10 @@ Default `.env` configuration:
 DATABASE_URL=local.db
 ```
 
-SQLite tables are created automatically on startup (`src/lib/server/db/factory.ts`).
+SQLite tables are created automatically on startup (`src/lib/server/db/factory.ts`). Existing
+Kraken pair databases are upgraded transactionally to Instrument keys (`KRAKEN:<PAIR>`),
+preserving candles, drawings, the cached catalog, and drawing templates. No database deletion
+is needed when upgrading.
 
 2. Install dependencies:
 

@@ -60,13 +60,51 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_drawing_templates_type_name
 
 export function createDb(pathOrMemory = ':memory:') {
 	const client = new Database(pathOrMemory);
-	if (pathOrMemory !== ':memory:') {
-		client.pragma('journal_mode = WAL');
-		client.pragma('busy_timeout = 5000');
+	try {
+		if (pathOrMemory !== ':memory:') {
+			client.pragma('busy_timeout = 5000');
+			client.pragma('journal_mode = WAL');
+		}
+		client
+			.transaction(() => {
+				// CREATE TABLE IF NOT EXISTS leaves pre-Instrument tables unchanged.
+				// Upgrade their keys before INIT_SQL creates the Instrument index.
+				for (const table of ['candles', 'drawings']) {
+					const columns = client.pragma(`table_info(${table})`) as { name: string }[];
+					if (columns.some((column) => column.name === 'pair')) {
+						client.exec(`
+						ALTER TABLE ${table} RENAME COLUMN pair TO instrument;
+						UPDATE ${table} SET instrument = 'KRAKEN:' || instrument;
+					`);
+					}
+				}
+				client.exec('DROP INDEX IF EXISTS idx_drawings_pair_created');
+				client.exec(INIT_SQL);
+				if (
+					client
+						.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pairs'")
+						.get()
+				) {
+					client.exec(`
+					INSERT INTO instruments (
+						id, provider, asset_class, exchange, symbol, display_name, base, quote,
+						wire_symbol, price_decimals, volume_decimals, updated_at
+					)
+					SELECT 'KRAKEN:' || id, 'kraken', 'crypto', 'KRAKEN', id, display_name,
+						base, quote, ws_symbol, price_decimals, volume_decimals, updated_at
+					FROM pairs WHERE true
+					ON CONFLICT(id) DO NOTHING;
+					DROP TABLE pairs;
+				`);
+				}
+			})
+			.immediate();
+		const db = drizzle(client, { schema });
+		return { db, client };
+	} catch (error) {
+		client.close();
+		throw error;
 	}
-	client.exec(INIT_SQL);
-	const db = drizzle(client, { schema });
-	return { db, client };
 }
 
 export type AppDb = ReturnType<typeof createDb>['db'];
