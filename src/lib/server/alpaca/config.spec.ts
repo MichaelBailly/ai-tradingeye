@@ -77,4 +77,16 @@ describe('createAlpacaConfig', () => {
 			})
 		).toThrow(/ALPACA_PAPER/i);
 	});
+
+	it('accepts optional tradingBaseUrl and dataBaseUrl overrides and strips trailing slashes', () => {
+		const config = createAlpacaConfig({
+			apiKeyId: 'PK123',
+			apiSecretKey: 'SECRET',
+			tradingBaseUrl: 'http://127.0.0.1:9100///',
+			dataBaseUrl: '  http://127.0.0.1:9101/  '
+		});
+
+		expect(config?.tradingBaseUrl).toBe('http://127.0.0.1:9100');
+		expect(config?.dataBaseUrl).toBe('http://127.0.0.1:9101');
+	});
 });
