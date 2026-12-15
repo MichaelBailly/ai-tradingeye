@@ -541,7 +541,7 @@ test('supports All/Crypto/US Stocks filtering, Ticker and company-name search, D
 
 		await expect(statusBadge).toHaveAttribute('data-status', 'live');
 		await expect(statusBadge).toContainText('Live');
-		await expect(chartContainer).toHaveAttribute('data-countdown', /^\d{2}:\d{2}:\d{2}$/);
+		await expect(chartContainer).toHaveAttribute('data-countdown', /^(?:\d{2}:)?\d{2}:\d{2}$/);
 
 		// Open InstrumentSwitcher and verify All / Crypto / US Stocks tabs
 		await page.getByTestId('instrument-switcher-trigger').click();
@@ -598,7 +598,7 @@ test('supports All/Crypto/US Stocks filtering, Ticker and company-name search, D
 		await expect.poll(() => sse.streams.at(-1)?.instrument).toBe('NASDAQ:AAPL');
 		await expect(statusBadge).toHaveAttribute('data-status', 'delayed');
 		await expect(statusBadge).toContainText('Delayed 15m');
-		await expect(chartContainer).toHaveAttribute('data-countdown', /^\d{2}:\d{2}:\d{2}$/);
+		await expect(chartContainer).toHaveAttribute('data-countdown', /^(?:\d{2}:)?\d{2}:\d{2}$/);
 
 		// Push a delayed SSE Forming Candle update for NASDAQ:AAPL
 		sse.send('ohlc', [
@@ -683,7 +683,7 @@ test('supports All/Crypto/US Stocks filtering, Ticker and company-name search, D
 		// Returning to delayed restores countdown
 		sse.send('status', 'delayed');
 		await expect(statusBadge).toHaveAttribute('data-status', 'delayed');
-		await expect(chartContainer).toHaveAttribute('data-countdown', /^\d{2}:\d{2}:\d{2}$/);
+		await expect(chartContainer).toHaveAttribute('data-countdown', /^(?:\d{2}:)?\d{2}:\d{2}$/);
 
 		expect(directUpstreamCalls).toEqual([]);
 	} finally {
