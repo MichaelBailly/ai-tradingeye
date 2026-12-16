@@ -1,11 +1,18 @@
-use std::sync::RwLock;
+use std::path::PathBuf;
+use std::sync::{Arc, RwLock};
+use std::thread;
 
 use crate::ipc::{IpcError, StartupState};
+use crate::persistence::DatabaseWorker;
+use crate::preferences::PreferencesStore;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 enum StartupPhase {
     Initializing,
-    Ready,
+    Ready {
+        db: DatabaseWorker,
+        preferences: Arc<PreferencesStore>,
+    },
     Failed(String),
 }
 
@@ -21,18 +28,41 @@ impl AppStartup {
         }
     }
 
-    pub fn new_ready() -> Self {
+    pub fn new_failed(sanitized_message: impl Into<String>) -> Self {
         Self {
-            phase: RwLock::new(StartupPhase::Ready),
+            phase: RwLock::new(StartupPhase::Failed(sanitized_message.into())),
         }
     }
 
-    pub fn mark_ready(&self) {
+    /// Starts local storage initialization once in Rust composition on a background thread.
+    /// Observing `get_startup_state` never restarts migrations.
+    pub fn begin_initialization(data_dir: PathBuf, config_dir: PathBuf) -> Arc<Self> {
+        let startup = Arc::new(Self::new_initializing());
+        let handle = Arc::clone(&startup);
+
+        let spawn_result = thread::Builder::new()
+            .name("tradingeye-startup".to_string())
+            .spawn(move || {
+                let preferences = Arc::new(PreferencesStore::new(config_dir));
+                match DatabaseWorker::open(data_dir) {
+                    Ok(db) => handle.mark_ready(db, preferences),
+                    Err(err) => handle.mark_failed(err.sanitized_message()),
+                }
+            });
+
+        if spawn_result.is_err() {
+            startup.mark_failed("Local storage initialization could not be started.");
+        }
+
+        startup
+    }
+
+    pub fn mark_ready(&self, db: DatabaseWorker, preferences: Arc<PreferencesStore>) {
         let mut guard = self
             .phase
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *guard = StartupPhase::Ready;
+        *guard = StartupPhase::Ready { db, preferences };
     }
 
     pub fn mark_failed(&self, sanitized_message: impl Into<String>) {
@@ -50,7 +80,35 @@ impl AppStartup {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         match &*guard {
             StartupPhase::Initializing => Ok(StartupState::Initializing),
-            StartupPhase::Ready => Ok(StartupState::Ready),
+            StartupPhase::Ready { .. } => Ok(StartupState::Ready),
+            StartupPhase::Failed(message) => Err(IpcError::storage_failure(message.clone())),
+        }
+    }
+
+    pub fn require_db(&self) -> Result<DatabaseWorker, IpcError> {
+        let guard = self
+            .phase
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match &*guard {
+            StartupPhase::Ready { db, .. } => Ok(db.clone()),
+            StartupPhase::Initializing => Err(IpcError::storage_failure(
+                "Local storage is still initializing.",
+            )),
+            StartupPhase::Failed(message) => Err(IpcError::storage_failure(message.clone())),
+        }
+    }
+
+    pub fn require_preferences(&self) -> Result<Arc<PreferencesStore>, IpcError> {
+        let guard = self
+            .phase
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match &*guard {
+            StartupPhase::Ready { preferences, .. } => Ok(Arc::clone(preferences)),
+            StartupPhase::Initializing => Err(IpcError::storage_failure(
+                "Local storage is still initializing.",
+            )),
             StartupPhase::Failed(message) => Err(IpcError::storage_failure(message.clone())),
         }
     }
@@ -94,16 +152,77 @@ pub mod e2e_overrides {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::time::{Duration, Instant};
+
+    use tempfile::tempdir;
+
     use super::*;
     use crate::ipc::IpcErrorCode;
+    use crate::persistence::DB_FILENAME;
+
+    fn wait_until_settled(startup: &AppStartup) -> Result<StartupState, IpcError> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match startup.observe() {
+                Ok(StartupState::Initializing) if Instant::now() < deadline => {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                other => return other,
+            }
+        }
+    }
 
     #[test]
-    fn startup_transitions_from_initializing_to_ready() {
+    fn startup_gates_database_and_preferences_until_ready() {
         let startup = AppStartup::new_initializing();
         assert_eq!(startup.observe(), Ok(StartupState::Initializing));
+        assert_eq!(
+            startup.require_db().unwrap_err().code,
+            IpcErrorCode::StorageFailure
+        );
+        assert_eq!(
+            startup.require_preferences().unwrap_err().code,
+            IpcErrorCode::StorageFailure
+        );
 
-        startup.mark_ready();
+        let dir = tempdir().unwrap();
+        let db = DatabaseWorker::open(dir.path().join("data")).unwrap();
+        let prefs = Arc::new(PreferencesStore::new(dir.path().join("config")));
+
+        startup.mark_ready(db, prefs);
         assert_eq!(startup.observe(), Ok(StartupState::Ready));
+        assert!(startup.require_db().is_ok());
+        assert!(startup.require_preferences().is_ok());
+    }
+
+    #[test]
+    fn begin_initialization_completes_migrations_and_reaches_ready() {
+        let dir = tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let config_dir = dir.path().join("config");
+
+        let startup = AppStartup::begin_initialization(data_dir.clone(), config_dir);
+        assert_eq!(wait_until_settled(&startup), Ok(StartupState::Ready));
+        assert!(data_dir.join(DB_FILENAME).is_file());
+    }
+
+    #[test]
+    fn begin_initialization_reports_storage_failure_and_preserves_corrupt_file() {
+        let dir = tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let config_dir = dir.path().join("config");
+        fs::create_dir_all(&data_dir).unwrap();
+
+        let db_path = data_dir.join(DB_FILENAME);
+        let original = b"corrupt-db-bytes".to_vec();
+        fs::write(&db_path, &original).unwrap();
+
+        let startup = AppStartup::begin_initialization(data_dir, config_dir);
+        let err = wait_until_settled(&startup).unwrap_err();
+        assert_eq!(err.code, IpcErrorCode::StorageFailure);
+        assert_eq!(fs::read(&db_path).unwrap(), original);
+        assert!(startup.require_db().is_err());
     }
 
     #[test]
