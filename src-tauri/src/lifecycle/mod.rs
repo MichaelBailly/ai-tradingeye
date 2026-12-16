@@ -273,6 +273,7 @@ pub mod e2e_overrides {
         pub data_dir: Option<PathBuf>,
         pub config_dir: Option<PathBuf>,
         pub kraken_base_url: Option<String>,
+        pub kraken_ws_url: Option<String>,
         pub alpaca_base_url: Option<String>,
     }
 
@@ -294,6 +295,7 @@ pub mod e2e_overrides {
                 data_dir: non_empty("TRADINGEYE_E2E_DATA_DIR").map(PathBuf::from),
                 config_dir: non_empty("TRADINGEYE_E2E_CONFIG_DIR").map(PathBuf::from),
                 kraken_base_url: non_empty("TRADINGEYE_E2E_KRAKEN_URL"),
+                kraken_ws_url: non_empty("TRADINGEYE_E2E_KRAKEN_WS_URL"),
                 alpaca_base_url: non_empty("TRADINGEYE_E2E_ALPACA_URL"),
             }
         }
@@ -396,6 +398,7 @@ mod tests {
             "TRADINGEYE_E2E_DATA_DIR" => Some(" /tmp/e2e-data ".to_string()),
             "TRADINGEYE_E2E_CONFIG_DIR" => Some("   ".to_string()),
             "TRADINGEYE_E2E_KRAKEN_URL" => Some("http://127.0.0.1:45555".to_string()),
+            "TRADINGEYE_E2E_KRAKEN_WS_URL" => Some("ws://127.0.0.1:45555/kraken/ws".to_string()),
             _ => None,
         });
 
@@ -407,6 +410,10 @@ mod tests {
         assert_eq!(
             overrides.kraken_base_url,
             Some("http://127.0.0.1:45555".to_string())
+        );
+        assert_eq!(
+            overrides.kraken_ws_url,
+            Some("ws://127.0.0.1:45555/kraken/ws".to_string())
         );
         assert_eq!(overrides.alpaca_base_url, None);
     }
