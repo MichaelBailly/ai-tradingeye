@@ -114,25 +114,29 @@ pub fn run() {
                 },
             );
 
-            let startup = match (data_dir, config_dir) {
-                (Ok(data_dir), Ok(config_dir)) => AppStartup::begin_initialization_with_live_hub(
-                    data_dir,
-                    config_dir,
-                    kraken_base_url,
-                    alpaca_base_url,
-                    Some((alpaca_hub.clone(), rt_handle)),
-                ),
-                _ => Arc::new(AppStartup::new_failed(
-                    "Local storage directories could not be resolved for this operating system.",
-                )),
-            };
-
             let kraken_hub = Arc::new(KrakenLiveHub::new(kraken_ws_url));
             let live_source =
                 RoutingLiveSource::new(Arc::new(alpaca_hub.clone()), kraken_hub.clone());
             let live_manager = Arc::new(LiveDeliveryManager::with_default_budgets(Arc::new(
                 live_source,
             )));
+
+            let startup = match (data_dir, config_dir) {
+                (Ok(data_dir), Ok(config_dir)) => {
+                    AppStartup::begin_initialization_with_live_runtime(
+                        data_dir,
+                        config_dir,
+                        kraken_base_url,
+                        alpaca_base_url,
+                        Some((alpaca_hub.clone(), rt_handle)),
+                        Some(Arc::clone(&live_manager)),
+                    )
+                }
+                _ => Arc::new(AppStartup::new_failed(
+                    "Local storage directories could not be resolved for this operating system.",
+                )),
+            };
+
             app.manage(startup);
             app.manage(alpaca_hub);
             app.manage(kraken_hub);

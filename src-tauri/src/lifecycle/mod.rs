@@ -7,6 +7,7 @@ use crate::drawing_templates::DrawingTemplateService;
 use crate::drawings::DrawingService;
 use crate::instruments::InstrumentService;
 use crate::ipc::{IpcError, StartupState};
+use crate::live::LiveDeliveryManager;
 use crate::persistence::DatabaseWorker;
 use crate::preferences::PreferencesStore;
 use crate::provider_settings::{
@@ -89,6 +90,24 @@ impl AppStartup {
         alpaca_base_url: Option<String>,
         alpaca_live: Option<(AlpacaLiveHub, tokio::runtime::Handle)>,
     ) -> Arc<Self> {
+        Self::begin_initialization_with_live_runtime(
+            data_dir,
+            config_dir,
+            kraken_base_url,
+            alpaca_base_url,
+            alpaca_live,
+            None,
+        )
+    }
+
+    pub fn begin_initialization_with_live_runtime(
+        data_dir: PathBuf,
+        config_dir: PathBuf,
+        kraken_base_url: Option<String>,
+        alpaca_base_url: Option<String>,
+        alpaca_live: Option<(AlpacaLiveHub, tokio::runtime::Handle)>,
+        live_manager: Option<Arc<LiveDeliveryManager>>,
+    ) -> Arc<Self> {
         let startup = Arc::new(Self::new_initializing());
         let handle = Arc::clone(&startup);
 
@@ -120,19 +139,22 @@ impl AppStartup {
                         );
                         let candles_for_hook = candles.clone();
                         if let Some((hub, rt_handle)) = alpaca_live {
-                            // Sync initial saved Alpaca config to the database-decoupled live hub.
+                            // Sync initial saved Alpaca config to the database-decoupled live hub,
+                            // fenced by config_generation so it can never clobber a newer apply/clear.
                             let settings_init = provider_settings.clone();
                             let hub_init = hub.clone();
                             rt_handle.spawn(async move {
-                                if let Ok(cfg) = settings_init.active_alpaca_config().await {
-                                    hub_init.update_config(cfg);
+                                if let Ok((gen_id, cfg)) =
+                                    settings_init.active_alpaca_config_with_generation().await
+                                {
+                                    hub_init.update_config_with_generation(cfg, gen_id);
                                 }
                             });
 
-                            // Keep live hub synchronized on provider config apply/clear.
-                            let settings_for_hook = provider_settings.clone();
-                            let hub_for_settings = hub.clone();
-                            let rt_for_hook = rt_handle.clone();
+                            // Synchronously invalidate Alpaca candle sync state and queued Alpaca live
+                            // frames immediately on commit, then await confirmed AlpacaLiveHub activation
+                            // inside the serialized mutation lock before IPC returns.
+                            let live_manager_for_hook = live_manager.clone();
                             provider_settings.register_invalidation_hook(Arc::new(move |event| {
                                 if matches!(
                                     event.kind,
@@ -143,14 +165,22 @@ impl AppStartup {
                                 ) {
                                     candles_for_hook.invalidate_alpaca_sync_state();
                                 }
-                                let settings = settings_for_hook.clone();
-                                let hub = hub_for_settings.clone();
-                                rt_for_hook.spawn(async move {
-                                    if let Ok(cfg) = settings.active_alpaca_config().await {
-                                        hub.update_config(cfg);
-                                    }
-                                });
+                                if let Some(live) = live_manager_for_hook.as_ref() {
+                                    live.invalidate_alpaca_subscriptions();
+                                }
                             }));
+
+                            let hub_for_activation = hub.clone();
+                            provider_settings.register_activation_hook(Arc::new(
+                                move |event, runtime_cfg| {
+                                    let hub = hub_for_activation.clone();
+                                    Box::pin(async move {
+                                        let _ = hub
+                                            .update_config_confirmed(runtime_cfg, event.generation)
+                                            .await;
+                                    })
+                                },
+                            ));
 
                             // Coordinate historical replacement invalidation with live hub replay/aggregation.
                             candles.register_live_invalidation_hook(Arc::new(

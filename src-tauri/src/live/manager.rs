@@ -5,7 +5,8 @@ use tokio::sync::Notify;
 use tokio::time::Instant;
 
 use crate::ipc::{IpcError, IpcErrorCode};
-use crate::market::Timeframe;
+use crate::market::{Timeframe, parse_instrument_id};
+use crate::providers::alpaca::is_alpaca_instrument;
 
 use super::frame::{BoundedRecordQueue, EnqueueError};
 use super::source::{
@@ -721,6 +722,45 @@ impl LiveDeliveryManager {
         if let Some(sub) = removed {
             sub.cancel_and_release();
         }
+    }
+
+    /// Invalidates all active subscriptions whose normalized instrument matches `predicate`,
+    /// immediately discarding any queued frames and releasing upstream hub handles outside locks.
+    pub fn invalidate_subscriptions_where<F>(&self, predicate: F) -> usize
+    where
+        F: Fn(&str) -> bool,
+    {
+        let removed: Vec<Arc<LiveSubscription>> = {
+            let mut windows = self
+                .windows
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut taken = Vec::new();
+            for window in windows.values_mut() {
+                if window
+                    .active
+                    .as_ref()
+                    .is_some_and(|active| predicate(&active.instrument))
+                    && let Some(sub) = window.active.take()
+                {
+                    taken.push(sub);
+                }
+            }
+            taken
+        };
+
+        let count = removed.len();
+        for sub in removed {
+            sub.cancel_and_release();
+        }
+        count
+    }
+
+    /// Invalidates all active Alpaca Stock live subscriptions while preserving Kraken sessions.
+    pub fn invalidate_alpaca_subscriptions(&self) -> usize {
+        self.invalidate_subscriptions_where(|instrument| {
+            parse_instrument_id(instrument).is_some_and(|parsed| is_alpaca_instrument(&parsed))
+        })
     }
 
     /// Called on application exit. Releases every active subscription across all windows.
@@ -1494,6 +1534,80 @@ mod tests {
         );
         assert_eq!(
             manager.ack_live("win-fast", &fast_tok, 2),
+            Ok(LiveHealth::Active)
+        );
+    }
+
+    #[tokio::test]
+    async fn invalidate_alpaca_subscriptions_discards_queued_alpaca_frames_and_preserves_kraken() {
+        let source = ControlledSource::new();
+        let manager = LiveDeliveryManager::with_default_budgets(Arc::clone(&source) as _);
+
+        let (aapl_sender, aapl_frames, aapl_notify, _) = TestFrameSender::new();
+        let (btc_sender, btc_frames, btc_notify, _) = TestFrameSender::new();
+
+        let aapl_tok = token("aapl-sub", 1);
+        let btc_tok = token("btc-sub", 1);
+
+        manager
+            .subscribe_live(
+                "win-stock",
+                aapl_tok.clone(),
+                "NASDAQ:AAPL",
+                "1D",
+                Box::new(aapl_sender),
+            )
+            .await
+            .unwrap();
+        manager
+            .subscribe_live(
+                "win-crypto",
+                btc_tok.clone(),
+                "KRAKEN:BTC/USD",
+                "1D",
+                Box::new(btc_sender),
+            )
+            .await
+            .unwrap();
+
+        let aapl_sink = source.sink_at(0);
+        let btc_sink = source.sink_at(1);
+
+        // Send frame 1 on AAPL (leaves it unacked) and queue frame 2 behind it.
+        aapl_sink.push(ohlc_record("NASDAQ:AAPL", Timeframe::D1, 1));
+        wait_for_frames(&aapl_frames, &aapl_notify, 1).await;
+        aapl_sink.push(ohlc_record("NASDAQ:AAPL", Timeframe::D1, 2));
+
+        // Send frame 1 on Kraken and ack it.
+        btc_sink.push(ohlc_record("KRAKEN:BTC/USD", Timeframe::D1, 1));
+        wait_for_frames(&btc_frames, &btc_notify, 1).await;
+        assert_eq!(
+            manager.ack_live("win-crypto", &btc_tok, 1),
+            Ok(LiveHealth::Active)
+        );
+
+        // Invalidate Alpaca subscriptions (e.g. feed change or credential clear).
+        assert_eq!(manager.invalidate_alpaca_subscriptions(), 1);
+
+        // Old AAPL token is now Expired, its queued frame 2 was discarded, and pushing further records is Closed.
+        assert_eq!(
+            manager.ack_live("win-stock", &aapl_tok, 1),
+            Ok(LiveHealth::Expired)
+        );
+        assert_eq!(aapl_frames.lock().unwrap().len(), 1);
+        assert_eq!(
+            aapl_sink.push(ohlc_record("NASDAQ:AAPL", Timeframe::D1, 3)),
+            PushResult::Closed
+        );
+
+        // Kraken subscription remains completely unaffected and delivers frame 2.
+        assert_eq!(
+            btc_sink.push(ohlc_record("KRAKEN:BTC/USD", Timeframe::D1, 2)),
+            PushResult::Accepted
+        );
+        wait_for_frames(&btc_frames, &btc_notify, 2).await;
+        assert_eq!(
+            manager.ack_live("win-crypto", &btc_tok, 2),
             Ok(LiveHealth::Active)
         );
     }
