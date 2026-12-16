@@ -1,7 +1,10 @@
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::lifecycle::AppStartup;
+use crate::preferences::{DesktopPreferences, LoadPreferencesResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -37,6 +40,10 @@ impl IpcError {
     pub fn storage_failure(message: impl Into<String>) -> Self {
         Self::new(IpcErrorCode::StorageFailure, message)
     }
+
+    pub fn internal(message: impl Into<String>) -> Self {
+        Self::new(IpcErrorCode::Internal, message)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,8 +54,29 @@ pub enum StartupState {
 }
 
 #[tauri::command]
-pub fn get_startup_state(startup: State<'_, AppStartup>) -> Result<StartupState, IpcError> {
+pub fn get_startup_state(startup: State<'_, Arc<AppStartup>>) -> Result<StartupState, IpcError> {
     startup.observe()
+}
+
+#[tauri::command]
+pub async fn load_preferences(
+    startup: State<'_, Arc<AppStartup>>,
+) -> Result<LoadPreferencesResult, IpcError> {
+    let store = startup.require_preferences()?;
+    tokio::task::spawn_blocking(move || store.load())
+        .await
+        .map_err(|_| IpcError::internal("Preferences load task failed."))
+}
+
+#[tauri::command]
+pub async fn save_preferences(
+    startup: State<'_, Arc<AppStartup>>,
+    preferences: DesktopPreferences,
+) -> Result<(), IpcError> {
+    let store = startup.require_preferences()?;
+    tokio::task::spawn_blocking(move || store.save(preferences))
+        .await
+        .map_err(|_| IpcError::internal("Preferences save task failed."))?
 }
 
 #[cfg(test)]

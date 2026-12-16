@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
 
 describe('Desktop shell startup readiness', () => {
-	it('launches the static SPA in Tauri v2 and completes a real Rust get_startup_state round trip', async () => {
+	it('initializes local SQLite storage in the isolated data directory and reaches ready via Rust IPC', async () => {
 		const shell = await $('[data-testid="desktop-startup-shell"]');
 		await shell.waitForExist({ timeout: 20_000 });
 
@@ -16,5 +19,14 @@ describe('Desktop shell startup readiness', () => {
 		const status = await $('[data-testid="desktop-startup-status"]');
 		const text = await status.getText();
 		assert.equal(text.trim(), 'Desktop runtime ready');
+
+		const dataDir = process.env.TRADINGEYE_E2E_DATA_DIR;
+		assert.ok(dataDir, 'Expected TRADINGEYE_E2E_DATA_DIR to be set for isolated desktop E2E');
+		const dbPath = path.join(dataDir, 'tradingeye.db');
+		assert.equal(
+			fs.existsSync(dbPath),
+			true,
+			`Expected SQLite database to be initialized at ${dbPath}`
+		);
 	});
 });
