@@ -1,0 +1,393 @@
+import { expect, test, type Page } from '@playwright/test';
+import { installMockTauriIpc } from './mockTauriIpc.ts';
+
+async function drawOnCanvas(
+	page: Page,
+	fromXRatio: number,
+	fromYRatio: number,
+	toXRatio: number,
+	toYRatio: number
+): Promise<void> {
+	const canvas = page.getByTestId('candlestick-canvas');
+	const box = await canvas.boundingBox();
+	if (!box) throw new Error('Missing candlestick canvas bounding box');
+	await page.mouse.move(box.x + box.width * fromXRatio, box.y + box.height * fromYRatio);
+	await page.mouse.down();
+	await page.mouse.move(box.x + box.width * toXRatio, box.y + box.height * toYRatio, { steps: 5 });
+	await page.mouse.up();
+}
+
+test('gates chart behind desktop startup readiness and recovers from storage_failure on Retry', async ({
+	page
+}) => {
+	await installMockTauriIpc(page, { startupMode: 'storage_failure_then_ready' });
+	await page.goto('/');
+
+	const shell = page.getByTestId('desktop-startup-shell');
+	await expect(shell).toHaveAttribute('data-startup-state', 'error');
+	await expect(page.getByTestId('desktop-startup-error-code')).toHaveText('storage_failure');
+	await expect(page.getByTestId('desktop-chart-page')).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Retry' }).click();
+	const chartPage = page.getByTestId('desktop-chart-page');
+	await expect(chartPage).toBeVisible();
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+	await expect(chartPage).toHaveAttribute('data-loaded-timeframe', '1D');
+});
+
+test('browses multi-asset instruments, streams acknowledged IPC live Forming Candles (1H + 1M rollup), suppresses countdown on market_closed, and never contacts providers directly', async ({
+	page
+}) => {
+	const directUpstreamCalls: string[] = [];
+	const recordDirect = (url: string) => {
+		const host = new URL(url).hostname;
+		if (/(^|\.)kraken\.com$/.test(host) || /(^|\.)alpaca\.markets$/.test(host)) {
+			directUpstreamCalls.push(url);
+		}
+	};
+	page.on('request', (req) => recordDirect(req.url()));
+	page.on('websocket', (ws) => recordDirect(ws.url()));
+
+	await installMockTauriIpc(page, { alpacaConfigured: true, alpacaFeed: 'delayed_sip' });
+	await page.goto('/');
+
+	const chartPage = page.getByTestId('desktop-chart-page');
+	const chartContainer = page.locator('.chart-container');
+	const statusBadge = page.getByTestId('connection-status');
+
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+	await expect(statusBadge).toHaveAttribute('data-status', 'live');
+
+	// Switch to 1H via keyboard shortcut "1" and stream a live Forming Candle update
+	await page.keyboard.press('1');
+	await expect(chartPage).toHaveAttribute('data-loaded-timeframe', '1H');
+
+	const ts = await page.evaluate(() =>
+		(
+			window as unknown as {
+				__MOCK_TAURI__: {
+					getTimestamps: () => {
+						currentHourOpenSec: number;
+						currentDayOpenSec: number;
+						currentMonthOpenSec: number;
+					};
+				};
+			}
+		).__MOCK_TAURI__.getTimestamps()
+	);
+
+	await page.evaluate((openTime) => {
+		(
+			window as unknown as {
+				__MOCK_TAURI__: { pushLiveFrame: (seq: number, records: unknown[]) => void };
+			}
+		).__MOCK_TAURI__.pushLiveFrame(2, [
+			{
+				kind: 'ohlc',
+				update: {
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1H',
+					volumeMode: 'total',
+					openTime,
+					open: 42900,
+					high: 43500,
+					low: 42800,
+					close: 43421.5,
+					volume: 44.2
+				}
+			}
+		]);
+	}, ts.currentHourOpenSec);
+
+	await expect(chartContainer).toHaveAttribute('data-last-price', '43,421.5');
+	await expect(chartContainer).toHaveAttribute('data-countdown', /^\d{2}:\d{2}$/);
+
+	// Switch to 1M and verify daily-to-monthly live rollup via IPC Channel
+	await page.getByTestId('timeframe-btn-1M').click();
+	await expect(chartPage).toHaveAttribute('data-loaded-timeframe', '1M');
+
+	await page.evaluate((openTime) => {
+		(
+			window as unknown as {
+				__MOCK_TAURI__: { pushLiveFrame: (seq: number, records: unknown[]) => void };
+			}
+		).__MOCK_TAURI__.pushLiveFrame(2, [
+			{
+				kind: 'ohlc',
+				update: {
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1M',
+					volumeMode: 'daily',
+					openTime,
+					open: 43000,
+					high: 46500,
+					low: 42900,
+					close: 46250.5,
+					volume: 110
+				}
+			}
+		]);
+	}, ts.currentDayOpenSec);
+
+	await expect(chartContainer).toHaveAttribute('data-last-price', '46,250.5');
+
+	// Verify ack_live acknowledged sequence 2
+	const liveState = await page.evaluate(() =>
+		(
+			window as unknown as {
+				__MOCK_TAURI__: {
+					getLiveState: () => { subscriptions: Array<{ ackedSequences: number[] }> };
+				};
+			}
+		).__MOCK_TAURI__.getLiveState()
+	);
+	expect(liveState.subscriptions.at(-1)?.ackedSequences).toContain(2);
+
+	// Filter All/Crypto/US Stocks, search by company name ("Apple") and dotted Ticker ("BRK.B")
+	await page.getByTestId('instrument-switcher-trigger').click();
+	await page.getByTestId('market-tab-us_equity').click();
+	const searchInput = page.getByTestId('instrument-search-input');
+	await searchInput.fill('BRK.B');
+	await expect(page.getByTestId('instrument-option')).toHaveCount(1);
+	await expect(page.getByTestId('instrument-option').first()).toHaveAttribute(
+		'data-instrument',
+		'NYSE:BRK.B'
+	);
+
+	await searchInput.fill('Apple');
+	await page.locator('[data-testid="instrument-option"][data-instrument="NASDAQ:AAPL"]').click();
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'NASDAQ:AAPL');
+	await expect(statusBadge).toHaveAttribute('data-status', 'delayed');
+	await expect(statusBadge).toContainText('Delayed 15m');
+
+	// Market Closed suppresses countdown
+	await page.evaluate(() => {
+		(
+			window as unknown as {
+				__MOCK_TAURI__: { pushLiveFrame: (seq: number, records: unknown[]) => void };
+			}
+		).__MOCK_TAURI__.pushLiveFrame(2, [{ kind: 'status', status: 'market_closed' }]);
+	});
+	await expect(statusBadge).toHaveAttribute('data-status', 'market_closed');
+	await expect(chartContainer).toHaveAttribute('data-countdown', '');
+
+	expect(directUpstreamCalls).toEqual([]);
+});
+
+test('repairs history on online recovery without refreshing on visibilitychange alone and recovers from stale fallback on Retry', async ({
+	page
+}) => {
+	await installMockTauriIpc(page);
+	await page.goto('/');
+
+	const chartPage = page.getByTestId('desktop-chart-page');
+	const statusBadge = page.getByTestId('connection-status');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+	await expect(statusBadge).toHaveAttribute('data-status', 'live');
+
+	const beforeVis = await page.evaluate(() =>
+		(
+			window as unknown as {
+				__MOCK_TAURI__: {
+					getLiveState: () => { loadCandlesCalls: number; subscriptions: unknown[] };
+				};
+			}
+		).__MOCK_TAURI__.getLiveState()
+	);
+
+	// visibilitychange alone must NOT trigger a history refresh
+	await page.evaluate(() => {
+		document.dispatchEvent(new Event('visibilitychange'));
+	});
+	await page.waitForTimeout(150);
+	const afterVis = await page.evaluate(() =>
+		(
+			window as unknown as {
+				__MOCK_TAURI__: {
+					getLiveState: () => { loadCandlesCalls: number; subscriptions: unknown[] };
+				};
+			}
+		).__MOCK_TAURI__.getLiveState()
+	);
+	expect(afterVis.loadCandlesCalls).toBe(beforeVis.loadCandlesCalls);
+
+	// online event triggers history repair with updated close and fresh live token
+	await page.evaluate(() => {
+		(
+			window as unknown as {
+				__MOCK_TAURI__: {
+					setNextCandlesResult: (p: { closeOverride?: number; stale?: boolean }) => void;
+				};
+			}
+		).__MOCK_TAURI__.setNextCandlesResult({ closeOverride: 49123.5, stale: false });
+		window.dispatchEvent(new Event('online'));
+	});
+	await expect(chartPage).toHaveAttribute('data-latest-close', '49123.5');
+	await expect(statusBadge).toHaveAttribute('data-status', 'live');
+
+	// Stale recovery refuses live resume and exposes Retry button
+	await page.evaluate(() => {
+		(
+			window as unknown as {
+				__MOCK_TAURI__: {
+					setNextCandlesResult: (p: { closeOverride?: number; stale?: boolean }) => void;
+				};
+			}
+		).__MOCK_TAURI__.setNextCandlesResult({ closeOverride: 49123.5, stale: true });
+		document.dispatchEvent(new Event('resume'));
+	});
+	await expect(page.getByTestId('market-stale-retry')).toBeVisible();
+
+	await page.evaluate(() => {
+		(
+			window as unknown as {
+				__MOCK_TAURI__: {
+					setNextCandlesResult: (p: { closeOverride?: number; stale?: boolean }) => void;
+				};
+			}
+		).__MOCK_TAURI__.setNextCandlesResult({ closeOverride: 49500, stale: false });
+	});
+	await page.getByTestId('market-stale-retry').click();
+	await expect(page.getByTestId('market-stale-retry')).toHaveCount(0);
+	await expect(chartPage).toHaveAttribute('data-latest-close', '49500');
+});
+
+test('persists preferences, Indicators, Drawings, and Drawing Templates across reload with Instrument isolation', async ({
+	page
+}) => {
+	await installMockTauriIpc(page);
+	await page.goto('/');
+
+	const chartPage = page.getByTestId('desktop-chart-page');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+	// Enable RSI + Bollinger Bands, toggle UTC timezone and Log price scale
+	await page.getByRole('button', { name: 'Indicators' }).click();
+	await page.getByRole('checkbox', { name: 'RSI' }).click();
+	await page.getByRole('checkbox', { name: 'Bollinger Bands' }).click();
+	await page.getByRole('button', { name: 'Indicators' }).click();
+	await page.getByTestId('tz-utc').click();
+	await page.getByTestId('toggle-log').click();
+
+	// Create a Rectangle and a Ray on BTC/USD
+	await page.getByTestId('tool-rectangle').click();
+	await drawOnCanvas(page, 0.25, 0.3, 0.55, 0.55);
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '1');
+
+	await page.getByTestId('tool-ray').click();
+	await drawOnCanvas(page, 0.3, 0.65, 0.65, 0.45);
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '2');
+
+	// Select Rectangle via its top border, open settings, save a Drawing Template
+	const canvas = page.getByTestId('candlestick-canvas');
+	const box = await canvas.boundingBox();
+	if (!box) throw new Error('Missing candlestick canvas');
+	await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.3);
+	await page.getByTestId('toolbar-settings-btn').click();
+	const modal = page.getByTestId('rectangle-settings-modal');
+	await expect(modal).toBeVisible();
+	await modal.getByLabel('Drawing Template name').fill('Desktop Supply');
+	await modal.getByRole('button', { name: 'Save as template' }).click();
+	await expect(modal.getByText('Drawing Template “Desktop Supply” saved.')).toBeVisible();
+	await page.keyboard.press('Escape');
+
+	// Wait briefly for debounced preference save, then reload the static SPA
+	await page.waitForTimeout(350);
+	await page.reload();
+
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '2');
+	await expect(page.getByTestId('tz-utc')).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByTestId('toggle-log')).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByTestId('rsi-readout')).toBeVisible();
+	await expect(page.getByTestId('bollinger-readout')).toBeVisible();
+
+	// Switch to ETH/USD -> BTC drawings are isolated
+	await page.getByTestId('instrument-switcher-trigger').click();
+	await page.locator('[data-testid="instrument-option"][data-instrument="KRAKEN:ETH/USD"]').click();
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:ETH/USD');
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '0');
+});
+
+test('configures Alpaca provider without leaking secrets, clears credentials while retaining cached Candles, and handles guarded close', async ({
+	page
+}) => {
+	await installMockTauriIpc(page, {
+		alpacaConfigured: false,
+		initialPrepareShutdownMode: 'timeout_then_ready'
+	});
+	await page.goto('/');
+
+	const chartPage = page.getByTestId('desktop-chart-page');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+	// Configure Alpaca via Provider Settings modal: rejected key error must not leak secrets
+	await page.getByTestId('provider-settings-btn').click();
+	await expect(page.getByTestId('provider-settings-modal')).toBeVisible();
+	await page.getByTestId('alpaca-key-id-input').fill('PK_BAD_KEY');
+	await page.getByTestId('alpaca-secret-key-input').fill('TOP_SECRET_VALUE');
+	await page.getByTestId('provider-save-btn').click();
+
+	const feedback = page.getByTestId('provider-settings-feedback');
+	await expect(feedback).toHaveAttribute('data-feedback-kind', 'error');
+	await expect(feedback).not.toContainText('PK_BAD_KEY');
+	await expect(feedback).not.toContainText('TOP_SECRET_VALUE');
+
+	// Save valid credentials with delayed_sip
+	await page.getByTestId('alpaca-key-id-input').fill('PK_VALID');
+	await page.getByTestId('alpaca-secret-key-input').fill('SK_VALID');
+	await page.getByTestId('alpaca-feed-delayed_sip').click();
+	await page.getByTestId('provider-save-btn').click();
+	await expect(feedback).toHaveAttribute('data-feedback-kind', 'success');
+	await page.keyboard.press('Escape');
+
+	// Switch to NASDAQ:AAPL, then clear credentials -> retains cached Candles & shows Configure Alpaca banner
+	await page.getByTestId('instrument-switcher-trigger').click();
+	await page.getByTestId('market-tab-us_equity').click();
+	await page.locator('[data-testid="instrument-option"][data-instrument="NASDAQ:AAPL"]').click();
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'NASDAQ:AAPL');
+
+	await page.getByTestId('provider-settings-btn').click();
+	await page.getByTestId('provider-clear-btn').click();
+	await page.getByTestId('provider-clear-confirm-btn').click();
+	await page.keyboard.press('Escape');
+
+	await expect(page.getByTestId('alpaca-unconfigured-banner')).toBeVisible();
+	await expect(page.getByTestId('configure-alpaca-to-continue-btn')).toBeVisible();
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'NASDAQ:AAPL');
+
+	// Trigger OS window close -> blocked by timeout showing Retry / Cancel Close / Quit Anyway
+	await page.evaluate(() => {
+		(
+			window as unknown as { __MOCK_TAURI__: { triggerWindowClose: () => void } }
+		).__MOCK_TAURI__.triggerWindowClose();
+	});
+
+	const closeDialog = page.getByTestId('close-guard-dialog');
+	await expect(closeDialog).toBeVisible();
+	await expect(closeDialog).toHaveAttribute('data-shutdown-phase', 'blocked');
+	await expect(closeDialog).toHaveAttribute('data-shutdown-reason', 'timeout');
+	await expect(page.getByTestId('close-guard-retry')).toBeVisible();
+	await expect(page.getByTestId('close-guard-cancel')).toBeVisible();
+	await expect(page.getByTestId('close-guard-quit-anyway')).toBeVisible();
+
+	// Cancel Close keeps window open and interactive
+	await page.getByTestId('close-guard-cancel').click();
+	await expect(closeDialog).toHaveCount(0);
+
+	// Trigger close again -> prepare_shutdown returns ready -> window destroys cleanly
+	await page.evaluate(() => {
+		(
+			window as unknown as { __MOCK_TAURI__: { triggerWindowClose: () => void } }
+		).__MOCK_TAURI__.triggerWindowClose();
+	});
+	await expect
+		.poll(async () =>
+			page.evaluate(() =>
+				(
+					window as unknown as { __MOCK_TAURI__: { isWindowDestroyed: () => boolean } }
+				).__MOCK_TAURI__.isWindowDestroyed()
+			)
+		)
+		.toBe(true);
+});

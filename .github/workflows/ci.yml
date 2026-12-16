@@ -101,5 +101,5 @@ jobs:
             echo "ERROR: WDIO automation leaked into ordinary build-desktop/"
             exit 1
           fi
-      - name: Run embedded-WDIO launch and readiness smoke test
+      - name: Run embedded-WDIO desktop E2E suite
         run: npm run test:e2e:desktop
