@@ -808,13 +808,12 @@ it.each([true, false])(
 	}
 );
 
-it('treats deletion of an already absent server Drawing as success', async () => {
-	const { createHttpDrawingPersistence } = await import('./http');
-	const request: typeof fetch = () => Promise.resolve(new Response(null, { status: 404 }));
+it('treats idempotent IPC deletion of an already absent Drawing as success', async () => {
+	const { createIpcDrawingPersistence } = await import('#lib/ipc/drawings.ts');
 	const editing = createDrawingEditing({
 		instrument: rectangle.instrument,
 		drawings: [rectangle],
-		persistence: createHttpDrawingPersistence(request),
+		persistence: createIpcDrawingPersistence(() => Promise.resolve(null as never)),
 		storage: null
 	});
 	editing.select(rectangle.id);
@@ -1123,3 +1122,155 @@ it.each(['color', 'enabled'] as const)(
 		expect(get(editing).drawings[0].style).toEqual(expected);
 	}
 );
+
+it('surfaces loadError on failed first load and failed refresh while retaining known Drawings, and clears on retry or instrument switch', async () => {
+	const adapter = controlledPersistence();
+	const editing = createDrawingEditing({
+		instrument: rectangle.instrument,
+		persistence: adapter.persistence,
+		storage: null
+	});
+
+	// Failed first load exposes error instead of silently claiming empty success
+	const firstLoad = editing.loadInstrument(rectangle.instrument);
+	adapter.loads[0].result.reject(new Error('Local storage operation failed.'));
+	await firstLoad;
+	expect(get(editing)).toMatchObject({
+		drawings: [],
+		loadError: 'Local storage operation failed.'
+	});
+
+	// Successful retry loads Drawings and clears loadError
+	const retryLoad = editing.loadInstrument(rectangle.instrument);
+	expect(get(editing).loadError).toBeNull();
+	adapter.loads[1].result.resolve([rectangle]);
+	await retryLoad;
+	expect(get(editing)).toMatchObject({
+		drawings: [rectangle],
+		loadError: null
+	});
+
+	// Failed refresh preserves known Drawings and exposes error
+	const refresh = editing.loadInstrument(rectangle.instrument);
+	adapter.loads[2].result.reject(new Error('Database busy'));
+	await refresh;
+	expect(get(editing)).toMatchObject({
+		drawings: [rectangle],
+		loadError: 'Database busy'
+	});
+
+	// Switching instrument clears previous loadError; obsolete rejection cannot surface on active instrument
+	const ethLoad = editing.loadInstrument('KRAKEN:ETH/USD');
+	expect(get(editing).loadError).toBeNull();
+	const btcObsolete = editing.loadInstrument(rectangle.instrument);
+	const ethLatest = editing.loadInstrument('KRAKEN:ETH/USD');
+	adapter.loads[3].result.reject(new Error('obsolete eth error'));
+	adapter.loads[4].result.reject(new Error('obsolete btc error'));
+	adapter.loads[5].result.resolve([]);
+	await Promise.all([ethLoad, btcObsolete, ethLatest]);
+	expect(get(editing)).toMatchObject({
+		instrument: 'KRAKEN:ETH/USD',
+		drawings: [],
+		loadError: null
+	});
+});
+
+it('drainPendingWrites flushes debounced preview edits and awaits in-flight creates, updates, and deletes', async () => {
+	const adapter = controlledPersistence();
+	const editing = createDrawingEditing({
+		instrument: rectangle.instrument,
+		drawings: [rectangle],
+		persistence: adapter.persistence,
+		storage: null
+	});
+
+	// Debounced preview edit (would normally wait 150ms)
+	const updatedStyle = { ...rectangle.style, borderWidth: 4 };
+	editing.previewStyle(rectangle.id, updatedStyle);
+	expect(adapter.updates).toHaveLength(0);
+
+	// In-flight create
+	const createdPromise = editing.create({
+		type: 'fibonacci_retracement',
+		points: fibonacci.points,
+		style: fibonacci.style
+	});
+	expect(adapter.creations).toHaveLength(1);
+
+	const drainPromise = editing.drainPendingWrites();
+	// Preview edit was flushed immediately without waiting for debounce timer
+	expect(adapter.updates).toHaveLength(1);
+	expect(adapter.updates[0].patch).toEqual({ style: updatedStyle });
+
+	let settled = false;
+	void drainPromise.then(() => {
+		settled = true;
+	});
+	await Promise.resolve();
+	expect(settled).toBe(false);
+
+	adapter.updates[0].result.resolve({ ...rectangle, style: updatedStyle });
+	await Promise.resolve();
+	expect(settled).toBe(false);
+
+	adapter.creations[0].resolve(fibonacci);
+	await createdPromise;
+	await expect(drainPromise).resolves.toEqual({ ok: true, error: null });
+});
+
+it('drainPendingWrites reports write failures and never blindly replays uncertain mutations on retry', async () => {
+	const adapter = controlledPersistence();
+	const editing = createDrawingEditing({
+		instrument: rectangle.instrument,
+		drawings: [rectangle],
+		persistence: adapter.persistence,
+		storage: null
+	});
+
+	const updatedStyle = { ...rectangle.style, borderWidth: 4 };
+	const updatePromise = editing.commitStyle(rectangle.id, updatedStyle);
+	expect(adapter.updates).toHaveLength(1);
+
+	const drain = editing.drainPendingWrites();
+	adapter.updates[0].result.reject(new Error('SQLite disk I/O error'));
+	await updatePromise;
+
+	await expect(drain).resolves.toEqual({
+		ok: false,
+		error: 'Unable to save Drawing changes.'
+	});
+
+	// Retrying drain does NOT blindly re-invoke persistence.update, and still surfaces the unresolved failure
+	await expect(editing.drainPendingWrites()).resolves.toEqual({
+		ok: false,
+		error: 'Unable to save Drawing changes.'
+	});
+	expect(adapter.updates).toHaveLength(1);
+
+	// Cancelling close clears the transient drain error so future closes are unblocked
+	editing.clearDrainError();
+	await expect(editing.drainPendingWrites()).resolves.toEqual({ ok: true, error: null });
+	expect(adapter.updates).toHaveLength(1);
+});
+
+it('dispose cancels pending debounce and error timers idempotently', async () => {
+	vi.useFakeTimers();
+	try {
+		const adapter = controlledPersistence();
+		const editing = createDrawingEditing({
+			instrument: rectangle.instrument,
+			drawings: [rectangle],
+			persistence: adapter.persistence,
+			storage: null
+		});
+
+		editing.previewStyle(rectangle.id, { ...rectangle.style, borderWidth: 4 });
+		editing.dispose();
+		editing.dispose();
+
+		await vi.advanceTimersByTimeAsync(500);
+		expect(adapter.updates).toHaveLength(0);
+	} finally {
+		vi.useRealTimers();
+	}
+});

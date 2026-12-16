@@ -12,4 +12,7 @@ skills-lock.json
 
 # Miscellaneous
 /static/
-/drizzle/
+/build-desktop/
+/src-tauri/target/
+/src-tauri/Cargo.lock
+/src-tauri/gen/

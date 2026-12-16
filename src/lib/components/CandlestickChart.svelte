@@ -17,6 +17,7 @@
 		type AppliedIndicatorSettings
 	} from '#lib/indicators/appliedSettings.ts';
 	import { createDrawingEditing, type DrawingEditing } from '#lib/drawings/editing.ts';
+	import type { DrawingTemplateCollection } from '#lib/drawings/templates.ts';
 	import {
 		MIN_RSI_PANE_HEIGHT,
 		MAX_RSI_PANE_HEIGHT,
@@ -32,7 +33,8 @@
 		loadPriceScalePreferences,
 		loadRsiPaneHeight,
 		saveRsiPaneHeight,
-		savePriceScalePreferences
+		savePriceScalePreferences,
+		type PriceScalePreferences
 	} from '#lib/chart/preferences.ts';
 	import { formatPrice } from '#lib/chart/priceScale.ts';
 	import { renderChart } from '#lib/chart/renderer.ts';
@@ -63,6 +65,7 @@
 
 	interface Props {
 		editing?: DrawingEditing;
+		templateCollection?: DrawingTemplateCollection;
 		candles: Candle[];
 		instrument: string;
 		timeframe: Timeframe;
@@ -87,6 +90,10 @@
 			appearance: IndicatorElementAppearance
 		) => void;
 		onRsiReset?: () => void;
+		rsiPaneHeight?: number;
+		onRsiPaneHeightChange?: (fraction: number) => void;
+		priceScalePreferences?: PriceScalePreferences;
+		onPriceScaleChange?: (preferences: PriceScalePreferences) => void;
 		timezone?: TimezoneMode;
 		drawings?: Drawing[];
 		selectedDrawingId?: string | null;
@@ -104,6 +111,7 @@
 
 	let {
 		editing: providedEditing = undefined,
+		templateCollection = undefined,
 		candles,
 		instrument,
 		timeframe,
@@ -125,6 +133,10 @@
 		onRsiLengthChange = undefined,
 		onRsiAppearanceChange = undefined,
 		onRsiReset = undefined,
+		rsiPaneHeight = undefined,
+		onRsiPaneHeightChange = undefined,
+		priceScalePreferences = undefined,
+		onPriceScaleChange = undefined,
 		timezone = 'local',
 		drawings = [],
 		selectedDrawingId = undefined,
@@ -265,15 +277,22 @@
 	let previousTimeframe: Timeframe | undefined;
 	let hasInitializedCandles = false;
 
+	let rsiHeightInitialized = false;
 	$effect(() => {
-		const fraction = loadRsiPaneHeight();
+		if (rsiHeightInitialized) return;
+		rsiHeightInitialized = true;
+		const fraction =
+			rsiPaneHeight !== undefined ? clampRsiPaneHeight(rsiPaneHeight) : loadRsiPaneHeight();
 		rsiHeightPercent = fraction * 100;
 		controller.setRsiHeightFraction(fraction);
 	});
 
+	let priceScaleInitialized = false;
 	$effect(initializePriceScalePreferences);
 	function initializePriceScalePreferences() {
-		const saved = loadPriceScalePreferences();
+		if (priceScaleInitialized) return;
+		priceScaleInitialized = true;
+		const saved = priceScalePreferences ?? loadPriceScalePreferences();
 		controller.setAutoFit(saved.autoFit);
 		controller.setPriceScaleMode(saved.mode);
 		autoFit = saved.autoFit;
@@ -392,10 +411,15 @@
 			if (priceScale.autoFit !== autoFit || priceScale.mode !== priceScaleMode) {
 				autoFit = priceScale.autoFit;
 				priceScaleMode = priceScale.mode;
-				savePriceScalePreferences({
+				const nextPrefs = {
 					autoFit: priceScale.autoFit,
 					mode: priceScale.mode
-				});
+				};
+				if (onPriceScaleChange) {
+					onPriceScaleChange(nextPrefs);
+				} else if (priceScalePreferences === undefined) {
+					savePriceScalePreferences(nextPrefs);
+				}
 			}
 		};
 
@@ -517,8 +541,13 @@
 
 	function resizeRsi(percent: number): void {
 		rsiHeightPercent = Math.round(clampRsiPaneHeight(Math.round(percent) / 100) * 100);
-		controller.setRsiHeightFraction(rsiHeightPercent / 100);
-		saveRsiPaneHeight(rsiHeightPercent / 100);
+		const fraction = rsiHeightPercent / 100;
+		controller.setRsiHeightFraction(fraction);
+		if (onRsiPaneHeightChange) {
+			onRsiPaneHeightChange(fraction);
+		} else if (rsiPaneHeight === undefined) {
+			saveRsiPaneHeight(fraction);
+		}
 	}
 
 	let dividerDrag: { pointerId: number; y: number; percent: number } | null = null;
@@ -816,6 +845,7 @@
 			{timezone}
 			{priceDecimals}
 			identityReplacement={$editing.identityReplacement}
+			{templateCollection}
 			onApplyTemplate={(template: DrawingTemplate<'ray'>) => {
 				if (settingsRay) void editing.applyTemplate(settingsRay.id, template);
 			}}
@@ -835,6 +865,7 @@
 	{#if settingsFibonacci}
 		<FibonacciSettingsModal
 			drawing={settingsFibonacci}
+			{templateCollection}
 			onApplyTemplate={(template: DrawingTemplate<'fibonacci_retracement'>) => {
 				if (settingsFibonacci) void editing.applyTemplate(settingsFibonacci.id, template);
 			}}
@@ -857,6 +888,7 @@
 	{#if settingsRectangle}
 		<RectangleSettingsModal
 			drawing={settingsRectangle}
+			{templateCollection}
 			onApplyTemplate={(template: DrawingTemplate<'rectangle'>) => {
 				if (settingsRectangle) void editing.applyTemplate(settingsRectangle.id, template);
 			}}

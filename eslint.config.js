@@ -10,7 +10,7 @@ const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 
 export default defineConfig(
 	includeIgnoreFile(gitignorePath),
-	{ ignores: ['.agents/skills/**', '.gemini/skills/**'] },
+	{ ignores: ['.agents/skills/**', '.gemini/skills/**', 'src-tauri/**'] },
 	js.configs.recommended,
 	ts.configs.recommendedTypeChecked,
 	svelte.configs.recommended,
@@ -38,8 +38,19 @@ export default defineConfig(
 		}
 	},
 	{
-		files: ['scripts/**/*.mjs'],
+		files: ['scripts/**/*.mjs', 'e2e/**/*.mjs', 'wdio.conf.mjs'],
 		extends: [ts.configs.disableTypeChecked]
+	},
+	{
+		files: ['e2e/desktop/**/*.e2e.mjs'],
+		languageOptions: {
+			globals: {
+				...globals.mocha,
+				$: 'readonly',
+				$$: 'readonly',
+				browser: 'readonly'
+			}
+		}
 	},
 	{
 		files: ['**/*.spec.ts'],

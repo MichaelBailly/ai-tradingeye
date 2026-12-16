@@ -1,13 +1,29 @@
-import { svelteDevtools } from '@sveltejs/vite-devtools-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
-import adapter from '@sveltejs/adapter-node';
+import adapterStatic from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 
+const tauriDevHost = process.env.TAURI_DEV_HOST;
+
 export default defineConfig({
+	clearScreen: false,
+	server: {
+		port: 1420,
+		strictPort: true,
+		host: tauriDevHost || false,
+		hmr: tauriDevHost
+			? {
+					protocol: 'ws',
+					host: tauriDevHost,
+					port: 1421
+				}
+			: undefined,
+		watch: {
+			ignored: ['**/src-tauri/**']
+		}
+	},
 	plugins: [
-		svelteDevtools(),
 		tailwindcss(),
 		sveltekit({
 			compilerOptions: {
@@ -15,7 +31,11 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter()
+			adapter: adapterStatic({
+				pages: 'build-desktop',
+				assets: 'build-desktop',
+				fallback: 'index.html'
+			})
 		})
 	],
 	test: {
@@ -32,15 +52,14 @@ export default defineConfig({
 						provider: playwright(),
 						instances: [{ browser: 'chromium', headless: true }]
 					},
-					include: ['src/**/*.svelte.{test,spec}.{js,ts}'],
-					exclude: ['src/lib/server/**']
+					include: ['src/**/*.svelte.{test,spec}.{js,ts}']
 				}
 			},
 
 			{
 				extends: './vite.config.ts',
 				test: {
-					name: 'server',
+					name: 'unit',
 					environment: 'node',
 					include: ['src/**/*.{test,spec}.{js,ts}'],
 					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']

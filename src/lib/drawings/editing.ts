@@ -16,6 +16,7 @@ import type {
 	RayStyle,
 	UpdateDrawingInput
 } from '#lib/types/drawings.ts';
+import type { DrawingDefaults } from '#lib/ipc/types.ts';
 import type { StorageLike } from '#lib/chart/preferences.ts';
 import type { DrawingTemplate } from '#lib/types/drawingTemplates.ts';
 
@@ -163,6 +164,8 @@ export function createDrawingEditing(options: {
 	drawings?: Drawing[];
 	persistence: DrawingPersistence;
 	storage?: StorageLike | null;
+	initialDrawingDefaults?: DrawingDefaults;
+	onDrawingDefaultsChange?: (defaults: DrawingDefaults) => void;
 	scheduler?: { schedule(callback: () => void, delay: number): () => void };
 }) {
 	const state = {
@@ -170,13 +173,25 @@ export function createDrawingEditing(options: {
 		drawings: options.drawings ?? [],
 		selectedDrawingId: null as string | null,
 		settingsDrawingId: null as string | null,
+		loadError: null as string | null,
 		updateError: null as string | null,
 		creationError: null as string | null,
 		deletionError: null as string | null,
 		identityReplacement: null as { temporaryId: string; savedId: string } | null,
-		defaultRectangleStyle: loadDefaultRectangleStyle(options.storage),
-		defaultRayStyle: loadDefaultRayStyle(options.storage),
-		defaultFibonacciStyle: loadDefaultFibonacciStyle(options.storage)
+		defaultRectangleStyle: options.initialDrawingDefaults
+			? { ...options.initialDrawingDefaults.rectangle }
+			: loadDefaultRectangleStyle(options.storage),
+		defaultRayStyle: options.initialDrawingDefaults
+			? { ...options.initialDrawingDefaults.ray }
+			: loadDefaultRayStyle(options.storage),
+		defaultFibonacciStyle: options.initialDrawingDefaults
+			? {
+					...options.initialDrawingDefaults.fibonacciRetracement,
+					levels: options.initialDrawingDefaults.fibonacciRetracement.levels.map((level) => ({
+						...level
+					}))
+				}
+			: loadDefaultFibonacciStyle(options.storage)
 	};
 	const store = writable(state);
 	const instruments = new Map<string, Drawing[]>([[state.instrument, state.drawings]]);
@@ -208,6 +223,28 @@ export function createDrawingEditing(options: {
 	type ErrorKey = 'updateError' | 'creationError' | 'deletionError';
 	const errorDismissals: Partial<Record<ErrorKey, () => void>> = {};
 	let cancelTimer: (() => void) | null = null;
+	let drainError: string | null = null;
+	let drainingCount = 0;
+	let activeWrites = 0;
+	const idleWaiters = new Set<() => void>();
+	function notifyIfIdle() {
+		if (activeWrites === 0 && idleWaiters.size > 0) {
+			for (const resolve of idleWaiters) resolve();
+			idleWaiters.clear();
+		}
+	}
+	function beginWrite() {
+		activeWrites += 1;
+	}
+	function endWrite() {
+		activeWrites = Math.max(0, activeWrites - 1);
+		notifyIfIdle();
+	}
+	function recordDrainFailure(message: string) {
+		if (drainingCount > 0 && drainError === null) {
+			drainError = message;
+		}
+	}
 	const scheduler = options.scheduler ?? {
 		schedule(callback: () => void, delay: number) {
 			const timer = setTimeout(callback, delay);
@@ -263,6 +300,14 @@ export function createDrawingEditing(options: {
 		if ('borderColor' in style) state.defaultRectangleStyle = style;
 		else if ('lineStyle' in style) state.defaultRayStyle = style;
 		else state.defaultFibonacciStyle = style;
+		options.onDrawingDefaultsChange?.({
+			rectangle: { ...state.defaultRectangleStyle },
+			fibonacciRetracement: {
+				...state.defaultFibonacciStyle,
+				levels: state.defaultFibonacciStyle.levels.map((level) => ({ ...level }))
+			},
+			ray: { ...state.defaultRayStyle }
+		});
 	}
 	function previewStyle(id: string, style: Drawing['style']) {
 		rememberStyle(id, style);
@@ -336,10 +381,12 @@ export function createDrawingEditing(options: {
 		const patch: UpdateDrawingInput = {};
 		if (operation.intent.some((c) => c.kind !== 'points')) patch.style = intended.style;
 		if (operation.intent.some((c) => c.kind === 'points')) patch.points = intended.points;
+		beginWrite();
 		try {
 			saving.confirmed = (await options.persistence.update(id, patch)) ?? intended;
 		} catch {
 			reportError('updateError', 'Unable to save Drawing changes.');
+			recordDrainFailure('Unable to save Drawing changes.');
 		}
 		saving.operations.shift();
 		changed(id);
@@ -352,12 +399,14 @@ export function createDrawingEditing(options: {
 		if (saving.deletion) void deleteSaved(id, saving);
 		else if (saving.operations.length) void saveNext(id, saving);
 		else if (updates.get(id) === saving) updates.delete(id);
+		endWrite();
 	}
 	function activate(instrument: string) {
 		if (state.instrument !== instrument) {
 			state.selectedDrawingId = null;
 			state.settingsDrawingId = null;
 			state.identityReplacement = null;
+			state.loadError = null;
 		}
 		state.instrument = instrument;
 		state.drawings = list(instrument);
@@ -369,6 +418,7 @@ export function createDrawingEditing(options: {
 		activate(instrument);
 	}
 	async function loadInstrument(instrument: string) {
+		if (state.instrument === instrument) state.loadError = null;
 		activate(instrument);
 		const started = revision;
 		const protectedIds = new Set(
@@ -381,6 +431,7 @@ export function createDrawingEditing(options: {
 		try {
 			const loaded = await options.persistence.load?.(instrument);
 			if (!loaded || loads.get(instrument) !== token) return;
+			if (state.instrument === instrument) state.loadError = null;
 			function reconcile() {
 				if (loads.get(instrument) !== token) return;
 				for (const [id, version] of revisions) if (version > started) protectedIds.add(id);
@@ -403,8 +454,14 @@ export function createDrawingEditing(options: {
 				publish();
 			}
 			reconcile();
-		} catch {
-			// A failed refresh retains this page's known Drawings and pending intent.
+		} catch (error) {
+			// A failed refresh retains this page's known Drawings and pending intent while surfacing the error.
+			if (loads.get(instrument) !== token || state.instrument !== instrument) return;
+			state.loadError =
+				error instanceof Error && error.message.trim().length > 0
+					? error.message
+					: 'Unable to load Drawings.';
+			publish();
 		}
 	}
 	function remove(id: string): Promise<void> {
@@ -441,6 +498,7 @@ export function createDrawingEditing(options: {
 	}
 	async function deleteSaved(id: string, saving: Updates) {
 		const deletion = saving.deletion!;
+		beginWrite();
 		try {
 			await options.persistence.delete(id);
 		} catch {
@@ -448,11 +506,13 @@ export function createDrawingEditing(options: {
 			restored.splice(Math.min(deletion.index, restored.length), 0, saving.confirmed);
 			setList(saving.instrument, restored);
 			reportError('deletionError', 'Unable to delete Drawing.');
+			recordDrainFailure('Unable to delete Drawing.');
 		}
 		changed(id);
 		updates.delete(id);
 		publish();
 		deletion.finish();
+		endWrite();
 	}
 
 	async function create(draft: DrawingDraft) {
@@ -465,6 +525,7 @@ export function createDrawingEditing(options: {
 		changed(id);
 		setList(instrument, [...list(instrument), drawing]);
 		publish();
+		beginWrite();
 		try {
 			const saved = await options.persistence.create({ ...draft, instrument });
 			// Callback-only hosts supply their own list. Without a saved identity,
@@ -511,9 +572,47 @@ export function createDrawingEditing(options: {
 			}
 			deferredLoads.get(instrument)?.();
 			reportError('creationError', 'Unable to create Drawing.');
+			recordDrainFailure('Unable to create Drawing.');
 			publish();
+		} finally {
+			endWrite();
 		}
 	}
+
+	async function drainPendingWrites(): Promise<{ ok: boolean; error: string | null }> {
+		drainingCount += 1;
+		try {
+			flush();
+			while (activeWrites > 0) {
+				await new Promise<void>((resolve) => {
+					idleWaiters.add(resolve);
+				});
+			}
+			if (drainError !== null) {
+				return { ok: false, error: drainError };
+			}
+			return { ok: true, error: null };
+		} finally {
+			drainingCount = Math.max(0, drainingCount - 1);
+		}
+	}
+
+	function clearDrainError(): void {
+		drainError = null;
+	}
+
+	function dispose(): void {
+		cancelTimer?.();
+		cancelTimer = null;
+		pending = null;
+		for (const key of Object.keys(errorDismissals) as ErrorKey[]) {
+			errorDismissals[key]?.();
+			delete errorDismissals[key];
+		}
+		loads.clear();
+		deferredLoads.clear();
+	}
+
 	return {
 		subscribe: store.subscribe,
 		select,
@@ -527,7 +626,10 @@ export function createDrawingEditing(options: {
 		applyTemplate,
 		commitPoints,
 		delete: remove,
-		flush
+		flush,
+		drainPendingWrites,
+		clearDrainError,
+		dispose
 	};
 }
 

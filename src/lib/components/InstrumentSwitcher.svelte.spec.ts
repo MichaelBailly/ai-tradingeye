@@ -262,8 +262,6 @@ describe('InstrumentSwitcher.svelte', () => {
 				activeInstrument: 'KRAKEN:BTC/USD',
 				instruments: TEST_INSTRUMENTS,
 				usStocksAvailable: false,
-				usStocksUnavailableReason:
-					'Set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY to enable US Stocks',
 				onSelect
 			}
 		});
@@ -278,6 +276,6 @@ describe('InstrumentSwitcher.svelte', () => {
 		await expect.element(hint).toBeVisible();
 		await expect
 			.element(hint)
-			.toHaveTextContent('Set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY to enable US Stocks');
+			.toHaveTextContent('Configure Alpaca in Provider Settings to enable US Stocks');
 	});
 });

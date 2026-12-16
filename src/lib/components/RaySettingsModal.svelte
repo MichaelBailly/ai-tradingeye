@@ -4,6 +4,7 @@
 	import ColorSliderRow from './ColorSliderRow.svelte';
 	import SegmentedControl from './SegmentedControl.svelte';
 	import DrawingCoordinatesForm from './DrawingCoordinatesForm.svelte';
+	import type { DrawingTemplateCollection } from '#lib/drawings/templates.ts';
 	import type { DrawingTemplate } from '#lib/types/drawingTemplates.ts';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import {
@@ -22,6 +23,7 @@
 		onPreviewStyle: (style: RayStyle) => void;
 		onCommitStyle: (style: RayStyle) => void;
 		onApplyTemplate: (template: DrawingTemplate<'ray'>) => void;
+		templateCollection?: DrawingTemplateCollection;
 		onCommitPoints: (points: DrawingPoints) => void;
 		onClose: () => void;
 	}
@@ -33,6 +35,7 @@
 		onPreviewStyle,
 		onCommitStyle,
 		onApplyTemplate,
+		templateCollection = undefined,
 		onCommitPoints,
 		onClose
 	}: Props = $props();
@@ -60,7 +63,12 @@
 	{onClose}
 >
 	<div class="space-y-4">
-		<DrawingTemplateControls type="ray" style={drawing.style} onApply={onApplyTemplate} />
+		<DrawingTemplateControls
+			type="ray"
+			style={drawing.style}
+			onApply={onApplyTemplate}
+			collection={templateCollection}
+		/>
 		<ColorSliderRow
 			id="ray-line-color"
 			label="Line"
