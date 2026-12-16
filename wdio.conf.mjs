@@ -68,8 +68,15 @@ export const config = {
 			fakeServer = null;
 		}
 		if (tempRoot) {
-			fs.rmSync(tempRoot, { recursive: true, force: true });
+			const rootToRemove = tempRoot;
 			tempRoot = null;
+			try {
+				fs.rmSync(rootToRemove, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
+			} catch (error) {
+				// Windows may briefly hold WebView2/SQLite handles in the temp directory
+				// after the final worker exits; best-effort cleanup should not fail the suite.
+				console.warn(`[e2e:desktop] Warning: failed to remove temp dir ${rootToRemove}:`, error);
+			}
 		}
 	}
 };
