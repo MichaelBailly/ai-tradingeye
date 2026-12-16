@@ -6,7 +6,10 @@ import {
 } from '#lib/server/alpaca/config.ts';
 
 export const variables = defineEnvVars({
-	DATABASE_URL: { description: 'The database connection string.' },
+	DATABASE_URL: {
+		description: 'Legacy Node-server database connection string (removed in desktop Stage 6).',
+		schema: (value) => value?.trim() || ':memory:'
+	},
 	ALPACA_API_KEY_ID: {
 		description: 'Optional Alpaca Markets API key ID for US Stocks data.',
 		schema: (value) => value?.trim() || undefined
