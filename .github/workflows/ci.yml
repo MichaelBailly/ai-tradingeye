@@ -60,9 +60,6 @@ jobs:
           - label: macos-15 arm64
             os: macos-15
             bundles: app,dmg
-          - label: macos-15-intel x86_64
-            os: macos-15-intel
-            bundles: app,dmg
     env:
       MACOSX_DEPLOYMENT_TARGET: '14.0'
     steps:
