@@ -15,3 +15,7 @@
 - The first version supports user-created templates for Rectangles and Fibonacci Retracements, starting with an empty collection. Their settings dialogs support saving, applying, renaming, explicitly overwriting, and deleting templates; overwrite and delete require confirmation. Built-in templates and import/export are deferred.
 - The collection refreshes when a Drawing's settings dialog opens and after template management actions. An already-open dialog retains its loaded templates; the first version does not synchronize changes live between browsers.
 - Overwrite and delete operations must detect changes to the target template since it was loaded. A stale operation is rejected and asks the user to refresh before retrying, so an outdated dialog cannot silently overwrite or delete a newer version.
+
+## Desktop port amendment
+
+Template copy independence, names and revision rules remain. The local desktop database replaces shared-browser persistence; Rust-managed configuration replaces browser-local last-used defaults. The [integrated port specification](../specs/tauri-port.md) and its linked resolution comments define the planned desktop requirements; the current web runtime is not changed by this amendment.

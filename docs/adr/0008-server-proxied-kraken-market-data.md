@@ -21,3 +21,7 @@ This supersedes ADR-0002's direct browser WebSocket decision, preserves the Mark
 - SSE emits named `status` events containing a JSON string (`live`, `reconnecting`, or `stale`) and `ohlc` events containing arrays of live OHLC updates. Keepalive comments and disabled proxy buffering preserve idle streams.
 - The browser live adapter owns EventSource lifecycle and explicitly closes failed streams before exponential reconnect backoff (1s, doubling to 30s). Three consecutive failures mark the link stale; an open connection resets the failure count. Selection changes and disposal release listeners, streams, and pending retries.
 - Kraken protocol parsing, outbound WebSocket types, and the Kraken WebSocket URL live under the server-only boundary. Client tests inject EventSource and timers; endpoint tests inject the outbound WebSocket and timers.
+
+## Desktop port amendment
+
+Rust replaces SvelteKit hosting and external connections; typed IPC/Channel replaces HTTP/SSE, headers and EventSource keepalives. Kraken historical caching and frontend monthly synthesis remain. Established upstream reconnect now requires historical repair before fresh-token resume. The [integrated port specification](../specs/tauri-port.md) and its linked resolution comments define the planned desktop requirements; the current web runtime is not changed by this amendment.

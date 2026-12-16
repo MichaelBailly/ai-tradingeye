@@ -19,3 +19,7 @@ Alpaca subscription state belongs to a Ticker and upstream feed, while each Inst
 - A subscription response must preserve other acknowledged feeds. Incomplete or unrelated responses cannot advance the queue; contradictory state or a subscription error without an in-flight request requires connection recovery.
 - Market closure cancels queued/in-flight work and acknowledgement timers, displays Market Closed for all channels, and permits fresh subscriptions at the next opening. Market-clock failure displays Stale.
 - Hub-interface tests with fake sockets and timers cover shared rejection, request attribution, readiness, lifecycle, capacity, and recovery.
+
+## Desktop port amendment
+
+Preserve the shared-feed readiness/state-machine rules. A single-owner Rust task with bounded messaging replaces the Node hub; IPC replaces SSE. Coordinated historical replacement invalidates affected aggregation/replay without introducing database access in the hub. The [integrated port specification](../specs/tauri-port.md) and its linked resolution comments define the planned desktop requirements; the current web runtime is not changed by this amendment.
