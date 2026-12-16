@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use tauri::Manager;
 
-use crate::lifecycle::AppStartup;
+use crate::lifecycle::{AppStartup, ShutdownCoordinator};
 use crate::live::{LiveDeliveryManager, RoutingLiveSource};
 use crate::providers::alpaca_live::{AlpacaLiveHub, AlpacaLiveHubOptions, HttpAlpacaMarketClock};
 use crate::providers::kraken_live::KrakenLiveHub;
@@ -137,7 +137,10 @@ pub fn run() {
                 )),
             };
 
+            let shutdown = Arc::new(ShutdownCoordinator::new());
+
             app.manage(startup);
+            app.manage(shutdown);
             app.manage(alpaca_hub);
             app.manage(kraken_hub);
             app.manage(live_manager);
@@ -154,7 +157,35 @@ pub fn run() {
                 let live = window.state::<Arc<LiveDeliveryManager>>();
                 live.on_window_destroyed(window.label());
             }
-        })
+        });
+    #[cfg(not(feature = "e2e"))]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        ipc::get_startup_state,
+        ipc::load_preferences,
+        ipc::save_preferences,
+        ipc::list_instruments,
+        ipc::load_candles,
+        ipc::list_drawings,
+        ipc::create_drawing,
+        ipc::update_drawing,
+        ipc::delete_drawing,
+        ipc::list_drawing_templates,
+        ipc::create_drawing_template,
+        ipc::rename_drawing_template,
+        ipc::overwrite_drawing_template,
+        ipc::delete_drawing_template,
+        ipc::get_provider_configuration,
+        ipc::test_provider_configuration,
+        ipc::apply_provider_configuration,
+        ipc::clear_provider_credentials,
+        ipc::prepare_shutdown,
+        ipc::subscribe_live,
+        ipc::ack_live,
+        ipc::unsubscribe_live
+    ]);
+
+    #[cfg(feature = "e2e")]
+    let builder = builder
         .invoke_handler(tauri::generate_handler![
             ipc::get_startup_state,
             ipc::load_preferences,
@@ -174,13 +205,14 @@ pub fn run() {
             ipc::test_provider_configuration,
             ipc::apply_provider_configuration,
             ipc::clear_provider_credentials,
+            ipc::prepare_shutdown,
             ipc::subscribe_live,
             ipc::ack_live,
-            ipc::unsubscribe_live
-        ]);
-
-    #[cfg(feature = "e2e")]
-    let builder = builder
+            ipc::unsubscribe_live,
+            ipc::e2e_set_hold_writes,
+            ipc::e2e_set_fail_next_write,
+            ipc::e2e_get_write_gate_status
+        ])
         .plugin(tauri_plugin_wdio::init())
         .plugin(tauri_plugin_wdio_webdriver::init());
 

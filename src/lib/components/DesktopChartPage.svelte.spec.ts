@@ -1427,4 +1427,233 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 		await expect.element(root).toHaveAttribute('data-drawing-count', '1');
 		await expect.element(root).toHaveAttribute('data-stale', 'false');
 	});
+
+	it('intercepts close, flushes debounced preferences immediately, calls prepareShutdown, releases live subscription, and destroys window', async () => {
+		await page.viewport(1280, 900);
+		let triggerClose: (() => void) | null = null;
+		const destroyWindow = vi.fn().mockResolvedValue(undefined);
+		const unsubscribes: LiveToken[] = [];
+
+		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
+			if (cmd === 'load_candles') {
+				return Promise.resolve({
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1D',
+					candles: BTC_CANDLES,
+					stale: false
+				});
+			}
+			if (cmd === 'subscribe_live') {
+				return Promise.resolve({ subscription: args?.subscription });
+			}
+			if (cmd === 'ack_live') {
+				return Promise.resolve({ state: 'active' });
+			}
+			if (cmd === 'unsubscribe_live') {
+				unsubscribes.push(args?.subscription as LiveToken);
+				return Promise.resolve(null);
+			}
+			return Promise.resolve(null);
+		});
+
+		const { loadPreferences, savePreferences } = createDefaultPrefsMocks();
+		const prepareShutdown = vi.fn().mockResolvedValue({ state: 'ready' });
+
+		await render(DesktopChartPage, {
+			transport: createIpcMarketData(invoke as never),
+			drawingPersistence: createSpyDrawingPersistence().persistence,
+			loadPreferences,
+			savePreferences,
+			saveDebounceMs: 10_000,
+			prepareShutdown,
+			windowCloseBridge: {
+				listenCloseRequested: (handler) => {
+					triggerClose = handler;
+					return Promise.resolve(() => {});
+				},
+				destroyWindow
+			},
+			createLiveClient: (callbacks: LiveClientCallbacks) =>
+				createIpcLiveClient({
+					...callbacks,
+					createChannel: () => ({ onmessage: null }),
+					invoke: invoke as never
+				})
+		});
+
+		const root = page.getByTestId('desktop-chart-page');
+		await expect.element(root).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+		// Make a preference change (debounced for 10s) and select a drawing tool (unfinished gesture)
+		await page.getByTestId('tz-utc').click();
+		await page.getByTestId('tool-rectangle').click();
+		expect(savePreferences).not.toHaveBeenCalled();
+
+		// Trigger OS close: debounced preference is flushed immediately, unfinished tool is discarded,
+		// prepareShutdown runs, live subscription is released, and window is destroyed.
+		expect(triggerClose).not.toBeNull();
+		triggerClose!();
+
+		await vi.waitFor(() => {
+			expect(destroyWindow).toHaveBeenCalledTimes(1);
+		});
+		expect(savePreferences).toHaveBeenCalledTimes(1);
+		expect(savePreferences).toHaveBeenCalledWith(expect.objectContaining({ timezone: 'utc' }));
+		expect(prepareShutdown).toHaveBeenCalledTimes(1);
+		expect(unsubscribes).toHaveLength(1);
+	});
+
+	it('keeps window open on timeout/failure with Retry, Cancel Close, and Quit Anyway without replaying mutations', async () => {
+		await page.viewport(1280, 900);
+		let triggerClose: (() => void) | null = null;
+		const destroyWindow = vi.fn().mockResolvedValue(undefined);
+
+		const invoke = vi.fn((cmd: string) => {
+			if (cmd === 'load_candles') {
+				return Promise.resolve({
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1D',
+					candles: BTC_CANDLES,
+					stale: false
+				});
+			}
+			return Promise.resolve(null);
+		});
+
+		const { loadPreferences, savePreferences } = createDefaultPrefsMocks();
+		let prepareCall = 0;
+		const prepareShutdown = vi.fn().mockImplementation(() => {
+			prepareCall += 1;
+			if (prepareCall === 1) {
+				return Promise.resolve({
+					state: 'blocked',
+					reason: 'timeout',
+					message: 'Pending writes did not finish within five seconds.'
+				});
+			}
+			if (prepareCall === 2) {
+				return Promise.resolve({
+					state: 'blocked',
+					reason: 'write_failure',
+					message: 'Local storage write failed.'
+				});
+			}
+			return Promise.resolve({ state: 'ready' });
+		});
+
+		await render(DesktopChartPage, {
+			transport: createIpcMarketData(invoke as never),
+			drawingPersistence: createSpyDrawingPersistence().persistence,
+			loadPreferences,
+			savePreferences,
+			saveDebounceMs: 0,
+			prepareShutdown,
+			windowCloseBridge: {
+				listenCloseRequested: (handler) => {
+					triggerClose = handler;
+					return Promise.resolve(() => {});
+				},
+				destroyWindow
+			},
+			createLiveClient: (callbacks: LiveClientCallbacks) =>
+				createIpcLiveClient({
+					...callbacks,
+					createChannel: () => ({ onmessage: null }),
+					invoke: invoke as never
+				})
+		});
+
+		const root = page.getByTestId('desktop-chart-page');
+		await expect.element(root).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+		// 1. Trigger close -> blocked by timeout; window stays open with Retry, Cancel Close, Quit Anyway
+		triggerClose!();
+		const dialog = page.getByTestId('close-guard-dialog');
+		await expect.element(dialog).toBeVisible();
+		await expect.element(dialog).toHaveAttribute('data-shutdown-phase', 'blocked');
+		await expect.element(dialog).toHaveAttribute('data-shutdown-reason', 'timeout');
+		await expect.element(page.getByTestId('close-guard-retry')).toBeVisible();
+		await expect.element(page.getByTestId('close-guard-cancel')).toBeVisible();
+		await expect.element(page.getByTestId('close-guard-quit-anyway')).toBeVisible();
+		expect(destroyWindow).not.toHaveBeenCalled();
+
+		// 2. Click Retry -> observes write_failure
+		await page.getByTestId('close-guard-retry').click();
+		await expect.element(dialog).toHaveAttribute('data-shutdown-reason', 'write_failure');
+		await expect
+			.element(page.getByTestId('close-guard-message'))
+			.toHaveTextContent('Local storage write failed.');
+		expect(destroyWindow).not.toHaveBeenCalled();
+
+		// 3. Click Cancel Close -> dialog closes and window remains active
+		await page.getByTestId('close-guard-cancel').click();
+		await expect.element(dialog).not.toBeInTheDocument();
+		expect(destroyWindow).not.toHaveBeenCalled();
+
+		// 4. Trigger close again -> prepareShutdown returns ready -> window destroys
+		triggerClose!();
+		await vi.waitFor(() => {
+			expect(destroyWindow).toHaveBeenCalledTimes(1);
+		});
+		expect(prepareShutdown).toHaveBeenCalledTimes(3);
+	});
+
+	it('Quit Anyway destroys the window immediately even when a write is blocked', async () => {
+		await page.viewport(1280, 900);
+		let triggerClose: (() => void) | null = null;
+		const destroyWindow = vi.fn().mockResolvedValue(undefined);
+
+		const invoke = vi.fn((cmd: string) => {
+			if (cmd === 'load_candles') {
+				return Promise.resolve({
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1D',
+					candles: BTC_CANDLES,
+					stale: false
+				});
+			}
+			return Promise.resolve(null);
+		});
+
+		const { loadPreferences, savePreferences } = createDefaultPrefsMocks();
+		const prepareShutdown = vi.fn().mockResolvedValue({
+			state: 'blocked',
+			reason: 'write_failure',
+			message: 'Disk full.'
+		});
+
+		await render(DesktopChartPage, {
+			transport: createIpcMarketData(invoke as never),
+			drawingPersistence: createSpyDrawingPersistence().persistence,
+			loadPreferences,
+			savePreferences,
+			saveDebounceMs: 0,
+			prepareShutdown,
+			windowCloseBridge: {
+				listenCloseRequested: (handler) => {
+					triggerClose = handler;
+					return Promise.resolve(() => {});
+				},
+				destroyWindow
+			},
+			createLiveClient: (callbacks: LiveClientCallbacks) =>
+				createIpcLiveClient({
+					...callbacks,
+					createChannel: () => ({ onmessage: null }),
+					invoke: invoke as never
+				})
+		});
+
+		const root = page.getByTestId('desktop-chart-page');
+		await expect.element(root).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+		triggerClose!();
+		await expect.element(page.getByTestId('close-guard-dialog')).toBeVisible();
+		expect(destroyWindow).not.toHaveBeenCalled();
+
+		await page.getByTestId('close-guard-quit-anyway').click();
+		await vi.waitFor(() => {
+			expect(destroyWindow).toHaveBeenCalledTimes(1);
+		});
+	});
 });

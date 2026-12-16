@@ -1,3 +1,10 @@
+pub mod shutdown;
+
+pub use shutdown::{
+    DEFAULT_SHUTDOWN_TIMEOUT, PrepareShutdownResult, ShutdownBlockReason, ShutdownCoordinator,
+    TrackedWriteKind,
+};
+
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::thread;

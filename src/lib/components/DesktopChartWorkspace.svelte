@@ -5,6 +5,7 @@
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import CandlestickChart from '#lib/components/CandlestickChart.svelte';
 	import ChartSettingsModal from '#lib/components/ChartSettingsModal.svelte';
+	import CloseGuardDialog from '#lib/components/CloseGuardDialog.svelte';
 	import ConnectionStatusBadge from '#lib/components/ConnectionStatusBadge.svelte';
 	import DrawingToolbar from '#lib/components/DrawingToolbar.svelte';
 	import IndicatorsMenu from '#lib/components/IndicatorsMenu.svelte';
@@ -17,7 +18,19 @@
 	import type { DrawingTemplateCollection } from '#lib/drawings/templates.ts';
 	import { createIndicatorSettings } from '#lib/indicators/settings.ts';
 	import type { ProviderSettingsClient } from '#lib/ipc/providerSettings.ts';
-	import type { DesktopPreferences } from '#lib/ipc/types.ts';
+	import { prepareShutdown as defaultPrepareShutdown } from '#lib/ipc/shutdown.ts';
+	import type { DesktopPreferences, PrepareShutdownResult } from '#lib/ipc/types.ts';
+	import {
+		createPendingWriteTracker,
+		createShutdownCoordinator,
+		DEFAULT_SHUTDOWN_DEADLINE_MS,
+		trackDrawingTemplateWrites,
+		trackProviderSettingsWrites
+	} from '#lib/lifecycle/shutdown.ts';
+	import {
+		createTauriWindowCloseBridge,
+		type WindowCloseBridge
+	} from '#lib/lifecycle/windowClose.ts';
 	import {
 		createMarketDataSession,
 		type MarketDataAdapters,
@@ -35,6 +48,9 @@
 		drawingTemplates: DrawingTemplateCollection;
 		providerSettings: ProviderSettingsClient;
 		createLiveClient: MarketDataAdapters['createLiveClient'];
+		prepareShutdown?: () => Promise<PrepareShutdownResult>;
+		windowCloseBridge?: WindowCloseBridge;
+		shutdownDeadlineMs?: number;
 		onOpenProviderSettings?: () => void;
 	}
 
@@ -46,6 +62,9 @@
 		drawingTemplates,
 		providerSettings,
 		createLiveClient,
+		prepareShutdown = defaultPrepareShutdown,
+		windowCloseBridge = createTauriWindowCloseBridge(),
+		shutdownDeadlineMs = DEFAULT_SHUTDOWN_DEADLINE_MS,
 		onOpenProviderSettings
 	}: Props = $props();
 
@@ -108,10 +127,70 @@
 
 	const market = createInitialMarketSession();
 	const editing = createInitialDrawingEditing();
+	const writeTracker = createPendingWriteTracker();
+	const trackedDrawingTemplates = $derived(
+		trackDrawingTemplateWrites(drawingTemplates, writeTracker)
+	);
+	const trackedProviderSettings = $derived(
+		trackProviderSettingsWrites(providerSettings, writeTracker)
+	);
 	const selectedIsStock = $derived(!$market.selectedInstrument.startsWith('KRAKEN:'));
 
 	const SLEEP_HEARTBEAT_MS = 10_000;
 	const SLEEP_JUMP_THRESHOLD_MS = 30_000;
+
+	let resourcesDisposed = false;
+	let stopRuntimeListeners: (() => void) | null = null;
+
+	function disposeWorkspaceResources(): void {
+		if (resourcesDisposed) return;
+		resourcesDisposed = true;
+		stopRuntimeListeners?.();
+		stopRuntimeListeners = null;
+		market.dispose();
+		editing.dispose();
+		preferencesManager.dispose();
+		shutdown.dispose();
+	}
+
+	function createWorkspaceShutdownCoordinator() {
+		return createShutdownCoordinator({
+			deadlineMs: shutdownDeadlineMs,
+			flushFrontendWrites: async () => {
+				// Discard any unfinished drawing tool gesture without persisting incomplete drafts.
+				activeTool = 'pointer';
+				const [drawingsOutcome, preferencesOk, trackedOutcome] = await Promise.all([
+					editing.drainPendingWrites(),
+					preferencesManager.flush(),
+					writeTracker.drain()
+				]);
+				if (!drawingsOutcome.ok) {
+					return { ok: false, error: drawingsOutcome.error };
+				}
+				if (!preferencesOk) {
+					return {
+						ok: false,
+						error: $preferencesManager.saveError ?? 'Unable to save preferences before closing.'
+					};
+				}
+				if (!trackedOutcome.ok) {
+					return { ok: false, error: trackedOutcome.error };
+				}
+				return { ok: true, error: null };
+			},
+			prepareBackendShutdown: () => prepareShutdown(),
+			finalizeClose: async () => {
+				disposeWorkspaceResources();
+				await windowCloseBridge.destroyWindow();
+			},
+			onCancelClose: () => {
+				editing.clearDrainError();
+				writeTracker.clearDrainError();
+			}
+		});
+	}
+
+	const shutdown = createWorkspaceShutdownCoordinator();
 
 	onMount(() => {
 		market.start();
@@ -137,11 +216,31 @@
 			}
 		}, SLEEP_HEARTBEAT_MS);
 
-		return () => {
+		let unmounted = false;
+		let unlistenClose: (() => void) | null = null;
+		void windowCloseBridge
+			.listenCloseRequested(() => {
+				void shutdown.requestClose();
+			})
+			.then((unlisten) => {
+				if (unmounted || resourcesDisposed) {
+					unlisten();
+				} else {
+					unlistenClose = unlisten;
+				}
+			});
+
+		stopRuntimeListeners = () => {
+			unmounted = true;
+			unlistenClose?.();
+			unlistenClose = null;
 			window.removeEventListener('online', handleOnline);
 			document.removeEventListener('resume', handleResume);
 			clearInterval(sleepHeartbeat);
-			market.dispose();
+		};
+
+		return () => {
+			disposeWorkspaceResources();
 		};
 	});
 
@@ -542,7 +641,7 @@
 					showCountdown={$market.status !== 'market_closed'}
 					{timezone}
 					{editing}
-					templateCollection={drawingTemplates}
+					templateCollection={trackedDrawingTemplates}
 					{activeTool}
 					onActiveToolChange={(tool: DrawingTool) => {
 						activeTool = tool;
@@ -574,7 +673,7 @@
 
 	{#if providerSettingsOpen}
 		<ProviderSettingsModal
-			{providerSettings}
+			providerSettings={trackedProviderSettings}
 			onConfigurationApplied={handleProviderConfigurationApplied}
 			onCredentialsCleared={handleProviderCredentialsCleared}
 			onClose={() => {
@@ -582,4 +681,13 @@
 			}}
 		/>
 	{/if}
+
+	<CloseGuardDialog
+		phase={$shutdown.phase}
+		reason={$shutdown.reason}
+		message={$shutdown.message}
+		onRetry={() => void shutdown.retry()}
+		onCancelClose={() => shutdown.cancelClose()}
+		onQuitAnyway={() => void shutdown.quitAnyway()}
+	/>
 </div>

@@ -15,7 +15,17 @@
 		createIpcProviderSettings,
 		type ProviderSettingsClient
 	} from '#lib/ipc/providerSettings.ts';
-	import type { DesktopPreferences, LoadPreferencesResult } from '#lib/ipc/types.ts';
+	import { prepareShutdown as defaultPrepareShutdown } from '#lib/ipc/shutdown.ts';
+	import type {
+		DesktopPreferences,
+		LoadPreferencesResult,
+		PrepareShutdownResult
+	} from '#lib/ipc/types.ts';
+	import { DEFAULT_SHUTDOWN_DEADLINE_MS } from '#lib/lifecycle/shutdown.ts';
+	import {
+		createTauriWindowCloseBridge,
+		type WindowCloseBridge
+	} from '#lib/lifecycle/windowClose.ts';
 	import type { MarketDataAdapters, MarketDataTransport } from '#lib/market/session.ts';
 	import {
 		createDesktopPreferencesManager,
@@ -31,6 +41,9 @@
 		loadPreferences?: () => Promise<LoadPreferencesResult>;
 		savePreferences?: (preferences: DesktopPreferences) => Promise<void>;
 		saveDebounceMs?: number;
+		prepareShutdown?: () => Promise<PrepareShutdownResult>;
+		windowCloseBridge?: WindowCloseBridge;
+		shutdownDeadlineMs?: number;
 		onOpenProviderSettings?: () => void;
 	}
 
@@ -43,6 +56,9 @@
 		loadPreferences = defaultLoadPreferences,
 		savePreferences = defaultSavePreferences,
 		saveDebounceMs = DEFAULT_PREFERENCES_SAVE_DEBOUNCE_MS,
+		prepareShutdown = defaultPrepareShutdown,
+		windowCloseBridge = createTauriWindowCloseBridge(),
+		shutdownDeadlineMs = DEFAULT_SHUTDOWN_DEADLINE_MS,
 		onOpenProviderSettings = undefined
 	}: Props = $props();
 
@@ -80,6 +96,9 @@
 		{drawingTemplates}
 		{providerSettings}
 		{createLiveClient}
+		{prepareShutdown}
+		{windowCloseBridge}
+		{shutdownDeadlineMs}
 		{onOpenProviderSettings}
 	/>
 {:else}

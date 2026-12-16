@@ -52,4 +52,15 @@ describe('desktop automation isolation', () => {
 		expect(raw).toContain('wdio:default');
 		expect(raw).toContain('wdio-webdriver:default');
 	});
+
+	it('excludes E2E write-gate IPC commands from ordinary non-e2e Rust handler registration', () => {
+		const libRs = fs.readFileSync(path.join(repoRoot, 'src-tauri', 'src', 'lib.rs'), 'utf8');
+		const nonE2eMatch = libRs.match(
+			/#\[cfg\(not\(feature = "e2e"\)\)\][\s\S]*?#\[cfg\(feature = "e2e"\)\]/
+		);
+		expect(nonE2eMatch).not.toBeNull();
+		expect(nonE2eMatch![0]).not.toContain('e2e_set_hold_writes');
+		expect(nonE2eMatch![0]).not.toContain('e2e_set_fail_next_write');
+		expect(nonE2eMatch![0]).not.toContain('e2e_get_write_gate_status');
+	});
 });
