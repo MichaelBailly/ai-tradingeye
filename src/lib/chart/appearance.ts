@@ -315,10 +315,24 @@ export function saveChartAppearance(
 	}
 }
 
+export interface ChartAppearanceSettingsOptions {
+	initial?: ChartAppearance;
+	onChange?: (appearance: ChartAppearance) => void;
+}
+
 /** Each page creates its own owner; construction is safe during server rendering. */
-export function createChartAppearanceSettings(storage?: StorageLike | null) {
-	const state = writable<ChartAppearance>(normalizeChartAppearance(undefined));
-	let restored = false;
+export function createChartAppearanceSettings(
+	storage?: StorageLike | null,
+	options?: ChartAppearanceSettingsOptions
+) {
+	const state = writable<ChartAppearance>(normalizeChartAppearance(options?.initial));
+	let restored = options?.initial !== undefined;
+
+	function commit(next: ChartAppearance): void {
+		state.set(next);
+		saveChartAppearance(next, storage);
+		options?.onChange?.(next);
+	}
 
 	function updateBackground(patch: Partial<BackgroundAppearance>): void {
 		const previous = get(state);
@@ -326,8 +340,7 @@ export function createChartAppearanceSettings(storage?: StorageLike | null) {
 			...previous,
 			background: { ...previous.background, ...patch }
 		};
-		state.set(next);
-		saveChartAppearance(next, storage);
+		commit(next);
 	}
 
 	function updateGrid(patch: Partial<GridAppearance>): void {
@@ -336,8 +349,7 @@ export function createChartAppearanceSettings(storage?: StorageLike | null) {
 			...previous,
 			grid: { ...previous.grid, ...patch }
 		};
-		state.set(next);
-		saveChartAppearance(next, storage);
+		commit(next);
 	}
 
 	function updateGridAxis(
@@ -357,8 +369,7 @@ export function createChartAppearanceSettings(storage?: StorageLike | null) {
 				[part]: { ...previous.candles[part], ...patch }
 			}
 		};
-		state.set(next);
-		saveChartAppearance(next, storage);
+		commit(next);
 	}
 	return {
 		subscribe: state.subscribe,
@@ -421,8 +432,7 @@ export function createChartAppearanceSettings(storage?: StorageLike | null) {
 		},
 		reset(this: void): void {
 			const defaults = normalizeChartAppearance(undefined);
-			state.set(defaults);
-			saveChartAppearance(defaults, storage);
+			commit(defaults);
 		},
 		restore(this: void): void {
 			if (restored) return;

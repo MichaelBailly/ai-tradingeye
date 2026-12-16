@@ -377,4 +377,62 @@ mod tests {
         assert_eq!(err.code, IpcErrorCode::StorageFailure);
         assert_eq!(fs::read(&blocking_file).unwrap(), b"untouched");
     }
+
+    #[test]
+    fn unreadable_preferences_path_returns_defaults_with_warning_and_preserves_path() {
+        let dir = tempdir().unwrap();
+        let store = PreferencesStore::new(dir.path());
+        // Create a directory where preferences.json is expected so read_to_string fails.
+        fs::create_dir_all(store.file_path()).unwrap();
+
+        let loaded = store.load();
+        assert_eq!(loaded.preferences, DesktopPreferences::default());
+        assert!(loaded.warning.is_some());
+        assert!(store.file_path().is_dir());
+    }
+
+    #[test]
+    fn concurrent_saves_are_serialized_and_leave_valid_atomic_file() {
+        use std::sync::Arc;
+        use std::thread;
+
+        let dir = tempdir().unwrap();
+        let store = Arc::new(PreferencesStore::new(dir.path()));
+        let timeframes = [
+            Timeframe::H1,
+            Timeframe::H4,
+            Timeframe::D1,
+            Timeframe::W1,
+            Timeframe::M1,
+        ];
+
+        let handles: Vec<_> = (0..10)
+            .map(|idx| {
+                let store = Arc::clone(&store);
+                let tf = timeframes[idx % timeframes.len()];
+                thread::spawn(move || {
+                    let prefs = DesktopPreferences {
+                        timeframe: tf,
+                        rsi_pane_height: 0.2 + (idx as f64) * 0.02,
+                        ..Default::default()
+                    };
+                    store.save(prefs).unwrap();
+                })
+            })
+            .collect();
+
+        for handle in handles {
+            handle.join().unwrap();
+        }
+
+        let loaded = store.load();
+        assert_eq!(loaded.warning, None);
+        assert!(timeframes.contains(&loaded.preferences.timeframe));
+
+        let entries: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries, vec![PREFERENCES_FILENAME]);
+    }
 }

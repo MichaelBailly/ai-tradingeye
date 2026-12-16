@@ -6,7 +6,8 @@ import {
 	type RsiAppearance
 } from './appearance';
 import { isValidBollingerLength, isValidBollingerMultiplier } from '#lib/chart/bollinger.ts';
-import { isValidRsiLength, isValidRsiThresholds } from '#lib/chart/rsi.ts';
+import { DEFAULT_RSI_THRESHOLDS, isValidRsiLength, isValidRsiThresholds } from '#lib/chart/rsi.ts';
+import type { IndicatorPreferences } from '#lib/ipc/types.ts';
 import { get, writable } from 'svelte/store';
 import {
 	loadRsiPreferences,
@@ -25,73 +26,105 @@ export { isValidRsiLength } from '#lib/chart/rsi.ts';
 
 export { isValidBollingerLength, isValidBollingerMultiplier } from '#lib/chart/bollinger.ts';
 
-/** Each page creates its own owner; construction is safe during server rendering. */
-export function createIndicatorSettings(storage?: StorageLike | null) {
-	const state = writable<AppliedIndicatorSettings>({
+export interface IndicatorSettingsOptions {
+	initial?: IndicatorPreferences;
+	onChange?: (preferences: IndicatorPreferences) => void;
+}
+
+function toIndicatorPreferences(settings: AppliedIndicatorSettings): IndicatorPreferences {
+	return {
 		rsi: {
-			...DEFAULT_APPLIED_INDICATOR_SETTINGS.rsi,
-			appearance: normalizeRsiAppearance(undefined)
+			enabled: settings.rsi.enabled,
+			length: settings.rsi.length,
+			swingStrength: settings.rsi.swingStrength ?? DEFAULT_RSI_PATTERN_SETTINGS.swingStrength,
+			maxPatternSpan: settings.rsi.maxPatternSpan ?? DEFAULT_RSI_PATTERN_SETTINGS.maxPatternSpan,
+			divergenceEnabled:
+				settings.rsi.divergenceEnabled ?? DEFAULT_RSI_PATTERN_SETTINGS.divergenceEnabled,
+			failureSwingsEnabled:
+				settings.rsi.failureSwingsEnabled ?? DEFAULT_RSI_PATTERN_SETTINGS.failureSwingsEnabled,
+			thresholds: settings.rsi.thresholds
+				? { ...settings.rsi.thresholds }
+				: { ...DEFAULT_RSI_THRESHOLDS },
+			appearance: normalizeRsiAppearance(settings.rsi.appearance)
 		},
-		bollinger: { ...DEFAULT_APPLIED_INDICATOR_SETTINGS.bollinger }
-	});
-	let restored = false;
+		bollinger: { ...settings.bollinger }
+	};
+}
+
+/** Each page creates its own owner; construction is safe during server rendering. */
+export function createIndicatorSettings(
+	storage?: StorageLike | null,
+	options?: IndicatorSettingsOptions
+) {
+	const initialState: AppliedIndicatorSettings = options?.initial
+		? toIndicatorPreferences(options.initial)
+		: {
+				rsi: {
+					...DEFAULT_APPLIED_INDICATOR_SETTINGS.rsi,
+					appearance: normalizeRsiAppearance(undefined)
+				},
+				bollinger: { ...DEFAULT_APPLIED_INDICATOR_SETTINGS.bollinger }
+			};
+	const state = writable<AppliedIndicatorSettings>(initialState);
+	let restored = options?.initial !== undefined;
+
+	function commitRsi(rsi: AppliedIndicatorSettings['rsi']): void {
+		const next: AppliedIndicatorSettings = { ...get(state), rsi };
+		state.set(next);
+		saveRsiPreferences(rsi, storage);
+		options?.onChange?.(toIndicatorPreferences(next));
+	}
+
+	function commitBollinger(bollinger: AppliedIndicatorSettings['bollinger']): void {
+		const next: AppliedIndicatorSettings = { ...get(state), bollinger };
+		state.set(next);
+		saveBollingerPreferences(bollinger, storage);
+		options?.onChange?.(toIndicatorPreferences(next));
+	}
+
 	return {
 		subscribe: state.subscribe,
 		toggleRsi(this: void): void {
 			const previous = get(state).rsi;
-			const rsi = { ...previous, enabled: !previous.enabled };
-			state.update((previous) => ({ ...previous, rsi }));
-			saveRsiPreferences(rsi, storage);
+			commitRsi({ ...previous, enabled: !previous.enabled });
 		},
 		setRsiLength(this: void, length: unknown): boolean {
 			if (!isValidRsiLength(length)) return false;
-			const rsi = { ...get(state).rsi, length };
-			state.update((previous) => ({ ...previous, rsi }));
-			saveRsiPreferences(rsi, storage);
+			commitRsi({ ...get(state).rsi, length });
 			return true;
 		},
 		setRsiSwingStrength(this: void, swingStrength: unknown): boolean {
 			if (!isValidSwingStrength(swingStrength)) return false;
-			const rsi = { ...get(state).rsi, swingStrength };
-			state.update((previous) => ({ ...previous, rsi }));
-			saveRsiPreferences(rsi, storage);
+			commitRsi({ ...get(state).rsi, swingStrength });
 			return true;
 		},
 		setRsiThresholds(this: void, value: unknown): boolean {
 			if (!isValidRsiThresholds(value)) return false;
-			const rsi = { ...get(state).rsi, thresholds: { ...value } };
-			state.update((previous) => ({ ...previous, rsi }));
-			saveRsiPreferences(rsi, storage);
+			commitRsi({ ...get(state).rsi, thresholds: { ...value } });
 			return true;
 		},
 		setRsiMaxPatternSpan(this: void, maxPatternSpan: unknown): boolean {
 			if (!isValidRsiPatternSpan(maxPatternSpan)) return false;
-			const rsi = { ...get(state).rsi, maxPatternSpan };
-			state.update((previous) => ({ ...previous, rsi }));
-			saveRsiPreferences(rsi, storage);
+			commitRsi({ ...get(state).rsi, maxPatternSpan });
 			return true;
 		},
 		toggleRsiDivergence(this: void): void {
 			const previous = get(state).rsi;
-			const rsi = {
+			commitRsi({
 				...previous,
 				divergenceEnabled: !(
 					previous.divergenceEnabled ?? DEFAULT_RSI_PATTERN_SETTINGS.divergenceEnabled
 				)
-			};
-			state.update((previous) => ({ ...previous, rsi }));
-			saveRsiPreferences(rsi, storage);
+			});
 		},
 		toggleRsiFailureSwings(this: void): void {
 			const previous = get(state).rsi;
-			const rsi = {
+			commitRsi({
 				...previous,
 				failureSwingsEnabled: !(
 					previous.failureSwingsEnabled ?? DEFAULT_RSI_PATTERN_SETTINGS.failureSwingsEnabled
 				)
-			};
-			state.update((previous) => ({ ...previous, rsi }));
-			saveRsiPreferences(rsi, storage);
+			});
 		},
 		setRsiAppearance(this: void, element: keyof RsiAppearance, value: unknown): boolean {
 			if (!RSI_APPEARANCE_ELEMENTS.includes(element) || !isValidElementAppearance(value))
@@ -101,52 +134,40 @@ export function createIndicatorSettings(storage?: StorageLike | null) {
 				...normalizeRsiAppearance(previous.appearance),
 				[element]: { color: value.color.toLowerCase(), transparency: value.transparency }
 			};
-			const rsi = { ...previous, appearance };
-			state.update((previous) => ({ ...previous, rsi }));
-			saveRsiPreferences(rsi, storage);
+			commitRsi({ ...previous, appearance });
 			return true;
 		},
 		resetRsi(this: void): void {
 			const previous = get(state).rsi;
-			const rsi = {
+			commitRsi({
 				...DEFAULT_APPLIED_INDICATOR_SETTINGS.rsi,
 				enabled: previous.enabled,
 				thresholds: DEFAULT_APPLIED_INDICATOR_SETTINGS.rsi.thresholds
 					? { ...DEFAULT_APPLIED_INDICATOR_SETTINGS.rsi.thresholds }
 					: undefined,
 				appearance: normalizeRsiAppearance(undefined)
-			};
-			state.update((current) => ({ ...current, rsi }));
-			saveRsiPreferences(rsi, storage);
+			});
 		},
 		toggleBollinger(this: void): void {
 			const previous = get(state).bollinger;
-			const bollinger = { ...previous, enabled: !previous.enabled };
-			state.update((previous) => ({ ...previous, bollinger }));
-			saveBollingerPreferences(bollinger, storage);
+			commitBollinger({ ...previous, enabled: !previous.enabled });
 		},
 		setBollingerLength(this: void, length: unknown): boolean {
 			if (!isValidBollingerLength(length)) return false;
-			const bollinger = { ...get(state).bollinger, length };
-			state.update((previous) => ({ ...previous, bollinger }));
-			saveBollingerPreferences(bollinger, storage);
+			commitBollinger({ ...get(state).bollinger, length });
 			return true;
 		},
 		setBollingerMultiplier(this: void, multiplier: unknown): boolean {
 			if (!isValidBollingerMultiplier(multiplier)) return false;
-			const bollinger = { ...get(state).bollinger, multiplier };
-			state.update((previous) => ({ ...previous, bollinger }));
-			saveBollingerPreferences(bollinger, storage);
+			commitBollinger({ ...get(state).bollinger, multiplier });
 			return true;
 		},
 		resetBollinger(this: void): void {
 			const previous = get(state).bollinger;
-			const bollinger = {
+			commitBollinger({
 				...DEFAULT_APPLIED_INDICATOR_SETTINGS.bollinger,
 				enabled: previous.enabled
-			};
-			state.update((current) => ({ ...current, bollinger }));
-			saveBollingerPreferences(bollinger, storage);
+			});
 		},
 		restore(this: void): void {
 			if (restored) return;

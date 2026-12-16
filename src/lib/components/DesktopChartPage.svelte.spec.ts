@@ -6,8 +6,15 @@ import { createIpcDrawingPersistence } from '#lib/ipc/drawings.ts';
 import { createIpcLiveClient } from '#lib/ipc/live.ts';
 import { createIpcMarketData } from '#lib/ipc/market.ts';
 import { DesktopIpcError } from '#lib/ipc/startup.ts';
-import type { LiveChannelLike, LiveFrame, LiveToken } from '#lib/ipc/types.ts';
+import type {
+	DesktopPreferences,
+	LiveChannelLike,
+	LiveFrame,
+	LiveToken,
+	LoadPreferencesResult
+} from '#lib/ipc/types.ts';
 import type { LiveClientCallbacks } from '#lib/live/client.ts';
+import { cloneDesktopPreferences, DEFAULT_DESKTOP_PREFERENCES } from '#lib/preferences/desktop.ts';
 import {
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	DEFAULT_RAY_STYLE,
@@ -108,8 +115,19 @@ function createMockLiveClient(callbacks: LiveClientCallbacks) {
 	});
 }
 
+function createDefaultPrefsMocks() {
+	const loadPreferences = vi.fn<() => Promise<LoadPreferencesResult>>().mockResolvedValue({
+		preferences: cloneDesktopPreferences(DEFAULT_DESKTOP_PREFERENCES),
+		warning: null
+	});
+	const savePreferences = vi
+		.fn<(preferences: DesktopPreferences) => Promise<void>>()
+		.mockResolvedValue();
+	return { loadPreferences, savePreferences };
+}
+
 describe('DesktopChartPage (mocked Rust IPC)', () => {
-	it('loads initial BTC/USD 1D candles via IPC, switches timeframe and instrument, and coordinates drawings independently', async () => {
+	it('loads initial BTC/USD 1D candles via IPC, switches timeframe and instrument, and persists selections', async () => {
 		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
 			if (cmd === 'load_candles') {
 				const instrument = typeof args?.instrument === 'string' ? args.instrument : '';
@@ -141,23 +159,15 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 		});
 
 		const { persistence, loadSpy } = createSpyDrawingPersistence();
+		const { loadPreferences, savePreferences } = createDefaultPrefsMocks();
 
 		await render(DesktopChartPage, {
 			transport: createIpcMarketData(invoke as never),
 			drawingPersistence: persistence,
-			createLiveClient: (callbacks: LiveClientCallbacks) =>
-				createIpcLiveClient({
-					...callbacks,
-					createChannel: () => ({ onmessage: null }),
-					invoke: (cmd, args) => {
-						if (cmd === 'subscribe_live') {
-							return Promise.resolve({ subscription: args!.subscription }) as never;
-						}
-						if (cmd === 'ack_live') return Promise.resolve({ state: 'active' }) as never;
-						if (cmd === 'unsubscribe_live') return Promise.resolve(null) as never;
-						return Promise.reject(new Error(`Unexpected live IPC command: ${cmd}`));
-					}
-				})
+			createLiveClient: createMockLiveClient,
+			loadPreferences,
+			savePreferences,
+			saveDebounceMs: 0
 		});
 
 		const root = page.getByTestId('desktop-chart-page');
@@ -165,6 +175,7 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 		await expect.element(root).toHaveAttribute('data-loaded-timeframe', '1D');
 		await expect.element(root).toHaveAttribute('data-candle-count', '2');
 		expect(loadSpy).toHaveBeenCalledWith('KRAKEN:BTC/USD');
+		expect(savePreferences).not.toHaveBeenCalled();
 
 		// Switch timeframe to 1M
 		await page.getByRole('button', { name: '1M', exact: true }).click();
@@ -172,6 +183,14 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 		expect(invoke).toHaveBeenCalledWith('load_candles', {
 			instrument: 'KRAKEN:BTC/USD',
 			timeframe: '1M'
+		});
+		await vi.waitFor(() => {
+			expect(savePreferences).toHaveBeenCalledWith(
+				expect.objectContaining({
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1M'
+				})
+			);
 		});
 
 		// Open InstrumentSwitcher (lazy list_instruments IPC) and switch to ETH/USD
@@ -183,6 +202,170 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 		await expect.element(root).toHaveAttribute('data-loaded-instrument', 'KRAKEN:ETH/USD');
 		await expect.element(root).toHaveAttribute('data-candle-count', '1');
 		expect(loadSpy).toHaveBeenCalledWith('KRAKEN:ETH/USD');
+		await vi.waitFor(() => {
+			expect(savePreferences).toHaveBeenLastCalledWith(
+				expect.objectContaining({
+					instrument: 'KRAKEN:ETH/USD',
+					timeframe: '1M'
+				})
+			);
+		});
+	});
+
+	it('restores preferences before chart display and applies instrument, timeframe, indicators, timezone, and price scale without saving on load', async () => {
+		let resolvePrefs!: (value: LoadPreferencesResult) => void;
+		const loadPreferences = vi.fn(
+			() =>
+				new Promise<LoadPreferencesResult>((resolve) => {
+					resolvePrefs = resolve;
+				})
+		);
+		const savePreferences = vi
+			.fn<(preferences: DesktopPreferences) => Promise<void>>()
+			.mockResolvedValue();
+
+		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
+			if (cmd === 'load_candles') {
+				const instrument = typeof args?.instrument === 'string' ? args.instrument : '';
+				const timeframe = (
+					typeof args?.timeframe === 'string' ? args.timeframe : '1D'
+				) as Timeframe;
+				return Promise.resolve({
+					instrument,
+					timeframe,
+					candles: ETH_CANDLES,
+					stale: false
+				});
+			}
+			return Promise.reject(new Error(`Unexpected IPC command: ${cmd}`));
+		});
+
+		const { persistence, loadSpy } = createSpyDrawingPersistence();
+
+		await render(DesktopChartPage, {
+			transport: createIpcMarketData(invoke as never),
+			drawingPersistence: persistence,
+			createLiveClient: createMockLiveClient,
+			loadPreferences,
+			savePreferences,
+			saveDebounceMs: 0
+		});
+
+		// Chart is gated until preferences finish loading; no candle or drawing fetches yet
+		await expect.element(page.getByTestId('desktop-preferences-loading')).toBeVisible();
+		expect(invoke).not.toHaveBeenCalled();
+		expect(loadSpy).not.toHaveBeenCalled();
+
+		const restored = cloneDesktopPreferences(DEFAULT_DESKTOP_PREFERENCES);
+		restored.instrument = 'KRAKEN:ETH/USD';
+		restored.timeframe = '4H';
+		restored.timezone = 'utc';
+		restored.rsiPaneHeight = 0.35;
+		restored.priceScale = { autoFit: false, mode: 'log' };
+		restored.indicatorPreferences.rsi.enabled = true;
+		restored.indicatorPreferences.rsi.length = 21;
+		restored.indicatorPreferences.bollinger.enabled = true;
+		restored.indicatorPreferences.bollinger.length = 25;
+
+		resolvePrefs({ preferences: restored, warning: null });
+
+		const root = page.getByTestId('desktop-chart-page');
+		await expect.element(root).toHaveAttribute('data-loaded-instrument', 'KRAKEN:ETH/USD');
+		await expect.element(root).toHaveAttribute('data-loaded-timeframe', '4H');
+		expect(invoke).toHaveBeenCalledWith('load_candles', {
+			instrument: 'KRAKEN:ETH/USD',
+			timeframe: '4H'
+		});
+		expect(loadSpy).toHaveBeenCalledWith('KRAKEN:ETH/USD');
+
+		// Restored timezone, RSI pane, Bollinger readout, and price scale controls are active
+		await expect.element(page.getByTestId('tz-utc')).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(page.getByTestId('rsi-readout')).toBeVisible();
+		expect(page.getByTestId('rsi-readout').element().textContent).toContain('RSI (21)');
+		await expect.element(page.getByTestId('bollinger-readout')).toBeVisible();
+		expect(page.getByTestId('bollinger-readout').element().textContent).toContain(
+			'Bollinger Bands (25, 2)'
+		);
+		await expect.element(page.getByTestId('toggle-log')).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(page.getByTestId('toggle-auto')).toHaveAttribute('aria-pressed', 'false');
+
+		// No dialog restored open, no drawing tool active, no initial save triggered
+		await expect
+			.element(page.getByTestId('chart-settings-btn'))
+			.toHaveAttribute('aria-expanded', 'false');
+		expect(savePreferences).not.toHaveBeenCalled();
+	});
+
+	it('keeps an unavailable remembered instrument selected with Retry, Switch Instrument, and Configure Provider controls', async () => {
+		const restored = cloneDesktopPreferences(DEFAULT_DESKTOP_PREFERENCES);
+		restored.instrument = 'NASDAQ:AAPL';
+		restored.timeframe = '1D';
+
+		const loadPreferences = vi.fn<() => Promise<LoadPreferencesResult>>().mockResolvedValue({
+			preferences: restored,
+			warning: null
+		});
+		const savePreferences = vi
+			.fn<(preferences: DesktopPreferences) => Promise<void>>()
+			.mockResolvedValue();
+		const onOpenProviderSettings = vi.fn();
+
+		const invoke = vi.fn((cmd: string) => {
+			if (cmd === 'load_candles') {
+				return Promise.reject(
+					new DesktopIpcError(
+						'provider_unavailable',
+						'No data provider available for instrument "NASDAQ:AAPL".'
+					)
+				);
+			}
+			if (cmd === 'list_instruments') {
+				return Promise.resolve({
+					instruments: CATALOG,
+					stale: false,
+					syncedAt: 1704153600000,
+					providers: {
+						kraken: { available: true },
+						alpaca: {
+							available: false,
+							reason: 'Configure Alpaca in settings to enable US Stocks'
+						}
+					}
+				});
+			}
+			return Promise.reject(new Error(`Unexpected IPC command: ${cmd}`));
+		});
+
+		const { persistence } = createSpyDrawingPersistence();
+
+		await render(DesktopChartPage, {
+			transport: createIpcMarketData(invoke as never),
+			drawingPersistence: persistence,
+			createLiveClient: createMockLiveClient,
+			loadPreferences,
+			savePreferences,
+			onOpenProviderSettings,
+			saveDebounceMs: 0
+		});
+
+		const root = page.getByTestId('desktop-chart-page');
+		await expect.element(page.getByTestId('market-error-panel')).toBeVisible();
+		// Never silently switches away from NASDAQ:AAPL
+		await expect.element(root).toHaveAttribute('data-selected-instrument', 'NASDAQ:AAPL');
+		await expect.element(page.getByTestId('instrument-switcher-trigger')).toBeVisible();
+		expect(page.getByTestId('instrument-switcher-trigger').element().textContent).toContain(
+			'NASDAQ:AAPL'
+		);
+		expect(savePreferences).not.toHaveBeenCalled();
+
+		// Actionable controls: Configure Alpaca to continue, Retry, Switch Instrument
+		const configureBtn = page.getByTestId('configure-alpaca-to-continue-btn');
+		await expect.element(configureBtn).toBeVisible();
+		await configureBtn.click();
+		expect(onOpenProviderSettings).toHaveBeenCalledTimes(1);
+
+		await page.getByRole('button', { name: 'Switch Instrument' }).click();
+		await expect.element(page.getByText('BTC/USD')).toBeVisible();
 	});
 
 	it('renders error panel on cold IPC failure and recovers on Retry', async () => {
@@ -206,22 +389,15 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 		});
 
 		const { persistence } = createSpyDrawingPersistence();
+		const { loadPreferences, savePreferences } = createDefaultPrefsMocks();
+
 		await render(DesktopChartPage, {
 			transport: createIpcMarketData(invoke as never),
 			drawingPersistence: persistence,
-			createLiveClient: (callbacks: LiveClientCallbacks) =>
-				createIpcLiveClient({
-					...callbacks,
-					createChannel: () => ({ onmessage: null }),
-					invoke: (cmd, args) => {
-						if (cmd === 'subscribe_live') {
-							return Promise.resolve({ subscription: args!.subscription }) as never;
-						}
-						if (cmd === 'ack_live') return Promise.resolve({ state: 'active' }) as never;
-						if (cmd === 'unsubscribe_live') return Promise.resolve(null) as never;
-						return Promise.reject(new Error(`Unexpected live IPC command: ${cmd}`));
-					}
-				})
+			createLiveClient: createMockLiveClient,
+			loadPreferences,
+			savePreferences,
+			saveDebounceMs: 0
 		});
 
 		await expect.element(page.getByTestId('market-error-panel')).toBeVisible();
@@ -306,10 +482,15 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 			return Promise.reject(new Error(`Unexpected IPC command: ${cmd}`));
 		});
 
+		const { loadPreferences, savePreferences } = createDefaultPrefsMocks();
+
 		await render(DesktopChartPage, {
 			transport: createIpcMarketData(invoke as never),
 			drawingPersistence: createIpcDrawingPersistence(invoke as never),
-			createLiveClient: createMockLiveClient
+			createLiveClient: createMockLiveClient,
+			loadPreferences,
+			savePreferences,
+			saveDebounceMs: 0
 		});
 
 		const root = page.getByTestId('desktop-chart-page');
@@ -372,10 +553,15 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 			return Promise.reject(new Error(`Unexpected IPC command: ${cmd}`));
 		});
 
+		const { loadPreferences, savePreferences } = createDefaultPrefsMocks();
+
 		await render(DesktopChartPage, {
 			transport: createIpcMarketData(invoke as never),
 			drawingPersistence: createIpcDrawingPersistence(invoke as never),
-			createLiveClient: createMockLiveClient
+			createLiveClient: createMockLiveClient,
+			loadPreferences,
+			savePreferences,
+			saveDebounceMs: 0
 		});
 
 		const root = page.getByTestId('desktop-chart-page');
@@ -427,13 +613,25 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 			})
 		};
 
+		const restored = cloneDesktopPreferences(DEFAULT_DESKTOP_PREFERENCES);
+		restored.instrument = 'NASDAQ:AAPL';
+		const loadPreferences = vi.fn<() => Promise<LoadPreferencesResult>>().mockResolvedValue({
+			preferences: restored,
+			warning: null
+		});
+		const savePreferences = vi
+			.fn<(preferences: DesktopPreferences) => Promise<void>>()
+			.mockResolvedValue();
+
 		const { persistence } = createSpyDrawingPersistence();
 		await render(DesktopChartPage, {
 			transport: createIpcMarketData(invoke as never),
 			drawingPersistence: persistence,
 			providerSettings,
 			createLiveClient: createMockLiveClient,
-			initialInstrument: 'NASDAQ:AAPL'
+			loadPreferences,
+			savePreferences,
+			saveDebounceMs: 0
 		});
 
 		await expect.element(page.getByTestId('configure-alpaca-to-continue-btn')).toBeVisible();
@@ -482,9 +680,13 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 		});
 
 		const { persistence } = createSpyDrawingPersistence();
+		const { loadPreferences, savePreferences } = createDefaultPrefsMocks();
 		await render(DesktopChartPage, {
 			transport: createIpcMarketData(invoke as never),
 			drawingPersistence: persistence,
+			loadPreferences,
+			savePreferences,
+			saveDebounceMs: 0,
 			createLiveClient: (callbacks: LiveClientCallbacks) =>
 				createIpcLiveClient({
 					...callbacks,
@@ -524,5 +726,176 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 		await expect.element(root).toHaveAttribute('data-candle-count', '3');
 		await expect.element(page.getByText('Live')).toBeVisible();
 		expect(ackedSequences).toContain(1);
+	});
+
+	it('retains in-memory settings on save failure, shows persistent Retry warning, and recovers when Retry succeeds', async () => {
+		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
+			if (cmd === 'load_candles') {
+				return Promise.resolve({
+					instrument: typeof args?.instrument === 'string' ? args.instrument : 'KRAKEN:BTC/USD',
+					timeframe: (typeof args?.timeframe === 'string' ? args.timeframe : '1D') as Timeframe,
+					candles: BTC_CANDLES,
+					stale: false
+				});
+			}
+			return Promise.reject(new Error(`Unexpected IPC command: ${cmd}`));
+		});
+
+		const { persistence } = createSpyDrawingPersistence();
+		const loadPreferences = vi.fn<() => Promise<LoadPreferencesResult>>().mockResolvedValue({
+			preferences: cloneDesktopPreferences(DEFAULT_DESKTOP_PREFERENCES),
+			warning: null
+		});
+		const savePreferences = vi
+			.fn<(preferences: DesktopPreferences) => Promise<void>>()
+			.mockRejectedValueOnce(
+				new DesktopIpcError('storage_failure', 'Preferences could not be saved.')
+			)
+			.mockResolvedValueOnce();
+
+		await render(DesktopChartPage, {
+			transport: createIpcMarketData(invoke as never),
+			drawingPersistence: persistence,
+			createLiveClient: createMockLiveClient,
+			loadPreferences,
+			savePreferences,
+			saveDebounceMs: 0
+		});
+
+		await expect
+			.element(page.getByTestId('desktop-chart-page'))
+			.toHaveAttribute('data-candle-count', '2');
+
+		// Change timezone to UTC -> triggers save failure
+		await page.getByTestId('tz-utc').click();
+
+		await expect.element(page.getByTestId('preferences-save-error')).toBeVisible();
+		expect(page.getByTestId('preferences-save-error').element().textContent).toContain(
+			'Preferences could not be saved.'
+		);
+		// In-memory setting is retained
+		await expect.element(page.getByTestId('tz-utc')).toHaveAttribute('aria-pressed', 'true');
+
+		// Retry succeeds and clears the warning
+		await page.getByTestId('preferences-save-retry').click();
+		await expect.element(page.getByTestId('preferences-save-error')).not.toBeInTheDocument();
+		expect(savePreferences).toHaveBeenCalledTimes(2);
+		expect(savePreferences).toHaveBeenLastCalledWith(expect.objectContaining({ timezone: 'utc' }));
+	});
+
+	it('surfaces load-time preference warning without overwriting the file until the user explicitly saves', async () => {
+		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
+			if (cmd === 'load_candles') {
+				return Promise.resolve({
+					instrument: typeof args?.instrument === 'string' ? args.instrument : 'KRAKEN:BTC/USD',
+					timeframe: (typeof args?.timeframe === 'string' ? args.timeframe : '1D') as Timeframe,
+					candles: BTC_CANDLES,
+					stale: false
+				});
+			}
+			return Promise.reject(new Error(`Unexpected IPC command: ${cmd}`));
+		});
+
+		const { persistence } = createSpyDrawingPersistence();
+		const loadPreferences = vi.fn<() => Promise<LoadPreferencesResult>>().mockResolvedValue({
+			preferences: cloneDesktopPreferences(DEFAULT_DESKTOP_PREFERENCES),
+			warning:
+				'Saved preferences file is malformed. Using default settings; the existing file was preserved.'
+		});
+		const savePreferences = vi
+			.fn<(preferences: DesktopPreferences) => Promise<void>>()
+			.mockResolvedValue();
+
+		await render(DesktopChartPage, {
+			transport: createIpcMarketData(invoke as never),
+			drawingPersistence: persistence,
+			createLiveClient: createMockLiveClient,
+			loadPreferences,
+			savePreferences,
+			saveDebounceMs: 0
+		});
+
+		await expect.element(page.getByTestId('preferences-load-warning')).toBeVisible();
+		expect(page.getByTestId('preferences-load-warning').element().textContent).toContain(
+			'Saved preferences file is malformed.'
+		);
+		// Chart is still usable with defaults and file has not been overwritten
+		await expect
+			.element(page.getByTestId('desktop-chart-page'))
+			.toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+		expect(savePreferences).not.toHaveBeenCalled();
+
+		// Explicit user recovery replaces the file and clears the warning
+		await page.getByRole('button', { name: 'Save current settings' }).click();
+		await expect.element(page.getByTestId('preferences-load-warning')).not.toBeInTheDocument();
+		expect(savePreferences).toHaveBeenCalledTimes(1);
+	});
+
+	it('persists indicator toggles, chart appearance, and price scale mode changes via save_preferences', async () => {
+		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
+			if (cmd === 'load_candles') {
+				return Promise.resolve({
+					instrument: typeof args?.instrument === 'string' ? args.instrument : 'KRAKEN:BTC/USD',
+					timeframe: (typeof args?.timeframe === 'string' ? args.timeframe : '1D') as Timeframe,
+					candles: BTC_CANDLES,
+					stale: false
+				});
+			}
+			return Promise.reject(new Error(`Unexpected IPC command: ${cmd}`));
+		});
+
+		const { persistence } = createSpyDrawingPersistence();
+		const { loadPreferences, savePreferences } = createDefaultPrefsMocks();
+
+		await render(DesktopChartPage, {
+			transport: createIpcMarketData(invoke as never),
+			drawingPersistence: persistence,
+			createLiveClient: createMockLiveClient,
+			loadPreferences,
+			savePreferences,
+			saveDebounceMs: 0
+		});
+
+		await expect
+			.element(page.getByTestId('desktop-chart-page'))
+			.toHaveAttribute('data-candle-count', '2');
+
+		// Toggle Log price scale
+		await page.getByTestId('toggle-log').click();
+		await vi.waitFor(() => {
+			expect(savePreferences).toHaveBeenLastCalledWith(
+				expect.objectContaining({
+					priceScale: expect.objectContaining({ mode: 'log' })
+				})
+			);
+		});
+
+		// Enable RSI from Indicators menu
+		await page.getByRole('button', { name: 'Indicators' }).click();
+		await page.getByRole('checkbox', { name: 'RSI' }).click();
+		await vi.waitFor(() => {
+			expect(savePreferences).toHaveBeenLastCalledWith(
+				expect.objectContaining({
+					indicatorPreferences: expect.objectContaining({
+						rsi: expect.objectContaining({ enabled: true })
+					})
+				})
+			);
+		});
+
+		// Close Indicators menu, then open Chart Settings and change background mode to gradient
+		await page.getByRole('button', { name: 'Indicators' }).click();
+		await page.getByTestId('chart-settings-btn').click();
+		await expect.element(page.getByTestId('chart-settings-modal')).toBeVisible();
+		await page.getByTestId('chart-bg-mode-gradient').click();
+		await vi.waitFor(() => {
+			expect(savePreferences).toHaveBeenLastCalledWith(
+				expect.objectContaining({
+					chartAppearance: expect.objectContaining({
+						background: expect.objectContaining({ mode: 'gradient' })
+					})
+				})
+			);
+		});
 	});
 });
