@@ -8,7 +8,12 @@ import {
 	type ConnectionStatus,
 	type Timeframe
 } from '#lib/types/market.ts';
-import { DesktopIpcError, normalizeIpcError } from './startup.ts';
+import {
+	DesktopIpcError,
+	invokeDesktopCommand,
+	invokeValidatedDesktopCommand,
+	isRecord
+} from './invoke.ts';
 import type {
 	LiveChannelFactory,
 	LiveChannelLike,
@@ -77,10 +82,6 @@ export interface IpcLiveClientOptions extends LiveClientCallbacks {
 export interface IpcLiveClient extends LiveClient {
 	getBridgeHealth(): LiveBridgeHealth;
 	getActiveToken(): LiveToken | null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null;
 }
 
 export function isLiveToken(value: unknown): value is LiveToken {
@@ -172,7 +173,7 @@ function defaultCreateChannel(): LiveChannelLike<LiveFrame> {
 	return new Channel<LiveFrame>();
 }
 
-export async function subscribeLiveIpc(
+export function subscribeLiveIpc(
 	args: {
 		subscription: LiveToken;
 		instrument: string;
@@ -181,63 +182,42 @@ export async function subscribeLiveIpc(
 	},
 	invokeFn: TauriInvoke = tauriInvoke
 ): Promise<SubscribeLiveResponse> {
-	let raw: unknown;
-	try {
-		raw = await invokeFn<unknown>('subscribe_live', {
+	return invokeValidatedDesktopCommand(
+		'subscribe_live',
+		{
 			subscription: args.subscription,
 			instrument: args.instrument,
 			timeframe: args.timeframe,
 			onEvent: args.onEvent
-		});
-	} catch (error) {
-		const normalized = normalizeIpcError(error);
-		throw new DesktopIpcError(normalized.code, normalized.message);
-	}
-
-	if (!isSubscribeLiveResponse(raw)) {
-		throw new DesktopIpcError(
-			'internal',
-			'Invalid subscribe_live response payload received from desktop backend.'
-		);
-	}
-	return raw;
+		},
+		isSubscribeLiveResponse,
+		'Invalid subscribe_live response payload received from desktop backend.',
+		invokeFn
+	);
 }
 
-export async function ackLiveIpc(
+export function ackLiveIpc(
 	subscription: LiveToken,
 	sequence: number,
 	invokeFn: TauriInvoke = tauriInvoke
 ): Promise<LiveHealth> {
-	let raw: unknown;
-	try {
-		raw = await invokeFn<unknown>('ack_live', {
+	return invokeValidatedDesktopCommand(
+		'ack_live',
+		{
 			subscription,
 			sequence
-		});
-	} catch (error) {
-		const normalized = normalizeIpcError(error);
-		throw new DesktopIpcError(normalized.code, normalized.message);
-	}
-
-	if (!isLiveHealth(raw)) {
-		throw new DesktopIpcError(
-			'internal',
-			'Invalid ack_live response payload received from desktop backend.'
-		);
-	}
-	return raw;
+		},
+		isLiveHealth,
+		'Invalid ack_live response payload received from desktop backend.',
+		invokeFn
+	);
 }
 
 export async function unsubscribeLiveIpc(
 	subscription: LiveToken,
 	invokeFn: TauriInvoke = tauriInvoke
 ): Promise<void> {
-	try {
-		await invokeFn<null>('unsubscribe_live', { subscription });
-	} catch (error) {
-		const normalized = normalizeIpcError(error);
-		throw new DesktopIpcError(normalized.code, normalized.message);
-	}
+	await invokeDesktopCommand<null>('unsubscribe_live', { subscription }, invokeFn);
 }
 
 /**

@@ -7,12 +7,8 @@ import type {
 	DrawingTemplate,
 	DrawingTemplatesResponse
 } from '#lib/types/drawingTemplates.ts';
-import { DesktopIpcError, normalizeIpcError } from './startup.ts';
+import { DesktopIpcError, invokeDesktopCommand, isRecord } from './invoke.ts';
 import type { TauriInvoke } from './types.ts';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function isDrawingTemplate(value: unknown): value is DrawingTemplate {
 	if (!isRecord(value)) return false;
@@ -48,24 +44,11 @@ function isDrawingTemplatesResponse<T extends DrawingType>(
 	);
 }
 
-async function invokeTemplateCommand<T>(
-	cmd: string,
-	args: Record<string, unknown>,
-	invokeFn: TauriInvoke
-): Promise<T> {
-	try {
-		return await invokeFn<T>(cmd, args);
-	} catch (error) {
-		const normalized = normalizeIpcError(error);
-		throw new DesktopIpcError(normalized.code, normalized.message);
-	}
-}
-
 export async function listDrawingTemplatesIpc<T extends DrawingType>(
 	type: T,
 	invokeFn: TauriInvoke = tauriInvoke
 ): Promise<DrawingTemplatesResponse<T>> {
-	const raw = await invokeTemplateCommand<unknown>('list_drawing_templates', { type }, invokeFn);
+	const raw = await invokeDesktopCommand<unknown>('list_drawing_templates', { type }, invokeFn);
 	if (!isDrawingTemplatesResponse(raw, type)) {
 		throw new DesktopIpcError(
 			'internal',
@@ -79,7 +62,7 @@ export async function createDrawingTemplateIpc<T extends DrawingType>(
 	input: CreateDrawingTemplateInput<T>,
 	invokeFn: TauriInvoke = tauriInvoke
 ): Promise<DrawingTemplate<T>> {
-	const raw = await invokeTemplateCommand<unknown>('create_drawing_template', { input }, invokeFn);
+	const raw = await invokeDesktopCommand<unknown>('create_drawing_template', { input }, invokeFn);
 	if (!isDrawingTemplate(raw) || raw.type !== input.type) {
 		throw new DesktopIpcError(
 			'internal',
@@ -94,7 +77,7 @@ export async function renameDrawingTemplateIpc<T extends DrawingType>(
 	name: string,
 	invokeFn: TauriInvoke = tauriInvoke
 ): Promise<DrawingTemplate<T>> {
-	const raw = await invokeTemplateCommand<unknown>(
+	const raw = await invokeDesktopCommand<unknown>(
 		'rename_drawing_template',
 		{ id, name },
 		invokeFn
@@ -114,7 +97,7 @@ export async function overwriteDrawingTemplateIpc<T extends DrawingType>(
 	style: DrawingStyleByType[T],
 	invokeFn: TauriInvoke = tauriInvoke
 ): Promise<DrawingTemplate<T>> {
-	const raw = await invokeTemplateCommand<unknown>(
+	const raw = await invokeDesktopCommand<unknown>(
 		'overwrite_drawing_template',
 		{ id, revision, style },
 		invokeFn
@@ -133,7 +116,7 @@ export async function deleteDrawingTemplateIpc(
 	revision: number,
 	invokeFn: TauriInvoke = tauriInvoke
 ): Promise<void> {
-	const raw = await invokeTemplateCommand<unknown>(
+	const raw = await invokeDesktopCommand<unknown>(
 		'delete_drawing_template',
 		{ id, revision },
 		invokeFn

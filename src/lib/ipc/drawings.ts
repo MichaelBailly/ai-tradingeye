@@ -7,12 +7,8 @@ import {
 	type DrawingsResponse,
 	type UpdateDrawingInput
 } from '#lib/types/drawings.ts';
-import { DesktopIpcError, normalizeIpcError } from './startup.ts';
+import { DesktopIpcError, invokeDesktopCommand, isRecord } from './invoke.ts';
 import type { TauriInvoke } from './types.ts';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function isDrawingPoint(value: unknown): boolean {
 	if (!isRecord(value)) return false;
@@ -55,24 +51,11 @@ function isDrawingsResponse(value: unknown): value is DrawingsResponse {
 	);
 }
 
-async function invokeDrawingCommand<T>(
-	cmd: string,
-	args: Record<string, unknown>,
-	invokeFn: TauriInvoke
-): Promise<T> {
-	try {
-		return await invokeFn<T>(cmd, args);
-	} catch (error) {
-		const normalized = normalizeIpcError(error);
-		throw new DesktopIpcError(normalized.code, normalized.message);
-	}
-}
-
 export async function listDrawingsIpc(
 	instrument: string,
 	invokeFn: TauriInvoke = tauriInvoke
 ): Promise<DrawingsResponse> {
-	const raw = await invokeDrawingCommand<unknown>('list_drawings', { instrument }, invokeFn);
+	const raw = await invokeDesktopCommand<unknown>('list_drawings', { instrument }, invokeFn);
 	if (!isDrawingsResponse(raw)) {
 		throw new DesktopIpcError(
 			'internal',
@@ -86,7 +69,7 @@ export async function createDrawingIpc(
 	input: CreateDrawingInput,
 	invokeFn: TauriInvoke = tauriInvoke
 ): Promise<Drawing> {
-	const raw = await invokeDrawingCommand<unknown>('create_drawing', { input }, invokeFn);
+	const raw = await invokeDesktopCommand<unknown>('create_drawing', { input }, invokeFn);
 	if (!isDrawing(raw)) {
 		throw new DesktopIpcError('internal', 'Invalid drawing payload received from desktop backend.');
 	}
@@ -98,7 +81,7 @@ export async function updateDrawingIpc(
 	input: UpdateDrawingInput,
 	invokeFn: TauriInvoke = tauriInvoke
 ): Promise<Drawing> {
-	const raw = await invokeDrawingCommand<unknown>('update_drawing', { id, input }, invokeFn);
+	const raw = await invokeDesktopCommand<unknown>('update_drawing', { id, input }, invokeFn);
 	if (!isDrawing(raw)) {
 		throw new DesktopIpcError('internal', 'Invalid drawing payload received from desktop backend.');
 	}
@@ -109,7 +92,7 @@ export async function deleteDrawingIpc(
 	id: string,
 	invokeFn: TauriInvoke = tauriInvoke
 ): Promise<void> {
-	const raw = await invokeDrawingCommand<unknown>('delete_drawing', { id }, invokeFn);
+	const raw = await invokeDesktopCommand<unknown>('delete_drawing', { id }, invokeFn);
 	if (raw !== null && raw !== undefined) {
 		throw new DesktopIpcError(
 			'internal',

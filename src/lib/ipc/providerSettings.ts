@@ -1,5 +1,5 @@
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
-import { DesktopIpcError, normalizeIpcError } from './startup.ts';
+import { DesktopIpcError, invokeDesktopCommand, isRecord } from './invoke.ts';
 import {
 	ALPACA_DATA_FEEDS,
 	type AlpacaDataFeed,
@@ -16,10 +16,6 @@ export interface ProviderSettingsClient {
 	testConfiguration(input: ProviderConfigurationInput): Promise<TestProviderConfigurationResult>;
 	applyConfiguration(input: ProviderConfigurationInput): Promise<ProviderConfiguration>;
 	clearCredentials(): Promise<ProviderConfiguration>;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isAlpacaDataFeed(value: unknown): value is AlpacaDataFeed {
@@ -46,13 +42,11 @@ function isTestProviderConfigurationResult(
 export async function getProviderConfiguration(
 	invokeFn: TauriInvoke = tauriInvoke
 ): Promise<ProviderConfiguration> {
-	let raw: unknown;
-	try {
-		raw = await invokeFn<unknown>('get_provider_configuration');
-	} catch (error) {
-		const normalized = normalizeIpcError(error);
-		throw new DesktopIpcError(normalized.code, normalized.message);
-	}
+	const raw = await invokeDesktopCommand<unknown>(
+		'get_provider_configuration',
+		undefined,
+		invokeFn
+	);
 
 	if (!isProviderConfiguration(raw)) {
 		throw new DesktopIpcError(
@@ -68,13 +62,11 @@ export async function testProviderConfiguration(
 	input: ProviderConfigurationInput,
 	invokeFn: TauriInvoke = tauriInvoke
 ): Promise<TestProviderConfigurationResult> {
-	let raw: unknown;
-	try {
-		raw = await invokeFn<unknown>('test_provider_configuration', { input });
-	} catch (error) {
-		const normalized = normalizeIpcError(error);
-		throw new DesktopIpcError(normalized.code, normalized.message);
-	}
+	const raw = await invokeDesktopCommand<unknown>(
+		'test_provider_configuration',
+		{ input },
+		invokeFn
+	);
 
 	if (!isTestProviderConfigurationResult(raw)) {
 		throw new DesktopIpcError(
@@ -90,13 +82,11 @@ export async function applyProviderConfiguration(
 	input: ProviderConfigurationInput,
 	invokeFn: TauriInvoke = tauriInvoke
 ): Promise<ProviderConfiguration> {
-	let raw: unknown;
-	try {
-		raw = await invokeFn<unknown>('apply_provider_configuration', { input });
-	} catch (error) {
-		const normalized = normalizeIpcError(error);
-		throw new DesktopIpcError(normalized.code, normalized.message);
-	}
+	const raw = await invokeDesktopCommand<unknown>(
+		'apply_provider_configuration',
+		{ input },
+		invokeFn
+	);
 
 	if (!isProviderConfiguration(raw)) {
 		throw new DesktopIpcError(
@@ -111,13 +101,11 @@ export async function applyProviderConfiguration(
 export async function clearProviderCredentials(
 	invokeFn: TauriInvoke = tauriInvoke
 ): Promise<ProviderConfiguration> {
-	let raw: unknown;
-	try {
-		raw = await invokeFn<unknown>('clear_provider_credentials');
-	} catch (error) {
-		const normalized = normalizeIpcError(error);
-		throw new DesktopIpcError(normalized.code, normalized.message);
-	}
+	const raw = await invokeDesktopCommand<unknown>(
+		'clear_provider_credentials',
+		undefined,
+		invokeFn
+	);
 
 	if (!isProviderConfiguration(raw)) {
 		throw new DesktopIpcError(

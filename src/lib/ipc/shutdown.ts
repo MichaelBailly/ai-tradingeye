@@ -1,10 +1,6 @@
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
-import { DesktopIpcError, normalizeIpcError } from './startup.ts';
+import { DesktopIpcError, invokeDesktopCommand, isRecord } from './invoke.ts';
 import type { PrepareShutdownResult, ShutdownBlockReason, TauriInvoke } from './types.ts';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function isShutdownBlockReason(value: unknown): value is ShutdownBlockReason {
 	return value === 'timeout' || value === 'write_failure';
@@ -23,13 +19,7 @@ function isPrepareShutdownResult(value: unknown): value is PrepareShutdownResult
 export async function prepareShutdown(
 	invokeFn: TauriInvoke = tauriInvoke
 ): Promise<PrepareShutdownResult> {
-	let raw: unknown;
-	try {
-		raw = await invokeFn<unknown>('prepare_shutdown');
-	} catch (error) {
-		const normalized = normalizeIpcError(error);
-		throw new DesktopIpcError(normalized.code, normalized.message);
-	}
+	const raw = await invokeDesktopCommand<unknown>('prepare_shutdown', undefined, invokeFn);
 
 	if (!isPrepareShutdownResult(raw)) {
 		throw new DesktopIpcError(

@@ -1,12 +1,8 @@
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import type { MarketDataTransport, MarketSelection } from '#lib/market/session.ts';
 import type { CandlesResponse, InstrumentsResponse } from '#lib/types/market.ts';
-import { DesktopIpcError, normalizeIpcError } from './startup.ts';
+import { DesktopIpcError, invokeDesktopCommand, isRecord } from './invoke.ts';
 import type { TauriInvoke } from './types.ts';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null;
-}
 
 function isCandlesResponse(value: unknown): value is CandlesResponse {
 	if (!isRecord(value)) return false;
@@ -39,13 +35,7 @@ export async function listInstrumentsIpc(
 		args.query = query.trim();
 	}
 
-	let raw: unknown;
-	try {
-		raw = await invokeFn<unknown>('list_instruments', args);
-	} catch (error) {
-		const normalized = normalizeIpcError(error);
-		throw new DesktopIpcError(normalized.code, normalized.message);
-	}
+	const raw = await invokeDesktopCommand<unknown>('list_instruments', args, invokeFn);
 
 	if (!isInstrumentsResponse(raw)) {
 		throw new DesktopIpcError(
@@ -61,16 +51,14 @@ export async function loadCandlesIpc(
 	selection: Pick<MarketSelection, 'instrument' | 'timeframe'>,
 	invokeFn: TauriInvoke = tauriInvoke
 ): Promise<CandlesResponse> {
-	let raw: unknown;
-	try {
-		raw = await invokeFn<unknown>('load_candles', {
+	const raw = await invokeDesktopCommand<unknown>(
+		'load_candles',
+		{
 			instrument: selection.instrument,
 			timeframe: selection.timeframe
-		});
-	} catch (error) {
-		const normalized = normalizeIpcError(error);
-		throw new DesktopIpcError(normalized.code, normalized.message);
-	}
+		},
+		invokeFn
+	);
 
 	if (!isCandlesResponse(raw)) {
 		throw new DesktopIpcError(

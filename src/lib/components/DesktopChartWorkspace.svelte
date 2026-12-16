@@ -520,6 +520,7 @@
 			</div>
 		{/if}
 		{#if $editing.creationError || $editing.updateError || $editing.deletionError}
+			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 			<div
 				role="alert"
 				data-testid={$editing.creationError
@@ -527,7 +528,11 @@
 					: $editing.deletionError
 						? 'drawing-deletion-error'
 						: 'drawing-update-error'}
-				class="absolute bottom-4 left-1/2 z-60 -translate-x-1/2 rounded border border-[#f23645] bg-[#1e222d] px-4 py-2 text-sm text-white"
+				data-suppress-chart-shortcuts="true"
+				onpointerdown={(e) => e.stopPropagation()}
+				onmousedown={(e) => e.stopPropagation()}
+				onwheel={(e) => e.stopPropagation()}
+				class="absolute bottom-4 left-1/2 z-60 -translate-x-1/2 rounded border border-[#ef5350] bg-[#1e222d] px-4 py-2 text-sm text-white"
 			>
 				{$editing.creationError ?? $editing.deletionError ?? $editing.updateError}
 			</div>

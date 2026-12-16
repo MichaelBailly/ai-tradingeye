@@ -189,6 +189,23 @@
 		}
 	}
 
+	async function handleUncertainWriteError(
+		error: unknown,
+		gen: number,
+		previous: ProviderConfiguration
+	): Promise<void> {
+		const normalized = normalizeIpcError(error);
+		if (!disposed && gen === operationGeneration) {
+			feedback = {
+				kind: 'error',
+				message: normalized.message
+			};
+		}
+		if (!DEFINITE_PRE_COMMIT_ERROR_CODES.has(normalized.code)) {
+			await reconcileUncertainOutcome(previous);
+		}
+	}
+
 	async function handleSaveAndApply(): Promise<void> {
 		const input = buildValidatedInput();
 		if (!input) {
@@ -211,16 +228,7 @@
 				message: 'Alpaca settings saved and applied.'
 			};
 		} catch (error) {
-			const normalized = normalizeIpcError(error);
-			if (!disposed && gen === operationGeneration) {
-				feedback = {
-					kind: 'error',
-					message: normalized.message
-				};
-			}
-			if (!DEFINITE_PRE_COMMIT_ERROR_CODES.has(normalized.code)) {
-				await reconcileUncertainOutcome(previous);
-			}
+			await handleUncertainWriteError(error, gen, previous);
 		} finally {
 			if (!disposed && gen === operationGeneration) {
 				busyAction = null;
@@ -245,16 +253,7 @@
 					'Alpaca credentials cleared. Feed settings, cached Candles, and Drawings were retained.'
 			};
 		} catch (error) {
-			const normalized = normalizeIpcError(error);
-			if (!disposed && gen === operationGeneration) {
-				feedback = {
-					kind: 'error',
-					message: normalized.message
-				};
-			}
-			if (!DEFINITE_PRE_COMMIT_ERROR_CODES.has(normalized.code)) {
-				await reconcileUncertainOutcome(previous);
-			}
+			await handleUncertainWriteError(error, gen, previous);
 		} finally {
 			if (!disposed && gen === operationGeneration) {
 				busyAction = null;
