@@ -28,6 +28,20 @@ describe('Desktop guarded close, write draining, and teardown', () => {
 			}
 		);
 
+		// Ensure timezone starts at Local so clicking UTC below always triggers a real preference write
+		const localBtn = await $('[data-testid="tz-local"]');
+		if ((await localBtn.getAttribute('aria-pressed')) !== 'true') {
+			await localBtn.click();
+			await browser.waitUntil(
+				async () => (await localBtn.getAttribute('aria-pressed')) === 'true',
+				{ timeout: 5_000, timeoutMsg: 'Expected timezone to reset to Local before hold test' }
+			);
+			const prePrepare = await browser.execute(async () => {
+				return await window.__TAURI__.core.invoke('prepare_shutdown');
+			});
+			assert.deepEqual(prePrepare, { state: 'ready' });
+		}
+
 		// 2. Hold backend writes via the strictly e2e-gated Rust write gate
 		await browser.execute(async () => {
 			await window.__TAURI__.core.invoke('e2e_set_hold_writes', { hold: true });
