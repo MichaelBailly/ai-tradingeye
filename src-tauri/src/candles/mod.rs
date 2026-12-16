@@ -1,4 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rusqlite::params;
@@ -22,7 +25,10 @@ struct SyncMetadata {
     config_generation: u64,
 }
 
-pub type LiveChannelInvalidationHook = Arc<dyn Fn(&str, Timeframe) + Send + Sync>;
+pub type LiveChannelInvalidationFuture = Pin<Box<dyn Future<Output = Result<(), IpcError>> + Send>>;
+
+pub type LiveChannelInvalidationHook =
+    Arc<dyn Fn(String, Timeframe, u64) -> LiveChannelInvalidationFuture + Send + Sync>;
 
 #[derive(Clone)]
 pub struct CandleService {
@@ -34,6 +40,7 @@ pub struct CandleService {
     cache_ttl_ms: i64,
     sync_by_key: Arc<Mutex<HashMap<String, SyncMetadata>>>,
     live_invalidation_hooks: Arc<Mutex<Vec<LiveChannelInvalidationHook>>>,
+    next_invalidation_gen: Arc<AtomicU64>,
 }
 
 impl std::fmt::Debug for CandleService {
@@ -64,6 +71,7 @@ impl CandleService {
             cache_ttl_ms,
             sync_by_key: Arc::new(Mutex::new(HashMap::new())),
             live_invalidation_hooks: Arc::new(Mutex::new(Vec::new())),
+            next_invalidation_gen: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -100,6 +108,7 @@ impl CandleService {
             cache_ttl_ms,
             sync_by_key: Arc::new(Mutex::new(HashMap::new())),
             live_invalidation_hooks: Arc::new(Mutex::new(Vec::new())),
+            next_invalidation_gen: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -111,15 +120,21 @@ impl CandleService {
         guard.push(hook);
     }
 
-    fn notify_live_channel_invalidated(&self, instrument: &str, timeframe: Timeframe) {
+    async fn notify_live_channel_invalidated(
+        &self,
+        instrument: &str,
+        timeframe: Timeframe,
+    ) -> Result<(), IpcError> {
+        let invalidation_gen = self.next_invalidation_gen.fetch_add(1, Ordering::AcqRel) + 1;
         let hooks = self
             .live_invalidation_hooks
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
         for hook in hooks {
-            hook(instrument, timeframe);
+            hook(instrument.to_string(), timeframe, invalidation_gen).await?;
         }
+        Ok(())
     }
 
     /// Clears in-memory sync metadata for non-Kraken (Alpaca) instruments after a feed change.
@@ -532,6 +547,7 @@ impl CandleService {
             }
         }
 
+        let mut invalidation_error: Option<String> = None;
         if needs_full_replacement {
             self.replace_cached_candles_transactional(
                 instrument,
@@ -539,13 +555,18 @@ impl CandleService {
                 closed_fetched.clone(),
             )
             .await?;
-            self.notify_live_channel_invalidated(instrument, timeframe);
+            if let Err(err) = self
+                .notify_live_channel_invalidated(instrument, timeframe)
+                .await
+            {
+                invalidation_error = Some(err.message);
+            }
         } else {
             self.persist_closed_candles(instrument, timeframe, closed_fetched.clone())
                 .await?;
         }
 
-        {
+        if invalidation_error.is_none() {
             let mut guard = self
                 .sync_by_key
                 .lock()
@@ -579,8 +600,8 @@ impl CandleService {
             instrument: instrument.to_string(),
             timeframe,
             candles: merged.into_values().collect(),
-            stale: false,
-            error: None,
+            stale: invalidation_error.is_some(),
+            error: invalidation_error,
         })
     }
 
@@ -1380,5 +1401,140 @@ mod tests {
 
         let btc = service.load_candles("KRAKEN:BTC/USD", "1D").await.unwrap();
         assert_eq!(btc.candles.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn alpaca_historical_replacement_awaits_confirmed_invalidation_before_exposing_resumable_baseline()
+     {
+        let dir = tempdir().unwrap();
+        let db = DatabaseWorker::open(dir.path()).unwrap();
+        let kraken = Arc::new(FakeKraken::new(vec![]));
+        let alpaca = Arc::new(FakeAlpaca::new(vec![
+            Ok(vec![
+                candle(BASE_TIME, 390.0, true),
+                candle(BASE_TIME + DAY_SECONDS, 400.0, true),
+            ]),
+            // Incremental sync detects split-adjusted close revision
+            Ok(vec![candle(BASE_TIME + DAY_SECONDS, 100.0, true)]),
+            // Full refetch returns post-split series
+            Ok(vec![
+                candle(BASE_TIME, 97.5, true),
+                candle(BASE_TIME + DAY_SECONDS, 100.0, true),
+            ]),
+        ]));
+        let provider_settings =
+            ProviderSettingsService::new(db.clone(), Arc::new(AlwaysValidAlpaca));
+        configure_alpaca(&provider_settings, "delayed_sip", true).await;
+
+        let service = CandleService::with_providers_and_options(
+            db,
+            kraken,
+            alpaca,
+            provider_settings,
+            Arc::new(|| (BASE_TIME + 3 * DAY_SECONDS) * 1_000),
+            0,
+        );
+
+        let hook_started = Arc::new(tokio::sync::Notify::new());
+        let (confirm_tx, confirm_rx) = tokio::sync::oneshot::channel::<Result<(), IpcError>>();
+        let confirm_rx = Arc::new(tokio::sync::Mutex::new(Some(confirm_rx)));
+        let recorded_calls = Arc::new(Mutex::new(Vec::<(String, Timeframe, u64)>::new()));
+
+        let hook_started_clone = Arc::clone(&hook_started);
+        let confirm_rx_clone = Arc::clone(&confirm_rx);
+        let recorded_clone = Arc::clone(&recorded_calls);
+        service.register_live_invalidation_hook(Arc::new(
+            move |instrument, timeframe, invalidation_gen| {
+                recorded_clone
+                    .lock()
+                    .unwrap()
+                    .push((instrument, timeframe, invalidation_gen));
+                let started = Arc::clone(&hook_started_clone);
+                let rx_holder = Arc::clone(&confirm_rx_clone);
+                Box::pin(async move {
+                    started.notify_one();
+                    if let Some(rx) = rx_holder.lock().await.take() {
+                        rx.await.unwrap_or(Ok(()))
+                    } else {
+                        Ok(())
+                    }
+                })
+            },
+        ));
+
+        // Initial seed
+        service.load_candles("NASDAQ:AAPL", "1D").await.unwrap();
+
+        // Trigger split replacement in a task so we can assert it blocks until invalidation is confirmed
+        let service_for_task = service.clone();
+        let mut replace_task =
+            tokio::spawn(async move { service_for_task.load_candles("NASDAQ:AAPL", "1D").await });
+
+        hook_started.notified().await;
+        tokio::task::yield_now().await;
+        assert!(
+            !replace_task.is_finished(),
+            "load_candles must not expose a resumable baseline before invalidation is confirmed"
+        );
+
+        let _ = confirm_tx.send(Ok(()));
+        let replaced = (&mut replace_task).await.unwrap().unwrap();
+        assert!(!replaced.stale);
+        assert_eq!(replaced.candles[0].open, 97.5);
+        assert_eq!(
+            recorded_calls.lock().unwrap().as_slice(),
+            &[("NASDAQ:AAPL".to_string(), Timeframe::D1, 1)]
+        );
+    }
+
+    #[tokio::test]
+    async fn alpaca_historical_replacement_refuses_resumable_baseline_when_invalidation_fails() {
+        let dir = tempdir().unwrap();
+        let db = DatabaseWorker::open(dir.path()).unwrap();
+        let kraken = Arc::new(FakeKraken::new(vec![]));
+        let alpaca = Arc::new(FakeAlpaca::new(vec![
+            Ok(vec![
+                candle(BASE_TIME, 390.0, true),
+                candle(BASE_TIME + DAY_SECONDS, 400.0, true),
+            ]),
+            // Incremental sync detects split-adjusted close revision
+            Ok(vec![candle(BASE_TIME + DAY_SECONDS, 100.0, true)]),
+            // Full refetch returns post-split series
+            Ok(vec![
+                candle(BASE_TIME, 97.5, true),
+                candle(BASE_TIME + DAY_SECONDS, 100.0, true),
+            ]),
+        ]));
+        let provider_settings =
+            ProviderSettingsService::new(db.clone(), Arc::new(AlwaysValidAlpaca));
+        configure_alpaca(&provider_settings, "delayed_sip", true).await;
+
+        let service = CandleService::with_providers_and_options(
+            db,
+            kraken,
+            alpaca,
+            provider_settings,
+            Arc::new(|| (BASE_TIME + 3 * DAY_SECONDS) * 1_000),
+            0,
+        );
+
+        service.register_live_invalidation_hook(Arc::new(|_instrument, _timeframe, _gen| {
+            Box::pin(async {
+                Err(IpcError::new(
+                    IpcErrorCode::ProviderUnavailable,
+                    "Alpaca live invalidation unavailable",
+                ))
+            })
+        }));
+
+        service.load_candles("NASDAQ:AAPL", "1D").await.unwrap();
+        let response = service.load_candles("NASDAQ:AAPL", "1D").await.unwrap();
+        assert!(
+            response.stale,
+            "must refuse resumable baseline (stale must be true) when invalidation cannot be confirmed"
+        );
+        assert!(response.error.is_some());
+        assert_eq!(response.candles.len(), 2);
+        assert_eq!(response.candles[0].open, 97.5);
     }
 }

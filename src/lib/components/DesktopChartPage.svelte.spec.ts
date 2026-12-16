@@ -1016,4 +1016,147 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 			);
 		});
 	});
+
+	it('recovers history on online/resume, ignores visibilitychange alone, preserves Drawings, and offers stale Retry', async () => {
+		const subscribes: { token: LiveToken; channel: LiveChannelLike<LiveFrame> }[] = [];
+		const unsubscribes: LiveToken[] = [];
+		let loadCall = 0;
+
+		const gapFilledCandles = [
+			...BTC_CANDLES,
+			{
+				openTime: 1704240000,
+				open: 43800,
+				high: 44600,
+				low: 43500,
+				close: 44500,
+				volume: 210,
+				isClosed: false
+			}
+		];
+
+		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
+			if (cmd === 'load_candles') {
+				loadCall += 1;
+				if (loadCall === 1) {
+					return Promise.resolve({
+						instrument: 'KRAKEN:BTC/USD',
+						timeframe: '1D',
+						candles: BTC_CANDLES,
+						stale: false
+					});
+				}
+				if (loadCall === 2) {
+					return Promise.resolve({
+						instrument: 'KRAKEN:BTC/USD',
+						timeframe: '1D',
+						candles: gapFilledCandles,
+						stale: false
+					});
+				}
+				if (loadCall === 3) {
+					return Promise.resolve({
+						instrument: 'KRAKEN:BTC/USD',
+						timeframe: '1D',
+						candles: gapFilledCandles,
+						stale: true,
+						error: 'upstream temporarily unavailable'
+					});
+				}
+				return Promise.resolve({
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1D',
+					candles: gapFilledCandles,
+					stale: false
+				});
+			}
+			if (cmd === 'subscribe_live') {
+				const token = args!.subscription as LiveToken;
+				const channel = args!.onEvent as LiveChannelLike<LiveFrame>;
+				subscribes.push({ token, channel });
+				return Promise.resolve({ subscription: token });
+			}
+			if (cmd === 'ack_live') {
+				return Promise.resolve({ state: 'active' });
+			}
+			if (cmd === 'unsubscribe_live') {
+				unsubscribes.push(args!.subscription as LiveToken);
+				return Promise.resolve(null);
+			}
+			return Promise.reject(new Error(`Unexpected IPC command: ${cmd}`));
+		});
+
+		const seededDrawing = {
+			id: 'drawing-keep-1',
+			instrument: 'KRAKEN:BTC/USD',
+			type: 'ray' as const,
+			points: [
+				{ time: 1704067200, price: 42500 },
+				{ time: 1704153600, price: 43500 }
+			],
+			style: { ...DEFAULT_RAY_STYLE },
+			createdAt: 1000,
+			updatedAt: 1000
+		};
+		const { persistence, loadSpy } = createSpyDrawingPersistence();
+		loadSpy.mockResolvedValue([seededDrawing]);
+		const { loadPreferences, savePreferences } = createDefaultPrefsMocks();
+
+		await render(DesktopChartPage, {
+			transport: createIpcMarketData(invoke as never),
+			drawingPersistence: persistence,
+			loadPreferences,
+			savePreferences,
+			saveDebounceMs: 0,
+			createLiveClient: (callbacks: LiveClientCallbacks) =>
+				createIpcLiveClient({
+					...callbacks,
+					createChannel: () => ({ onmessage: null }),
+					invoke: invoke as never
+				})
+		});
+
+		const root = page.getByTestId('desktop-chart-page');
+		await expect.element(root).toHaveAttribute('data-candle-count', '2');
+		await expect.element(root).toHaveAttribute('data-drawing-count', '1');
+		expect(subscribes).toHaveLength(1);
+
+		subscribes[0].channel.onmessage?.({
+			subscription: subscribes[0].token,
+			sequence: 1,
+			records: [{ kind: 'status', status: 'live' }]
+		});
+		await expect.element(page.getByText('Live')).toBeVisible();
+
+		// Minimization/visibilitychange alone must NOT trigger a history refresh or unsubscribe.
+		document.dispatchEvent(new Event('visibilitychange'));
+		await new Promise((r) => setTimeout(r, 20));
+		expect(loadCall).toBe(1);
+		expect(subscribes).toHaveLength(1);
+		expect(unsubscribes).toHaveLength(0);
+
+		// Network restoration triggers history repair and resumes with a fresh token while preserving Drawings.
+		window.dispatchEvent(new Event('online'));
+		await expect.element(root).toHaveAttribute('data-candle-count', '3');
+		await expect.element(root).toHaveAttribute('data-drawing-count', '1');
+		await vi.waitFor(() => {
+			expect(subscribes).toHaveLength(2);
+		});
+		expect(unsubscribes).toContainEqual(subscribes[0].token);
+		expect(subscribes[1].token.id).not.toBe(subscribes[0].token.id);
+
+		// Resume returning a stale fallback displays candles, preserves Drawings, refuses live resume, and exposes Retry.
+		document.dispatchEvent(new Event('resume'));
+		await expect.element(page.getByTestId('market-stale-retry')).toBeVisible();
+		await expect.element(root).toHaveAttribute('data-candle-count', '3');
+		await expect.element(root).toHaveAttribute('data-drawing-count', '1');
+		expect(subscribes).toHaveLength(2);
+
+		// Clicking Retry recovers non-stale baseline, hides Retry, and resumes with a fresh token.
+		await page.getByTestId('market-stale-retry').click();
+		await expect.element(page.getByTestId('market-stale-retry')).not.toBeInTheDocument();
+		await vi.waitFor(() => {
+			expect(subscribes).toHaveLength(3);
+		});
+	});
 });

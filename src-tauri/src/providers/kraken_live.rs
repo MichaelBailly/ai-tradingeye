@@ -449,6 +449,9 @@ impl KrakenLiveActor {
                 self.socket_state = SocketState::Idle;
                 for channel in self.channels.values_mut() {
                     channel.request_id = None;
+                    // Clear pre-disconnect replay so a fresh post-repair subscriber never
+                    // receives stale pre-outage OHLC on top of a repaired historical baseline.
+                    channel.latest = None;
                 }
                 if is_reconnect {
                     self.failed_attempts = self.failed_attempts.saturating_add(1);
@@ -477,6 +480,9 @@ impl KrakenLiveActor {
                 }
                 for channel in self.channels.values_mut() {
                     channel.request_id = None;
+                    // Clear pre-disconnect replay so a fresh post-repair subscriber never
+                    // receives stale pre-outage OHLC on top of a repaired historical baseline.
+                    channel.latest = None;
                 }
                 // Socket had opened before closing, so failed_attempts was reset on open
                 // and is not incremented here.

@@ -44,7 +44,7 @@ function harness(seed: MarketDataSeed = initial) {
 		loadCandles: vi.fn<MarketDataTransport['loadCandles']>(),
 		listInstruments: vi.fn<MarketDataTransport['listInstruments']>()
 	};
-	let callbacks: Pick<LiveClientCallbacks, 'onUpdate' | 'onStatusChange'>;
+	let callbacks: LiveClientCallbacks;
 	const live = {
 		connect: vi.fn(),
 		subscribe: vi.fn(),
@@ -728,5 +728,276 @@ describe('Market Data Session', () => {
 		expect(h.transport.listInstruments).toHaveBeenCalledTimes(2);
 		expect(h.snapshot.instruments.map((i) => i.id)).toEqual(['KRAKEN:ETH/USD', 'NASDAQ:AAPL']);
 		expect(h.snapshot.providers.alpaca?.available).toBe(true);
+	});
+
+	describe('history repair recovery', () => {
+		it('pauses live updates, invalidates old token, refreshes history bypassing dedupe, resets monthly accounting, and resumes after non-stale baseline', async () => {
+			const monthlySeed: MarketDataSeed = {
+				...initial,
+				timeframe: '1M',
+				candles: [
+					{
+						openTime: 1704067200,
+						open: 100,
+						high: 110,
+						low: 90,
+						close: 105,
+						volume: 1000,
+						isClosed: false
+					}
+				]
+			};
+			const h = harness(monthlySeed);
+			h.session.start();
+
+			// Accumulate daily contributions into the monthly forming candle before disruption.
+			// First daily update anchors the day's baseline (volume stays 1000); second adds delta +50 -> 1050.
+			h.callbacks.onUpdate([
+				{
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1M',
+					volumeMode: 'daily',
+					openTime: 1704153600,
+					open: 105,
+					high: 112,
+					low: 101,
+					close: 111,
+					volume: 200
+				},
+				{
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1M',
+					volumeMode: 'daily',
+					openTime: 1704153600,
+					open: 105,
+					high: 113,
+					low: 101,
+					close: 112,
+					volume: 250
+				}
+			]);
+			expect(h.snapshot.candles[0].volume).toBe(1050);
+
+			const repair = deferred<CandlesResponse>();
+			h.transport.loadCandles.mockReturnValueOnce(repair.promise);
+
+			h.callbacks.onRecoveryRequired?.({ reason: 'overflow' });
+
+			expect(h.live.disconnect).toHaveBeenCalledTimes(1);
+			expect(h.transport.loadCandles).toHaveBeenCalledTimes(1);
+			expect(h.snapshot.status).toBe('stale');
+
+			// Late live update while paused must be ignored.
+			h.callbacks.onUpdate([
+				{
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1M',
+					volumeMode: 'daily',
+					openTime: 1704153600,
+					open: 105,
+					high: 999,
+					low: 101,
+					close: 999,
+					volume: 999
+				}
+			]);
+			expect(h.snapshot.candles[0].close).toBe(112);
+
+			// Non-stale baseline arrives -> resets monthly accounting and resumes live.
+			repair.resolve({
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1M',
+				candles: [
+					{
+						openTime: 1704067200,
+						open: 100,
+						high: 120,
+						low: 90,
+						close: 118,
+						volume: 1500,
+						isClosed: false
+					}
+				],
+				stale: false
+			});
+			await vi.waitFor(() => {
+				expect(h.live.subscribe).toHaveBeenCalledTimes(1);
+			});
+			expect(h.live.subscribe).toHaveBeenCalledWith('KRAKEN:BTC/USD', '1M');
+			expect(h.snapshot.candles[0].volume).toBe(1500);
+
+			// Fresh daily contribution on the same day must NOT subtract old lastDailyVolume (250) from 260;
+			// it establishes a new baseline anchor (volume stays 1500), and subsequent +40 yields 1540.
+			h.callbacks.onUpdate([
+				{
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1M',
+					volumeMode: 'daily',
+					openTime: 1704153600,
+					open: 118,
+					high: 121,
+					low: 117,
+					close: 120,
+					volume: 260
+				},
+				{
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1M',
+					volumeMode: 'daily',
+					openTime: 1704153600,
+					open: 118,
+					high: 122,
+					low: 117,
+					close: 121,
+					volume: 300
+				}
+			]);
+			expect(h.snapshot.candles[0].volume).toBe(1540);
+		});
+
+		it('refuses to resume live on stale fallback or error, preserves candles, and retries with exponential backoff', async () => {
+			vi.useFakeTimers();
+			try {
+				const h = harness();
+				h.session.start();
+
+				const staleFallback: Candle = { ...candles[0], close: 107 };
+				const freshBaseline: Candle = { ...candles[0], close: 115 };
+				h.transport.loadCandles
+					.mockResolvedValueOnce({
+						instrument: 'KRAKEN:BTC/USD',
+						timeframe: '1D',
+						candles: [staleFallback],
+						stale: true,
+						error: 'upstream rate limited'
+					})
+					.mockRejectedValueOnce(new Error('network still down'))
+					.mockResolvedValueOnce({
+						instrument: 'KRAKEN:BTC/USD',
+						timeframe: '1D',
+						candles: [freshBaseline],
+						stale: false
+					});
+
+				await h.session.requestRecovery('resume');
+
+				// Stale fallback is displayed, but live MUST NOT resume.
+				expect(h.snapshot.candles).toEqual([staleFallback]);
+				expect(h.snapshot.stale).toBe(true);
+				expect(h.snapshot.status).toBe('stale');
+				expect(h.snapshot.error).toBe('upstream rate limited');
+				expect(h.live.subscribe).not.toHaveBeenCalled();
+
+				// 1s backoff -> second attempt rejects; preserves displayed candles and stays paused.
+				await vi.advanceTimersByTimeAsync(1_000);
+				expect(h.transport.loadCandles).toHaveBeenCalledTimes(2);
+				expect(h.snapshot.candles).toEqual([staleFallback]);
+				expect(h.snapshot.error).toBe('network still down');
+				expect(h.live.subscribe).not.toHaveBeenCalled();
+
+				// 2s exponential backoff -> third attempt succeeds non-stale and resumes live!
+				await vi.advanceTimersByTimeAsync(1_999);
+				expect(h.transport.loadCandles).toHaveBeenCalledTimes(2);
+				await vi.advanceTimersByTimeAsync(1);
+				expect(h.transport.loadCandles).toHaveBeenCalledTimes(3);
+				expect(h.snapshot.candles).toEqual([freshBaseline]);
+				expect(h.snapshot.stale).toBe(false);
+				expect(h.live.subscribe).toHaveBeenCalledTimes(1);
+				expect(h.live.subscribe).toHaveBeenCalledWith('KRAKEN:BTC/USD', '1D');
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('coalesces simultaneous recovery triggers into a single-flight history refresh', async () => {
+			const h = harness();
+			h.session.start();
+
+			const repair = deferred<CandlesResponse>();
+			h.transport.loadCandles.mockReturnValueOnce(repair.promise);
+
+			const p1 = h.session.requestRecovery('upstream_reconnect');
+			const p2 = h.session.requestRecovery('resume');
+			const p3 = h.session.requestRecovery('network_restore');
+			h.callbacks.onRecoveryRequired?.({ reason: 'overflow' });
+
+			expect(h.transport.loadCandles).toHaveBeenCalledTimes(1);
+
+			repair.resolve({
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				candles: [{ ...candles[0], close: 130 }],
+				stale: false
+			});
+			await Promise.all([p1, p2, p3]);
+
+			expect(h.transport.loadCandles).toHaveBeenCalledTimes(1);
+			expect(h.live.subscribe).toHaveBeenCalledTimes(1);
+		});
+
+		it('cancels recovery on selection change or disposal and ignores obsolete recovery completions', async () => {
+			vi.useFakeTimers();
+			try {
+				const h = harness();
+				h.session.start();
+
+				const obsoleteRepair = deferred<CandlesResponse>();
+				h.transport.loadCandles
+					.mockReturnValueOnce(obsoleteRepair.promise)
+					.mockResolvedValueOnce(candlesPayload('KRAKEN:ETH/USD', '4H', 250));
+
+				const pendingRecovery = h.session.requestRecovery('network_restore');
+				await h.session.select({ instrument: 'KRAKEN:ETH/USD', timeframe: '4H' });
+
+				obsoleteRepair.resolve(candlesPayload('KRAKEN:BTC/USD', '1D', 999));
+				await pendingRecovery;
+
+				expect(h.snapshot.loadedInstrument).toBe('KRAKEN:ETH/USD');
+				expect(h.snapshot.loadedTimeframe).toBe('4H');
+				expect(h.snapshot.candles[0].close).toBe(250);
+				expect(h.live.subscribe).toHaveBeenCalledTimes(1);
+				expect(h.live.subscribe).toHaveBeenCalledWith('KRAKEN:ETH/USD', '4H');
+
+				// Failed recovery followed by dispose must never fire retry timers.
+				h.transport.loadCandles.mockRejectedValueOnce(new Error('offline'));
+				await h.session.requestRecovery('resume');
+				h.session.dispose();
+				await vi.advanceTimersByTimeAsync(60_000);
+				expect(h.transport.loadCandles).toHaveBeenCalledTimes(3);
+				expect(h.live.subscribe).toHaveBeenCalledTimes(1);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('resumes live when explicit refresh() succeeds with a non-stale baseline while paused', async () => {
+			vi.useFakeTimers();
+			try {
+				const h = harness();
+				h.session.start();
+
+				h.transport.loadCandles.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1D',
+					candles: [{ ...candles[0], close: 140 }],
+					stale: false
+				});
+
+				await h.session.requestRecovery('overflow');
+				expect(h.live.subscribe).not.toHaveBeenCalled();
+
+				await h.session.refresh();
+				expect(h.snapshot.stale).toBe(false);
+				expect(h.snapshot.candles[0].close).toBe(140);
+				expect(h.live.subscribe).toHaveBeenCalledTimes(1);
+				expect(h.live.subscribe).toHaveBeenCalledWith('KRAKEN:BTC/USD', '1D');
+
+				// Pending backoff timer was cancelled by explicit refresh.
+				await vi.advanceTimersByTimeAsync(60_000);
+				expect(h.transport.loadCandles).toHaveBeenCalledTimes(2);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
 	});
 });

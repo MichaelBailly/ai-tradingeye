@@ -110,11 +110,39 @@
 	const editing = createInitialDrawingEditing();
 	const selectedIsStock = $derived(!$market.selectedInstrument.startsWith('KRAKEN:'));
 
+	const SLEEP_HEARTBEAT_MS = 10_000;
+	const SLEEP_JUMP_THRESHOLD_MS = 30_000;
+
 	onMount(() => {
 		market.start();
 		void market.refresh();
 		void editing.loadInstrument($market.selectedInstrument);
-		return () => market.dispose();
+
+		const handleOnline = () => {
+			void market.requestRecovery('network_restore');
+		};
+		const handleResume = () => {
+			void market.requestRecovery('resume');
+		};
+		window.addEventListener('online', handleOnline);
+		document.addEventListener('resume', handleResume);
+
+		let lastHeartbeatAt = Date.now();
+		const sleepHeartbeat = setInterval(() => {
+			const now = Date.now();
+			const elapsed = now - lastHeartbeatAt;
+			lastHeartbeatAt = now;
+			if (elapsed >= SLEEP_HEARTBEAT_MS + SLEEP_JUMP_THRESHOLD_MS) {
+				void market.requestRecovery('resume');
+			}
+		}, SLEEP_HEARTBEAT_MS);
+
+		return () => {
+			window.removeEventListener('online', handleOnline);
+			document.removeEventListener('resume', handleResume);
+			clearInterval(sleepHeartbeat);
+			market.dispose();
+		};
 	});
 
 	function handleTimeframeSelect(timeframe: Timeframe): void {
@@ -266,6 +294,16 @@
 				<SettingsGearIcon />
 			</button>
 			<ConnectionStatusBadge status={$market.status} error={$market.error} />
+			{#if $market.stale && $market.candles.length > 0}
+				<button
+					type="button"
+					data-testid="market-stale-retry"
+					onclick={() => void market.refresh()}
+					class="inline-flex h-6 items-center rounded border border-[#363a45] bg-[#1e222d] px-2 text-xs font-medium text-[#d1d4dc] transition-colors hover:border-[#4b5162] hover:bg-[#2a2e39] hover:text-white focus-visible:border-[#2962ff] focus-visible:outline-none"
+				>
+					Retry
+				</button>
+			{/if}
 		</div>
 	</header>
 

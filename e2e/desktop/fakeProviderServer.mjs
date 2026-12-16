@@ -48,7 +48,7 @@ function makeOhlcTuple(openTime, basePrice, volume = '125.5') {
 	];
 }
 
-function buildKrakenOhlc(pair, intervalMinutes) {
+function buildKrakenOhlc(pair, intervalMinutes, formingOverride = null) {
 	const basePrice = pair.startsWith('ETH') ? 2300 : pair.startsWith('SOL') ? 110 : 42000;
 	const stepSeconds = intervalMinutes * 60;
 
@@ -58,7 +58,7 @@ function buildKrakenOhlc(pair, intervalMinutes) {
 			makeOhlcTuple(BASE_TIME, basePrice),
 			makeOhlcTuple(BASE_TIME + DAY_SECONDS, basePrice * 1.01),
 			makeOhlcTuple(BASE_TIME + 31 * DAY_SECONDS, basePrice * 1.05),
-			makeOhlcTuple(BASE_TIME + 32 * DAY_SECONDS, basePrice * 1.06)
+			formingOverride ?? makeOhlcTuple(BASE_TIME + 32 * DAY_SECONDS, basePrice * 1.06)
 		];
 		return {
 			[pair]: rows,
@@ -245,6 +245,8 @@ function buildAlpacaBars(symbol, timeframe) {
 export async function startFakeProviderServer() {
 	const wsClients = new Set();
 	let totalConnections = 0;
+	let krakenOhlcRequests = 0;
+	let krakenExtraDailyRow = null;
 	const subscriptions = [];
 	const unsubscriptions = [];
 
@@ -280,10 +282,24 @@ export async function startFakeProviderServer() {
 				JSON.stringify({
 					connections: totalConnections,
 					activeConnections: wsClients.size,
+					ohlcRequests: krakenOhlcRequests,
 					subscriptions,
 					unsubscriptions
 				})
 			);
+			return;
+		}
+
+		if (pathname === '/control/kraken/ohlc-extra' && req.method === 'POST') {
+			try {
+				const body = await readJsonBody(req);
+				krakenExtraDailyRow = Array.isArray(body.row) ? body.row : null;
+				res.writeHead(200);
+				res.end(JSON.stringify({ ok: true, hasExtra: krakenExtraDailyRow !== null }));
+			} catch {
+				res.writeHead(400);
+				res.end(JSON.stringify({ error: 'invalid_json' }));
+			}
 			return;
 		}
 
@@ -320,10 +336,16 @@ export async function startFakeProviderServer() {
 		}
 
 		if (pathname === '/kraken/0/public/OHLC') {
+			krakenOhlcRequests += 1;
 			const pair = parsedUrl.searchParams.get('pair') || 'BTC/USD';
 			const interval = Number(parsedUrl.searchParams.get('interval') || '1440');
 			res.writeHead(200);
-			res.end(JSON.stringify({ error: [], result: buildKrakenOhlc(pair, interval) }));
+			res.end(
+				JSON.stringify({
+					error: [],
+					result: buildKrakenOhlc(pair, interval, krakenExtraDailyRow)
+				})
+			);
 			return;
 		}
 

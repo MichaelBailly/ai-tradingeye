@@ -1728,3 +1728,171 @@ async fn obsolete_in_flight_clock_response_cannot_reactivate_work_after_channels
     settle().await;
     assert_eq!(transport.count(), 0);
 }
+
+#[tokio::test(start_paused = true)]
+async fn confirmed_invalidation_drains_queued_pre_invalidation_bars_and_ignores_obsolete_generations()
+ {
+    let clock = FakeMarketClock::open(TEST_START_MS + 60_000);
+    let (hub, transport, _, _) = spawn_hub_with(AlpacaFeed::DelayedSip, 30, clock);
+
+    let sink_1d = RecordingSink::new();
+    let _guard_1d = hub
+        .attach(
+            "NASDAQ:AAPL",
+            Timeframe::D1,
+            LiveRecordSink::new(Arc::downgrade(&sink_1d) as _),
+        )
+        .await
+        .unwrap();
+    let sink_1h = RecordingSink::new();
+    let _guard_1h = hub
+        .attach(
+            "NASDAQ:AAPL",
+            Timeframe::H1,
+            LiveRecordSink::new(Arc::downgrade(&sink_1h) as _),
+        )
+        .await
+        .unwrap();
+    settle().await;
+
+    let ws = transport.socket(0);
+    ws.authenticate().await;
+    // Acknowledge first serialized feed subscription, then the second so both 1D and 1H are Ready.
+    ws.send_payload(json!([{
+        "T": "subscription",
+        "bars": [],
+        "updatedBars": [],
+        "dailyBars": ["AAPL"]
+    }]))
+    .await;
+    ws.send_payload(json!([{
+        "T": "subscription",
+        "bars": ["AAPL"],
+        "updatedBars": ["AAPL"],
+        "dailyBars": ["AAPL"]
+    }]))
+    .await;
+
+    // Seed both 1D and 1H with pre-split bars.
+    ws.send_payload(json!([
+        {
+            "T": "d",
+            "S": "AAPL",
+            "o": 400.0,
+            "h": 410.0,
+            "l": 395.0,
+            "c": 405.0,
+            "v": 1000,
+            "t": "2025-01-21T05:00:00Z"
+        },
+        {
+            "T": "b",
+            "S": "AAPL",
+            "o": 400.0,
+            "h": 408.0,
+            "l": 398.0,
+            "c": 404.0,
+            "v": 500,
+            "t": "2025-01-21T15:00:00Z"
+        }
+    ]))
+    .await;
+    assert_eq!(sink_1d.updates().len(), 1);
+    assert_eq!(sink_1h.updates().len(), 1);
+
+    // Queue another pre-split 1D bar directly into socket_events_tx WITHOUT settling,
+    // then immediately issue confirmed invalidation for generation 2.
+    let _ = ws.events_tx.try_send((
+        ws.generation,
+        SocketEvent::Message(
+            json!([{
+                "T": "d",
+                "S": "AAPL",
+                "o": 400.0,
+                "h": 415.0,
+                "l": 395.0,
+                "c": 412.0,
+                "v": 1200,
+                "t": "2025-01-21T05:00:00Z"
+            }])
+            .to_string(),
+        ),
+    ));
+
+    let confirmed = hub
+        .invalidate_channel_confirmed("NASDAQ:AAPL", Timeframe::D1, 2)
+        .await
+        .unwrap();
+    assert_eq!(confirmed, 2);
+
+    // A fresh subscriber on 1D must NOT receive pre-invalidation replay (the queued bar was drained before reset).
+    let fresh_1d = RecordingSink::new();
+    let _fresh_guard_1d = hub
+        .attach(
+            "NASDAQ:AAPL",
+            Timeframe::D1,
+            LiveRecordSink::new(Arc::downgrade(&fresh_1d) as _),
+        )
+        .await
+        .unwrap();
+    assert!(
+        fresh_1d.updates().is_empty(),
+        "expected no pre-invalidation replay on invalidated 1D channel"
+    );
+
+    // Unrelated 1H channel still replays its existing Forming Candle untouched.
+    let fresh_1h = RecordingSink::new();
+    let _fresh_guard_1h = hub
+        .attach(
+            "NASDAQ:AAPL",
+            Timeframe::H1,
+            LiveRecordSink::new(Arc::downgrade(&fresh_1h) as _),
+        )
+        .await
+        .unwrap();
+    assert_eq!(fresh_1h.updates().len(), 1);
+    assert_eq!(fresh_1h.updates()[0].close, 404.0);
+
+    // Post-invalidation bar enters the new baseline cleanly.
+    ws.send_payload(json!([{
+        "T": "d",
+        "S": "AAPL",
+        "o": 100.0,
+        "h": 103.0,
+        "l": 99.0,
+        "c": 102.0,
+        "v": 4000,
+        "t": "2025-01-21T05:00:00Z"
+    }]))
+    .await;
+    assert_eq!(fresh_1d.updates().len(), 1);
+    assert_eq!(fresh_1d.updates()[0].close, 102.0);
+
+    // An obsolete invalidation generation (1 < 2) must NOT wipe the post-invalidation baseline.
+    let obsolete = hub
+        .invalidate_channel_confirmed("NASDAQ:AAPL", Timeframe::D1, 1)
+        .await
+        .unwrap();
+    assert_eq!(obsolete, 2);
+
+    let after_obsolete = RecordingSink::new();
+    let _after_obsolete_guard = hub
+        .attach(
+            "NASDAQ:AAPL",
+            Timeframe::D1,
+            LiveRecordSink::new(Arc::downgrade(&after_obsolete) as _),
+        )
+        .await
+        .unwrap();
+    assert_eq!(after_obsolete.updates().len(), 1);
+    assert_eq!(after_obsolete.updates()[0].close, 102.0);
+
+    // After hub shutdown, confirmed invalidation returns an error instead of silently succeeding.
+    hub.shutdown();
+    settle().await;
+    let err = hub
+        .invalidate_channel_confirmed("NASDAQ:AAPL", Timeframe::D1, 3)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, IpcErrorCode::ProviderUnavailable);
+}

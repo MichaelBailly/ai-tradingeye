@@ -74,6 +74,8 @@ enum HubCommand {
     InvalidateChannel {
         instrument: String,
         timeframe: Timeframe,
+        invalidation_gen: u64,
+        reply: Option<oneshot::Sender<Result<u64, IpcError>>>,
     },
     Shutdown,
 }
@@ -102,6 +104,7 @@ struct ChannelState {
     listeners: HashMap<u64, LiveRecordSink>,
     latest: Option<LiveOhlcUpdate>,
     status: Option<ConnectionStatus>,
+    invalidation_gen: u64,
     teardown_gen: u64,
     teardown_abort: Option<AbortHandle>,
 }
@@ -186,6 +189,8 @@ impl AlpacaLiveHub {
         let cmd = HubCommand::InvalidateChannel {
             instrument: instrument.into(),
             timeframe,
+            invalidation_gen: 0,
+            reply: None,
         };
         match self.cmd_tx.try_send(cmd) {
             Ok(()) => {}
@@ -197,6 +202,38 @@ impl AlpacaLiveHub {
             }
             Err(mpsc::error::TrySendError::Closed(_)) => {}
         }
+    }
+
+    /// Serializes affected-channel replay/aggregation invalidation through the single-owner
+    /// Alpaca live actor and awaits confirmation before returning.
+    pub async fn invalidate_channel_confirmed(
+        &self,
+        instrument: impl Into<String>,
+        timeframe: Timeframe,
+        invalidation_gen: u64,
+    ) -> Result<u64, IpcError> {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        self.cmd_tx
+            .send(HubCommand::InvalidateChannel {
+                instrument: instrument.into(),
+                timeframe,
+                invalidation_gen,
+                reply: Some(reply_tx),
+            })
+            .await
+            .map_err(|_| {
+                IpcError::new(
+                    IpcErrorCode::ProviderUnavailable,
+                    "Alpaca live stream invalidation could not be confirmed.",
+                )
+            })?;
+
+        reply_rx.await.map_err(|_| {
+            IpcError::new(
+                IpcErrorCode::ProviderUnavailable,
+                "Alpaca live stream invalidation was cancelled before confirmation.",
+            )
+        })?
     }
 
     pub fn shutdown(&self) {
@@ -347,8 +384,25 @@ impl AlpacaHubActor {
                         HubCommand::UpdateConfig(next_config) => {
                             self.handle_update_config(next_config);
                         }
-                        HubCommand::InvalidateChannel { instrument, timeframe } => {
-                            self.handle_invalidate_channel(&instrument, timeframe);
+                        HubCommand::InvalidateChannel {
+                            instrument,
+                            timeframe,
+                            invalidation_gen,
+                            reply,
+                        } => {
+                            // Drain any already-queued pre-invalidation socket frames before resetting
+                            // so queued old-generation bars cannot enter the new baseline.
+                            while let Ok((socket_gen, ev)) = socket_events_rx.try_recv() {
+                                self.handle_socket_event(socket_gen, ev);
+                            }
+                            let confirmed_gen = self.handle_invalidate_channel(
+                                &instrument,
+                                timeframe,
+                                invalidation_gen,
+                            );
+                            if let Some(reply) = reply {
+                                let _ = reply.send(Ok(confirmed_gen));
+                            }
                         }
                         HubCommand::Shutdown => {
                             self.shutdown();
@@ -440,6 +494,7 @@ impl AlpacaHubActor {
                 listeners: HashMap::new(),
                 latest: None,
                 status: None,
+                invalidation_gen: 0,
                 teardown_gen: 0,
                 teardown_abort: None,
             });
@@ -644,15 +699,27 @@ impl AlpacaHubActor {
         }
     }
 
-    fn handle_invalidate_channel(&mut self, raw_instrument: &str, timeframe: Timeframe) {
+    fn handle_invalidate_channel(
+        &mut self,
+        raw_instrument: &str,
+        timeframe: Timeframe,
+        invalidation_gen: u64,
+    ) -> u64 {
         let id = parse_instrument_id(raw_instrument)
             .map(|p| p.id)
             .unwrap_or_else(|| raw_instrument.to_string());
         let key = format!("{id}|{}", timeframe.as_str());
         if let Some(channel) = self.channels.get_mut(&key) {
-            channel.aggregator.reset();
-            channel.latest = None;
+            if invalidation_gen == 0 || invalidation_gen >= channel.invalidation_gen {
+                if invalidation_gen > channel.invalidation_gen {
+                    channel.invalidation_gen = invalidation_gen;
+                }
+                channel.aggregator.reset();
+                channel.latest = None;
+            }
+            return channel.invalidation_gen;
         }
+        invalidation_gen
     }
 
     fn handle_socket_event(&mut self, generation: u64, event: SocketEvent) {
@@ -683,6 +750,10 @@ impl AlpacaHubActor {
             SocketEvent::Closed => {
                 let is_reconnect = active.is_reconnect;
                 self.close_socket_without_reconnect();
+                for channel in self.channels.values_mut() {
+                    channel.aggregator.reset();
+                    channel.latest = None;
+                }
                 if !self.subscription_progress && is_reconnect {
                     self.failed_attempts += 1;
                 }

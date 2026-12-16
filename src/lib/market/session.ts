@@ -8,7 +8,7 @@ import type {
 	ProviderCatalogMetadata,
 	Timeframe
 } from '#lib/types/market.ts';
-import type { LiveClient, LiveClientCallbacks } from '#lib/live/client.ts';
+import type { LiveClient, LiveClientCallbacks, LiveRecoveryReason } from '#lib/live/client.ts';
 
 export interface MarketSelection {
 	instrument: string;
@@ -55,7 +55,9 @@ export interface MarketDataTransport {
 }
 export interface MarketDataAdapters {
 	transport: MarketDataTransport;
-	createLiveClient(options: Pick<LiveClientCallbacks, 'onUpdate' | 'onStatusChange'>): LiveClient;
+	createLiveClient(options: LiveClientCallbacks): LiveClient;
+	initialRecoveryBackoffMs?: number;
+	maxRecoveryBackoffMs?: number;
 }
 
 /** One page's market state. Construction and subscription never start I/O. */
@@ -86,15 +88,32 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 	let candleRequest: AbortController | null = null;
 	let disposed = false;
 	let liveClient: LiveClient | null = null;
+	let livePaused = false;
+	let recoveryInFlight: Promise<void> | null = null;
+	let recoveryRetryTimer: ReturnType<typeof setTimeout> | null = null;
+	let recoveryAttempts = 0;
+	let recoveryGeneration = 0;
+	const initialRecoveryBackoffMs = adapters.initialRecoveryBackoffMs ?? 1_000;
+	const maxRecoveryBackoffMs = adapters.maxRecoveryBackoffMs ?? 30_000;
 	const listeners = new Set<(value: MarketDataSnapshot) => void>();
+	function cancelRecovery() {
+		recoveryGeneration += 1;
+		recoveryInFlight = null;
+		recoveryAttempts = 0;
+		if (recoveryRetryTimer !== null) {
+			clearTimeout(recoveryRetryTimer);
+			recoveryRetryTimer = null;
+		}
+	}
 	function publish(patch: Partial<MarketDataSnapshot>) {
 		if (disposed) return;
 		const previous = state;
 		state = { ...state, ...patch };
 		state.status = state.stale ? 'stale' : state.connectionStatus;
 		if (
-			previous.loadedInstrument !== state.loadedInstrument ||
-			previous.loadedTimeframe !== state.loadedTimeframe
+			!livePaused &&
+			(previous.loadedInstrument !== state.loadedInstrument ||
+				previous.loadedTimeframe !== state.loadedTimeframe)
 		) {
 			liveClient?.subscribe(state.loadedInstrument, state.loadedTimeframe);
 		}
@@ -112,9 +131,146 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		publish(patch);
 	}
 	function handleLiveUpdates(updates: LiveOhlcUpdate[]) {
-		if (disposed) return;
+		if (disposed || livePaused) return;
 		const candles = formingCandleMerge.apply(updates);
 		if (candles !== state.candles) publish({ candles });
+	}
+	function scheduleRecoveryRetry(reason: LiveRecoveryReason, expectedGeneration: number) {
+		if (disposed || recoveryGeneration !== expectedGeneration) return;
+		if (recoveryRetryTimer !== null) {
+			clearTimeout(recoveryRetryTimer);
+			recoveryRetryTimer = null;
+		}
+		recoveryAttempts += 1;
+		const delay = Math.min(
+			maxRecoveryBackoffMs,
+			initialRecoveryBackoffMs * 2 ** (recoveryAttempts - 1)
+		);
+		recoveryRetryTimer = setTimeout(() => {
+			recoveryRetryTimer = null;
+			if (disposed || recoveryGeneration !== expectedGeneration) return;
+			void runRecovery(reason, expectedGeneration);
+		}, delay);
+	}
+	function runRecovery(reason: LiveRecoveryReason, expectedGeneration?: number): Promise<void> {
+		if (disposed) return Promise.resolve();
+		if (
+			candleRequest !== null &&
+			(state.selectedInstrument !== state.loadedInstrument ||
+				state.selectedTimeframe !== state.loadedTimeframe)
+		) {
+			livePaused = true;
+			liveClient?.disconnect();
+			return Promise.resolve();
+		}
+		if (recoveryInFlight !== null) {
+			return recoveryInFlight;
+		}
+		if (recoveryRetryTimer !== null) {
+			clearTimeout(recoveryRetryTimer);
+			recoveryRetryTimer = null;
+		}
+		const myGeneration = expectedGeneration ?? ++recoveryGeneration;
+		if (expectedGeneration === undefined) {
+			recoveryAttempts = 0;
+		}
+
+		livePaused = true;
+		liveClient?.disconnect();
+
+		const isSoftTrigger =
+			reason === 'upstream_reconnect' || reason === 'resume' || reason === 'network_restore';
+		if (isSoftTrigger) {
+			if (state.connectionStatus !== 'stale') {
+				publish({ connectionStatus: 'reconnecting' });
+			}
+		} else {
+			publish({ connectionStatus: 'stale' });
+		}
+
+		const selection: MarketSelection = {
+			instrument: state.loadedInstrument,
+			timeframe: state.loadedTimeframe,
+			priceDecimals: state.priceDecimals,
+			volumeDecimals: state.volumeDecimals
+		};
+		const previous = candleRequest;
+		const controller = new AbortController();
+		candleRequest = controller;
+		previous?.abort();
+		const ownsRecovery = () =>
+			!disposed && recoveryGeneration === myGeneration && candleRequest === controller;
+
+		let task: Promise<void> | null = null;
+		task = (async () => {
+			try {
+				const payload = await adapters.transport.loadCandles(selection, controller.signal);
+				if (!ownsRecovery()) return;
+				if (!payload || !Array.isArray(payload.candles)) {
+					throw new Error(
+						payload?.error ?? `Unable to load ${selection.instrument} (${selection.timeframe})`
+					);
+				}
+				const nextInstrument = payload.instrument ?? selection.instrument;
+				const nextTimeframe = payload.timeframe ?? selection.timeframe;
+				if (payload.stale) {
+					publishHistory({
+						loadedInstrument: nextInstrument,
+						loadedTimeframe: nextTimeframe,
+						candles: payload.candles,
+						stale: true,
+						error: payload.error ?? null,
+						errorCode: null,
+						connectionStatus: 'stale',
+						priceDecimals: precision(selection, nextInstrument),
+						volumeDecimals: volumePrecision(selection, nextInstrument)
+					});
+					scheduleRecoveryRetry(reason, myGeneration);
+					return;
+				}
+
+				const identityChanged =
+					state.loadedInstrument !== nextInstrument || state.loadedTimeframe !== nextTimeframe;
+				recoveryAttempts = 0;
+				livePaused = false;
+				publishHistory({
+					loadedInstrument: nextInstrument,
+					loadedTimeframe: nextTimeframe,
+					candles: payload.candles,
+					stale: false,
+					error: payload.error ?? null,
+					errorCode: null,
+					connectionStatus: 'reconnecting',
+					priceDecimals: precision(selection, nextInstrument),
+					volumeDecimals: volumePrecision(selection, nextInstrument)
+				});
+				if (!identityChanged) {
+					liveClient?.subscribe(state.loadedInstrument, state.loadedTimeframe);
+				}
+			} catch (error) {
+				if (!ownsRecovery()) return;
+				const message = error instanceof Error ? error.message : 'Unable to load market data';
+				const errorCode =
+					typeof error === 'object' &&
+					error !== null &&
+					'code' in error &&
+					typeof (error as { code?: unknown }).code === 'string'
+						? (error as { code: string }).code
+						: null;
+				publish({ error: message, errorCode, stale: true, connectionStatus: 'stale' });
+				scheduleRecoveryRetry(reason, myGeneration);
+			} finally {
+				if (candleRequest === controller) {
+					candleRequest = null;
+				}
+				if (recoveryInFlight === task) {
+					recoveryInFlight = null;
+				}
+			}
+		})();
+
+		recoveryInFlight = task;
+		return task;
 	}
 	function precision(selection: MarketSelection, instrument = selection.instrument) {
 		return (
@@ -135,16 +291,29 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			if (disposed || liveClient) return;
 			liveClient = adapters.createLiveClient({
 				onUpdate: handleLiveUpdates,
-				onStatusChange: (connectionStatus) => publish({ connectionStatus })
+				onStatusChange: (connectionStatus) => {
+					if (disposed) return;
+					if (livePaused && (connectionStatus === 'live' || connectionStatus === 'delayed')) {
+						return;
+					}
+					publish({ connectionStatus });
+				},
+				onRecoveryRequired: ({ reason }) => {
+					void runRecovery(reason);
+				}
 			});
 			liveClient.connect(state.loadedInstrument, state.loadedTimeframe);
 		},
 		dispose() {
 			if (disposed) return;
 			disposed = true;
+			cancelRecovery();
 			candleRequest?.abort();
 			catalogRequest?.abort();
 			liveClient?.disconnect();
+		},
+		requestRecovery(reason: LiveRecoveryReason) {
+			return runRecovery(reason);
 		},
 		async select(selection: MarketSelection, options?: { force?: boolean }) {
 			if (disposed) return;
@@ -161,6 +330,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				timeframe === state.loadedTimeframe
 			)
 				return;
+			cancelRecovery();
 			const previous = candleRequest;
 			const controller = new AbortController();
 			candleRequest = controller;
@@ -180,16 +350,27 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				if (!payload || !Array.isArray(payload.candles)) {
 					throw new Error(payload?.error ?? `Unable to load ${instrument} (${timeframe})`);
 				}
+				const nextInstrument = payload.instrument ?? instrument;
+				const nextTimeframe = payload.timeframe ?? timeframe;
+				const identityChanged =
+					state.loadedInstrument !== nextInstrument || state.loadedTimeframe !== nextTimeframe;
+				const shouldResumeLive = livePaused && !payload.stale;
+				if (shouldResumeLive || (identityChanged && !payload.stale)) {
+					livePaused = false;
+				}
 				publishHistory({
-					loadedInstrument: payload.instrument ?? instrument,
-					loadedTimeframe: payload.timeframe ?? timeframe,
+					loadedInstrument: nextInstrument,
+					loadedTimeframe: nextTimeframe,
 					candles: payload.candles,
 					stale: Boolean(payload.stale),
 					error: payload.error ?? null,
 					errorCode: null,
-					priceDecimals: precision(selection, payload.instrument ?? instrument),
-					volumeDecimals: volumePrecision(selection, payload.instrument ?? instrument)
+					priceDecimals: precision(selection, nextInstrument),
+					volumeDecimals: volumePrecision(selection, nextInstrument)
 				});
+				if (shouldResumeLive && !identityChanged) {
+					liveClient?.subscribe(state.loadedInstrument, state.loadedTimeframe);
+				}
 			} catch (error) {
 				if (!ownsRequest()) return;
 				const message = error instanceof Error ? error.message : 'Unable to load market data';
