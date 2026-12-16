@@ -1123,3 +1123,55 @@ it.each(['color', 'enabled'] as const)(
 		expect(get(editing).drawings[0].style).toEqual(expected);
 	}
 );
+
+it('surfaces loadError on failed first load and failed refresh while retaining known Drawings, and clears on retry or instrument switch', async () => {
+	const adapter = controlledPersistence();
+	const editing = createDrawingEditing({
+		instrument: rectangle.instrument,
+		persistence: adapter.persistence,
+		storage: null
+	});
+
+	// Failed first load exposes error instead of silently claiming empty success
+	const firstLoad = editing.loadInstrument(rectangle.instrument);
+	adapter.loads[0].result.reject(new Error('Local storage operation failed.'));
+	await firstLoad;
+	expect(get(editing)).toMatchObject({
+		drawings: [],
+		loadError: 'Local storage operation failed.'
+	});
+
+	// Successful retry loads Drawings and clears loadError
+	const retryLoad = editing.loadInstrument(rectangle.instrument);
+	expect(get(editing).loadError).toBeNull();
+	adapter.loads[1].result.resolve([rectangle]);
+	await retryLoad;
+	expect(get(editing)).toMatchObject({
+		drawings: [rectangle],
+		loadError: null
+	});
+
+	// Failed refresh preserves known Drawings and exposes error
+	const refresh = editing.loadInstrument(rectangle.instrument);
+	adapter.loads[2].result.reject(new Error('Database busy'));
+	await refresh;
+	expect(get(editing)).toMatchObject({
+		drawings: [rectangle],
+		loadError: 'Database busy'
+	});
+
+	// Switching instrument clears previous loadError; obsolete rejection cannot surface on active instrument
+	const ethLoad = editing.loadInstrument('KRAKEN:ETH/USD');
+	expect(get(editing).loadError).toBeNull();
+	const btcObsolete = editing.loadInstrument(rectangle.instrument);
+	const ethLatest = editing.loadInstrument('KRAKEN:ETH/USD');
+	adapter.loads[3].result.reject(new Error('obsolete eth error'));
+	adapter.loads[4].result.reject(new Error('obsolete btc error'));
+	adapter.loads[5].result.resolve([]);
+	await Promise.all([ethLoad, btcObsolete, ethLatest]);
+	expect(get(editing)).toMatchObject({
+		instrument: 'KRAKEN:ETH/USD',
+		drawings: [],
+		loadError: null
+	});
+});

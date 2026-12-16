@@ -170,6 +170,7 @@ export function createDrawingEditing(options: {
 		drawings: options.drawings ?? [],
 		selectedDrawingId: null as string | null,
 		settingsDrawingId: null as string | null,
+		loadError: null as string | null,
 		updateError: null as string | null,
 		creationError: null as string | null,
 		deletionError: null as string | null,
@@ -358,6 +359,7 @@ export function createDrawingEditing(options: {
 			state.selectedDrawingId = null;
 			state.settingsDrawingId = null;
 			state.identityReplacement = null;
+			state.loadError = null;
 		}
 		state.instrument = instrument;
 		state.drawings = list(instrument);
@@ -369,6 +371,7 @@ export function createDrawingEditing(options: {
 		activate(instrument);
 	}
 	async function loadInstrument(instrument: string) {
+		if (state.instrument === instrument) state.loadError = null;
 		activate(instrument);
 		const started = revision;
 		const protectedIds = new Set(
@@ -381,6 +384,7 @@ export function createDrawingEditing(options: {
 		try {
 			const loaded = await options.persistence.load?.(instrument);
 			if (!loaded || loads.get(instrument) !== token) return;
+			if (state.instrument === instrument) state.loadError = null;
 			function reconcile() {
 				if (loads.get(instrument) !== token) return;
 				for (const [id, version] of revisions) if (version > started) protectedIds.add(id);
@@ -403,8 +407,14 @@ export function createDrawingEditing(options: {
 				publish();
 			}
 			reconcile();
-		} catch {
-			// A failed refresh retains this page's known Drawings and pending intent.
+		} catch (error) {
+			// A failed refresh retains this page's known Drawings and pending intent while surfacing the error.
+			if (loads.get(instrument) !== token || state.instrument !== instrument) return;
+			state.loadError =
+				error instanceof Error && error.message.trim().length > 0
+					? error.message
+					: 'Unable to load Drawings.';
+			publish();
 		}
 	}
 	function remove(id: string): Promise<void> {

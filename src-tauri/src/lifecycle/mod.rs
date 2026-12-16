@@ -3,6 +3,7 @@ use std::sync::{Arc, RwLock};
 use std::thread;
 
 use crate::candles::CandleService;
+use crate::drawings::DrawingService;
 use crate::instruments::InstrumentService;
 use crate::ipc::{IpcError, StartupState};
 use crate::persistence::DatabaseWorker;
@@ -19,6 +20,7 @@ struct ReadyServices {
     preferences: Arc<PreferencesStore>,
     instruments: InstrumentService,
     candles: CandleService,
+    drawings: DrawingService,
     provider_settings: ProviderSettingsService,
 }
 
@@ -142,6 +144,7 @@ impl AppStartup {
         candles: CandleService,
         provider_settings: ProviderSettingsService,
     ) {
+        let drawings = DrawingService::new(db.clone());
         let mut guard = self
             .phase
             .write()
@@ -151,6 +154,7 @@ impl AppStartup {
             preferences,
             instruments,
             candles,
+            drawings,
             provider_settings,
         }));
     }
@@ -224,6 +228,20 @@ impl AppStartup {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         match &*guard {
             StartupPhase::Ready(ready) => Ok(ready.candles.clone()),
+            StartupPhase::Initializing => Err(IpcError::storage_failure(
+                "Local storage is still initializing.",
+            )),
+            StartupPhase::Failed(message) => Err(IpcError::storage_failure(message.clone())),
+        }
+    }
+
+    pub fn require_drawings(&self) -> Result<DrawingService, IpcError> {
+        let guard = self
+            .phase
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match &*guard {
+            StartupPhase::Ready(ready) => Ok(ready.drawings.clone()),
             StartupPhase::Initializing => Err(IpcError::storage_failure(
                 "Local storage is still initializing.",
             )),

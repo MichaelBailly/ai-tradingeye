@@ -1,4 +1,5 @@
 pub mod candles;
+pub mod drawings;
 pub mod instruments;
 pub mod ipc;
 pub mod lifecycle;
@@ -99,6 +100,10 @@ pub fn run() {
             ipc::save_preferences,
             ipc::list_instruments,
             ipc::load_candles,
+            ipc::list_drawings,
+            ipc::create_drawing,
+            ipc::update_drawing,
+            ipc::delete_drawing,
             ipc::get_provider_configuration,
             ipc::test_provider_configuration,
             ipc::apply_provider_configuration,

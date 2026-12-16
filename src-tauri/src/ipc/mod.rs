@@ -3,6 +3,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::drawings::{Drawing, DrawingsResponse};
 use crate::lifecycle::AppStartup;
 use crate::market::{CandlesResponse, InstrumentsResponse};
 use crate::preferences::{DesktopPreferences, LoadPreferencesResult};
@@ -100,6 +101,43 @@ pub async fn load_candles(
 ) -> Result<CandlesResponse, IpcError> {
     let service = startup.require_candles()?;
     service.load_candles(&instrument, &timeframe).await
+}
+
+#[tauri::command]
+pub async fn list_drawings(
+    startup: State<'_, Arc<AppStartup>>,
+    instrument: String,
+) -> Result<DrawingsResponse, IpcError> {
+    let service = startup.require_drawings()?;
+    service.list_drawings(&instrument).await
+}
+
+#[tauri::command]
+pub async fn create_drawing(
+    startup: State<'_, Arc<AppStartup>>,
+    input: serde_json::Value,
+) -> Result<Drawing, IpcError> {
+    let service = startup.require_drawings()?;
+    service.create_drawing(input).await
+}
+
+#[tauri::command]
+pub async fn update_drawing(
+    startup: State<'_, Arc<AppStartup>>,
+    id: String,
+    input: serde_json::Value,
+) -> Result<Drawing, IpcError> {
+    let service = startup.require_drawings()?;
+    service.update_drawing(&id, input).await
+}
+
+#[tauri::command]
+pub async fn delete_drawing(
+    startup: State<'_, Arc<AppStartup>>,
+    id: String,
+) -> Result<(), IpcError> {
+    let service = startup.require_drawings()?;
+    service.delete_drawing(&id).await
 }
 
 #[tauri::command]

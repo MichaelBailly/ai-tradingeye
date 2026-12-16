@@ -2,8 +2,15 @@ import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { DrawingPersistence } from '#lib/drawings/editing.ts';
+import { createIpcDrawingPersistence } from '#lib/ipc/drawings.ts';
 import { createIpcMarketData } from '#lib/ipc/market.ts';
 import { DesktopIpcError } from '#lib/ipc/startup.ts';
+import {
+	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
+	DEFAULT_RAY_STYLE,
+	DEFAULT_RECTANGLE_STYLE,
+	type Drawing
+} from '#lib/types/drawings.ts';
 import type { Candle, Instrument, Timeframe } from '#lib/types/market.ts';
 import DesktopChartPage from './DesktopChartPage.svelte';
 
@@ -180,6 +187,163 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 		await expect
 			.element(page.getByTestId('desktop-chart-page'))
 			.toHaveAttribute('data-candle-count', '2');
+	});
+
+	it('loads Drawings independently of Candles via IPC, preserves them across Timeframes, and isolates per Instrument', async () => {
+		const btcDrawings: Drawing[] = [
+			{
+				id: 'btc-rect',
+				instrument: 'KRAKEN:BTC/USD',
+				type: 'rectangle',
+				points: [
+					{ time: 1704067200, price: 42000 },
+					{ time: 1704153600, price: 43500 }
+				],
+				style: { ...DEFAULT_RECTANGLE_STYLE },
+				createdAt: 1704153600000,
+				updatedAt: 1704153600000
+			},
+			{
+				id: 'btc-ray',
+				instrument: 'KRAKEN:BTC/USD',
+				type: 'ray',
+				points: [
+					{ time: 1704067200, price: 42100 },
+					{ time: 1704153600, price: 43900 }
+				],
+				style: { ...DEFAULT_RAY_STYLE },
+				createdAt: 1704153601000,
+				updatedAt: 1704153601000
+			},
+			{
+				id: 'btc-fib',
+				instrument: 'KRAKEN:BTC/USD',
+				type: 'fibonacci_retracement',
+				points: [
+					{ time: 1704067200, price: 41800 },
+					{ time: 1704153600, price: 44100 }
+				],
+				style: { ...DEFAULT_FIBONACCI_RETRACEMENT_STYLE },
+				createdAt: 1704153602000,
+				updatedAt: 1704153602000
+			}
+		];
+
+		let resolveBtcDrawings!: (value: unknown) => void;
+		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
+			if (cmd === 'load_candles') {
+				const instrument = typeof args?.instrument === 'string' ? args.instrument : '';
+				const timeframe = (
+					typeof args?.timeframe === 'string' ? args.timeframe : '1D'
+				) as Timeframe;
+				return Promise.resolve({
+					instrument,
+					timeframe,
+					candles: instrument === 'KRAKEN:ETH/USD' ? ETH_CANDLES : BTC_CANDLES,
+					stale: false
+				});
+			}
+			if (cmd === 'list_instruments') {
+				return Promise.resolve({
+					instruments: CATALOG,
+					stale: false,
+					syncedAt: 1704153600000
+				});
+			}
+			if (cmd === 'list_drawings') {
+				const instrument = typeof args?.instrument === 'string' ? args.instrument : '';
+				if (instrument === 'KRAKEN:BTC/USD') {
+					return new Promise((resolve) => {
+						resolveBtcDrawings = resolve;
+					});
+				}
+				return Promise.resolve({ instrument, drawings: [] });
+			}
+			return Promise.reject(new Error(`Unexpected IPC command: ${cmd}`));
+		});
+
+		await render(DesktopChartPage, {
+			transport: createIpcMarketData(invoke as never),
+			drawingPersistence: createIpcDrawingPersistence(invoke as never)
+		});
+
+		const root = page.getByTestId('desktop-chart-page');
+		// Candles complete immediately even while Drawings are still pending
+		await expect.element(root).toHaveAttribute('data-candle-count', '2');
+		await expect.element(root).toHaveAttribute('data-drawing-count', '0');
+
+		// Now Drawings resolve independently
+		resolveBtcDrawings({ instrument: 'KRAKEN:BTC/USD', drawings: btcDrawings });
+		await expect.element(root).toHaveAttribute('data-drawing-count', '3');
+
+		// Switching Timeframe preserves all 3 BTC Drawings
+		await page.getByRole('button', { name: '1W', exact: true }).click();
+		await expect.element(root).toHaveAttribute('data-loaded-timeframe', '1W');
+		await expect.element(root).toHaveAttribute('data-drawing-count', '3');
+
+		// Switching Instrument isolates ETH/USD (0 drawings)
+		await page.getByTestId('instrument-switcher-trigger').click();
+		await page.getByText('ETH/USD').click();
+		await expect.element(root).toHaveAttribute('data-loaded-instrument', 'KRAKEN:ETH/USD');
+		await expect.element(root).toHaveAttribute('data-drawing-count', '0');
+	});
+
+	it('surfaces visible Drawing load error and recovers on Retry without blocking Candles', async () => {
+		let drawingAttempts = 0;
+		const btcDrawing: Drawing = {
+			id: 'btc-rect',
+			instrument: 'KRAKEN:BTC/USD',
+			type: 'rectangle',
+			points: [
+				{ time: 1704067200, price: 42000 },
+				{ time: 1704153600, price: 43500 }
+			],
+			style: { ...DEFAULT_RECTANGLE_STYLE },
+			createdAt: 1704153600000,
+			updatedAt: 1704153600000
+		};
+
+		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
+			if (cmd === 'load_candles') {
+				return Promise.resolve({
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1D',
+					candles: BTC_CANDLES,
+					stale: false
+				});
+			}
+			if (cmd === 'list_drawings') {
+				drawingAttempts += 1;
+				if (drawingAttempts === 1) {
+					return Promise.reject(
+						new DesktopIpcError('storage_failure', 'Local storage operation failed.')
+					);
+				}
+				return Promise.resolve({
+					instrument: typeof args?.instrument === 'string' ? args.instrument : 'KRAKEN:BTC/USD',
+					drawings: [btcDrawing]
+				});
+			}
+			return Promise.reject(new Error(`Unexpected IPC command: ${cmd}`));
+		});
+
+		await render(DesktopChartPage, {
+			transport: createIpcMarketData(invoke as never),
+			drawingPersistence: createIpcDrawingPersistence(invoke as never)
+		});
+
+		const root = page.getByTestId('desktop-chart-page');
+		// Candles still loaded cleanly despite Drawing load error
+		await expect.element(root).toHaveAttribute('data-candle-count', '2');
+		await expect.element(page.getByTestId('drawing-load-error')).toBeVisible();
+		await expect
+			.element(page.getByText('Unable to load Drawings: Local storage operation failed.'))
+			.toBeVisible();
+
+		// Retry reloads Drawings and clears error banner
+		await page.getByTestId('drawing-load-retry').click();
+		await expect.element(root).toHaveAttribute('data-drawing-count', '1');
+		await expect.element(page.getByTestId('drawing-load-error')).not.toBeInTheDocument();
 	});
 
 	it('shows actionable Configure Alpaca to continue state for an unavailable Stock while Kraken remains usable', async () => {

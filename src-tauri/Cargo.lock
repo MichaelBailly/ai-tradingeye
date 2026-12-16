@@ -32,6 +32,7 @@ dependencies = [
  "tauri-plugin-wdio-webdriver",
  "tempfile",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
