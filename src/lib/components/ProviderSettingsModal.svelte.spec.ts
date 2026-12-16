@@ -188,4 +188,73 @@ describe('ProviderSettingsModal', () => {
 
 		await expect.element(page.getByTestId('provider-settings-feedback')).not.toBeInTheDocument();
 	});
+
+	it('notifies workspace when applyConfiguration commits even after a mid-flight draft edit', async () => {
+		let resolveApply!: (value: ProviderConfiguration) => void;
+		const slowApply = vi.fn(
+			() =>
+				new Promise<ProviderConfiguration>((resolve) => {
+					resolveApply = resolve;
+				})
+		);
+		const onApplied = vi.fn();
+		const client = createMockClient({ applyConfiguration: slowApply });
+
+		await render(ProviderSettingsModal, {
+			providerSettings: client,
+			initialConfiguration: {
+				alpaca: { configured: true, feed: 'delayed_sip', paper: true }
+			},
+			onConfigurationApplied: onApplied,
+			onClose: vi.fn()
+		});
+
+		await page.getByTestId('alpaca-feed-iex').click();
+		await page.getByTestId('provider-save-btn').click();
+		// User touches another control while apply is still in flight
+		await page.getByTestId('alpaca-mode-live').click();
+
+		resolveApply({ alpaca: { configured: true, feed: 'iex', paper: true } });
+		await vi.waitFor(() => {
+			expect(onApplied).toHaveBeenCalledWith({
+				alpaca: { configured: true, feed: 'iex', paper: true }
+			});
+		});
+	});
+
+	it('reconciles uncertain apply failures via getConfiguration without hiding the error', async () => {
+		const applyMock = vi
+			.fn()
+			.mockRejectedValueOnce(new DesktopIpcError('internal', 'IPC transport interrupted.'));
+		const getMock = vi.fn().mockResolvedValue({
+			alpaca: { configured: true, feed: 'iex' as const, paper: true }
+		});
+		const onApplied = vi.fn();
+		const client = createMockClient({
+			applyConfiguration: applyMock,
+			getConfiguration: getMock
+		});
+
+		await render(ProviderSettingsModal, {
+			providerSettings: client,
+			initialConfiguration: {
+				alpaca: { configured: true, feed: 'delayed_sip', paper: true }
+			},
+			onConfigurationApplied: onApplied,
+			onClose: vi.fn()
+		});
+
+		await page.getByTestId('alpaca-feed-iex').click();
+		await page.getByTestId('provider-save-btn').click();
+
+		await expect
+			.element(page.getByTestId('provider-settings-feedback'))
+			.toHaveTextContent('IPC transport interrupted.');
+		await vi.waitFor(() => {
+			expect(getMock).toHaveBeenCalledTimes(1);
+			expect(onApplied).toHaveBeenCalledWith({
+				alpaca: { configured: true, feed: 'iex', paper: true }
+			});
+		});
+	});
 });

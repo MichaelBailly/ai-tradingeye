@@ -70,7 +70,11 @@ enum HubCommand {
         channel_key: String,
         listener_id: u64,
     },
-    UpdateConfig(Option<AlpacaRuntimeConfig>),
+    UpdateConfig {
+        config: Option<AlpacaRuntimeConfig>,
+        config_generation: Option<u64>,
+        reply: Option<oneshot::Sender<Result<u64, IpcError>>>,
+    },
     InvalidateChannel {
         instrument: String,
         timeframe: Timeframe,
@@ -172,7 +176,27 @@ impl AlpacaLiveHub {
     }
 
     pub fn update_config(&self, config: Option<AlpacaRuntimeConfig>) {
-        let cmd = HubCommand::UpdateConfig(config);
+        self.send_update_config(config, None);
+    }
+
+    pub fn update_config_with_generation(
+        &self,
+        config: Option<AlpacaRuntimeConfig>,
+        config_generation: u64,
+    ) {
+        self.send_update_config(config, Some(config_generation));
+    }
+
+    fn send_update_config(
+        &self,
+        config: Option<AlpacaRuntimeConfig>,
+        config_generation: Option<u64>,
+    ) {
+        let cmd = HubCommand::UpdateConfig {
+            config,
+            config_generation,
+            reply: None,
+        };
         match self.cmd_tx.try_send(cmd) {
             Ok(()) => {}
             Err(mpsc::error::TrySendError::Full(cmd)) => {
@@ -183,6 +207,37 @@ impl AlpacaLiveHub {
             }
             Err(mpsc::error::TrySendError::Closed(_)) => {}
         }
+    }
+
+    /// Serializes a generation-fenced provider configuration change through the single-owner
+    /// Alpaca live actor and awaits confirmation that the old socket was closed and replay/aggregation
+    /// state was cleared before returning.
+    pub async fn update_config_confirmed(
+        &self,
+        config: Option<AlpacaRuntimeConfig>,
+        config_generation: u64,
+    ) -> Result<u64, IpcError> {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        self.cmd_tx
+            .send(HubCommand::UpdateConfig {
+                config,
+                config_generation: Some(config_generation),
+                reply: Some(reply_tx),
+            })
+            .await
+            .map_err(|_| {
+                IpcError::new(
+                    IpcErrorCode::ProviderUnavailable,
+                    "Alpaca live stream configuration update could not be confirmed.",
+                )
+            })?;
+
+        reply_rx.await.map_err(|_| {
+            IpcError::new(
+                IpcErrorCode::ProviderUnavailable,
+                "Alpaca live stream configuration update was cancelled before confirmation.",
+            )
+        })?
     }
 
     pub fn invalidate_channel(&self, instrument: impl Into<String>, timeframe: Timeframe) {
@@ -279,6 +334,7 @@ impl LiveSource for AlpacaLiveHub {
 
 struct AlpacaHubActor {
     config: Option<AlpacaRuntimeConfig>,
+    config_generation: u64,
     ws_base_url_override: Option<String>,
     teardown_grace: Duration,
     transport: Arc<dyn AlpacaWsTransport>,
@@ -319,6 +375,7 @@ impl AlpacaHubActor {
 
         Self {
             config: options.initial_config,
+            config_generation: 0,
             ws_base_url_override: options.ws_base_url_override,
             teardown_grace: options.teardown_grace,
             transport: options.transport,
@@ -381,8 +438,19 @@ impl AlpacaHubActor {
                         HubCommand::Unsubscribe { channel_key, listener_id } => {
                             self.handle_unsubscribe(&channel_key, listener_id);
                         }
-                        HubCommand::UpdateConfig(next_config) => {
-                            self.handle_update_config(next_config);
+                        HubCommand::UpdateConfig {
+                            config: next_config,
+                            config_generation,
+                            reply,
+                        } => {
+                            let confirmed_gen = self.handle_update_config(
+                                next_config,
+                                config_generation,
+                                &mut socket_events_rx,
+                            );
+                            if let Some(reply) = reply {
+                                let _ = reply.send(Ok(confirmed_gen));
+                            }
                         }
                         HubCommand::InvalidateChannel {
                             instrument,
@@ -586,11 +654,19 @@ impl AlpacaHubActor {
         }
     }
 
-    fn handle_update_config(&mut self, next_config: Option<AlpacaRuntimeConfig>) {
-        let feed_changed = match (&self.config, &next_config) {
-            (Some(prev), Some(next)) => prev.feed != next.feed,
-            _ => true,
-        };
+    fn handle_update_config(
+        &mut self,
+        next_config: Option<AlpacaRuntimeConfig>,
+        config_generation: Option<u64>,
+        socket_events_rx: &mut mpsc::Receiver<(u64, SocketEvent)>,
+    ) -> u64 {
+        if let Some(gen_id) = config_generation {
+            if gen_id < self.config_generation {
+                return self.config_generation;
+            }
+            self.config_generation = gen_id;
+        }
+
         self.config = next_config;
         self.cancel_clock_work();
         self.clock.clear_cache();
@@ -598,18 +674,25 @@ impl AlpacaHubActor {
         self.close_socket_without_reconnect();
         self.failed_attempts = 0;
 
-        if feed_changed {
-            for channel in self.channels.values_mut() {
-                channel.aggregator.reset();
-                channel.latest = None;
-            }
+        // Discard any already-queued frames from the closed pre-change socket so they cannot
+        // contaminate post-change replay or aggregation state.
+        while socket_events_rx.try_recv().is_ok() {}
+
+        for channel in self.channels.values_mut() {
+            channel.aggregator.reset();
+            channel.latest = None;
         }
 
         if self.config.is_none() {
             self.set_hub_status(ConnectionStatus::Stale);
         } else if !self.channels.is_empty() {
+            self.set_hub_status(ConnectionStatus::Reconnecting);
             self.refresh_market_clock();
+        } else {
+            self.hub_status = None;
         }
+
+        self.config_generation
     }
 
     fn refresh_market_clock(&mut self) {

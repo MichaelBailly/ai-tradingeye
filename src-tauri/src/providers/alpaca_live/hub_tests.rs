@@ -1896,3 +1896,110 @@ async fn confirmed_invalidation_drains_queued_pre_invalidation_bars_and_ignores_
         .unwrap_err();
     assert_eq!(err.code, IpcErrorCode::ProviderUnavailable);
 }
+
+#[tokio::test(start_paused = true)]
+async fn config_update_generation_fences_obsolete_settings_and_clears_pre_change_replay() {
+    let clock = FakeMarketClock::open(TEST_START_MS + 60_000);
+    let (hub, transport, _, _) = spawn_hub_with(AlpacaFeed::DelayedSip, 30, clock);
+
+    let sink = RecordingSink::new();
+    let _guard = hub
+        .attach(
+            "NASDAQ:AAPL",
+            Timeframe::D1,
+            LiveRecordSink::new(Arc::downgrade(&sink) as _),
+        )
+        .await
+        .unwrap();
+    settle().await;
+
+    let ws_old = transport.socket(0);
+    assert!(ws_old.url.ends_with("/delayed_sip"));
+    ws_old.authenticate().await;
+    ws_old
+        .send_payload(
+            json!([{ "T": "subscription", "bars": [], "updatedBars": [], "dailyBars": ["AAPL"] }]),
+        )
+        .await;
+    ws_old
+        .send_payload(json!([{
+            "T": "d",
+            "S": "AAPL",
+            "o": 180.0,
+            "h": 185.0,
+            "l": 179.0,
+            "c": 184.0,
+            "v": 1000,
+            "t": "2025-01-21T05:00:00Z"
+        }]))
+        .await;
+    assert_eq!(sink.updates().len(), 1);
+    assert_eq!(sink.statuses().last(), Some(&ConnectionStatus::Delayed));
+
+    // Apply generation 2 (switch feed to IEX) and await confirmation.
+    let applied_gen = hub
+        .update_config_confirmed(Some(test_config(AlpacaFeed::Iex)), 2)
+        .await
+        .unwrap();
+    assert_eq!(applied_gen, 2);
+    assert!(ws_old.is_closed());
+    settle().await;
+
+    // Late subscriber attaching after feed change must NOT see old delayed_sip replay snapshot.
+    let post_change_sink = RecordingSink::new();
+    let _post_guard = hub
+        .attach(
+            "NASDAQ:AAPL",
+            Timeframe::D1,
+            LiveRecordSink::new(Arc::downgrade(&post_change_sink) as _),
+        )
+        .await
+        .unwrap();
+    assert!(post_change_sink.updates().is_empty());
+
+    let ws_iex = transport.socket(1);
+    assert!(ws_iex.url.ends_with("/iex"));
+    ws_iex.authenticate().await;
+    ws_iex
+        .send_payload(
+            json!([{ "T": "subscription", "bars": [], "updatedBars": [], "dailyBars": ["AAPL"] }]),
+        )
+        .await;
+    assert_eq!(
+        post_change_sink.statuses().last(),
+        Some(&ConnectionStatus::Live)
+    );
+
+    // An obsolete generation-1 config update MUST be ignored and keep the gen-2 IEX socket open.
+    let obsolete_gen = hub
+        .update_config_confirmed(Some(test_config(AlpacaFeed::DelayedSip)), 1)
+        .await
+        .unwrap();
+    assert_eq!(obsolete_gen, 2);
+    assert!(!ws_iex.is_closed());
+    assert_eq!(transport.count(), 2);
+
+    // An obsolete generation-0 startup sync MUST also be ignored and never clobber gen 2.
+    let obsolete_startup_gen = hub
+        .update_config_confirmed(Some(test_config(AlpacaFeed::DelayedSip)), 0)
+        .await
+        .unwrap();
+    assert_eq!(obsolete_startup_gen, 2);
+    assert!(!ws_iex.is_closed());
+    assert_eq!(transport.count(), 2);
+
+    // A stale bar arriving on the closed gen-1 socket is ignored.
+    ws_old
+        .send_payload(json!([{
+            "T": "d",
+            "S": "AAPL",
+            "o": 180.0,
+            "h": 999.0,
+            "l": 179.0,
+            "c": 999.0,
+            "v": 9999,
+            "t": "2025-01-21T05:00:00Z"
+        }]))
+        .await;
+    assert!(post_change_sink.updates().is_empty());
+}

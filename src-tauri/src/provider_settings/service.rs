@@ -1,4 +1,6 @@
 use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -70,6 +72,12 @@ impl StoredAlpacaRow {
 }
 
 pub type InvalidationHook = Arc<dyn Fn(&ProviderInvalidationEvent) + Send + Sync>;
+pub type ActivationFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
+pub type ActivationHook = Arc<
+    dyn Fn(ProviderInvalidationEvent, Option<AlpacaRuntimeConfig>) -> ActivationFuture
+        + Send
+        + Sync,
+>;
 
 #[derive(Clone)]
 pub struct ProviderSettingsService {
@@ -81,6 +89,7 @@ pub struct ProviderSettingsService {
     generation: Arc<AtomicU64>,
     invalidation_tx: Arc<watch::Sender<ProviderInvalidationEvent>>,
     invalidation_hooks: Arc<std::sync::Mutex<Vec<InvalidationHook>>>,
+    activation_hooks: Arc<std::sync::Mutex<Vec<ActivationHook>>>,
 }
 
 impl fmt::Debug for ProviderSettingsService {
@@ -117,6 +126,7 @@ impl ProviderSettingsService {
             generation: Arc::new(AtomicU64::new(0)),
             invalidation_tx: Arc::new(tx),
             invalidation_hooks: Arc::new(std::sync::Mutex::new(Vec::new())),
+            activation_hooks: Arc::new(std::sync::Mutex::new(Vec::new())),
         }
     }
 
@@ -137,6 +147,31 @@ impl ProviderSettingsService {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         guard.push(hook);
+    }
+
+    /// Registers an async activation hook awaited inside the serialized mutation lock after commit
+    /// and before `apply_configuration` / `clear_credentials` resolves.
+    pub fn register_activation_hook(&self, hook: ActivationHook) {
+        let mut guard = self
+            .activation_hooks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.push(hook);
+    }
+
+    async fn run_activation_hooks(
+        &self,
+        event: &ProviderInvalidationEvent,
+        runtime_config: &Option<AlpacaRuntimeConfig>,
+    ) {
+        let hooks = self
+            .activation_hooks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        for hook in hooks {
+            hook(event.clone(), runtime_config.clone()).await;
+        }
     }
 
     fn emit_invalidation(&self, event: ProviderInvalidationEvent) {
@@ -192,6 +227,21 @@ impl ProviderSettingsService {
     pub async fn active_alpaca_config(&self) -> Result<Option<AlpacaRuntimeConfig>, IpcError> {
         let stored = self.read_stored_row().await?;
         Ok(stored.to_runtime_config())
+    }
+
+    /// Atomically reads a consistent `(generation, config)` snapshot so callers cannot observe
+    /// a generation from before a commit paired with a config written after it.
+    pub async fn active_alpaca_config_with_generation(
+        &self,
+    ) -> Result<(u64, Option<AlpacaRuntimeConfig>), IpcError> {
+        loop {
+            let gen_before = self.current_generation();
+            let stored = self.read_stored_row().await?;
+            let gen_after = self.current_generation();
+            if gen_before == gen_after {
+                return Ok((gen_before, stored.to_runtime_config()));
+            }
+        }
     }
 
     async fn resolve_candidate_config(
@@ -264,7 +314,9 @@ impl ProviderSettingsService {
         let feed_str = candidate.feed.as_str().to_string();
         let paper_int: i64 = if candidate.paper { 1 } else { 0 };
 
-        self.db
+        let generation_counter = Arc::clone(&self.generation);
+        let next_generation = self
+            .db
             .transaction(move |tx| {
                 tx.execute(
                     "INSERT INTO provider_settings (provider, key_id, secret_key, feed, paper, updated_at)
@@ -302,7 +354,10 @@ impl ProviderSettingsService {
                     .map_err(|_| PersistenceError::QueryFailed)?;
                 }
 
-                Ok(())
+                // Increment generation on the DatabaseWorker thread before releasing the worker
+                // so any queued Candle/Instrument persistence closure immediately sees the new generation.
+                let next_gen = generation_counter.fetch_add(1, Ordering::SeqCst) + 1;
+                Ok(next_gen)
             })
             .await?;
 
@@ -311,16 +366,17 @@ impl ProviderSettingsService {
             feed: candidate.feed,
             paper: candidate.paper,
         };
-        let next_generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-
-        self.emit_invalidation(ProviderInvalidationEvent {
+        let event = ProviderInvalidationEvent {
             generation: next_generation,
             kind: ProviderConfigChangeKind::Applied {
                 feed_changed,
                 credentials_or_account_changed,
             },
             alpaca: public_alpaca.clone(),
-        });
+        };
+
+        self.emit_invalidation(event.clone());
+        self.run_activation_hooks(&event, &Some(candidate)).await;
 
         Ok(ProviderConfiguration {
             alpaca: public_alpaca,
@@ -345,7 +401,9 @@ impl ProviderSettingsService {
         let paper_int: i64 = if paper { 1 } else { 0 };
         let updated_at = (self.now)();
 
-        self.db
+        let generation_counter = Arc::clone(&self.generation);
+        let next_generation = self
+            .db
             .transaction(move |tx| {
                 tx.execute(
                     "INSERT INTO provider_settings (provider, key_id, secret_key, feed, paper, updated_at)
@@ -359,7 +417,8 @@ impl ProviderSettingsService {
                     params![ALPACA_PROVIDER_KEY, feed_str, paper_int, updated_at],
                 )
                 .map_err(|_| PersistenceError::QueryFailed)?;
-                Ok(())
+                let next_gen = generation_counter.fetch_add(1, Ordering::SeqCst) + 1;
+                Ok(next_gen)
             })
             .await?;
 
@@ -368,13 +427,14 @@ impl ProviderSettingsService {
             feed,
             paper,
         };
-        let next_generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-
-        self.emit_invalidation(ProviderInvalidationEvent {
+        let event = ProviderInvalidationEvent {
             generation: next_generation,
             kind: ProviderConfigChangeKind::Cleared,
             alpaca: public_alpaca.clone(),
-        });
+        };
+
+        self.emit_invalidation(event.clone());
+        self.run_activation_hooks(&event, &None).await;
 
         Ok(ProviderConfiguration {
             alpaca: public_alpaca,
@@ -801,5 +861,67 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.code, IpcErrorCode::InvalidInput);
+    }
+
+    #[tokio::test]
+    async fn obsolete_validation_cannot_overwrite_newer_clear_and_awaits_activation_hooks_in_order()
+    {
+        let dir = tempdir().unwrap();
+        let db = DatabaseWorker::open(dir.path()).unwrap();
+        let first_started = Arc::new(Notify::new());
+        let (release_tx, release_rx) = oneshot::channel();
+        let validator = Arc::new(BlockingFirstValidator {
+            first_started: Arc::clone(&first_started),
+            release_first: Arc::new(tokio::sync::Mutex::new(Some(release_rx))),
+            calls: AtomicUsize::new(0),
+        });
+        let service = ProviderSettingsService::new(db, validator);
+
+        let observed_activations = Arc::new(std::sync::Mutex::new(Vec::<(u64, bool)>::new()));
+        let observed_for_hook = Arc::clone(&observed_activations);
+        service.register_activation_hook(Arc::new(move |event, runtime_cfg| {
+            let observed = Arc::clone(&observed_for_hook);
+            Box::pin(async move {
+                tokio::task::yield_now().await;
+                observed
+                    .lock()
+                    .unwrap()
+                    .push((event.generation, runtime_cfg.is_some()));
+            })
+        }));
+
+        let service_first = service.clone();
+        let first_task = tokio::spawn(async move {
+            service_first
+                .apply_configuration(ProviderConfigurationInput {
+                    credentials: creds("PK_STALE", "SK_STALE"),
+                    feed: "sip".to_string(),
+                    paper: false,
+                })
+                .await
+        });
+
+        first_started.notified().await;
+
+        // Clear credentials while first validation is still in flight.
+        let cleared = service.clear_credentials().await.unwrap();
+        assert!(!cleared.alpaca.configured);
+        assert_eq!(service.current_generation(), 1);
+        assert_eq!(*observed_activations.lock().unwrap(), vec![(1, false)]);
+
+        // Release obsolete validation -> must be rejected and NOT re-activate credentials.
+        let _ = release_tx.send(());
+        let first_err = first_task.await.unwrap().unwrap_err();
+        assert_eq!(first_err.code, IpcErrorCode::InvalidInput);
+        assert!(service.active_alpaca_config().await.unwrap().is_none());
+        assert_eq!(*observed_activations.lock().unwrap(), vec![(1, false)]);
+
+        // Consistent (generation, config) snapshot reflects cleared state at generation 1.
+        let (snapshot_gen, snapshot_cfg) = service
+            .active_alpaca_config_with_generation()
+            .await
+            .unwrap();
+        assert_eq!(snapshot_gen, 1);
+        assert!(snapshot_cfg.is_none());
     }
 }

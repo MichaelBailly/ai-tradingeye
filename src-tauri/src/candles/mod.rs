@@ -235,18 +235,77 @@ impl CandleService {
             .await
     }
 
-    /// Atomically replaces all cached closed Candles for a single (instrument, timeframe) scope.
-    /// If the transaction fails, SQLite rolls back so prior cached Candles remain intact.
-    async fn replace_cached_candles_transactional(
+    async fn persist_closed_candles_fenced(
         &self,
         instrument: &str,
         timeframe: Timeframe,
         closed_candles: Vec<Candle>,
-    ) -> Result<(), PersistenceError> {
+        provider_settings: &ProviderSettingsService,
+        expected_generation: u64,
+    ) -> Result<bool, PersistenceError> {
+        if closed_candles.is_empty() {
+            return Ok(provider_settings.current_generation() == expected_generation);
+        }
+
         let instrument = instrument.to_string();
         let tf_str = timeframe.as_str().to_string();
+        let settings = provider_settings.clone();
         self.db
             .transaction(move |tx| {
+                if settings.current_generation() != expected_generation {
+                    return Ok(false);
+                }
+
+                let mut stmt = tx
+                    .prepare(
+                        "INSERT INTO candles (instrument, timeframe, open_time, open, high, low, close, volume, is_closed)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1)
+                         ON CONFLICT(instrument, timeframe, open_time) DO UPDATE SET
+                             open = excluded.open,
+                             high = excluded.high,
+                             low = excluded.low,
+                             close = excluded.close,
+                             volume = excluded.volume,
+                             is_closed = excluded.is_closed",
+                    )
+                    .map_err(|_| PersistenceError::QueryFailed)?;
+
+                for candle in closed_candles {
+                    stmt.execute(params![
+                        instrument,
+                        tf_str,
+                        candle.open_time,
+                        candle.open,
+                        candle.high,
+                        candle.low,
+                        candle.close,
+                        candle.volume
+                    ])
+                    .map_err(|_| PersistenceError::QueryFailed)?;
+                }
+
+                Ok(true)
+            })
+            .await
+    }
+
+    async fn replace_cached_candles_transactional_fenced(
+        &self,
+        instrument: &str,
+        timeframe: Timeframe,
+        closed_candles: Vec<Candle>,
+        provider_settings: &ProviderSettingsService,
+        expected_generation: u64,
+    ) -> Result<bool, PersistenceError> {
+        let instrument = instrument.to_string();
+        let tf_str = timeframe.as_str().to_string();
+        let settings = provider_settings.clone();
+        self.db
+            .transaction(move |tx| {
+                if settings.current_generation() != expected_generation {
+                    return Ok(false);
+                }
+
                 tx.execute(
                     "DELETE FROM candles WHERE instrument = ?1 AND timeframe = ?2",
                     params![instrument, tf_str],
@@ -276,7 +335,7 @@ impl CandleService {
                     }
                 }
 
-                Ok(())
+                Ok(true)
             })
             .await
     }
@@ -549,12 +608,21 @@ impl CandleService {
 
         let mut invalidation_error: Option<String> = None;
         if needs_full_replacement {
-            self.replace_cached_candles_transactional(
-                instrument,
-                timeframe,
-                closed_fetched.clone(),
-            )
-            .await?;
+            let committed = self
+                .replace_cached_candles_transactional_fenced(
+                    instrument,
+                    timeframe,
+                    closed_fetched.clone(),
+                    provider_settings,
+                    config_generation,
+                )
+                .await?;
+            if !committed {
+                return Err(IpcError::new(
+                    IpcErrorCode::ProviderFailure,
+                    "Provider configuration changed while loading historical candles. Please retry.",
+                ));
+            }
             if let Err(err) = self
                 .notify_live_channel_invalidated(instrument, timeframe)
                 .await
@@ -562,8 +630,21 @@ impl CandleService {
                 invalidation_error = Some(err.message);
             }
         } else {
-            self.persist_closed_candles(instrument, timeframe, closed_fetched.clone())
+            let committed = self
+                .persist_closed_candles_fenced(
+                    instrument,
+                    timeframe,
+                    closed_fetched.clone(),
+                    provider_settings,
+                    config_generation,
+                )
                 .await?;
+            if !committed {
+                return Err(IpcError::new(
+                    IpcErrorCode::ProviderFailure,
+                    "Provider configuration changed while loading historical candles. Please retry.",
+                ));
+            }
         }
 
         if invalidation_error.is_none() {
@@ -653,8 +734,10 @@ impl CandleService {
                 ));
             };
 
-            let config_generation = provider_settings.current_generation();
-            let Some(config) = provider_settings.active_alpaca_config().await? else {
+            let (config_generation, maybe_config) = provider_settings
+                .active_alpaca_config_with_generation()
+                .await?;
+            let Some(config) = maybe_config else {
                 return Err(IpcError::new(
                     IpcErrorCode::ProviderUnavailable,
                     "Configure Alpaca to continue.",
@@ -1536,5 +1619,108 @@ mod tests {
         assert!(response.error.is_some());
         assert_eq!(response.candles.len(), 2);
         assert_eq!(response.candles[0].open, 97.5);
+    }
+
+    #[tokio::test]
+    async fn obsolete_in_flight_alpaca_history_cannot_write_into_sqlite_after_feed_change() {
+        use tokio::sync::{Notify, oneshot};
+
+        struct BlockingFirstAlpaca {
+            started: Arc<Notify>,
+            release: Arc<tokio::sync::Mutex<Option<oneshot::Receiver<()>>>>,
+            calls: AtomicUsize,
+        }
+
+        impl AlpacaMarketClient for BlockingFirstAlpaca {
+            fn fetch_assets(
+                &self,
+                _config: &AlpacaRuntimeConfig,
+            ) -> crate::providers::alpaca::BoxFuture<
+                '_,
+                Result<Vec<Instrument>, crate::providers::alpaca::AlpacaApiError>,
+            > {
+                Box::pin(async { Ok(vec![]) })
+            }
+
+            fn fetch_bars(
+                &self,
+                _config: &AlpacaRuntimeConfig,
+                _symbol: String,
+                _timeframe: Timeframe,
+                _since: Option<i64>,
+            ) -> crate::providers::alpaca::BoxFuture<
+                '_,
+                Result<Vec<Candle>, crate::providers::alpaca::AlpacaApiError>,
+            > {
+                let call = self.calls.fetch_add(1, Ordering::SeqCst);
+                let started = Arc::clone(&self.started);
+                let release = Arc::clone(&self.release);
+                Box::pin(async move {
+                    if call == 0 {
+                        started.notify_one();
+                        if let Some(rx) = release.lock().await.take() {
+                            let _ = rx.await;
+                        }
+                        return Ok(vec![candle(BASE_TIME, 111.0, true)]);
+                    }
+                    Ok(vec![candle(BASE_TIME, 222.0, true)])
+                })
+            }
+        }
+
+        let dir = tempdir().unwrap();
+        let db = DatabaseWorker::open(dir.path()).unwrap();
+        let kraken = Arc::new(FakeKraken::new(vec![]));
+        let started = Arc::new(Notify::new());
+        let (release_tx, release_rx) = oneshot::channel();
+        let alpaca = Arc::new(BlockingFirstAlpaca {
+            started: Arc::clone(&started),
+            release: Arc::new(tokio::sync::Mutex::new(Some(release_rx))),
+            calls: AtomicUsize::new(0),
+        });
+        let provider_settings =
+            ProviderSettingsService::new(db.clone(), Arc::new(AlwaysValidAlpaca));
+        configure_alpaca(&provider_settings, "delayed_sip", true).await;
+
+        let service = CandleService::with_providers_and_options(
+            db.clone(),
+            kraken,
+            alpaca,
+            provider_settings.clone(),
+            Arc::new(|| (BASE_TIME + 2 * DAY_SECONDS) * 1_000),
+            DEFAULT_CACHE_TTL_MS,
+        );
+
+        let svc_for_task = service.clone();
+        let in_flight =
+            tokio::spawn(async move { svc_for_task.load_candles("NASDAQ:AAPL", "1D").await });
+        started.notified().await;
+
+        // Feed changes delayed_sip -> iex while the delayed_sip history fetch is still in flight.
+        configure_alpaca(&provider_settings, "iex", true).await;
+        service.invalidate_alpaca_sync_state();
+
+        // Release obsolete delayed_sip fetch -> must fail and write ZERO candles into SQLite.
+        let _ = release_tx.send(());
+        let err = in_flight.await.unwrap().unwrap_err();
+        assert_eq!(err.code, IpcErrorCode::ProviderFailure);
+
+        let cached_after_obsolete: i64 = db
+            .execute(|conn| {
+                conn.query_row(
+                    "SELECT COUNT(*) FROM candles WHERE instrument = 'NASDAQ:AAPL'",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(|_| PersistenceError::QueryFailed)
+            })
+            .await
+            .unwrap();
+        assert_eq!(cached_after_obsolete, 0);
+
+        // Fresh post-change IEX fetch succeeds and persists cleanly.
+        let fresh = service.load_candles("NASDAQ:AAPL", "1D").await.unwrap();
+        assert_eq!(fresh.candles.len(), 1);
+        assert_eq!(fresh.candles[0].open, 222.0);
     }
 }

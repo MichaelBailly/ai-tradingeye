@@ -413,6 +413,39 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				{ force: true }
 			);
 		},
+		async reconnectProvider() {
+			if (disposed) return;
+			cancelRecovery();
+			livePaused = true;
+			liveClient?.disconnect();
+			publish({ connectionStatus: 'reconnecting' });
+			return this.select(
+				{
+					instrument: state.selectedInstrument,
+					timeframe: state.selectedTimeframe,
+					priceDecimals: state.priceDecimals,
+					volumeDecimals: state.volumeDecimals
+				},
+				{ force: true }
+			);
+		},
+		disconnectProvider(message: string, errorCode: string | null = 'provider_unavailable') {
+			if (disposed) return;
+			cancelRecovery();
+			const previous = candleRequest;
+			candleRequest = null;
+			previous?.abort();
+			livePaused = true;
+			liveClient?.disconnect();
+			publish({
+				stale: true,
+				connectionStatus: 'stale',
+				error: message,
+				errorCode,
+				loadingInstrument: false,
+				loadingTimeframe: null
+			});
+		},
 		async ensureInstrumentsLoaded(options?: { force?: boolean }) {
 			const force = options?.force === true;
 			if (disposed) return;

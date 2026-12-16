@@ -179,6 +179,58 @@ impl InstrumentService {
             .await
     }
 
+    async fn replace_cached_for_provider_fenced(
+        &self,
+        provider: DataProvider,
+        fresh: Vec<Instrument>,
+        synced_at: i64,
+        provider_settings: &ProviderSettingsService,
+        expected_generation: u64,
+    ) -> Result<bool, PersistenceError> {
+        let provider_str = provider.as_str().to_string();
+        let settings = provider_settings.clone();
+        self.db
+            .transaction(move |tx| {
+                if settings.current_generation() != expected_generation {
+                    return Ok(false);
+                }
+
+                tx.execute(
+                    "DELETE FROM instruments WHERE provider = ?1",
+                    params![provider_str],
+                )
+                .map_err(|_| PersistenceError::QueryFailed)?;
+
+                let mut stmt = tx
+                    .prepare(
+                        "INSERT INTO instruments (id, provider, asset_class, exchange, symbol, display_name, base, quote, wire_symbol, price_decimals, volume_decimals, updated_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                    )
+                    .map_err(|_| PersistenceError::QueryFailed)?;
+
+                for item in fresh {
+                    stmt.execute(params![
+                        item.id,
+                        item.provider.as_str(),
+                        item.asset_class.as_str(),
+                        item.exchange,
+                        item.symbol,
+                        item.display_name,
+                        item.base,
+                        item.quote,
+                        item.wire_symbol,
+                        item.price_decimals,
+                        item.volume_decimals,
+                        synced_at
+                    ])
+                    .map_err(|_| PersistenceError::QueryFailed)?;
+                }
+
+                Ok(true)
+            })
+            .await
+    }
+
     fn provider_metadata(alpaca_available: bool) -> BTreeMap<String, ProviderAvailability> {
         let mut providers = BTreeMap::new();
         providers.insert(
@@ -270,8 +322,10 @@ impl InstrumentService {
         if let (Some(alpaca), Some(provider_settings)) =
             (self.alpaca.as_ref(), self.provider_settings.as_ref())
         {
-            let config_generation = provider_settings.current_generation();
-            if let Some(config) = provider_settings.active_alpaca_config().await? {
+            let (config_generation, maybe_config) = provider_settings
+                .active_alpaca_config_with_generation()
+                .await?;
+            if let Some(config) = maybe_config {
                 alpaca_available = true;
                 let (alpaca_cached, alpaca_synced_at) =
                     self.read_cached_by_provider(DataProvider::Alpaca).await?;
@@ -287,14 +341,17 @@ impl InstrumentService {
                 } else {
                     match alpaca.fetch_assets(&config).await {
                         Ok(fresh) => {
-                            if provider_settings.current_generation() == config_generation {
-                                let synced_at = (self.now)();
-                                self.replace_cached_for_provider(
+                            let synced_at = (self.now)();
+                            let committed = self
+                                .replace_cached_for_provider_fenced(
                                     DataProvider::Alpaca,
                                     fresh.clone(),
                                     synced_at,
+                                    provider_settings,
+                                    config_generation,
                                 )
                                 .await?;
+                            if committed {
                                 all_instruments.extend(fresh);
                                 Self::update_latest_synced_at(
                                     &mut latest_synced_at,
@@ -305,7 +362,9 @@ impl InstrumentService {
                             }
                         }
                         Err(err) => {
-                            if !alpaca_cached.is_empty() {
+                            if provider_settings.current_generation() != config_generation {
+                                any_stale = true;
+                            } else if !alpaca_cached.is_empty() {
                                 any_stale = true;
                                 errors.push(err.to_string());
                                 all_instruments.extend(alpaca_cached);

@@ -1159,4 +1159,272 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 			expect(subscribes).toHaveLength(3);
 		});
 	});
+
+	it('reconnects selected Stock on Alpaca apply, retains cached Candles/Drawings with Configure action on clear, and preserves Kraken activity', async () => {
+		await page.viewport(1280, 900);
+		const subscribes: Array<{
+			token: LiveToken;
+			instrument: string;
+			channel: { onmessage: ((frame: LiveFrame) => void) | null };
+		}> = [];
+		const unsubscribes: LiveToken[] = [];
+		let aaplLoadCalls = 0;
+		let btcLoadCalls = 0;
+		let listInstrumentCalls = 0;
+
+		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
+			if (cmd === 'load_candles') {
+				const instrument = typeof args?.instrument === 'string' ? args.instrument : '';
+				if (instrument === 'NASDAQ:AAPL') {
+					aaplLoadCalls += 1;
+					const close = aaplLoadCalls === 1 ? 182 : 195;
+					return Promise.resolve({
+						instrument: 'NASDAQ:AAPL',
+						timeframe: '1D',
+						candles: [
+							{
+								openTime: 1704067200,
+								open: 180,
+								high: close + 2,
+								low: 178,
+								close,
+								volume: 1000,
+								isClosed: true
+							}
+						],
+						stale: false
+					});
+				}
+				btcLoadCalls += 1;
+				return Promise.resolve({
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1D',
+					candles: BTC_CANDLES,
+					stale: false
+				});
+			}
+			if (cmd === 'list_instruments') {
+				listInstrumentCalls += 1;
+				return Promise.resolve({
+					instruments: [],
+					stale: false,
+					syncedAt: 1000,
+					providers: {
+						kraken: { available: true },
+						alpaca: { available: true }
+					}
+				});
+			}
+			if (cmd === 'subscribe_live') {
+				const token = args!.subscription as LiveToken;
+				const instrument = typeof args?.instrument === 'string' ? args.instrument : '';
+				const channel = args!.onEvent as { onmessage: ((frame: LiveFrame) => void) | null };
+				subscribes.push({ token, instrument, channel });
+				return Promise.resolve({ subscription: token });
+			}
+			if (cmd === 'ack_live') {
+				return Promise.resolve({ state: 'active' });
+			}
+			if (cmd === 'unsubscribe_live') {
+				unsubscribes.push(args!.subscription as LiveToken);
+				return Promise.resolve(null);
+			}
+			return Promise.reject(new Error(`Unexpected IPC command: ${cmd}`));
+		});
+
+		const providerSettings = {
+			getConfiguration: vi.fn().mockResolvedValue({
+				alpaca: { configured: true, feed: 'delayed_sip' as const, paper: true }
+			}),
+			testConfiguration: vi.fn().mockResolvedValue({ valid: true as const }),
+			applyConfiguration: vi.fn().mockResolvedValue({
+				alpaca: { configured: true, feed: 'iex' as const, paper: true }
+			}),
+			clearCredentials: vi.fn().mockResolvedValue({
+				alpaca: { configured: false, feed: 'iex' as const, paper: true }
+			})
+		};
+
+		const aaplDrawing = {
+			id: 'drawing-aapl-1',
+			instrument: 'NASDAQ:AAPL',
+			type: 'ray' as const,
+			points: [
+				{ time: 1704067200, price: 180 },
+				{ time: 1704153600, price: 185 }
+			],
+			style: { ...DEFAULT_RAY_STYLE },
+			createdAt: 1000,
+			updatedAt: 1000
+		};
+		const { persistence, loadSpy } = createSpyDrawingPersistence();
+		loadSpy.mockResolvedValue([aaplDrawing]);
+
+		const restored = cloneDesktopPreferences(DEFAULT_DESKTOP_PREFERENCES);
+		restored.instrument = 'NASDAQ:AAPL';
+		const loadPreferences = vi.fn<() => Promise<LoadPreferencesResult>>().mockResolvedValue({
+			preferences: restored,
+			warning: null
+		});
+		const savePreferences = vi
+			.fn<(preferences: DesktopPreferences) => Promise<void>>()
+			.mockResolvedValue();
+
+		await render(DesktopChartPage, {
+			transport: createIpcMarketData(invoke as never),
+			drawingPersistence: persistence,
+			providerSettings,
+			loadPreferences,
+			savePreferences,
+			saveDebounceMs: 0,
+			createLiveClient: (callbacks: LiveClientCallbacks) =>
+				createIpcLiveClient({
+					...callbacks,
+					createChannel: () => ({ onmessage: null }),
+					invoke: invoke as never
+				})
+		});
+
+		const root = page.getByTestId('desktop-chart-page');
+		await expect.element(root).toHaveAttribute('data-loaded-instrument', 'NASDAQ:AAPL');
+		await expect.element(root).toHaveAttribute('data-latest-close', '182');
+		await expect.element(root).toHaveAttribute('data-drawing-count', '1');
+		expect(subscribes).toHaveLength(1);
+
+		// Open Provider Settings and switch feed delayed_sip -> iex
+		await page.getByTestId('provider-settings-btn').click();
+		await page.getByTestId('alpaca-feed-iex').click();
+		await page.getByTestId('provider-save-btn').click();
+
+		// Old live token disconnected, candles reloaded (195), fresh live token subscribed, Drawings preserved
+		await expect.element(root).toHaveAttribute('data-latest-close', '195');
+		await expect.element(root).toHaveAttribute('data-drawing-count', '1');
+		await vi.waitFor(() => {
+			expect(subscribes).toHaveLength(2);
+		});
+		expect(unsubscribes).toContainEqual(subscribes[0].token);
+		expect(subscribes[1].token.id).not.toBe(subscribes[0].token.id);
+		expect(listInstrumentCalls).toBeGreaterThanOrEqual(1);
+
+		// Clear credentials -> disconnects live, retains cached Candles (195) & Drawings (1), shows Configure Alpaca to continue
+		await page.getByTestId('provider-clear-btn').click();
+		await page.getByTestId('provider-clear-confirm-btn').click();
+		await page.getByTestId('provider-settings-close-btn').click();
+
+		await expect.element(root).toHaveAttribute('data-loaded-instrument', 'NASDAQ:AAPL');
+		await expect.element(root).toHaveAttribute('data-candle-count', '1');
+		await expect.element(root).toHaveAttribute('data-latest-close', '195');
+		await expect.element(root).toHaveAttribute('data-drawing-count', '1');
+		await expect.element(root).toHaveAttribute('data-stale', 'true');
+		await expect.element(page.getByTestId('configure-alpaca-to-continue-btn')).toBeVisible();
+		expect(unsubscribes).toContainEqual(subscribes[1].token);
+		expect(btcLoadCalls).toBe(0);
+	});
+
+	it('preserves active Kraken live session and Drawings when Alpaca settings are applied or cleared', async () => {
+		await page.viewport(1280, 900);
+		const subscribes: Array<{ token: LiveToken; instrument: string }> = [];
+		const unsubscribes: LiveToken[] = [];
+		let btcLoadCalls = 0;
+
+		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
+			if (cmd === 'load_candles') {
+				btcLoadCalls += 1;
+				return Promise.resolve({
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1D',
+					candles: BTC_CANDLES,
+					stale: false
+				});
+			}
+			if (cmd === 'list_instruments') {
+				return Promise.resolve({
+					instruments: [],
+					stale: false,
+					syncedAt: 1000,
+					providers: {
+						kraken: { available: true },
+						alpaca: { available: true }
+					}
+				});
+			}
+			if (cmd === 'subscribe_live') {
+				const token = args!.subscription as LiveToken;
+				const instrument = typeof args?.instrument === 'string' ? args.instrument : '';
+				subscribes.push({ token, instrument });
+				return Promise.resolve({ subscription: token });
+			}
+			if (cmd === 'ack_live') return Promise.resolve({ state: 'active' });
+			if (cmd === 'unsubscribe_live') {
+				unsubscribes.push(args!.subscription as LiveToken);
+				return Promise.resolve(null);
+			}
+			return Promise.reject(new Error(`Unexpected IPC command: ${cmd}`));
+		});
+
+		const providerSettings = {
+			getConfiguration: vi.fn().mockResolvedValue({
+				alpaca: { configured: true, feed: 'delayed_sip' as const, paper: true }
+			}),
+			testConfiguration: vi.fn().mockResolvedValue({ valid: true as const }),
+			applyConfiguration: vi.fn().mockResolvedValue({
+				alpaca: { configured: true, feed: 'iex' as const, paper: true }
+			}),
+			clearCredentials: vi.fn().mockResolvedValue({
+				alpaca: { configured: false, feed: 'iex' as const, paper: true }
+			})
+		};
+
+		const { persistence, loadSpy } = createSpyDrawingPersistence();
+		loadSpy.mockResolvedValue([
+			{
+				id: 'drawing-btc-1',
+				instrument: 'KRAKEN:BTC/USD',
+				type: 'ray' as const,
+				points: [
+					{ time: 1704067200, price: 42500 },
+					{ time: 1704153600, price: 43500 }
+				],
+				style: { ...DEFAULT_RAY_STYLE },
+				createdAt: 1000,
+				updatedAt: 1000
+			}
+		]);
+		const { loadPreferences, savePreferences } = createDefaultPrefsMocks();
+
+		await render(DesktopChartPage, {
+			transport: createIpcMarketData(invoke as never),
+			drawingPersistence: persistence,
+			providerSettings,
+			loadPreferences,
+			savePreferences,
+			saveDebounceMs: 0,
+			createLiveClient: (callbacks: LiveClientCallbacks) =>
+				createIpcLiveClient({
+					...callbacks,
+					createChannel: () => ({ onmessage: null }),
+					invoke: invoke as never
+				})
+		});
+
+		const root = page.getByTestId('desktop-chart-page');
+		await expect.element(root).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+		await expect.element(root).toHaveAttribute('data-drawing-count', '1');
+		expect(subscribes).toHaveLength(1);
+		expect(btcLoadCalls).toBe(1);
+
+		await page.getByTestId('provider-settings-btn').click();
+		await page.getByTestId('alpaca-feed-iex').click();
+		await page.getByTestId('provider-save-btn').click();
+		await page.getByTestId('provider-clear-btn').click();
+		await page.getByTestId('provider-clear-confirm-btn').click();
+		await page.getByTestId('provider-settings-close-btn').click();
+
+		// Kraken session was NEVER unsubscribed or reloaded, and its Drawing remains intact
+		expect(subscribes).toHaveLength(1);
+		expect(unsubscribes).toHaveLength(0);
+		expect(btcLoadCalls).toBe(1);
+		await expect.element(root).toHaveAttribute('data-drawing-count', '1');
+		await expect.element(root).toHaveAttribute('data-stale', 'false');
+	});
 });

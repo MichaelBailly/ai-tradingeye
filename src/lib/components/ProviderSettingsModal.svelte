@@ -159,6 +159,36 @@
 		}
 	}
 
+	const DEFINITE_PRE_COMMIT_ERROR_CODES = new Set([
+		'invalid_input',
+		'provider_authentication_failed',
+		'provider_feed_access_denied',
+		'provider_failure',
+		'storage_failure'
+	]);
+
+	async function reconcileUncertainOutcome(previous: ProviderConfiguration): Promise<void> {
+		try {
+			const current = await providerSettings.getConfiguration();
+			const changed =
+				current.alpaca.configured !== previous.alpaca.configured ||
+				current.alpaca.feed !== previous.alpaca.feed ||
+				current.alpaca.paper !== previous.alpaca.paper;
+			if (!disposed) {
+				savedConfig = current;
+			}
+			if (changed) {
+				if (current.alpaca.configured) {
+					onConfigurationApplied?.(current);
+				} else {
+					onCredentialsCleared?.(current);
+				}
+			}
+		} catch {
+			// Best-effort reconciliation; original error feedback remains visible.
+		}
+	}
+
 	async function handleSaveAndApply(): Promise<void> {
 		const input = buildValidatedInput();
 		if (!input) {
@@ -166,25 +196,31 @@
 			return;
 		}
 
+		const previous = savedConfig;
 		const gen = ++operationGeneration;
 		busyAction = 'save';
 		feedback = null;
 		confirmingClear = false;
 		try {
 			const updated = await providerSettings.applyConfiguration(input);
+			onConfigurationApplied?.(updated);
 			if (disposed || gen !== operationGeneration) return;
 			syncDraftFromSaved(updated);
 			feedback = {
 				kind: 'success',
 				message: 'Alpaca settings saved and applied.'
 			};
-			onConfigurationApplied?.(updated);
 		} catch (error) {
-			if (disposed || gen !== operationGeneration) return;
-			feedback = {
-				kind: 'error',
-				message: normalizeIpcError(error).message
-			};
+			const normalized = normalizeIpcError(error);
+			if (!disposed && gen === operationGeneration) {
+				feedback = {
+					kind: 'error',
+					message: normalized.message
+				};
+			}
+			if (!DEFINITE_PRE_COMMIT_ERROR_CODES.has(normalized.code)) {
+				await reconcileUncertainOutcome(previous);
+			}
 		} finally {
 			if (!disposed && gen === operationGeneration) {
 				busyAction = null;
@@ -193,11 +229,13 @@
 	}
 
 	async function handleConfirmClear(): Promise<void> {
+		const previous = savedConfig;
 		const gen = ++operationGeneration;
 		busyAction = 'clear';
 		feedback = null;
 		try {
 			const cleared = await providerSettings.clearCredentials();
+			onCredentialsCleared?.(cleared);
 			if (disposed || gen !== operationGeneration) return;
 			syncDraftFromSaved(cleared);
 			confirmingClear = false;
@@ -206,13 +244,17 @@
 				message:
 					'Alpaca credentials cleared. Feed settings, cached Candles, and Drawings were retained.'
 			};
-			onCredentialsCleared?.(cleared);
 		} catch (error) {
-			if (disposed || gen !== operationGeneration) return;
-			feedback = {
-				kind: 'error',
-				message: normalizeIpcError(error).message
-			};
+			const normalized = normalizeIpcError(error);
+			if (!disposed && gen === operationGeneration) {
+				feedback = {
+					kind: 'error',
+					message: normalized.message
+				};
+			}
+			if (!DEFINITE_PRE_COMMIT_ERROR_CODES.has(normalized.code)) {
+				await reconcileUncertainOutcome(previous);
+			}
 		} finally {
 			if (!disposed && gen === operationGeneration) {
 				busyAction = null;
