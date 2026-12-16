@@ -3,12 +3,14 @@ use std::sync::Arc;
 
 use rusqlite::params;
 
-use crate::ipc::IpcError;
+use crate::ipc::{IpcError, IpcErrorCode};
 use crate::market::{
     AssetClass, DataProvider, Instrument, InstrumentsResponse, ProviderAvailability,
     filter_and_rank_instruments, now_millis, rank_instruments,
 };
 use crate::persistence::{DatabaseWorker, PersistenceError};
+use crate::provider_settings::ProviderSettingsService;
+use crate::providers::alpaca::AlpacaMarketClient;
 use crate::providers::kraken::KrakenMarketClient;
 
 pub const INSTRUMENT_CATALOG_TTL_MS: i64 = 24 * 60 * 60 * 1_000;
@@ -18,6 +20,8 @@ pub const ALPACA_UNCONFIGURED_REASON: &str = "Configure Alpaca in settings to en
 pub struct InstrumentService {
     db: DatabaseWorker,
     kraken: Arc<dyn KrakenMarketClient>,
+    alpaca: Option<Arc<dyn AlpacaMarketClient>>,
+    provider_settings: Option<ProviderSettingsService>,
     now: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
 
@@ -37,7 +41,38 @@ impl InstrumentService {
         kraken: Arc<dyn KrakenMarketClient>,
         now: Arc<dyn Fn() -> i64 + Send + Sync>,
     ) -> Self {
-        Self { db, kraken, now }
+        Self {
+            db,
+            kraken,
+            alpaca: None,
+            provider_settings: None,
+            now,
+        }
+    }
+
+    pub fn with_providers(
+        db: DatabaseWorker,
+        kraken: Arc<dyn KrakenMarketClient>,
+        alpaca: Arc<dyn AlpacaMarketClient>,
+        provider_settings: ProviderSettingsService,
+    ) -> Self {
+        Self::with_providers_and_clock(db, kraken, alpaca, provider_settings, Arc::new(now_millis))
+    }
+
+    pub fn with_providers_and_clock(
+        db: DatabaseWorker,
+        kraken: Arc<dyn KrakenMarketClient>,
+        alpaca: Arc<dyn AlpacaMarketClient>,
+        provider_settings: ProviderSettingsService,
+        now: Arc<dyn Fn() -> i64 + Send + Sync>,
+    ) -> Self {
+        Self {
+            db,
+            kraken,
+            alpaca: Some(alpaca),
+            provider_settings: Some(provider_settings),
+            now,
+        }
     }
 
     async fn read_cached_by_provider(
@@ -144,7 +179,7 @@ impl InstrumentService {
             .await
     }
 
-    fn provider_metadata() -> BTreeMap<String, ProviderAvailability> {
+    fn provider_metadata(alpaca_available: bool) -> BTreeMap<String, ProviderAvailability> {
         let mut providers = BTreeMap::new();
         providers.insert(
             DataProvider::Kraken.as_str().to_string(),
@@ -155,26 +190,51 @@ impl InstrumentService {
         );
         providers.insert(
             DataProvider::Alpaca.as_str().to_string(),
-            ProviderAvailability {
-                available: false,
-                reason: Some(ALPACA_UNCONFIGURED_REASON.to_string()),
+            if alpaca_available {
+                ProviderAvailability {
+                    available: true,
+                    reason: None,
+                }
+            } else {
+                ProviderAvailability {
+                    available: false,
+                    reason: Some(ALPACA_UNCONFIGURED_REASON.to_string()),
+                }
             },
         );
         providers
+    }
+
+    fn update_latest_synced_at(latest: &mut Option<i64>, candidate: Option<i64>) {
+        if let Some(ts) = candidate {
+            *latest = Some(match *latest {
+                Some(prev) => prev.max(ts),
+                None => ts,
+            });
+        }
     }
 
     pub async fn list_instruments(
         &self,
         query: Option<&str>,
     ) -> Result<InstrumentsResponse, IpcError> {
-        let (cached, cached_synced_at) = self.read_cached_by_provider(DataProvider::Kraken).await?;
+        let mut all_instruments = Vec::new();
+        let mut any_stale = false;
+        let mut latest_synced_at: Option<i64> = None;
+        let mut errors: Vec<String> = Vec::new();
+        let mut first_ipc_error: Option<IpcError> = None;
+
+        // 1. Kraken (always available)
+        let (kraken_cached, kraken_synced_at) =
+            self.read_cached_by_provider(DataProvider::Kraken).await?;
         let current_time = (self.now)();
 
-        let (all_instruments, stale, synced_at, error) = if !cached.is_empty()
-            && cached_synced_at
+        if !kraken_cached.is_empty()
+            && kraken_synced_at
                 .is_some_and(|ts| current_time.saturating_sub(ts) < INSTRUMENT_CATALOG_TTL_MS)
         {
-            (cached, false, cached_synced_at, None)
+            all_instruments.extend(kraken_cached);
+            Self::update_latest_synced_at(&mut latest_synced_at, kraken_synced_at);
         } else {
             match self.kraken.fetch_asset_pairs().await {
                 Ok(fresh) => {
@@ -185,28 +245,109 @@ impl InstrumentService {
                         synced_at,
                     )
                     .await?;
-                    (fresh, false, Some(synced_at), None)
+                    all_instruments.extend(fresh);
+                    Self::update_latest_synced_at(&mut latest_synced_at, Some(synced_at));
                 }
                 Err(err) => {
-                    if !cached.is_empty() {
-                        (cached, true, cached_synced_at, Some(err.message))
+                    if !kraken_cached.is_empty() {
+                        any_stale = true;
+                        errors.push(err.message);
+                        all_instruments.extend(kraken_cached);
+                        Self::update_latest_synced_at(&mut latest_synced_at, kraken_synced_at);
                     } else {
-                        return Err(IpcError::from(err));
+                        any_stale = true;
+                        errors.push(err.message.clone());
+                        if first_ipc_error.is_none() {
+                            first_ipc_error = Some(IpcError::from(err));
+                        }
                     }
                 }
             }
-        };
+        }
+
+        // 2. Alpaca (available when configured via ProviderSettingsService)
+        let mut alpaca_available = false;
+        if let (Some(alpaca), Some(provider_settings)) =
+            (self.alpaca.as_ref(), self.provider_settings.as_ref())
+        {
+            let config_generation = provider_settings.current_generation();
+            if let Some(config) = provider_settings.active_alpaca_config().await? {
+                alpaca_available = true;
+                let (alpaca_cached, alpaca_synced_at) =
+                    self.read_cached_by_provider(DataProvider::Alpaca).await?;
+                let now_for_alpaca = (self.now)();
+
+                if !alpaca_cached.is_empty()
+                    && alpaca_synced_at.is_some_and(|ts| {
+                        now_for_alpaca.saturating_sub(ts) < INSTRUMENT_CATALOG_TTL_MS
+                    })
+                {
+                    all_instruments.extend(alpaca_cached);
+                    Self::update_latest_synced_at(&mut latest_synced_at, alpaca_synced_at);
+                } else {
+                    match alpaca.fetch_assets(&config).await {
+                        Ok(fresh) => {
+                            if provider_settings.current_generation() == config_generation {
+                                let synced_at = (self.now)();
+                                self.replace_cached_for_provider(
+                                    DataProvider::Alpaca,
+                                    fresh.clone(),
+                                    synced_at,
+                                )
+                                .await?;
+                                all_instruments.extend(fresh);
+                                Self::update_latest_synced_at(
+                                    &mut latest_synced_at,
+                                    Some(synced_at),
+                                );
+                            } else {
+                                any_stale = true;
+                            }
+                        }
+                        Err(err) => {
+                            if !alpaca_cached.is_empty() {
+                                any_stale = true;
+                                errors.push(err.to_string());
+                                all_instruments.extend(alpaca_cached);
+                                Self::update_latest_synced_at(
+                                    &mut latest_synced_at,
+                                    alpaca_synced_at,
+                                );
+                            } else {
+                                any_stale = true;
+                                errors.push(err.to_string());
+                                if first_ipc_error.is_none() {
+                                    first_ipc_error = Some(IpcError::from(err));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if all_instruments.is_empty() && !errors.is_empty() {
+            return Err(first_ipc_error.unwrap_or_else(|| {
+                IpcError::new(IpcErrorCode::ProviderFailure, errors.join("; "))
+            }));
+        }
 
         let instruments = match query.map(str::trim).filter(|q| !q.is_empty()) {
             Some(q) => filter_and_rank_instruments(&all_instruments, q),
             None => rank_instruments(&all_instruments),
         };
 
+        let error = if errors.is_empty() {
+            None
+        } else {
+            Some(errors.join("; "))
+        };
+
         Ok(InstrumentsResponse {
             instruments,
-            stale,
-            synced_at,
-            providers: Some(Self::provider_metadata()),
+            stale: any_stale,
+            synced_at: latest_synced_at,
+            providers: Some(Self::provider_metadata(alpaca_available)),
             error,
         })
     }
@@ -364,5 +505,233 @@ mod tests {
         let err = service.list_instruments(None).await.unwrap_err();
         assert_eq!(err.code, IpcErrorCode::ProviderFailure);
         assert!(err.message.contains("network unreachable"));
+    }
+
+    struct FakeAlpaca {
+        asset_responses:
+            Mutex<VecDeque<Result<Vec<Instrument>, crate::providers::alpaca::AlpacaApiError>>>,
+        calls: AtomicUsize,
+    }
+
+    impl FakeAlpaca {
+        fn new(
+            responses: Vec<Result<Vec<Instrument>, crate::providers::alpaca::AlpacaApiError>>,
+        ) -> Self {
+            Self {
+                asset_responses: Mutex::new(responses.into()),
+                calls: AtomicUsize::new(0),
+            }
+        }
+
+        fn call_count(&self) -> usize {
+            self.calls.load(Ordering::SeqCst)
+        }
+    }
+
+    impl AlpacaMarketClient for FakeAlpaca {
+        fn fetch_assets(
+            &self,
+            _config: &crate::provider_settings::AlpacaRuntimeConfig,
+        ) -> crate::providers::alpaca::BoxFuture<
+            '_,
+            Result<Vec<Instrument>, crate::providers::alpaca::AlpacaApiError>,
+        > {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let next = self
+                .asset_responses
+                .lock()
+                .unwrap()
+                .pop_front()
+                .unwrap_or_else(|| {
+                    Err(crate::providers::alpaca::AlpacaApiError::ProviderFailure(
+                        "no mock response".to_string(),
+                    ))
+                });
+            Box::pin(async move { next })
+        }
+
+        fn fetch_bars(
+            &self,
+            _config: &crate::provider_settings::AlpacaRuntimeConfig,
+            _symbol: String,
+            _timeframe: Timeframe,
+            _since: Option<i64>,
+        ) -> crate::providers::alpaca::BoxFuture<
+            '_,
+            Result<Vec<crate::market::Candle>, crate::providers::alpaca::AlpacaApiError>,
+        > {
+            Box::pin(async { Ok(Vec::new()) })
+        }
+    }
+
+    struct AlwaysValidAlpaca;
+
+    impl crate::provider_settings::AlpacaCredentialValidator for AlwaysValidAlpaca {
+        fn validate(
+            &self,
+            _config: &crate::provider_settings::AlpacaRuntimeConfig,
+        ) -> crate::provider_settings::validator::BoxFuture<
+            '_,
+            Result<(), crate::provider_settings::AlpacaValidationError>,
+        > {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    fn stock(exchange: &str, symbol: &str, name: &str) -> Instrument {
+        Instrument {
+            id: format!("{exchange}:{symbol}"),
+            provider: DataProvider::Alpaca,
+            asset_class: AssetClass::UsEquity,
+            exchange: exchange.to_string(),
+            symbol: symbol.to_string(),
+            display_name: name.to_string(),
+            base: None,
+            quote: None,
+            wire_symbol: symbol.to_string(),
+            price_decimals: 2,
+            volume_decimals: 0,
+        }
+    }
+
+    #[tokio::test]
+    async fn syncs_alpaca_stocks_alongside_kraken_and_refreshes_on_credential_change() {
+        let dir = tempdir().unwrap();
+        let db = DatabaseWorker::open(dir.path()).unwrap();
+        let clock = Arc::new(AtomicI64::new(1_700_000_000_000));
+
+        let kraken = Arc::new(FakeKraken::new(vec![Ok(vec![pair(
+            "BTC/USD", "BTC", "USD", 1,
+        )])]));
+        let alpaca = Arc::new(FakeAlpaca::new(vec![
+            Ok(vec![
+                stock("NASDAQ", "AAPL", "Apple Inc."),
+                stock("NYSE", "BRK.B", "Berkshire Hathaway"),
+            ]),
+            Ok(vec![
+                stock("NASDAQ", "AAPL", "Apple Inc."),
+                stock("ARCA", "SPY", "SPDR S&P 500 ETF Trust"),
+            ]),
+        ]));
+        let provider_settings =
+            ProviderSettingsService::new(db.clone(), Arc::new(AlwaysValidAlpaca));
+
+        let clock_ref = Arc::clone(&clock);
+        let service = InstrumentService::with_providers_and_clock(
+            db,
+            kraken.clone(),
+            alpaca.clone(),
+            provider_settings.clone(),
+            Arc::new(move || clock_ref.load(Ordering::SeqCst)),
+        );
+
+        // Before Alpaca is configured, only Kraken is returned and alpaca is unavailable
+        let unconfigured = service.list_instruments(None).await.unwrap();
+        assert_eq!(unconfigured.instruments.len(), 1);
+        assert!(!unconfigured.providers.as_ref().unwrap()["alpaca"].available);
+        assert_eq!(alpaca.call_count(), 0);
+
+        // Configure Alpaca credentials
+        provider_settings
+            .apply_configuration(crate::provider_settings::ProviderConfigurationInput {
+                credentials: Some(crate::provider_settings::AlpacaCredentialsInput {
+                    key_id: "PK_1".to_string(),
+                    secret_key: "SK_1".to_string(),
+                }),
+                feed: "delayed_sip".to_string(),
+                paper: true,
+            })
+            .await
+            .unwrap();
+
+        let configured = service.list_instruments(None).await.unwrap();
+        assert_eq!(alpaca.call_count(), 1);
+        assert!(configured.providers.as_ref().unwrap()["alpaca"].available);
+        assert_eq!(
+            configured
+                .instruments
+                .iter()
+                .map(|i| i.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["KRAKEN:BTC/USD", "NASDAQ:AAPL", "NYSE:BRK.B"]
+        );
+
+        // Search by company name hits cache without refetching
+        let apple = service.list_instruments(Some("apple")).await.unwrap();
+        assert_eq!(alpaca.call_count(), 1);
+        assert_eq!(apple.instruments.len(), 1);
+        assert_eq!(apple.instruments[0].id, "NASDAQ:AAPL");
+
+        // Changing account mode (paper -> live) clears Alpaca catalog and triggers refresh while keeping Kraken intact
+        provider_settings
+            .apply_configuration(crate::provider_settings::ProviderConfigurationInput {
+                credentials: None,
+                feed: "delayed_sip".to_string(),
+                paper: false,
+            })
+            .await
+            .unwrap();
+
+        let refreshed = service.list_instruments(None).await.unwrap();
+        assert_eq!(kraken.call_count(), 1);
+        assert_eq!(alpaca.call_count(), 2);
+        assert_eq!(
+            refreshed
+                .instruments
+                .iter()
+                .map(|i| i.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["KRAKEN:BTC/USD", "ARCA:SPY", "NASDAQ:AAPL"]
+        );
+    }
+
+    #[tokio::test]
+    async fn preserves_kraken_and_falls_back_to_stale_alpaca_cache_on_upstream_error() {
+        let dir = tempdir().unwrap();
+        let db = DatabaseWorker::open(dir.path()).unwrap();
+        let clock = Arc::new(AtomicI64::new(1_700_000_000_000));
+
+        let kraken = Arc::new(FakeKraken::new(vec![
+            Ok(vec![pair("BTC/USD", "BTC", "USD", 1)]),
+            Ok(vec![pair("BTC/USD", "BTC", "USD", 1)]),
+        ]));
+        let alpaca = Arc::new(FakeAlpaca::new(vec![
+            Ok(vec![stock("NASDAQ", "AAPL", "Apple Inc.")]),
+            Err(crate::providers::alpaca::AlpacaApiError::RateLimited {
+                endpoint: "assets".to_string(),
+            }),
+        ]));
+        let provider_settings =
+            ProviderSettingsService::new(db.clone(), Arc::new(AlwaysValidAlpaca));
+        provider_settings
+            .apply_configuration(crate::provider_settings::ProviderConfigurationInput {
+                credentials: Some(crate::provider_settings::AlpacaCredentialsInput {
+                    key_id: "PK_1".to_string(),
+                    secret_key: "SK_1".to_string(),
+                }),
+                feed: "delayed_sip".to_string(),
+                paper: true,
+            })
+            .await
+            .unwrap();
+
+        let clock_ref = Arc::clone(&clock);
+        let service = InstrumentService::with_providers_and_clock(
+            db,
+            kraken,
+            alpaca,
+            provider_settings,
+            Arc::new(move || clock_ref.load(Ordering::SeqCst)),
+        );
+
+        let seeded = service.list_instruments(None).await.unwrap();
+        assert!(!seeded.stale);
+        assert_eq!(seeded.instruments.len(), 2);
+
+        clock.fetch_add(INSTRUMENT_CATALOG_TTL_MS, Ordering::SeqCst);
+        let fallback = service.list_instruments(None).await.unwrap();
+        assert!(fallback.stale);
+        assert!(fallback.error.as_deref().unwrap().contains("429"));
+        assert_eq!(fallback.instruments.len(), 2);
     }
 }

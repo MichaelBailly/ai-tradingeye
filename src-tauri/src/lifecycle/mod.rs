@@ -3,6 +3,7 @@ use std::sync::{Arc, RwLock};
 use std::thread;
 
 use crate::candles::CandleService;
+use crate::drawing_templates::DrawingTemplateService;
 use crate::drawings::DrawingService;
 use crate::instruments::InstrumentService;
 use crate::ipc::{IpcError, StartupState};
@@ -12,6 +13,7 @@ use crate::provider_settings::{
     AlpacaCredentialValidator, AlpacaHttpValidator, ProviderConfigChangeKind,
     ProviderSettingsService,
 };
+use crate::providers::alpaca::{AlpacaMarketClient, AlpacaRestClient};
 use crate::providers::kraken::{KrakenMarketClient, KrakenRestClient};
 
 #[derive(Debug)]
@@ -21,6 +23,7 @@ struct ReadyServices {
     instruments: InstrumentService,
     candles: CandleService,
     drawings: DrawingService,
+    drawing_templates: DrawingTemplateService,
     provider_settings: ProviderSettingsService,
 }
 
@@ -79,13 +82,25 @@ impl AppStartup {
                 let kraken: Arc<dyn KrakenMarketClient> =
                     Arc::new(KrakenRestClient::new(kraken_base_url));
                 let alpaca_validator: Arc<dyn AlpacaCredentialValidator> =
-                    Arc::new(AlpacaHttpValidator::new(alpaca_base_url));
+                    Arc::new(AlpacaHttpValidator::new(alpaca_base_url.clone()));
+                let alpaca_market: Arc<dyn AlpacaMarketClient> =
+                    Arc::new(AlpacaRestClient::new(alpaca_base_url));
                 match DatabaseWorker::open(data_dir) {
                     Ok(db) => {
-                        let instruments = InstrumentService::new(db.clone(), Arc::clone(&kraken));
-                        let candles = CandleService::new(db.clone(), kraken);
                         let provider_settings =
                             ProviderSettingsService::new(db.clone(), alpaca_validator);
+                        let instruments = InstrumentService::with_providers(
+                            db.clone(),
+                            Arc::clone(&kraken),
+                            Arc::clone(&alpaca_market),
+                            provider_settings.clone(),
+                        );
+                        let candles = CandleService::with_providers(
+                            db.clone(),
+                            kraken,
+                            alpaca_market,
+                            provider_settings.clone(),
+                        );
                         let candles_for_hook = candles.clone();
                         provider_settings.register_invalidation_hook(Arc::new(move |event| {
                             if matches!(
@@ -93,7 +108,7 @@ impl AppStartup {
                                 ProviderConfigChangeKind::Applied {
                                     feed_changed: true,
                                     ..
-                                }
+                                } | ProviderConfigChangeKind::Cleared
                             ) {
                                 candles_for_hook.invalidate_alpaca_sync_state();
                             }
@@ -145,6 +160,7 @@ impl AppStartup {
         provider_settings: ProviderSettingsService,
     ) {
         let drawings = DrawingService::new(db.clone());
+        let drawing_templates = DrawingTemplateService::new(db.clone());
         let mut guard = self
             .phase
             .write()
@@ -155,6 +171,7 @@ impl AppStartup {
             instruments,
             candles,
             drawings,
+            drawing_templates,
             provider_settings,
         }));
     }
@@ -242,6 +259,20 @@ impl AppStartup {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         match &*guard {
             StartupPhase::Ready(ready) => Ok(ready.drawings.clone()),
+            StartupPhase::Initializing => Err(IpcError::storage_failure(
+                "Local storage is still initializing.",
+            )),
+            StartupPhase::Failed(message) => Err(IpcError::storage_failure(message.clone())),
+        }
+    }
+
+    pub fn require_drawing_templates(&self) -> Result<DrawingTemplateService, IpcError> {
+        let guard = self
+            .phase
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match &*guard {
+            StartupPhase::Ready(ready) => Ok(ready.drawing_templates.clone()),
             StartupPhase::Initializing => Err(IpcError::storage_failure(
                 "Local storage is still initializing.",
             )),

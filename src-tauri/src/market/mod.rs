@@ -254,7 +254,7 @@ pub fn now_millis() -> i64 {
 
 /// Converts days since 1970-01-01 to (year, month [1..=12], day [1..=31]) in the proleptic Gregorian calendar.
 /// Howard Hinnant's civil-from-days algorithm.
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
+pub(crate) fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = (z - era * 146_097) as u64;

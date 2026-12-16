@@ -21,6 +21,7 @@ export interface MarketDataSeed extends MarketSelection {
 	candles: Candle[];
 	stale: boolean;
 	error: string | null;
+	errorCode?: string | null;
 	instruments: Instrument[];
 	instrumentsStale: boolean;
 	providers?: ProviderCatalogMetadata;
@@ -36,6 +37,7 @@ export interface MarketDataSnapshot {
 	volumeDecimals: number | undefined;
 	stale: boolean;
 	error: string | null;
+	errorCode?: string | null;
 	instruments: Instrument[];
 	instrumentsStale: boolean;
 	providers: ProviderCatalogMetadata;
@@ -68,6 +70,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		volumeDecimals: initial.volumeDecimals,
 		stale: initial.stale,
 		error: initial.error,
+		errorCode: null,
 		instruments: initial.instruments,
 		instrumentsStale: initial.instrumentsStale,
 		providers: initial.providers ?? {},
@@ -168,7 +171,8 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				selectedTimeframe: timeframe,
 				loadingInstrument: instrument !== state.loadedInstrument,
 				loadingTimeframe: instrument === state.loadedInstrument ? timeframe : null,
-				error: instrument === state.loadedInstrument ? state.error : null
+				error: instrument === state.loadedInstrument ? state.error : null,
+				errorCode: instrument === state.loadedInstrument ? state.errorCode : null
 			});
 			try {
 				const payload = await adapters.transport.loadCandles(selection, controller.signal);
@@ -182,17 +186,26 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					candles: payload.candles,
 					stale: Boolean(payload.stale),
 					error: payload.error ?? null,
+					errorCode: null,
 					priceDecimals: precision(selection, payload.instrument ?? instrument),
 					volumeDecimals: volumePrecision(selection, payload.instrument ?? instrument)
 				});
 			} catch (error) {
 				if (!ownsRequest()) return;
 				const message = error instanceof Error ? error.message : 'Unable to load market data';
+				const errorCode =
+					typeof error === 'object' &&
+					error !== null &&
+					'code' in error &&
+					typeof (error as { code?: unknown }).code === 'string'
+						? (error as { code: string }).code
+						: null;
 				if (instrument === state.loadedInstrument) {
-					publish({ error: message, stale: true });
+					publish({ error: message, errorCode, stale: true });
 				} else {
 					publishHistory({
 						error: message,
+						errorCode,
 						stale: true,
 						loadedInstrument: instrument,
 						loadedTimeframe: timeframe,
@@ -219,10 +232,14 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				{ force: true }
 			);
 		},
-		async ensureInstrumentsLoaded() {
-			if (disposed || catalogRequest || state.instruments.length > 0) return;
+		async ensureInstrumentsLoaded(options?: { force?: boolean }) {
+			const force = options?.force === true;
+			if (disposed) return;
+			if (!force && (catalogRequest || state.instruments.length > 0)) return;
+			const previous = catalogRequest;
 			const controller = new AbortController();
 			catalogRequest = controller;
+			previous?.abort();
 			const ownsRequest = () => !disposed && catalogRequest === controller;
 			publish({ loadingInstruments: true, instrumentsError: null });
 			try {
@@ -251,6 +268,9 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					publish({ loadingInstruments: false });
 				}
 			}
+		},
+		async refreshInstruments() {
+			return this.ensureInstrumentsLoaded({ force: true });
 		},
 		subscribe(listener: (value: MarketDataSnapshot) => void) {
 			listeners.add(listener);

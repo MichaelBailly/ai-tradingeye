@@ -168,7 +168,13 @@ describe('Desktop Kraken live Forming Candles via Rust single-owner hub', () => 
 			}
 		);
 
-		// Reload the WebView to exercise page-load teardown and restore default BTC/USD 1D state.
+		// Switch back to 1D and reload the WebView to exercise page-load teardown and restore default BTC/USD 1D state.
+		const tf1dBtn = await $('button=1D');
+		await tf1dBtn.click();
+		await browser.waitUntil(
+			async () => (await chartPage.getAttribute('data-loaded-timeframe')) === '1D',
+			{ timeout: 15_000, timeoutMsg: 'Expected switch back to 1D before reload' }
+		);
 		await browser.refresh();
 		const reloadedPage = await $('[data-testid="desktop-chart-page"]');
 		await reloadedPage.waitForExist({ timeout: 20_000 });

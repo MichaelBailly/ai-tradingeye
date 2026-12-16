@@ -6,19 +6,23 @@
 		type DrawingStyleByType,
 		type DrawingTemplate
 	} from '#lib/types/drawingTemplates.ts';
-	import { createHttpDrawingTemplateCollection } from '#lib/drawings/templates.ts';
+	import {
+		createHttpDrawingTemplateCollection,
+		type DrawingTemplateCollection
+	} from '#lib/drawings/templates.ts';
 
 	let {
 		type,
 		style,
-		onApply
+		onApply,
+		collection = createHttpDrawingTemplateCollection()
 	}: {
 		type: T;
 		style: DrawingStyleByType[T];
 		onApply: (template: DrawingTemplate<T>) => void;
+		collection?: DrawingTemplateCollection;
 	} = $props();
 
-	const collection = createHttpDrawingTemplateCollection();
 	const id = $props.id();
 	let templates = $state.raw<DrawingTemplate<T>[]>([]);
 	let selectedId = $state('');
@@ -75,7 +79,12 @@
 		saveError = '';
 		status = '';
 		try {
-			const saved = await collection.create(type, validated.value, style);
+			const settings: unknown = $state.snapshot(style);
+			const saved = await collection.create(
+				type,
+				validated.value,
+				structuredClone(settings as DrawingStyleByType[T])
+			);
 			name = '';
 			status = `Drawing Template “${saved.name}” saved.`;
 			await refresh();

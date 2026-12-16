@@ -3,6 +3,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use tauri::{State, WebviewWindow, ipc::Channel};
 
+use crate::drawing_templates::{DrawingTemplate, DrawingTemplatesResponse};
 use crate::drawings::{Drawing, DrawingsResponse};
 use crate::lifecycle::AppStartup;
 use crate::live::{
@@ -142,6 +143,57 @@ pub async fn delete_drawing(
 ) -> Result<(), IpcError> {
     let service = startup.require_drawings()?;
     service.delete_drawing(&id).await
+}
+
+#[tauri::command]
+pub async fn list_drawing_templates(
+    startup: State<'_, Arc<AppStartup>>,
+    r#type: String,
+) -> Result<DrawingTemplatesResponse, IpcError> {
+    let service = startup.require_drawing_templates()?;
+    service.list_drawing_templates(&r#type).await
+}
+
+#[tauri::command]
+pub async fn create_drawing_template(
+    startup: State<'_, Arc<AppStartup>>,
+    input: serde_json::Value,
+) -> Result<DrawingTemplate, IpcError> {
+    let service = startup.require_drawing_templates()?;
+    service.create_drawing_template(input).await
+}
+
+#[tauri::command]
+pub async fn rename_drawing_template(
+    startup: State<'_, Arc<AppStartup>>,
+    id: String,
+    name: String,
+) -> Result<DrawingTemplate, IpcError> {
+    let service = startup.require_drawing_templates()?;
+    service.rename_drawing_template(&id, &name).await
+}
+
+#[tauri::command]
+pub async fn overwrite_drawing_template(
+    startup: State<'_, Arc<AppStartup>>,
+    id: String,
+    revision: serde_json::Value,
+    style: serde_json::Value,
+) -> Result<DrawingTemplate, IpcError> {
+    let service = startup.require_drawing_templates()?;
+    service
+        .overwrite_drawing_template(&id, revision, style)
+        .await
+}
+
+#[tauri::command]
+pub async fn delete_drawing_template(
+    startup: State<'_, Arc<AppStartup>>,
+    id: String,
+    revision: serde_json::Value,
+) -> Result<(), IpcError> {
+    let service = startup.require_drawing_templates()?;
+    service.delete_drawing_template(&id, revision).await
 }
 
 #[tauri::command]
