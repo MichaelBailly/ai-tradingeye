@@ -154,8 +154,17 @@ impl AppStartup {
 
                             // Coordinate historical replacement invalidation with live hub replay/aggregation.
                             candles.register_live_invalidation_hook(Arc::new(
-                                move |instrument, timeframe| {
-                                    hub.invalidate_channel(instrument, timeframe);
+                                move |instrument, timeframe, invalidation_gen| {
+                                    let hub = hub.clone();
+                                    Box::pin(async move {
+                                        hub.invalidate_channel_confirmed(
+                                            instrument,
+                                            timeframe,
+                                            invalidation_gen,
+                                        )
+                                        .await
+                                        .map(|_| ())
+                                    })
                                 },
                             ));
                         } else {

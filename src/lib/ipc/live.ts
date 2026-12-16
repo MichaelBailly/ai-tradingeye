@@ -41,7 +41,8 @@ export type LiveContinuityLossReason =
 	| 'invalid_frame'
 	| 'callback_error'
 	| 'observation_timeout'
-	| 'ipc_failure';
+	| 'ipc_failure'
+	| 'upstream_reconnect';
 
 export type LiveBridgeHealth =
 	| { state: 'idle' }
@@ -265,6 +266,8 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 	let effectiveStatus: ConnectionStatus = 'reconnecting';
 	let bridgeHealth: LiveBridgeHealth = { state: 'idle' };
 	let consecutiveFailures = 0;
+	let hasEstablishedUpstream = false;
+	let sawUpstreamInterruption = false;
 
 	// Serialized ack state (at most one outstanding ack_live invocation).
 	let ackInFlight = false;
@@ -357,7 +360,9 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 		activeToken = null;
 		registrationConfirmed = false;
 		pendingAckSequence = null;
-		localIpcHealth = 'stale';
+		hasEstablishedUpstream = false;
+		sawUpstreamInterruption = false;
+		localIpcHealth = reason === 'upstream_reconnect' ? 'reconnecting' : 'stale';
 		setBridgeHealth({
 			state: 'recovery_required',
 			reason,
@@ -537,7 +542,21 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 				if (!isTokenCurrent(token)) return;
 				if (record.kind === 'status') {
 					flushOhlc();
-					providerStatus = record.status;
+					const nextStatus = record.status;
+					if (nextStatus === 'live' || nextStatus === 'delayed') {
+						if (hasEstablishedUpstream && sawUpstreamInterruption) {
+							providerStatus = 'reconnecting';
+							invalidateForContinuityLoss('upstream_reconnect', token, true);
+							return;
+						}
+						hasEstablishedUpstream = true;
+						sawUpstreamInterruption = false;
+					} else if (nextStatus === 'reconnecting' || nextStatus === 'stale') {
+						if (hasEstablishedUpstream) {
+							sawUpstreamInterruption = true;
+						}
+					}
+					providerStatus = nextStatus;
 					publishStatus();
 				} else {
 					ohlcBatch.push(record.update);
@@ -662,6 +681,8 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 		lastAppliedSequence = 0;
 		pendingAckSequence = null;
 		deferredSubscribeTarget = null;
+		hasEstablishedUpstream = false;
+		sawUpstreamInterruption = false;
 		setBridgeHealth({ state: 'idle' });
 		if (previous) {
 			bestEffortUnsubscribe(previous);
@@ -678,6 +699,8 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 		lastAppliedSequence = 0;
 		pendingAckSequence = null;
 		consecutiveFailures = 0;
+		hasEstablishedUpstream = false;
+		sawUpstreamInterruption = false;
 		localIpcHealth = 'reconnecting';
 		providerStatus = 'reconnecting';
 		effectiveStatus = 'reconnecting';

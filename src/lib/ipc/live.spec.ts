@@ -427,4 +427,86 @@ describe('createIpcLiveClient', () => {
 		session.dispose();
 		h.client.disconnect();
 	});
+
+	it('triggers upstream_reconnect recovery on established drop+recover and blocks OHLC in the same frame', async () => {
+		const h = createHarness({ autoResolveSubscribe: true, autoResolveAck: { state: 'active' } });
+		h.client.connect('KRAKEN:BTC/USD', '1H');
+		await flushMicrotasks();
+
+		const sub1 = h.subscribes[0];
+		// Initial connect: reconnecting -> live is NOT an established reconnect.
+		sub1.onEvent.onmessage?.({
+			subscription: sub1.subscription,
+			sequence: 1,
+			records: [
+				{ kind: 'status', status: 'reconnecting' },
+				{ kind: 'status', status: 'live' },
+				{ kind: 'ohlc', update: sampleUpdate({ close: 42_100 }) }
+			]
+		});
+		await flushMicrotasks();
+		expect(h.recoveries).toHaveLength(0);
+		expect(h.updates).toHaveLength(1);
+		expect(h.client.getStatus()).toBe('live');
+
+		// Upstream drops -> reconnecting (honest status, no recovery yet).
+		sub1.onEvent.onmessage?.({
+			subscription: sub1.subscription,
+			sequence: 2,
+			records: [{ kind: 'status', status: 'reconnecting' }]
+		});
+		await flushMicrotasks();
+		expect(h.recoveries).toHaveLength(0);
+		expect(h.client.getStatus()).toBe('reconnecting');
+
+		const acksBeforeReconnect = h.acks.length;
+
+		// Upstream recovers -> live + trailing OHLC in the same frame.
+		// Must pause live application immediately, invalidate old token, and request recovery.
+		sub1.onEvent.onmessage?.({
+			subscription: sub1.subscription,
+			sequence: 3,
+			records: [
+				{ kind: 'status', status: 'live' },
+				{ kind: 'ohlc', update: sampleUpdate({ close: 42_999 }) }
+			]
+		});
+		await flushMicrotasks();
+
+		expect(h.recoveries).toEqual([
+			{
+				reason: 'upstream_reconnect',
+				token: sub1.subscription,
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1H'
+			}
+		]);
+		expect(h.updates).toHaveLength(1);
+		expect(h.client.getActiveToken()).toBeNull();
+		expect(h.unsubscribes).toContainEqual(sub1.subscription);
+		expect(h.acks).toHaveLength(acksBeforeReconnect);
+
+		// Resuming with a fresh token after history repair must accept initial live status cleanly.
+		h.client.subscribe('KRAKEN:BTC/USD', '1H');
+		await flushMicrotasks();
+		const sub2 = h.subscribes[1];
+		expect(sub2.subscription.id).not.toBe(sub1.subscription.id);
+		expect(sub2.subscription.generation).toBeGreaterThan(sub1.subscription.generation);
+
+		sub2.onEvent.onmessage?.({
+			subscription: sub2.subscription,
+			sequence: 1,
+			records: [
+				{ kind: 'status', status: 'live' },
+				{ kind: 'ohlc', update: sampleUpdate({ close: 43_000 }) }
+			]
+		});
+		await flushMicrotasks();
+		expect(h.recoveries).toHaveLength(1);
+		expect(h.updates).toHaveLength(2);
+		expect(h.updates[1][0].close).toBe(43_000);
+		expect(h.client.getStatus()).toBe('live');
+
+		h.client.disconnect();
+	});
 });
