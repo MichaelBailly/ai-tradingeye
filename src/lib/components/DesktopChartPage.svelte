@@ -1,0 +1,291 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { createChartAppearanceSettings } from '#lib/chart/appearance.ts';
+	import type { TimezoneMode } from '#lib/chart/timezone.ts';
+	import CandlestickChart from '#lib/components/CandlestickChart.svelte';
+	import ChartSettingsModal from '#lib/components/ChartSettingsModal.svelte';
+	import ConnectionStatusBadge from '#lib/components/ConnectionStatusBadge.svelte';
+	import DrawingToolbar from '#lib/components/DrawingToolbar.svelte';
+	import IndicatorsMenu from '#lib/components/IndicatorsMenu.svelte';
+	import InstrumentSwitcher from '#lib/components/InstrumentSwitcher.svelte';
+	import SettingsGearIcon from '#lib/components/SettingsGearIcon.svelte';
+	import TimeframeSelector from '#lib/components/TimeframeSelector.svelte';
+	import TimezoneToggle from '#lib/components/TimezoneToggle.svelte';
+	import { createDrawingEditing, type DrawingPersistence } from '#lib/drawings/editing.ts';
+	import { createUnportedDrawingPersistence } from '#lib/drawings/unported.ts';
+	import { createIndicatorSettings } from '#lib/indicators/settings.ts';
+	import { createIpcMarketData } from '#lib/ipc/market.ts';
+	import type { LiveClient } from '#lib/live/client.ts';
+	import {
+		createMarketDataSession,
+		type MarketDataAdapters,
+		type MarketDataTransport
+	} from '#lib/market/session.ts';
+	import type { DrawingTool } from '#lib/types/drawings.ts';
+	import {
+		DEFAULT_INSTRUMENT,
+		DEFAULT_TIMEFRAME,
+		type Instrument,
+		type Timeframe
+	} from '#lib/types/market.ts';
+
+	interface Props {
+		transport?: MarketDataTransport;
+		drawingPersistence?: DrawingPersistence;
+		createLiveClient?: MarketDataAdapters['createLiveClient'];
+		initialInstrument?: string;
+		initialTimeframe?: Timeframe;
+	}
+
+	function createDesktopPlaceholderLiveClient(): LiveClient {
+		return {
+			connect() {},
+			subscribe() {},
+			disconnect() {},
+			getStatus: () => 'reconnecting'
+		};
+	}
+
+	let {
+		transport = createIpcMarketData(),
+		drawingPersistence = createUnportedDrawingPersistence(),
+		createLiveClient = createDesktopPlaceholderLiveClient,
+		initialInstrument = DEFAULT_INSTRUMENT,
+		initialTimeframe = DEFAULT_TIMEFRAME
+	}: Props = $props();
+
+	let timezone: TimezoneMode = $state('local');
+	let chartSettingsOpen = $state(false);
+	let activeTool = $state<DrawingTool>('pointer');
+
+	const settings = createIndicatorSettings();
+	const chartAppearance = createChartAppearanceSettings();
+
+	function createInitialMarketSession() {
+		return createMarketDataSession(
+			{
+				instrument: initialInstrument,
+				timeframe: initialTimeframe,
+				candles: [],
+				stale: false,
+				error: null,
+				instruments: [],
+				instrumentsStale: false
+			},
+			{
+				transport,
+				createLiveClient
+			}
+		);
+	}
+
+	function createInitialDrawingEditing() {
+		return createDrawingEditing({
+			instrument: initialInstrument,
+			drawings: [],
+			persistence: drawingPersistence
+		});
+	}
+
+	const market = createInitialMarketSession();
+	const editing = createInitialDrawingEditing();
+
+	onMount(() => {
+		settings.restore();
+		chartAppearance.restore();
+		market.start();
+		void market.refresh();
+		void editing.loadInstrument($market.selectedInstrument);
+		return () => market.dispose();
+	});
+
+	function handleTimeframeSelect(timeframe: Timeframe): void {
+		const instrument = $market.selectedInstrument;
+		void market.select({ instrument, timeframe });
+	}
+
+	function handleSelectInstrument(selected: Instrument): void {
+		const instrument = selected.id;
+		const timeframe = $market.selectedTimeframe;
+		const instrumentChanged = instrument !== $market.selectedInstrument;
+		void market.select({
+			instrument,
+			timeframe,
+			priceDecimals: selected.priceDecimals,
+			volumeDecimals: selected.volumeDecimals
+		});
+		if (instrumentChanged) {
+			activeTool = 'pointer';
+			void editing.loadInstrument(instrument);
+		}
+	}
+</script>
+
+<div
+	class="relative flex h-screen w-screen flex-col bg-[#131722] text-[#d1d4dc]"
+	data-testid="desktop-chart-page"
+	data-selected-instrument={$market.selectedInstrument}
+	data-selected-timeframe={$market.selectedTimeframe}
+	data-loaded-instrument={$market.loadedInstrument}
+	data-loaded-timeframe={$market.loadedTimeframe}
+	data-candle-count={$market.candles.length}
+	data-stale={$market.stale ? 'true' : 'false'}
+>
+	<header
+		class="flex h-11 shrink-0 items-center justify-between border-b border-[#2a2e39] px-3 text-sm"
+	>
+		<div class="flex items-center gap-3">
+			<InstrumentSwitcher
+				activeInstrument={$market.selectedInstrument}
+				instruments={$market.instruments}
+				loading={$market.loadingInstruments}
+				stale={$market.instrumentsStale}
+				usStocksAvailable={$market.providers.alpaca?.available ??
+					$market.instruments.some((i) => i.assetClass === 'us_equity')}
+				usStocksUnavailableReason={$market.providers.alpaca?.reason}
+				onSelect={handleSelectInstrument}
+				onOpen={() => market.ensureInstrumentsLoaded()}
+			/>
+			<TimeframeSelector timeframe={$market.selectedTimeframe} onSelect={handleTimeframeSelect} />
+			<IndicatorsMenu
+				rsiEnabled={$settings.rsi.enabled}
+				rsiLength={$settings.rsi.length}
+				bollingerEnabled={$settings.bollinger.enabled}
+				bollingerLength={$settings.bollinger.length}
+				bollingerMultiplier={$settings.bollinger.multiplier}
+				onToggleRsi={settings.toggleRsi}
+				onToggleBollinger={settings.toggleBollinger}
+			/>
+			{#if $market.loadingTimeframe !== null}
+				<span class="text-xs text-[#787b86]" data-testid="timeframe-loading">Loading…</span>
+			{:else if $market.loadingInstrument}
+				<span class="text-xs text-[#787b86]" data-testid="loading-candles">Loading…</span>
+			{/if}
+		</div>
+
+		<div class="flex items-center gap-2 text-xs">
+			<button
+				type="button"
+				data-testid="chart-settings-btn"
+				aria-label="Chart Settings"
+				title="Chart Settings"
+				aria-haspopup="dialog"
+				aria-expanded={chartSettingsOpen}
+				onclick={() => {
+					chartSettingsOpen = !chartSettingsOpen;
+				}}
+				class="inline-flex h-7 w-7 items-center justify-center rounded border transition-colors focus-visible:border-[#2962ff] focus-visible:outline-none {chartSettingsOpen
+					? 'border-[#2962ff] bg-[#2a2e39] text-white'
+					: 'border-[#2a2e39] bg-[#1e222d] text-[#d1d4dc] hover:border-[#363a45] hover:bg-[#2a2e39] hover:text-white'}"
+			>
+				<SettingsGearIcon />
+			</button>
+			<ConnectionStatusBadge status={$market.status} error={$market.error} />
+		</div>
+	</header>
+
+	<main class="relative flex min-h-0 flex-1">
+		{#if $editing.creationError || $editing.updateError || $editing.deletionError}
+			<div
+				role="alert"
+				data-testid={$editing.creationError
+					? 'drawing-creation-error'
+					: $editing.deletionError
+						? 'drawing-deletion-error'
+						: 'drawing-update-error'}
+				class="absolute bottom-4 left-1/2 z-60 -translate-x-1/2 rounded border border-[#f23645] bg-[#1e222d] px-4 py-2 text-sm text-white"
+			>
+				{$editing.creationError ?? $editing.deletionError ?? $editing.updateError}
+			</div>
+		{/if}
+		<DrawingToolbar
+			{activeTool}
+			onSelect={(tool: DrawingTool) => {
+				activeTool = tool;
+				if (tool !== 'pointer') {
+					editing.select(null);
+				}
+			}}
+		/>
+		<div class="relative min-h-0 min-w-0 flex-1">
+			{#if $market.loadingInstrument}
+				<div
+					class="flex h-full w-full items-center justify-center text-sm text-[#787b86]"
+					role="status"
+				>
+					Loading {$market.selectedInstrument}…
+				</div>
+			{:else if $market.candles.length === 0 && $market.error}
+				<div
+					class="flex h-full w-full items-center justify-center p-6 text-center"
+					data-testid="market-error-panel"
+				>
+					<div class="max-w-md rounded border border-[#2a2e39] bg-[#1e222d] p-4">
+						<p class="font-medium text-white">
+							Unable to load {$market.selectedInstrument} ({$market.selectedTimeframe})
+						</p>
+						<p class="mt-1 text-xs text-[#787b86]">{$market.error}</p>
+						<button
+							type="button"
+							class="mt-3 rounded bg-[#2962ff] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1e53e5]"
+							onclick={() => void market.refresh()}
+						>
+							Retry
+						</button>
+					</div>
+				</div>
+			{:else}
+				<CandlestickChart
+					candles={$market.candles}
+					chartAppearance={$chartAppearance}
+					indicatorSettings={$settings}
+					onBollingerLengthChange={settings.setBollingerLength}
+					onBollingerMultiplierChange={settings.setBollingerMultiplier}
+					onBollingerReset={settings.resetBollinger}
+					onRsiLengthChange={settings.setRsiLength}
+					onRsiSwingStrengthChange={settings.setRsiSwingStrength}
+					onRsiMaxPatternSpanChange={settings.setRsiMaxPatternSpan}
+					onRsiDivergenceToggle={settings.toggleRsiDivergence}
+					onRsiFailureSwingsToggle={settings.toggleRsiFailureSwings}
+					onRsiThresholdsChange={settings.setRsiThresholds}
+					onRsiAppearanceChange={settings.setRsiAppearance}
+					onRsiReset={settings.resetRsi}
+					instrument={$market.loadedInstrument}
+					timeframe={$market.loadedTimeframe}
+					priceDecimals={$market.priceDecimals}
+					volumeDecimals={$market.volumeDecimals}
+					assetClass={$market.instruments.find((item) => item.id === $market.loadedInstrument)
+						?.assetClass}
+					stale={$market.stale}
+					showCountdown={$market.status !== 'market_closed'}
+					{timezone}
+					{editing}
+					{activeTool}
+					onActiveToolChange={(tool: DrawingTool) => {
+						activeTool = tool;
+					}}
+				/>
+			{/if}
+		</div>
+	</main>
+
+	<footer
+		class="flex h-8 shrink-0 items-center justify-between border-t border-[#2a2e39] px-3 text-xs"
+		data-testid="chart-bottom-bar"
+	>
+		<div class="flex items-center gap-2">
+			<TimezoneToggle bind:value={timezone} />
+		</div>
+	</footer>
+
+	{#if chartSettingsOpen}
+		<ChartSettingsModal
+			appearance={$chartAppearance}
+			actions={chartAppearance}
+			onReset={chartAppearance.reset}
+			onClose={() => {
+				chartSettingsOpen = false;
+			}}
+		/>
+	{/if}
+</div>

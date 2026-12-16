@@ -3,22 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 
-describe('Desktop shell startup readiness', () => {
-	it('initializes local SQLite storage in the isolated data directory and reaches ready via Rust IPC', async () => {
-		const shell = await $('[data-testid="desktop-startup-shell"]');
-		await shell.waitForExist({ timeout: 20_000 });
-
-		await browser.waitUntil(
-			async () => (await shell.getAttribute('data-startup-state')) === 'ready',
-			{
-				timeout: 20_000,
-				timeoutMsg: 'Expected desktop shell to reach ready state via Rust IPC'
-			}
-		);
-
-		const status = await $('[data-testid="desktop-startup-status"]');
-		const text = await status.getText();
-		assert.equal(text.trim(), 'Desktop runtime ready');
+describe('Desktop Kraken historical browsing via Rust IPC', () => {
+	it('initializes local SQLite storage, loads BTC/USD history, switches timeframes (including 1M rollup), and switches pairs via Rust IPC', async () => {
+		const chartPage = await $('[data-testid="desktop-chart-page"]');
+		await chartPage.waitForExist({ timeout: 20_000 });
 
 		const dataDir = process.env.TRADINGEYE_E2E_DATA_DIR;
 		assert.ok(dataDir, 'Expected TRADINGEYE_E2E_DATA_DIR to be set for isolated desktop E2E');
@@ -27,6 +15,71 @@ describe('Desktop shell startup readiness', () => {
 			fs.existsSync(dbPath),
 			true,
 			`Expected SQLite database to be initialized at ${dbPath}`
+		);
+
+		// Wait for initial BTC/USD 1D historical candles to load from the fake Kraken REST server
+		await browser.waitUntil(
+			async () => {
+				const inst = await chartPage.getAttribute('data-loaded-instrument');
+				const tf = await chartPage.getAttribute('data-loaded-timeframe');
+				const count = Number(await chartPage.getAttribute('data-candle-count'));
+				return inst === 'KRAKEN:BTC/USD' && tf === '1D' && count === 4;
+			},
+			{
+				timeout: 20_000,
+				timeoutMsg: 'Expected initial KRAKEN:BTC/USD 1D candles to load via Rust IPC'
+			}
+		);
+
+		// Switch to 4H timeframe
+		const tf4hBtn = await $('button=4H');
+		await tf4hBtn.click();
+		await browser.waitUntil(
+			async () => {
+				const tf = await chartPage.getAttribute('data-loaded-timeframe');
+				const count = Number(await chartPage.getAttribute('data-candle-count'));
+				return tf === '4H' && count === 6;
+			},
+			{
+				timeout: 15_000,
+				timeoutMsg: 'Expected 4H candles to load via Rust IPC'
+			}
+		);
+
+		// Switch to 1M timeframe (synthesized from 1D candles into 2 UTC calendar months)
+		const tf1mBtn = await $('button=1M');
+		await tf1mBtn.click();
+		await browser.waitUntil(
+			async () => {
+				const tf = await chartPage.getAttribute('data-loaded-timeframe');
+				const count = Number(await chartPage.getAttribute('data-candle-count'));
+				return tf === '1M' && count === 2;
+			},
+			{
+				timeout: 15_000,
+				timeoutMsg: 'Expected 1M monthly rollup candles to load via Rust IPC'
+			}
+		);
+
+		// Open InstrumentSwitcher (lazy list_instruments IPC) and select ETH/USD
+		const switcherBtn = await $('[data-testid="instrument-switcher-trigger"]');
+		await switcherBtn.click();
+
+		const ethOption = await $('button*=ETH/USD');
+		await ethOption.waitForDisplayed({ timeout: 15_000 });
+		await ethOption.click();
+
+		await browser.waitUntil(
+			async () => {
+				const inst = await chartPage.getAttribute('data-loaded-instrument');
+				const tf = await chartPage.getAttribute('data-loaded-timeframe');
+				const count = Number(await chartPage.getAttribute('data-candle-count'));
+				return inst === 'KRAKEN:ETH/USD' && tf === '1M' && count === 2;
+			},
+			{
+				timeout: 15_000,
+				timeoutMsg: 'Expected KRAKEN:ETH/USD 1M candles to load via Rust IPC'
+			}
 		);
 	});
 });
