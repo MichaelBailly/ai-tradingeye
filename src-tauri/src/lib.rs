@@ -1,5 +1,6 @@
 pub mod ipc;
 pub mod lifecycle;
+pub mod persistence;
 
 use crate::lifecycle::AppStartup;
 
