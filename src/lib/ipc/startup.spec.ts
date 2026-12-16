@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { getStartupState, isIpcError, normalizeIpcError } from './startup.ts';
+import { getStartupState, isIpcError, normalizeIpcError, retryStartup } from './startup.ts';
 
 describe('getStartupState', () => {
 	it('returns ready state from typed get_startup_state invoke', async () => {
@@ -46,6 +46,29 @@ describe('getStartupState', () => {
 		expect(normalized).toEqual({
 			code: 'internal',
 			message: 'IPC bridge unavailable'
+		});
+	});
+});
+
+describe('retryStartup', () => {
+	it('invokes retry_startup and returns the transitioned StartupState', async () => {
+		const invoke = vi.fn().mockResolvedValue({ state: 'initializing' });
+
+		const result = await retryStartup(invoke);
+
+		expect(invoke).toHaveBeenCalledWith('retry_startup');
+		expect(result).toEqual({ state: 'initializing' });
+	});
+
+	it('preserves structured storage_failure errors from retry_startup', async () => {
+		const invoke = vi.fn().mockRejectedValue({
+			code: 'storage_failure',
+			message: 'Local storage directories could not be resolved.'
+		});
+
+		await expect(retryStartup(invoke)).rejects.toMatchObject({
+			code: 'storage_failure',
+			message: 'Local storage directories could not be resolved.'
 		});
 	});
 });

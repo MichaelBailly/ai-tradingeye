@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use tauri::Manager;
 
-use crate::lifecycle::{AppStartup, ShutdownCoordinator};
+use crate::lifecycle::{AppStartup, AppStartupConfig, ShutdownCoordinator};
 use crate::live::{LiveDeliveryManager, RoutingLiveSource};
 use crate::providers::alpaca_live::{AlpacaLiveHub, AlpacaLiveHubOptions, HttpAlpacaMarketClock};
 use crate::providers::kraken_live::KrakenLiveHub;
@@ -123,14 +123,14 @@ pub fn run() {
 
             let startup = match (data_dir, config_dir) {
                 (Ok(data_dir), Ok(config_dir)) => {
-                    AppStartup::begin_initialization_with_live_runtime(
+                    AppStartup::begin_initialization_with_config(AppStartupConfig {
                         data_dir,
                         config_dir,
                         kraken_base_url,
                         alpaca_base_url,
-                        Some((alpaca_hub.clone(), rt_handle)),
-                        Some(Arc::clone(&live_manager)),
-                    )
+                        alpaca_live: Some((alpaca_hub.clone(), rt_handle)),
+                        live_manager: Some(Arc::clone(&live_manager)),
+                    })
                 }
                 _ => Arc::new(AppStartup::new_failed(
                     "Local storage directories could not be resolved for this operating system.",
@@ -161,6 +161,7 @@ pub fn run() {
     #[cfg(not(feature = "e2e"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         ipc::get_startup_state,
+        ipc::retry_startup,
         ipc::load_preferences,
         ipc::save_preferences,
         ipc::list_instruments,
@@ -188,6 +189,7 @@ pub fn run() {
     let builder = builder
         .invoke_handler(tauri::generate_handler![
             ipc::get_startup_state,
+            ipc::retry_startup,
             ipc::load_preferences,
             ipc::save_preferences,
             ipc::list_instruments,

@@ -72,6 +72,11 @@ pub fn get_startup_state(startup: State<'_, Arc<AppStartup>>) -> Result<StartupS
 }
 
 #[tauri::command]
+pub fn retry_startup(startup: State<'_, Arc<AppStartup>>) -> Result<StartupState, IpcError> {
+    startup.retry_initialization()
+}
+
+#[tauri::command]
 pub async fn load_preferences(
     startup: State<'_, Arc<AppStartup>>,
 ) -> Result<LoadPreferencesResult, IpcError> {

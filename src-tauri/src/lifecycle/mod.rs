@@ -43,80 +43,88 @@ enum StartupPhase {
     Failed(String),
 }
 
+#[derive(Clone)]
+pub struct AppStartupConfig {
+    pub data_dir: PathBuf,
+    pub config_dir: PathBuf,
+    pub kraken_base_url: Option<String>,
+    pub alpaca_base_url: Option<String>,
+    pub alpaca_live: Option<(AlpacaLiveHub, tokio::runtime::Handle)>,
+    pub live_manager: Option<Arc<LiveDeliveryManager>>,
+}
+
+impl AppStartupConfig {
+    pub fn new(data_dir: PathBuf, config_dir: PathBuf) -> Self {
+        Self {
+            data_dir,
+            config_dir,
+            kraken_base_url: None,
+            alpaca_base_url: None,
+            alpaca_live: None,
+            live_manager: None,
+        }
+    }
+}
+
+impl std::fmt::Debug for AppStartupConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppStartupConfig")
+            .field("data_dir", &self.data_dir)
+            .field("config_dir", &self.config_dir)
+            .field("kraken_base_url", &self.kraken_base_url)
+            .field("alpaca_base_url", &self.alpaca_base_url)
+            .field("has_alpaca_live", &self.alpaca_live.is_some())
+            .field("has_live_manager", &self.live_manager.is_some())
+            .finish()
+    }
+}
+
 #[derive(Debug)]
 pub struct AppStartup {
     phase: RwLock<StartupPhase>,
+    config: Option<AppStartupConfig>,
 }
 
 impl AppStartup {
     pub fn new_initializing() -> Self {
         Self {
             phase: RwLock::new(StartupPhase::Initializing),
+            config: None,
         }
     }
 
     pub fn new_failed(sanitized_message: impl Into<String>) -> Self {
         Self {
             phase: RwLock::new(StartupPhase::Failed(sanitized_message.into())),
+            config: None,
         }
     }
 
     /// Starts local storage initialization once in Rust composition on a background thread.
     /// Observing `get_startup_state` never restarts migrations.
     pub fn begin_initialization(data_dir: PathBuf, config_dir: PathBuf) -> Arc<Self> {
-        Self::begin_initialization_with_kraken_url(data_dir, config_dir, None)
+        Self::begin_initialization_with_config(AppStartupConfig::new(data_dir, config_dir))
     }
 
-    pub fn begin_initialization_with_kraken_url(
-        data_dir: PathBuf,
-        config_dir: PathBuf,
-        kraken_base_url: Option<String>,
-    ) -> Arc<Self> {
-        Self::begin_initialization_with_provider_urls(data_dir, config_dir, kraken_base_url, None)
+    pub fn begin_initialization_with_config(config: AppStartupConfig) -> Arc<Self> {
+        let startup = Arc::new(Self {
+            phase: RwLock::new(StartupPhase::Initializing),
+            config: Some(config.clone()),
+        });
+        Self::spawn_initialization(Arc::clone(&startup), config);
+        startup
     }
 
-    pub fn begin_initialization_with_provider_urls(
-        data_dir: PathBuf,
-        config_dir: PathBuf,
-        kraken_base_url: Option<String>,
-        alpaca_base_url: Option<String>,
-    ) -> Arc<Self> {
-        Self::begin_initialization_with_live_hub(
-            data_dir,
-            config_dir,
-            kraken_base_url,
-            alpaca_base_url,
-            None,
-        )
-    }
-
-    pub fn begin_initialization_with_live_hub(
-        data_dir: PathBuf,
-        config_dir: PathBuf,
-        kraken_base_url: Option<String>,
-        alpaca_base_url: Option<String>,
-        alpaca_live: Option<(AlpacaLiveHub, tokio::runtime::Handle)>,
-    ) -> Arc<Self> {
-        Self::begin_initialization_with_live_runtime(
+    fn spawn_initialization(handle: Arc<Self>, config: AppStartupConfig) {
+        let AppStartupConfig {
             data_dir,
             config_dir,
             kraken_base_url,
             alpaca_base_url,
             alpaca_live,
-            None,
-        )
-    }
-
-    pub fn begin_initialization_with_live_runtime(
-        data_dir: PathBuf,
-        config_dir: PathBuf,
-        kraken_base_url: Option<String>,
-        alpaca_base_url: Option<String>,
-        alpaca_live: Option<(AlpacaLiveHub, tokio::runtime::Handle)>,
-        live_manager: Option<Arc<LiveDeliveryManager>>,
-    ) -> Arc<Self> {
-        let startup = Arc::new(Self::new_initializing());
-        let handle = Arc::clone(&startup);
+            live_manager,
+        } = config;
+        let startup_for_err = Arc::clone(&handle);
 
         let spawn_result = thread::Builder::new()
             .name("tradingeye-startup".to_string())
@@ -230,10 +238,33 @@ impl AppStartup {
             });
 
         if spawn_result.is_err() {
-            startup.mark_failed("Local storage initialization could not be started.");
+            startup_for_err.mark_failed("Local storage initialization could not be started.");
         }
+    }
 
-        startup
+    /// Restarts local storage initialization only when the current phase is `Failed`.
+    /// Returns the current state unchanged when already `Ready` or `Initializing`.
+    pub fn retry_initialization(self: &Arc<Self>) -> Result<StartupState, IpcError> {
+        let config_to_spawn = {
+            let mut guard = self
+                .phase
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            match &*guard {
+                StartupPhase::Ready(_) => return Ok(StartupState::Ready),
+                StartupPhase::Initializing => return Ok(StartupState::Initializing),
+                StartupPhase::Failed(message) => {
+                    let Some(config) = self.config.clone() else {
+                        return Err(IpcError::storage_failure(message.clone()));
+                    };
+                    *guard = StartupPhase::Initializing;
+                    config
+                }
+            }
+        };
+
+        Self::spawn_initialization(Arc::clone(self), config_to_spawn);
+        self.observe()
     }
 
     pub fn mark_ready(&self, db: DatabaseWorker, preferences: Arc<PreferencesStore>) {
@@ -524,6 +555,63 @@ mod tests {
             Err(IpcError::new(
                 IpcErrorCode::StorageFailure,
                 "Local storage could not be initialized.",
+            ))
+        );
+    }
+
+    #[test]
+    fn observe_stays_observational_while_retry_initialization_recovers_after_storage_fix() {
+        let dir = tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let config_dir = dir.path().join("config");
+        fs::create_dir_all(&data_dir).unwrap();
+
+        let db_path = data_dir.join(DB_FILENAME);
+        fs::write(&db_path, b"corrupt-db-bytes").unwrap();
+
+        let startup = AppStartup::begin_initialization(data_dir.clone(), config_dir);
+        let initial_err = wait_until_settled(&startup).unwrap_err();
+        assert_eq!(initial_err.code, IpcErrorCode::StorageFailure);
+
+        // Fix the underlying storage issue by removing the corrupt file.
+        fs::remove_file(&db_path).unwrap();
+
+        // Observing startup state must remain observational and not restart migrations on its own.
+        assert_eq!(
+            startup.observe().unwrap_err().code,
+            IpcErrorCode::StorageFailure
+        );
+        assert!(!db_path.exists());
+
+        // Explicit retry restarts initialization and transitions to Ready.
+        let retry_state = startup.retry_initialization().unwrap();
+        assert!(matches!(
+            retry_state,
+            StartupState::Initializing | StartupState::Ready
+        ));
+        assert_eq!(wait_until_settled(&startup), Ok(StartupState::Ready));
+        assert!(db_path.is_file());
+        assert!(startup.require_db().is_ok());
+
+        // Retrying when already Ready returns Ready unchanged.
+        assert_eq!(startup.retry_initialization(), Ok(StartupState::Ready));
+    }
+
+    #[test]
+    fn retry_initialization_without_config_preserves_failure_and_noop_when_initializing() {
+        let initializing = Arc::new(AppStartup::new_initializing());
+        assert_eq!(
+            initializing.retry_initialization(),
+            Ok(StartupState::Initializing)
+        );
+
+        let failed = Arc::new(AppStartup::new_failed(
+            "Local storage directories could not be resolved.",
+        ));
+        assert_eq!(
+            failed.retry_initialization(),
+            Err(IpcError::storage_failure(
+                "Local storage directories could not be resolved."
             ))
         );
     }

@@ -63,10 +63,13 @@ function isStartupState(value: unknown): value is StartupState {
 	return state === 'initializing' || state === 'ready';
 }
 
-export async function getStartupState(invokeFn: TauriInvoke = tauriInvoke): Promise<StartupState> {
+async function invokeStartupCommand(
+	command: 'get_startup_state' | 'retry_startup',
+	invokeFn: TauriInvoke
+): Promise<StartupState> {
 	let raw: unknown;
 	try {
-		raw = await invokeFn<unknown>('get_startup_state');
+		raw = await invokeFn<unknown>(command);
 	} catch (error) {
 		const normalized = normalizeIpcError(error);
 		throw new DesktopIpcError(normalized.code, normalized.message);
@@ -80,4 +83,12 @@ export async function getStartupState(invokeFn: TauriInvoke = tauriInvoke): Prom
 	}
 
 	return raw;
+}
+
+export async function getStartupState(invokeFn: TauriInvoke = tauriInvoke): Promise<StartupState> {
+	return invokeStartupCommand('get_startup_state', invokeFn);
+}
+
+export async function retryStartup(invokeFn: TauriInvoke = tauriInvoke): Promise<StartupState> {
+	return invokeStartupCommand('retry_startup', invokeFn);
 }

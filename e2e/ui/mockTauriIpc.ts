@@ -207,6 +207,7 @@ export async function installMockTauriIpc(
 			let nextEventId = 1;
 
 			let startupCalls = 0;
+			let startupRetried = false;
 			let loadCandlesCalls = 0;
 			let nextCandlesCloseOverride: number | undefined = undefined;
 			let nextCandlesStale = false;
@@ -276,13 +277,21 @@ export async function installMockTauriIpc(
 					if (opts.startupMode === 'initializing_then_ready' && startupCalls === 1) {
 						return Promise.resolve({ state: 'initializing' });
 					}
-					if (opts.startupMode === 'storage_failure_then_ready' && startupCalls === 1) {
+					if (opts.startupMode === 'storage_failure_then_ready' && !startupRetried) {
 						return Promise.reject(
 							makeIpcError(
 								'storage_failure',
 								'Local database could not be opened. Existing files were preserved.'
 							)
 						);
+					}
+					return Promise.resolve({ state: 'ready' });
+				}
+
+				if (cmd === 'retry_startup') {
+					if (opts.startupMode === 'storage_failure_then_ready' && !startupRetried) {
+						startupRetried = true;
+						return Promise.resolve({ state: 'initializing' });
 					}
 					return Promise.resolve({ state: 'ready' });
 				}

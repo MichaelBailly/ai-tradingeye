@@ -50,7 +50,7 @@ describe('DesktopStartupShell', () => {
 		expect(loadStartupState).toHaveBeenCalledTimes(3);
 	});
 
-	it('shows a recoverable storage_failure message, keeps chart gated, and retries on demand', async () => {
+	it('shows a recoverable storage_failure message, keeps chart gated, and restarts initialization via retryStartupState on Retry', async () => {
 		const loadStartupState = vi
 			.fn<() => Promise<StartupState>>()
 			.mockRejectedValueOnce({
@@ -58,12 +58,20 @@ describe('DesktopStartupShell', () => {
 				message: 'Local storage could not be initialized.'
 			})
 			.mockResolvedValueOnce({ state: 'ready' });
+		const retryStartupState = vi
+			.fn<() => Promise<StartupState>>()
+			.mockResolvedValueOnce({ state: 'initializing' });
 
 		const chartContent = createRawSnippet(() => ({
 			render: () => '<div data-testid="gated-chart-content">Chart Ready</div>'
 		}));
 
-		await render(DesktopStartupShell, { loadStartupState, children: chartContent });
+		await render(DesktopStartupShell, {
+			loadStartupState,
+			retryStartupState,
+			pollIntervalMs: 10,
+			children: chartContent
+		});
 
 		await expect
 			.element(page.getByTestId('desktop-startup-error'))
@@ -76,6 +84,7 @@ describe('DesktopStartupShell', () => {
 		await page.getByRole('button', { name: 'Retry' }).click();
 
 		await expect.element(page.getByTestId('gated-chart-content')).toHaveTextContent('Chart Ready');
+		expect(retryStartupState).toHaveBeenCalledTimes(1);
 		expect(loadStartupState).toHaveBeenCalledTimes(2);
 	});
 });

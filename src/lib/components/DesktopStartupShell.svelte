@@ -1,16 +1,18 @@
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
-	import { getStartupState, normalizeIpcError } from '#lib/ipc/startup.ts';
+	import { getStartupState, normalizeIpcError, retryStartup } from '#lib/ipc/startup.ts';
 	import type { IpcError, StartupState } from '#lib/ipc/types.ts';
 
 	interface Props {
 		loadStartupState?: () => Promise<StartupState>;
+		retryStartupState?: () => Promise<StartupState>;
 		pollIntervalMs?: number;
 		children?: Snippet;
 	}
 
 	let {
 		loadStartupState = () => getStartupState(),
+		retryStartupState = () => retryStartup(),
 		pollIntervalMs = 50,
 		children
 	}: Props = $props();
@@ -28,19 +30,19 @@
 		}
 	}
 
-	async function checkStartup(): Promise<void> {
+	async function runStartupRequest(loader: () => Promise<StartupState>): Promise<void> {
 		clearPollTimer();
 		const currentRequest = ++requestId;
 		phase = 'initializing';
 		error = null;
 		try {
-			const result = await loadStartupState();
+			const result = await loader();
 			if (disposed || currentRequest !== requestId) return;
 			phase = result.state;
 			if (result.state === 'initializing') {
 				pollTimer = setTimeout(() => {
 					if (!disposed && currentRequest === requestId) {
-						void checkStartup();
+						void runStartupRequest(loadStartupState);
 					}
 				}, pollIntervalMs);
 			}
@@ -52,7 +54,7 @@
 	}
 
 	onMount(() => {
-		void checkStartup();
+		void runStartupRequest(loadStartupState);
 		return () => {
 			disposed = true;
 			clearPollTimer();
@@ -91,7 +93,7 @@
 				<button
 					type="button"
 					class="mt-4 rounded bg-[#2962ff] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#1e53e5]"
-					onclick={() => void checkStartup()}
+					onclick={() => void runStartupRequest(retryStartupState)}
 				>
 					Retry
 				</button>
