@@ -2,6 +2,7 @@ pub mod candles;
 pub mod instruments;
 pub mod ipc;
 pub mod lifecycle;
+pub mod live;
 pub mod market;
 pub mod persistence;
 pub mod preferences;
@@ -12,6 +13,7 @@ use std::sync::Arc;
 use tauri::Manager;
 
 use crate::lifecycle::AppStartup;
+use crate::live::{DeterministicLiveSource, LiveDeliveryManager};
 
 /// Returns whether this binary was compiled with the dedicated E2E automation feature.
 pub const fn is_e2e_automation_enabled() -> bool {
@@ -75,15 +77,34 @@ pub fn run() {
                 )),
             };
 
+            let live_manager = Arc::new(LiveDeliveryManager::with_default_budgets(Arc::new(
+                DeterministicLiveSource::default(),
+            )));
             app.manage(startup);
+            app.manage(live_manager);
             Ok(())
+        })
+        .on_page_load(|webview, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                let live = webview.state::<Arc<LiveDeliveryManager>>();
+                live.on_page_load_started(webview.label());
+            }
+        })
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                let live = window.state::<Arc<LiveDeliveryManager>>();
+                live.on_window_destroyed(window.label());
+            }
         })
         .invoke_handler(tauri::generate_handler![
             ipc::get_startup_state,
             ipc::load_preferences,
             ipc::save_preferences,
             ipc::list_instruments,
-            ipc::load_candles
+            ipc::load_candles,
+            ipc::subscribe_live,
+            ipc::ack_live,
+            ipc::unsubscribe_live
         ]);
 
     #[cfg(feature = "e2e")]
@@ -92,8 +113,14 @@ pub fn run() {
         .plugin(tauri_plugin_wdio_webdriver::init());
 
     builder
-        .run(tauri::generate_context!())
-        .expect("error while running ai-tradingeye desktop application");
+        .build(tauri::generate_context!())
+        .expect("error while building ai-tradingeye desktop application")
+        .run(|app_handle, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                let live = app_handle.state::<Arc<LiveDeliveryManager>>();
+                live.on_app_exit();
+            }
+        });
 }
 
 #[cfg(test)]
