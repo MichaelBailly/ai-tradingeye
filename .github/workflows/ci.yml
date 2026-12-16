@@ -31,6 +31,9 @@ jobs:
             pkg-config
       - name: Setup Rust from rust-toolchain.toml
         uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
@@ -87,6 +90,9 @@ jobs:
             xauth
       - name: Setup Rust from rust-toolchain.toml
         uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
