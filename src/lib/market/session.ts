@@ -219,10 +219,14 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				{ force: true }
 			);
 		},
-		async ensureInstrumentsLoaded() {
-			if (disposed || catalogRequest || state.instruments.length > 0) return;
+		async ensureInstrumentsLoaded(options?: { force?: boolean }) {
+			const force = options?.force === true;
+			if (disposed) return;
+			if (!force && (catalogRequest || state.instruments.length > 0)) return;
+			const previous = catalogRequest;
 			const controller = new AbortController();
 			catalogRequest = controller;
+			previous?.abort();
 			const ownsRequest = () => !disposed && catalogRequest === controller;
 			publish({ loadingInstruments: true, instrumentsError: null });
 			try {
@@ -251,6 +255,9 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					publish({ loadingInstruments: false });
 				}
 			}
+		},
+		async refreshInstruments() {
+			return this.ensureInstrumentsLoaded({ force: true });
 		},
 		subscribe(listener: (value: MarketDataSnapshot) => void) {
 			listeners.add(listener);
