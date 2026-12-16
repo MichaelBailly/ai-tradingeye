@@ -189,6 +189,8 @@
 	data-loaded-instrument={$market.loadedInstrument}
 	data-loaded-timeframe={$market.loadedTimeframe}
 	data-candle-count={$market.candles.length}
+	data-latest-close={$market.candles.at(-1)?.close ?? ''}
+	data-latest-volume={$market.candles.at(-1)?.volume ?? ''}
 	data-drawing-count={$editing.drawings.length}
 	data-stale={$market.stale ? 'true' : 'false'}
 >

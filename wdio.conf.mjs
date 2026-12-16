@@ -57,7 +57,9 @@ export const config = {
 		process.env.TRADINGEYE_E2E_DATA_DIR = dataDir;
 		process.env.TRADINGEYE_E2E_CONFIG_DIR = configDir;
 		process.env.TRADINGEYE_E2E_KRAKEN_URL = fakeServer.krakenBaseUrl;
+		process.env.TRADINGEYE_E2E_KRAKEN_WS_URL = fakeServer.krakenWsUrl;
 		process.env.TRADINGEYE_E2E_ALPACA_URL = fakeServer.alpacaBaseUrl;
+		process.env.TRADINGEYE_E2E_CONTROL_URL = fakeServer.controlBaseUrl;
 	},
 	async onComplete() {
 		if (fakeServer) {

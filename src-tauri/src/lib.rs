@@ -16,7 +16,8 @@ use std::sync::Arc;
 use tauri::Manager;
 
 use crate::lifecycle::AppStartup;
-use crate::live::{DeterministicLiveSource, LiveDeliveryManager};
+use crate::live::LiveDeliveryManager;
+use crate::providers::kraken_live::KrakenLiveHub;
 
 /// Returns whether this binary was compiled with the dedicated E2E automation feature.
 pub const fn is_e2e_automation_enabled() -> bool {
@@ -80,6 +81,17 @@ pub fn run() {
                 }
             };
 
+            let kraken_ws_url = {
+                #[cfg(feature = "e2e")]
+                {
+                    overrides.kraken_ws_url.clone()
+                }
+                #[cfg(not(feature = "e2e"))]
+                {
+                    None
+                }
+            };
+
             let startup = match (data_dir, config_dir) {
                 (Ok(data_dir), Ok(config_dir)) => {
                     AppStartup::begin_initialization_with_provider_urls(
@@ -95,7 +107,7 @@ pub fn run() {
             };
 
             let live_manager = Arc::new(LiveDeliveryManager::with_default_budgets(Arc::new(
-                DeterministicLiveSource::default(),
+                KrakenLiveHub::new(kraken_ws_url),
             )));
             app.manage(startup);
             app.manage(live_manager);
