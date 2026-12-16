@@ -161,4 +161,31 @@ describe('desktop-only runtime cutover audit', () => {
 		expect(config.bundle.macOS?.minimumSystemVersion).toBe('14.0');
 		expect(config.bundle.windows?.webviewInstallMode?.type).toBe('downloadBootstrapper');
 	});
+
+	it('does not retain stale ALPACA_API_KEY_ID or ALPACA_API_SECRET_KEY env-var hints in src/lib', () => {
+		const forbiddenTokens = ['ALPACA_API_KEY_ID', 'ALPACA_API_SECRET_KEY'];
+		const libRoot = path.join(repoRoot, 'src', 'lib');
+		const selfPath = path.resolve(import.meta.filename);
+		const offenders: string[] = [];
+
+		const walk = (dir: string): void => {
+			for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+				const fullPath = path.join(dir, entry.name);
+				if (entry.isDirectory()) {
+					walk(fullPath);
+					continue;
+				}
+				if (path.resolve(fullPath) === selfPath) continue;
+				const content = fs.readFileSync(fullPath, 'utf8');
+				for (const token of forbiddenTokens) {
+					if (content.includes(token)) {
+						offenders.push(`${path.relative(repoRoot, fullPath)}: ${token}`);
+					}
+				}
+			}
+		};
+
+		walk(libRoot);
+		expect(offenders).toEqual([]);
+	});
 });
