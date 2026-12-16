@@ -8,6 +8,10 @@ node_modules
 .cloudflare
 /.svelte-kit
 /build
+/build-desktop
+/src-tauri/target
+/src-tauri/gen/schemas
+/wdio-logs
 
 # OS
 .DS_Store
