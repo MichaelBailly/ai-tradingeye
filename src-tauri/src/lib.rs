@@ -5,6 +5,7 @@ pub mod lifecycle;
 pub mod market;
 pub mod persistence;
 pub mod preferences;
+pub mod provider_settings;
 pub mod providers;
 
 use std::sync::Arc;
@@ -64,12 +65,26 @@ pub fn run() {
                 }
             };
 
+            let alpaca_base_url = {
+                #[cfg(feature = "e2e")]
+                {
+                    overrides.alpaca_base_url.clone()
+                }
+                #[cfg(not(feature = "e2e"))]
+                {
+                    None
+                }
+            };
+
             let startup = match (data_dir, config_dir) {
-                (Ok(data_dir), Ok(config_dir)) => AppStartup::begin_initialization_with_kraken_url(
-                    data_dir,
-                    config_dir,
-                    kraken_base_url,
-                ),
+                (Ok(data_dir), Ok(config_dir)) => {
+                    AppStartup::begin_initialization_with_provider_urls(
+                        data_dir,
+                        config_dir,
+                        kraken_base_url,
+                        alpaca_base_url,
+                    )
+                }
                 _ => Arc::new(AppStartup::new_failed(
                     "Local storage directories could not be resolved for this operating system.",
                 )),
@@ -83,7 +98,11 @@ pub fn run() {
             ipc::load_preferences,
             ipc::save_preferences,
             ipc::list_instruments,
-            ipc::load_candles
+            ipc::load_candles,
+            ipc::get_provider_configuration,
+            ipc::test_provider_configuration,
+            ipc::apply_provider_configuration,
+            ipc::clear_provider_credentials
         ]);
 
     #[cfg(feature = "e2e")]

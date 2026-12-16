@@ -56,6 +56,15 @@ impl CandleService {
         }
     }
 
+    /// Clears in-memory sync metadata for non-Kraken (Alpaca) instruments after a feed change.
+    pub fn invalidate_alpaca_sync_state(&self) {
+        let mut guard = self
+            .sync_by_key
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.retain(|key, _| key.starts_with("KRAKEN:"));
+    }
+
     async fn read_cached_candles(
         &self,
         instrument: &str,

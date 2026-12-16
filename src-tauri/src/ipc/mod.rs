@@ -6,6 +6,9 @@ use tauri::State;
 use crate::lifecycle::AppStartup;
 use crate::market::{CandlesResponse, InstrumentsResponse};
 use crate::preferences::{DesktopPreferences, LoadPreferencesResult};
+use crate::provider_settings::{
+    ProviderConfiguration, ProviderConfigurationInput, TestProviderConfigurationResult,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -97,6 +100,40 @@ pub async fn load_candles(
 ) -> Result<CandlesResponse, IpcError> {
     let service = startup.require_candles()?;
     service.load_candles(&instrument, &timeframe).await
+}
+
+#[tauri::command]
+pub async fn get_provider_configuration(
+    startup: State<'_, Arc<AppStartup>>,
+) -> Result<ProviderConfiguration, IpcError> {
+    let service = startup.require_provider_settings()?;
+    service.get_configuration().await
+}
+
+#[tauri::command]
+pub async fn test_provider_configuration(
+    startup: State<'_, Arc<AppStartup>>,
+    input: ProviderConfigurationInput,
+) -> Result<TestProviderConfigurationResult, IpcError> {
+    let service = startup.require_provider_settings()?;
+    service.test_configuration(input).await
+}
+
+#[tauri::command]
+pub async fn apply_provider_configuration(
+    startup: State<'_, Arc<AppStartup>>,
+    input: ProviderConfigurationInput,
+) -> Result<ProviderConfiguration, IpcError> {
+    let service = startup.require_provider_settings()?;
+    service.apply_configuration(input).await
+}
+
+#[tauri::command]
+pub async fn clear_provider_credentials(
+    startup: State<'_, Arc<AppStartup>>,
+) -> Result<ProviderConfiguration, IpcError> {
+    let service = startup.require_provider_settings()?;
+    service.clear_credentials().await
 }
 
 #[cfg(test)]

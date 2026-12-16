@@ -3,6 +3,9 @@
 		id: string;
 		label: string;
 		value: string;
+		type?: 'text' | 'password';
+		placeholder?: string;
+		autocomplete?: HTMLInputElement['autocomplete'];
 		inputmode?: 'numeric' | 'decimal' | 'text';
 		oninput: (event: Event) => void;
 		error?: string;
@@ -10,19 +13,24 @@
 		hint?: string;
 		helpId?: string;
 		showHelp?: boolean;
+		testId?: string;
 	}
 
 	let {
 		id,
 		label,
 		value,
+		type = 'text',
+		placeholder = undefined,
+		autocomplete = undefined,
 		inputmode = 'text',
 		oninput,
 		error = '',
 		invalid = undefined,
 		hint = '',
 		helpId = undefined,
-		showHelp = true
+		showHelp = true,
+		testId = undefined
 	}: Props = $props();
 
 	const resolvedHelpId = $derived(helpId ?? `${id}-help`);
@@ -33,13 +41,16 @@
 	<label for={id} class="block text-xs text-[#d1d4dc]">{label}</label>
 	<input
 		{id}
-		type="text"
+		{type}
+		{placeholder}
+		{autocomplete}
 		{inputmode}
 		{value}
 		{oninput}
+		data-testid={testId}
 		aria-invalid={isInvalid ? 'true' : undefined}
 		aria-describedby={showHelp || helpId ? resolvedHelpId : undefined}
-		class="w-full rounded border bg-[#131722] px-2 py-1 text-xs text-white transition-colors focus:outline-none {isInvalid
+		class="w-full rounded border bg-[#131722] px-2 py-1 text-xs text-white placeholder-[#787b86] transition-colors focus:outline-none {isInvalid
 			? 'border-[#ef5350] focus:border-[#ef5350]'
 			: 'border-[#363a45] focus:border-[#2962ff]'}"
 	/>
