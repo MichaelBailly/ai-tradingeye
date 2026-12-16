@@ -82,7 +82,7 @@ Per [tauri-port.md](tauri-port.md#coverage-and-acceptance-matrix), every behavio
 
 ## 3. Native CI Lane Parity Verification
 
-All four required native lanes in `.github/workflows/ci.yml` (`ubuntu-22.04 x86_64`, `windows-2022 x86_64`, `macos-15 arm64`, `macos-15-intel x86_64`):
+All three required native lanes in `.github/workflows/ci.yml` (`ubuntu-22.04 x86_64`, `windows-2022 x86_64`, `macos-15 arm64`):
 
 - Build ordinary unsigned desktop packages (`deb,appimage`, `nsis`, `app,dmg`) with `withGlobalTauri: false` and verify `build-desktop/` excludes any `wdio` automation surface.
 - Build the dedicated E2E desktop binary (`--features e2e` + `src-tauri/tauri.e2e.conf.json`) and run `npm run test:e2e:desktop` (embedded WDIO) against real Rust IPC + SQLite using isolated per-run temporary `TRADINGEYE_E2E_DATA_DIR` / `TRADINGEYE_E2E_CONFIG_DIR` directories and the local loopback `e2e/desktop/fakeProviderServer.mjs`.

@@ -2,7 +2,7 @@
 
 Tracking manual and automated build, automation-exclusion, and install/launch verification for [#137](https://github.com/MichaelBailly/ai-tradingeye/issues/137) (parent [#120](https://github.com/MichaelBailly/ai-tradingeye/issues/120)).
 
-> **Compatibility note**: Hosted GitHub Actions runners (`ubuntu-22.04`, `windows-2022`, `macos-15`, `macos-15-intel`) validate native bundling and embedded-WDIO smoke scenarios, but hosted CI alone does **not** prove compatibility on older or different OS baselines (e.g., `macos-15` does not prove macOS 14; `windows-2022` does not prove Windows 11). Every required target baseline below must be manually installed and launched on a matching host before claiming release sign-off.
+> **Compatibility note**: Hosted GitHub Actions runners (`ubuntu-22.04`, `windows-2022`, `macos-15`) validate native bundling and embedded-WDIO smoke scenarios, but hosted CI alone does **not** prove compatibility on older or different OS baselines (e.g., `macos-15` does not prove macOS 14; `windows-2022` does not prove Windows 11). Every required target baseline below must be manually installed and launched on a matching host before claiming release sign-off.
 
 ## 1. Local Linux x86_64 Build & Verification (Completed)
 
@@ -16,15 +16,13 @@ Tracking manual and automated build, automation-exclusion, and install/launch ve
 
 ## 2. Target-Baseline Manual Install & Launch Matrix
 
-| Target Baseline / OS     | Architecture | Package Format   | Commit    | Status                      | Notes                                                                                        |
-| ------------------------ | ------------ | ---------------- | --------- | --------------------------- | -------------------------------------------------------------------------------------------- |
-| Ubuntu 22.04             | x86_64       | `.deb`           | `3f396fc` | Pending manual verification | Local `.deb` built on Fedora 44 x86_64; clean Ubuntu 22.04 install/launch pending            |
-| Ubuntu 22.04             | x86_64       | `.AppImage`      | `3f396fc` | Pending manual verification | Requires Ubuntu 22.04 CI artifact and manual launch on Ubuntu 22.04                          |
-| Windows 11               | x86_64       | NSIS `setup.exe` | `3f396fc` | Pending manual verification | Uses Evergreen WebView2 download bootstrapper (internet required if WebView2 absent)         |
-| macOS 14 (Apple Silicon) | arm64        | `.app`           | `3f396fc` | Pending manual verification | Built on `macos-15` CI lane (`MACOSX_DEPLOYMENT_TARGET=14.0`); test on macOS 14 arm64        |
-| macOS 14 (Apple Silicon) | arm64        | `.dmg`           | `3f396fc` | Pending manual verification | Built on `macos-15` CI lane (`MACOSX_DEPLOYMENT_TARGET=14.0`); test on macOS 14 arm64        |
-| macOS 14 (Intel)         | x86_64       | `.app`           | `3f396fc` | Pending manual verification | Built on `macos-15-intel` CI lane (`MACOSX_DEPLOYMENT_TARGET=14.0`); test on macOS 14 x86_64 |
-| macOS 14 (Intel)         | x86_64       | `.dmg`           | `3f396fc` | Pending manual verification | Built on `macos-15-intel` CI lane (`MACOSX_DEPLOYMENT_TARGET=14.0`); test on macOS 14 x86_64 |
+| Target Baseline / OS     | Architecture | Package Format   | Commit    | Status                      | Notes                                                                                 |
+| ------------------------ | ------------ | ---------------- | --------- | --------------------------- | ------------------------------------------------------------------------------------- |
+| Ubuntu 22.04             | x86_64       | `.deb`           | `3f396fc` | Pending manual verification | Local `.deb` built on Fedora 44 x86_64; clean Ubuntu 22.04 install/launch pending     |
+| Ubuntu 22.04             | x86_64       | `.AppImage`      | `3f396fc` | Pending manual verification | Requires Ubuntu 22.04 CI artifact and manual launch on Ubuntu 22.04                   |
+| Windows 11               | x86_64       | NSIS `setup.exe` | `3f396fc` | Pending manual verification | Uses Evergreen WebView2 download bootstrapper (internet required if WebView2 absent)  |
+| macOS 14 (Apple Silicon) | arm64        | `.app`           | `3f396fc` | Pending manual verification | Built on `macos-15` CI lane (`MACOSX_DEPLOYMENT_TARGET=14.0`); test on macOS 14 arm64 |
+| macOS 14 (Apple Silicon) | arm64        | `.dmg`           | `3f396fc` | Pending manual verification | Built on `macos-15` CI lane (`MACOSX_DEPLOYMENT_TARGET=14.0`); test on macOS 14 arm64 |
 
 ## 3. Out-of-Scope Confirmation
 
@@ -34,4 +32,4 @@ The following remain explicitly out of scope for #120 / #137:
 - Auto-updater and automated release publishing
 - Offline Windows installers and `.msi` packages
 - Linux ARM64 and Windows ARM64 packages
-- Universal macOS (`arm64` + `x86_64`) binaries
+- Universal macOS binaries

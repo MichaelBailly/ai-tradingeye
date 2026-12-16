@@ -40,9 +40,9 @@ Run `npm run check:prerequisites` to verify your host build environment without 
 - **Windows (Windows 11 x86_64 target)**:
   - **Build tools**: Visual Studio Build Tools with _Desktop development with C++_, Windows SDK, and Rust target `x86_64-pc-windows-msvc`.
   - **Runtime requirement**: The NSIS `setup.exe` installer uses the Evergreen WebView2 download bootstrapper (`webviewInstallMode.type = "downloadBootstrapper"`). **An active internet connection is required during installation if the Evergreen WebView2 Runtime is not already installed on the target Windows machine.**
-- **macOS (14+ target, arm64 & x86_64)**:
+- **macOS (14+ target, Apple Silicon only)**:
   - **Build tools**: Xcode Command Line Tools (`xcode-select --install`).
-  - **Runtime requirement**: macOS 14.0+ (`minimumSystemVersion: "14.0"`), architecture-specific `.app` / `.dmg` for Apple Silicon (`arm64`) or Intel (`x86_64`).
+  - **Runtime requirement**: macOS 14.0+ (`minimumSystemVersion: "14.0"`), `.app` / `.dmg` for Apple Silicon (`arm64`).
 
 ## Packaging, Automation Isolation & Compatibility Notes
 
@@ -50,7 +50,7 @@ Run `npm run check:prerequisites` to verify your host build environment without 
 - **Automation provisioning**:
   - Browser UI E2E & Vitest component tests: `npm run test:e2e:install -- --with-deps chromium`
   - Embedded desktop E2E: Uses locked `@wdio/*` npm devDependencies and builds a dedicated `--debug --no-bundle --features e2e --config src-tauri/tauri.e2e.conf.json` binary (`npm run test:e2e:desktop`). No external WebDriver binary is required; headless Linux requires `xvfb` and `xauth`.
-- **Hosted CI does not prove older OS baselines**: GitHub Actions native lanes (`ubuntu-22.04`, `windows-2022`, `macos-15`, `macos-15-intel`) build ordinary packages and execute embedded-WDIO smoke suites, but hosted CI alone does **not** prove compatibility on older or different product baselines (for example, `macos-15` does not prove macOS 14, and `windows-2022` does not prove Windows 11). See [`docs/specs/desktop-release-verification.md`](./specs/desktop-release-verification.md) for the recorded verification matrix.
+- **Hosted CI does not prove older OS baselines**: GitHub Actions native lanes (`ubuntu-22.04`, `windows-2022`, `macos-15`) build ordinary packages and execute embedded-WDIO smoke suites, but hosted CI alone does **not** prove compatibility on older or different product baselines (for example, `macos-15` does not prove macOS 14, and `windows-2022` does not prove Windows 11). See [`docs/specs/desktop-release-verification.md`](./specs/desktop-release-verification.md) for the recorded verification matrix.
 - **Out of scope**: Code signing and notarization, auto-updater, automated release publishing, offline Windows/MSI installers, Linux/Windows ARM64 packages, and universal macOS binaries remain out of scope.
 
 ## Worktree Bootstrap

@@ -65,8 +65,8 @@ npm run build:frontend
 
 - **Linux (Ubuntu 22.04+ x86_64)**: `.deb` and `.AppImage` packages target Ubuntu 22.04 compatibility with WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`).
 - **Windows (Windows 11 x86_64)**: NSIS `setup.exe` uses the Evergreen WebView2 download bootstrapper. **An internet connection is required during installation if the Evergreen WebView2 Runtime is not already installed on the machine.**
-- **macOS (14+ arm64 & x86_64)**: Architecture-specific `.app` and `.dmg` packages (`minimumSystemVersion: 14.0`).
-- **Hosted CI vs. OS baselines**: Hosted CI runners (`ubuntu-22.04`, `windows-2022`, `macos-15`, `macos-15-intel`) build and smoke-test native packages, but hosted CI alone does **not** prove compatibility on older OS baselines (such as macOS 14 or Windows 11). See [`docs/specs/desktop-release-verification.md`](./docs/specs/desktop-release-verification.md) for manual install/launch verification status.
+- **macOS (14+ Apple Silicon only)**: Apple Silicon `.app` and `.dmg` packages (`minimumSystemVersion: 14.0`).
+- **Hosted CI vs. OS baselines**: Hosted CI runners (`ubuntu-22.04`, `windows-2022`, `macos-15`) build and smoke-test native packages, but hosted CI alone does **not** prove compatibility on older OS baselines (such as macOS 14 or Windows 11). See [`docs/specs/desktop-release-verification.md`](./docs/specs/desktop-release-verification.md) for manual install/launch verification status.
 - **Out of scope**: Code signing/notarization, auto-updater, automated release publishing, offline Windows/MSI installers, Linux/Windows ARM64 packages, and universal macOS binaries remain out of scope.
 
 ## Testing & Verification
