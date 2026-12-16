@@ -5,10 +5,28 @@ import type {
 	DrawingTemplatesResponse
 } from '#lib/types/drawingTemplates.ts';
 
+export interface DrawingTemplateCollection {
+	list<T extends DrawingType>(type: T): Promise<DrawingTemplate<T>[]>;
+	create<T extends DrawingType>(
+		type: T,
+		name: string,
+		style: DrawingStyleByType[T]
+	): Promise<DrawingTemplate<T>>;
+	rename<T extends DrawingType>(
+		template: DrawingTemplate<T>,
+		name: string
+	): Promise<DrawingTemplate<T>>;
+	overwrite<T extends DrawingType>(
+		target: DrawingTemplate<T>,
+		style: DrawingStyleByType[T]
+	): Promise<DrawingTemplate<T>>;
+	delete(target: Pick<DrawingTemplate, 'id' | 'revision'>): Promise<void>;
+}
+
 /** Named database snapshots, separate from Drawing persistence and browser defaults. */
 export function createHttpDrawingTemplateCollection(
 	request: typeof fetch = (...args) => fetch(...args)
-) {
+): DrawingTemplateCollection {
 	async function responseBody(response: Response, failure: string): Promise<unknown> {
 		if (response.ok) return response.json();
 		let message = failure;

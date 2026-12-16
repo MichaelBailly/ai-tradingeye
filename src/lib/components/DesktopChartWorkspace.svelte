@@ -14,6 +14,7 @@
 	import TimeframeSelector from '#lib/components/TimeframeSelector.svelte';
 	import TimezoneToggle from '#lib/components/TimezoneToggle.svelte';
 	import { createDrawingEditing, type DrawingPersistence } from '#lib/drawings/editing.ts';
+	import type { DrawingTemplateCollection } from '#lib/drawings/templates.ts';
 	import { createIndicatorSettings } from '#lib/indicators/settings.ts';
 	import type { ProviderSettingsClient } from '#lib/ipc/providerSettings.ts';
 	import type { DesktopPreferences } from '#lib/ipc/types.ts';
@@ -31,6 +32,7 @@
 		preferencesManager: DesktopPreferencesManager;
 		transport: MarketDataTransport;
 		drawingPersistence: DrawingPersistence;
+		drawingTemplates: DrawingTemplateCollection;
 		providerSettings: ProviderSettingsClient;
 		createLiveClient: MarketDataAdapters['createLiveClient'];
 		onOpenProviderSettings?: () => void;
@@ -41,6 +43,7 @@
 		preferencesManager,
 		transport,
 		drawingPersistence,
+		drawingTemplates,
 		providerSettings,
 		createLiveClient,
 		onOpenProviderSettings
@@ -460,6 +463,7 @@
 					showCountdown={$market.status !== 'market_closed'}
 					{timezone}
 					{editing}
+					templateCollection={drawingTemplates}
 					{activeTool}
 					onActiveToolChange={(tool: DrawingTool) => {
 						activeTool = tool;
