@@ -2,7 +2,9 @@
 	import { onMount } from 'svelte';
 	import DesktopChartWorkspace from '#lib/components/DesktopChartWorkspace.svelte';
 	import type { DrawingPersistence } from '#lib/drawings/editing.ts';
+	import type { DrawingTemplateCollection } from '#lib/drawings/templates.ts';
 	import { createIpcDrawingPersistence } from '#lib/ipc/drawings.ts';
+	import { createIpcDrawingTemplateCollection } from '#lib/ipc/drawingTemplates.ts';
 	import { createIpcLiveClient } from '#lib/ipc/live.ts';
 	import { createIpcMarketData } from '#lib/ipc/market.ts';
 	import {
@@ -23,6 +25,7 @@
 	interface Props {
 		transport?: MarketDataTransport;
 		drawingPersistence?: DrawingPersistence;
+		drawingTemplates?: DrawingTemplateCollection;
 		providerSettings?: ProviderSettingsClient;
 		createLiveClient?: MarketDataAdapters['createLiveClient'];
 		loadPreferences?: () => Promise<LoadPreferencesResult>;
@@ -34,6 +37,7 @@
 	let {
 		transport = createIpcMarketData(),
 		drawingPersistence = createIpcDrawingPersistence(),
+		drawingTemplates = createIpcDrawingTemplateCollection(),
 		providerSettings = createIpcProviderSettings(),
 		createLiveClient = (callbacks) => createIpcLiveClient(callbacks),
 		loadPreferences = defaultLoadPreferences,
@@ -73,6 +77,7 @@
 		{preferencesManager}
 		{transport}
 		{drawingPersistence}
+		{drawingTemplates}
 		{providerSettings}
 		{createLiveClient}
 		{onOpenProviderSettings}

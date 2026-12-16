@@ -5,6 +5,7 @@
 	import SegmentedControl from './SegmentedControl.svelte';
 	import DrawingCoordinatesForm from './DrawingCoordinatesForm.svelte';
 	import CloseIcon from './CloseIcon.svelte';
+	import type { DrawingTemplateCollection } from '#lib/drawings/templates.ts';
 	import type { DrawingTemplate } from '#lib/types/drawingTemplates.ts';
 	import { DEFAULT_FIBONACCI_RETRACEMENT_STYLE } from '#lib/types/drawings.ts';
 	import type {
@@ -20,6 +21,7 @@
 		priceDecimals?: number;
 		identityReplacement?: { temporaryId: string; savedId: string } | null;
 		onApplyTemplate: (template: DrawingTemplate<'fibonacci_retracement'>) => void;
+		templateCollection?: DrawingTemplateCollection;
 		onPreviewStyle: (style: FibonacciRetracementStyle) => void;
 		onCommitStyle: (style: FibonacciRetracementStyle) => void;
 		onCommitPoints: (points: Drawing['points']) => void;
@@ -32,6 +34,7 @@
 		priceDecimals = undefined,
 		identityReplacement = null,
 		onApplyTemplate,
+		templateCollection = undefined,
 		onPreviewStyle,
 		onCommitStyle,
 		onCommitPoints,
@@ -138,6 +141,7 @@
 			type="fibonacci_retracement"
 			style={drawing.style}
 			onApply={onApplyTemplate}
+			collection={templateCollection}
 		/>
 
 		<section aria-label="Style" class="space-y-3">

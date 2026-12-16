@@ -1,4 +1,5 @@
 pub mod candles;
+pub mod drawing_templates;
 pub mod drawings;
 pub mod instruments;
 pub mod ipc;
@@ -147,6 +148,11 @@ pub fn run() {
             ipc::create_drawing,
             ipc::update_drawing,
             ipc::delete_drawing,
+            ipc::list_drawing_templates,
+            ipc::create_drawing_template,
+            ipc::rename_drawing_template,
+            ipc::overwrite_drawing_template,
+            ipc::delete_drawing_template,
             ipc::get_provider_configuration,
             ipc::test_provider_configuration,
             ipc::apply_provider_configuration,
