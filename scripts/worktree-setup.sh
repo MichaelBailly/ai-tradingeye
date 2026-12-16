@@ -2,7 +2,6 @@
 set -euo pipefail
 
 WORKTREE_ROOT="$(git rev-parse --show-toplevel)"
-MAIN_ROOT="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)"
 
 # Ensure the Node version pinned in .nvmrc is on PATH (handles shells with an unsupported default).
 resolve_nvmrc_node() {
@@ -55,39 +54,4 @@ resolve_nvmrc_node() {
 
 resolve_nvmrc_node
 
-# 1. Bootstrap .env from .env.example (or main repo .env) if missing.
-if [[ ! -f "$WORKTREE_ROOT/.env" ]]; then
-	if [[ -f "$WORKTREE_ROOT/.env.example" ]]; then
-		cp "$WORKTREE_ROOT/.env.example" "$WORKTREE_ROOT/.env"
-		echo "[worktree-setup] Created .env from .env.example"
-	elif [[ -f "$MAIN_ROOT/.env" ]]; then
-		cp "$MAIN_ROOT/.env" "$WORKTREE_ROOT/.env"
-		echo "[worktree-setup] Created .env from main repo"
-	fi
-fi
-
-# 2. Bootstrap node_modules (symlink from main repo when lockfiles match, else npm ci).
-if [[ -L "$WORKTREE_ROOT/node_modules" && ! -e "$WORKTREE_ROOT/node_modules" ]]; then
-	rm -f "$WORKTREE_ROOT/node_modules"
-fi
-
-if [[ ! -e "$WORKTREE_ROOT/node_modules" ]]; then
-	if [[ "$WORKTREE_ROOT" != "$MAIN_ROOT" ]] \
-		&& [[ -d "$MAIN_ROOT/node_modules" ]] \
-		&& [[ -f "$WORKTREE_ROOT/package-lock.json" ]] \
-		&& [[ -f "$MAIN_ROOT/package-lock.json" ]] \
-		&& cmp -s "$WORKTREE_ROOT/package-lock.json" "$MAIN_ROOT/package-lock.json"; then
-		ln -s "$MAIN_ROOT/node_modules" "$WORKTREE_ROOT/node_modules"
-		echo "[worktree-setup] Symlinked node_modules from $MAIN_ROOT/node_modules"
-	else
-		echo "[worktree-setup] Installing dependencies with npm ci --prefer-offline (Node $(node -v))..."
-		(cd "$WORKTREE_ROOT" && npm ci --prefer-offline)
-	fi
-fi
-
-# 3. Sync SvelteKit generated files so TypeScript, Vite, and Vitest work immediately.
-# Use the sync script: prepare also installs Husky, which may be absent from shared dependencies.
-if [[ -x "$WORKTREE_ROOT/node_modules/.bin/svelte-kit" ]]; then
-	(cd "$WORKTREE_ROOT" && npm run sync)
-	echo "[worktree-setup] Synced .svelte-kit"
-fi
+exec node "$WORKTREE_ROOT/scripts/worktree-setup.mjs" "$@"
