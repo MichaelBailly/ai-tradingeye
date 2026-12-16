@@ -20,7 +20,7 @@ const viteBin = path.resolve(
 
 const viteArgs = mode === 'dev' ? ['dev', '--port', '1420', '--strictPort'] : ['build'];
 
-const env = { ...process.env, TAURI_DESKTOP: '1' };
+const env = { ...process.env };
 if (isE2e) {
 	env.VITE_TAURI_E2E = '1';
 } else {

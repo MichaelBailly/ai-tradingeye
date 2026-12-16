@@ -6,16 +6,14 @@
 		type DrawingStyleByType,
 		type DrawingTemplate
 	} from '#lib/types/drawingTemplates.ts';
-	import {
-		createHttpDrawingTemplateCollection,
-		type DrawingTemplateCollection
-	} from '#lib/drawings/templates.ts';
+	import type { DrawingTemplateCollection } from '#lib/drawings/templates.ts';
+	import { createIpcDrawingTemplateCollection } from '#lib/ipc/drawingTemplates.ts';
 
 	let {
 		type,
 		style,
 		onApply,
-		collection = createHttpDrawingTemplateCollection()
+		collection = createIpcDrawingTemplateCollection()
 	}: {
 		type: T;
 		style: DrawingStyleByType[T];
