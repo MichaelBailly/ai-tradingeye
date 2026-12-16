@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
 
 async function dragOnCanvas(canvas, fromX, fromY, toX, toY) {
 	await browser
@@ -86,7 +89,49 @@ describe('Desktop Drawings persistence via Rust IPC and SQLite', () => {
 		);
 		assert.equal(Number(await chartPage.getAttribute('data-drawing-count')), 0);
 
-		// 6. Reload the WebView document to verify frontend re-hydrates all 3 drawings from SQLite via IPC
+		// 6. Switch back to BTC/USD 1D and wait for preferences.json to persist it before reload/restart
+		await $('[data-testid="instrument-switcher-trigger"]').click();
+		const btcOption = await $('button[data-testid="instrument-option"]*=BTC/USD');
+		await btcOption.waitForDisplayed({ timeout: 15_000 });
+		await btcOption.click();
+		await $('button=1D').click();
+		await browser.waitUntil(
+			async () => {
+				const inst = await chartPage.getAttribute('data-loaded-instrument');
+				const tf = await chartPage.getAttribute('data-loaded-timeframe');
+				const count = Number(await chartPage.getAttribute('data-drawing-count'));
+				return inst === 'KRAKEN:BTC/USD' && tf === '1D' && count === 3;
+			},
+			{
+				timeout: 15_000,
+				timeoutMsg: 'Expected return to KRAKEN:BTC/USD 1D with all 3 drawings'
+			}
+		);
+
+		const configDir = process.env.TRADINGEYE_E2E_CONFIG_DIR;
+		assert.ok(configDir, 'Expected TRADINGEYE_E2E_CONFIG_DIR to be set for isolated desktop E2E');
+		const prefsPath = path.join(configDir, 'preferences.json');
+		await browser.waitUntil(
+			async () => {
+				if (!fs.existsSync(prefsPath)) return false;
+				try {
+					const raw = JSON.parse(fs.readFileSync(prefsPath, 'utf8'));
+					return (
+						raw.version === 1 &&
+						raw.preferences?.instrument === 'KRAKEN:BTC/USD' &&
+						raw.preferences?.timeframe === '1D'
+					);
+				} catch {
+					return false;
+				}
+			},
+			{
+				timeout: 15_000,
+				timeoutMsg: 'Expected preferences.json to persist KRAKEN:BTC/USD 1D before WebView reload'
+			}
+		);
+
+		// 7. Reload the WebView document to verify frontend re-hydrates all 3 drawings from SQLite via IPC
 		await browser.refresh();
 
 		const reloadedPage = await $('[data-testid="desktop-chart-page"]');
