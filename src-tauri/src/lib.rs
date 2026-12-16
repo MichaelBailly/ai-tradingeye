@@ -1,7 +1,11 @@
+pub mod candles;
+pub mod instruments;
 pub mod ipc;
 pub mod lifecycle;
+pub mod market;
 pub mod persistence;
 pub mod preferences;
+pub mod providers;
 
 use std::sync::Arc;
 
@@ -49,10 +53,23 @@ pub fn run() {
                 }
             };
 
-            let startup = match (data_dir, config_dir) {
-                (Ok(data_dir), Ok(config_dir)) => {
-                    AppStartup::begin_initialization(data_dir, config_dir)
+            let kraken_base_url = {
+                #[cfg(feature = "e2e")]
+                {
+                    overrides.kraken_base_url.clone()
                 }
+                #[cfg(not(feature = "e2e"))]
+                {
+                    None
+                }
+            };
+
+            let startup = match (data_dir, config_dir) {
+                (Ok(data_dir), Ok(config_dir)) => AppStartup::begin_initialization_with_kraken_url(
+                    data_dir,
+                    config_dir,
+                    kraken_base_url,
+                ),
                 _ => Arc::new(AppStartup::new_failed(
                     "Local storage directories could not be resolved for this operating system.",
                 )),
@@ -64,7 +81,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             ipc::get_startup_state,
             ipc::load_preferences,
-            ipc::save_preferences
+            ipc::save_preferences,
+            ipc::list_instruments,
+            ipc::load_candles
         ]);
 
     #[cfg(feature = "e2e")]

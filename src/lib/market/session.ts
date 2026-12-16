@@ -47,13 +47,12 @@ export interface MarketDataSnapshot {
 	status: ConnectionStatus;
 }
 
-type HttpResponse = Pick<Response, 'ok' | 'json'>;
-export interface MarketDataHttp {
-	candles(selection: MarketSelection, signal: AbortSignal): Promise<HttpResponse>;
-	instruments(signal: AbortSignal): Promise<HttpResponse>;
+export interface MarketDataTransport {
+	loadCandles(selection: MarketSelection, signal: AbortSignal): Promise<CandlesResponse>;
+	listInstruments(signal: AbortSignal, query?: string): Promise<InstrumentsResponse>;
 }
 export interface MarketDataAdapters {
-	http: MarketDataHttp;
+	transport: MarketDataTransport;
 	createLiveClient(options: Pick<LiveClientCallbacks, 'onUpdate' | 'onStatusChange'>): LiveClient;
 }
 
@@ -144,13 +143,15 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			catalogRequest?.abort();
 			liveClient?.disconnect();
 		},
-		async select(selection: MarketSelection) {
+		async select(selection: MarketSelection, options?: { force?: boolean }) {
 			if (disposed) return;
 			const { instrument, timeframe } = selection;
+			const force = options?.force === true;
 			const sameSelection =
 				instrument === state.selectedInstrument && timeframe === state.selectedTimeframe;
-			if (sameSelection && candleRequest) return;
+			if (!force && sameSelection && candleRequest) return;
 			if (
+				!force &&
 				sameSelection &&
 				!state.error &&
 				instrument === state.loadedInstrument &&
@@ -170,12 +171,10 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				error: instrument === state.loadedInstrument ? state.error : null
 			});
 			try {
-				const response = await adapters.http.candles(selection, controller.signal);
+				const payload = await adapters.transport.loadCandles(selection, controller.signal);
 				if (!ownsRequest()) return;
-				const payload = (await response.json()) as Partial<CandlesResponse>;
-				if (!ownsRequest()) return;
-				if (!response.ok || !Array.isArray(payload.candles)) {
-					throw new Error(payload.error ?? `Unable to load ${instrument} (${timeframe})`);
+				if (!payload || !Array.isArray(payload.candles)) {
+					throw new Error(payload?.error ?? `Unable to load ${instrument} (${timeframe})`);
 				}
 				publishHistory({
 					loadedInstrument: payload.instrument ?? instrument,
@@ -209,6 +208,17 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				}
 			}
 		},
+		async refresh() {
+			return this.select(
+				{
+					instrument: state.selectedInstrument,
+					timeframe: state.selectedTimeframe,
+					priceDecimals: state.priceDecimals,
+					volumeDecimals: state.volumeDecimals
+				},
+				{ force: true }
+			);
+		},
 		async ensureInstrumentsLoaded() {
 			if (disposed || catalogRequest || state.instruments.length > 0) return;
 			const controller = new AbortController();
@@ -216,12 +226,11 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			const ownsRequest = () => !disposed && catalogRequest === controller;
 			publish({ loadingInstruments: true, instrumentsError: null });
 			try {
-				const response = await adapters.http.instruments(controller.signal);
+				const payload = await adapters.transport.listInstruments(controller.signal);
 				if (!ownsRequest()) return;
-				if (!response.ok) throw new Error('Unable to load Instruments');
-				const payload = (await response.json()) as InstrumentsResponse;
-				if (!ownsRequest()) return;
-				if (!Array.isArray(payload.instruments)) throw new Error('Unable to load Instruments');
+				if (!payload || !Array.isArray(payload.instruments)) {
+					throw new Error('Unable to load Instruments');
+				}
 				const match = payload.instruments.find((item) => item.id === state.loadedInstrument);
 				publish({
 					instruments: payload.instruments,

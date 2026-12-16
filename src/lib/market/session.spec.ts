@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { LiveClientCallbacks } from '#lib/live/client.ts';
 import {
 	createMarketDataSession,
-	type MarketDataHttp,
-	type MarketDataSeed
+	type MarketDataSeed,
+	type MarketDataTransport
 } from '#lib/market/session.ts';
-import type { Candle, Timeframe } from '#lib/types/market.ts';
+import type { Candle, CandlesResponse, InstrumentsResponse, Timeframe } from '#lib/types/market.ts';
 
 const candles: Candle[] = [
 	{ openTime: 1704067200, open: 100, high: 110, low: 90, close: 105, volume: 1000, isClosed: false }
@@ -30,17 +30,19 @@ function deferred<T>() {
 	});
 	return { promise, resolve, reject };
 }
-function response(payload: unknown, ok = true) {
-	return { ok, json: () => Promise.resolve(payload) };
-}
-function payload(instrument = 'KRAKEN:ETH/USD', timeframe: Timeframe = '4H', close = 200) {
+
+function candlesPayload(
+	instrument = 'KRAKEN:ETH/USD',
+	timeframe: Timeframe = '4H',
+	close = 200
+): CandlesResponse {
 	return { instrument, timeframe, candles: [{ ...candles[0], close }], stale: false };
 }
 
 function harness(seed: MarketDataSeed = initial) {
-	const http = {
-		candles: vi.fn<MarketDataHttp['candles']>(),
-		instruments: vi.fn<MarketDataHttp['instruments']>()
+	const transport = {
+		loadCandles: vi.fn<MarketDataTransport['loadCandles']>(),
+		listInstruments: vi.fn<MarketDataTransport['listInstruments']>()
 	};
 	let callbacks: Pick<LiveClientCallbacks, 'onUpdate' | 'onStatusChange'>;
 	const live = {
@@ -53,14 +55,14 @@ function harness(seed: MarketDataSeed = initial) {
 		callbacks = options;
 		return live;
 	});
-	const session = createMarketDataSession(seed, { http, createLiveClient });
+	const session = createMarketDataSession(seed, { transport, createLiveClient });
 	let snapshot!: import('#lib/market/session.ts').MarketDataSnapshot;
 	session.subscribe((value) => {
 		snapshot = value;
 	});
 	return {
 		session,
-		http,
+		transport,
 		live,
 		createLiveClient,
 		get snapshot() {
@@ -73,30 +75,29 @@ function harness(seed: MarketDataSeed = initial) {
 }
 
 describe('Market Data Session', () => {
-	it('does not parse an obsolete HTTP response even when cancellation is ignored', async () => {
+	it('ignores an obsolete typed Candle completion even when cancellation is ignored', async () => {
 		const h = harness();
-		const obsolete = deferred<ReturnType<typeof response>>();
-		const json = vi.fn(() => Promise.resolve(payload('KRAKEN:ETH/USD', '1D')));
-		h.http.candles
+		const obsolete = deferred<CandlesResponse>();
+		h.transport.loadCandles
 			.mockReturnValueOnce(obsolete.promise)
-			.mockResolvedValueOnce(response(payload('KRAKEN:DOGE/USD')));
+			.mockResolvedValueOnce(candlesPayload('KRAKEN:DOGE/USD'));
 		const first = h.session.select({ instrument: 'KRAKEN:ETH/USD', timeframe: '1D' });
 		await h.session.select({ instrument: 'KRAKEN:DOGE/USD', timeframe: '4H' });
-		obsolete.resolve({ ok: true, json });
+		obsolete.resolve(candlesPayload('KRAKEN:ETH/USD', '1D', 300));
 		await first;
-		expect(json).not.toHaveBeenCalled();
 		expect(h.snapshot).toMatchObject({
 			loadedInstrument: 'KRAKEN:DOGE/USD',
 			loadedTimeframe: '4H',
-			loadingInstrument: false
+			loadingInstrument: false,
+			candles: [{ ...candles[0], close: 200 }]
 		});
 	});
 
 	it('preserves displayed Candles during a Timeframe load, including its loaded live updates on failure', async () => {
 		const h = harness();
 		h.session.start();
-		const result = deferred<ReturnType<typeof response>>();
-		h.http.candles.mockReturnValueOnce(result.promise);
+		const result = deferred<CandlesResponse>();
+		h.transport.loadCandles.mockReturnValueOnce(result.promise);
 		const pending = h.session.select({ instrument: 'KRAKEN:BTC/USD', timeframe: '4H' });
 		expect(h.snapshot).toMatchObject({
 			selectedTimeframe: '4H',
@@ -126,8 +127,8 @@ describe('Market Data Session', () => {
 
 	it('never publishes a late Candle error after disposal', async () => {
 		const h = harness();
-		const result = deferred<ReturnType<typeof response>>();
-		h.http.candles.mockReturnValueOnce(result.promise);
+		const result = deferred<CandlesResponse>();
+		h.transport.loadCandles.mockReturnValueOnce(result.promise);
 		const pending = h.session.select({ instrument: 'KRAKEN:ETH/USD', timeframe: '4H' });
 		h.session.dispose();
 		const disposed = h.snapshot;
@@ -139,8 +140,8 @@ describe('Market Data Session', () => {
 	it('updates only the loaded Instrument and Timeframe while selection is pending and subscribes after loading', async () => {
 		const h = harness();
 		h.session.start();
-		const next = deferred<ReturnType<typeof response>>();
-		h.http.candles.mockReturnValueOnce(next.promise);
+		const next = deferred<CandlesResponse>();
+		h.transport.loadCandles.mockReturnValueOnce(next.promise);
 		const pending = h.session.select({
 			instrument: 'KRAKEN:ETH/USD',
 			timeframe: '4H',
@@ -177,7 +178,7 @@ describe('Market Data Session', () => {
 			candles: [{ ...candles[0], close: 108 }]
 		});
 		expect(h.live.subscribe).not.toHaveBeenCalled();
-		next.resolve(response(payload()));
+		next.resolve(candlesPayload());
 		await pending;
 		expect(h.live.subscribe).toHaveBeenLastCalledWith('KRAKEN:ETH/USD', '4H');
 		h.callbacks.onUpdate([
@@ -198,6 +199,7 @@ describe('Market Data Session', () => {
 		]);
 		expect(h.snapshot.candles[0].close).toBe(210);
 	});
+
 	it('rolls daily live updates into UTC months with baseline volume and resets on loaded identity changes', async () => {
 		const h = harness({ ...initial, timeframe: '1M' });
 		h.session.start();
@@ -214,13 +216,14 @@ describe('Market Data Session', () => {
 		expect(h.snapshot.candles[0]).toMatchObject({ openTime: 1704067200, volume: 1000, close: 108 });
 		h.callbacks.onUpdate([{ ...daily, volume: 90 }]);
 		expect(h.snapshot.candles[0].volume).toBe(1010);
-		h.http.candles.mockResolvedValueOnce(response(payload('KRAKEN:ETH/USD', '1M')));
+		h.transport.loadCandles.mockResolvedValueOnce(candlesPayload('KRAKEN:ETH/USD', '1M'));
 		await h.session.select({ instrument: 'KRAKEN:ETH/USD', timeframe: '1M' });
 		h.callbacks.onUpdate([{ ...daily, instrument: 'KRAKEN:ETH/USD', volume: 500 }]);
 		expect(h.snapshot.candles[0].volume).toBe(1000);
 		h.callbacks.onUpdate([{ ...daily, instrument: 'KRAKEN:ETH/USD', volume: 510 }]);
 		expect(h.snapshot.candles[0].volume).toBe(1010);
 	});
+
 	it('resets daily tracking when the same selection receives replacement history', async () => {
 		const h = harness({ ...initial, timeframe: '1M', error: 'initial failure', stale: true });
 		h.session.start();
@@ -234,19 +237,17 @@ describe('Market Data Session', () => {
 		};
 		h.callbacks.onUpdate([daily, { ...daily, volume: 90 }]);
 		expect(h.snapshot.candles[0].volume).toBe(1010);
-		const result = deferred<ReturnType<typeof response>>();
-		h.http.candles.mockReturnValueOnce(result.promise);
+		const result = deferred<CandlesResponse>();
+		h.transport.loadCandles.mockReturnValueOnce(result.promise);
 		const pending = h.session.select({ instrument: initial.instrument, timeframe: '1M' });
 		h.callbacks.onUpdate([{ ...daily, volume: 100 }]);
 		expect(h.snapshot.candles[0].volume).toBe(1020);
-		result.resolve(
-			response({
-				instrument: initial.instrument,
-				timeframe: '1M',
-				candles: [{ ...candles[0], volume: 2000 }],
-				stale: false
-			})
-		);
+		result.resolve({
+			instrument: initial.instrument,
+			timeframe: '1M',
+			candles: [{ ...candles[0], volume: 2000 }],
+			stale: false
+		});
 		await pending;
 		h.callbacks.onUpdate([{ ...daily, volume: 150 }]);
 		expect(h.snapshot.candles[0].volume).toBe(2000);
@@ -272,83 +273,84 @@ describe('Market Data Session', () => {
 		h.callbacks.onStatusChange?.('live');
 		h.callbacks.onUpdate([{ ...daily, volume: 90 }]);
 		expect(h.snapshot.candles[0].volume).toBe(1010);
-		h.http.candles.mockRejectedValueOnce(new Error('offline'));
+		h.transport.loadCandles.mockRejectedValueOnce(new Error('offline'));
 		await h.session.select({ instrument: initial.instrument, timeframe: '4H' });
 		h.callbacks.onUpdate([{ ...daily, volume: 100 }]);
 		expect(h.snapshot).toMatchObject({ loadedTimeframe: '1M', stale: true, error: 'offline' });
 		expect(h.snapshot.candles[0].volume).toBe(1020);
 	});
-	it('preserves REST staleness precedence over live connection status until fresh REST recovery', async () => {
+
+	it('preserves historical staleness precedence over live connection status until fresh recovery', async () => {
 		const h = harness({ ...initial, stale: true });
 		h.session.start();
 		h.callbacks.onStatusChange?.('live');
 		expect(h.snapshot).toMatchObject({ connectionStatus: 'live', status: 'stale' });
-		h.http.candles.mockResolvedValueOnce(response(payload('KRAKEN:BTC/USD')));
+		h.transport.loadCandles.mockResolvedValueOnce(candlesPayload('KRAKEN:BTC/USD'));
 		await h.session.select({ instrument: 'KRAKEN:BTC/USD', timeframe: '4H' });
 		expect(h.snapshot.status).toBe('live');
 		h.callbacks.onStatusChange?.('reconnecting');
 		expect(h.snapshot.status).toBe('reconnecting');
 	});
+
 	it('uses late metadata for the Instrument that finishes loading after the catalog', async () => {
 		const h = harness({ ...initial, priceDecimals: undefined });
-		const next = deferred<ReturnType<typeof response>>();
-		h.http.candles.mockReturnValueOnce(next.promise);
+		const next = deferred<CandlesResponse>();
+		h.transport.loadCandles.mockReturnValueOnce(next.promise);
 		const pending = h.session.select({ instrument: 'KRAKEN:ETH/USD', timeframe: '4H' });
-		h.http.instruments.mockResolvedValueOnce(
-			response({
-				instruments: [
-					{
-						id: 'KRAKEN:ETH/USD',
-						provider: 'kraken',
-						assetClass: 'crypto',
-						exchange: 'KRAKEN',
-						symbol: 'ETH/USD',
-						displayName: 'ETH/USD',
-						base: 'ETH',
-						quote: 'USD',
-						wireSymbol: 'ETH/USD',
-						priceDecimals: 4,
-						volumeDecimals: 8
-					}
-				],
-				stale: false
-			})
-		);
+		h.transport.listInstruments.mockResolvedValueOnce({
+			instruments: [
+				{
+					id: 'KRAKEN:ETH/USD',
+					provider: 'kraken',
+					assetClass: 'crypto',
+					exchange: 'KRAKEN',
+					symbol: 'ETH/USD',
+					displayName: 'ETH/USD',
+					base: 'ETH',
+					quote: 'USD',
+					wireSymbol: 'ETH/USD',
+					priceDecimals: 4,
+					volumeDecimals: 8
+				}
+			],
+			stale: false,
+			syncedAt: 1700000000000
+		});
 		await h.session.ensureInstrumentsLoaded();
-		next.resolve(response(payload()));
+		next.resolve(candlesPayload());
 		await pending;
 		expect(h.snapshot.priceDecimals).toBe(4);
 	});
+
 	it('loads the catalog lazily, deduplicates opens, backfills precision, and keeps populated catalogs', async () => {
 		const h = harness({ ...initial, priceDecimals: undefined });
-		const catalog = deferred<ReturnType<typeof response>>();
-		h.http.instruments.mockReturnValueOnce(catalog.promise);
+		const catalog = deferred<InstrumentsResponse>();
+		h.transport.listInstruments.mockReturnValueOnce(catalog.promise);
 		h.session.start();
-		expect(h.http.instruments).not.toHaveBeenCalled();
+		expect(h.transport.listInstruments).not.toHaveBeenCalled();
 		const pending = h.session.ensureInstrumentsLoaded();
 		await h.session.ensureInstrumentsLoaded();
-		expect(h.http.instruments).toHaveBeenCalledTimes(1);
+		expect(h.transport.listInstruments).toHaveBeenCalledTimes(1);
 		expect(h.snapshot.loadingInstruments).toBe(true);
-		catalog.resolve(
-			response({
-				instruments: [
-					{
-						id: 'KRAKEN:BTC/USD',
-						provider: 'kraken',
-						assetClass: 'crypto',
-						exchange: 'KRAKEN',
-						symbol: 'BTC/USD',
-						displayName: 'BTC/USD',
-						base: 'BTC',
-						quote: 'USD',
-						wireSymbol: 'BTC/USD',
-						priceDecimals: 3,
-						volumeDecimals: 8
-					}
-				],
-				stale: false
-			})
-		);
+		catalog.resolve({
+			instruments: [
+				{
+					id: 'KRAKEN:BTC/USD',
+					provider: 'kraken',
+					assetClass: 'crypto',
+					exchange: 'KRAKEN',
+					symbol: 'BTC/USD',
+					displayName: 'BTC/USD',
+					base: 'BTC',
+					quote: 'USD',
+					wireSymbol: 'BTC/USD',
+					priceDecimals: 3,
+					volumeDecimals: 8
+				}
+			],
+			stale: false,
+			syncedAt: 1700000000000
+		});
 		await pending;
 		expect(h.snapshot).toMatchObject({
 			priceDecimals: 3,
@@ -357,19 +359,22 @@ describe('Market Data Session', () => {
 			instrumentsError: null
 		});
 		await h.session.ensureInstrumentsLoaded();
-		expect(h.http.instruments).toHaveBeenCalledTimes(1);
+		expect(h.transport.listInstruments).toHaveBeenCalledTimes(1);
 	});
-	it.each(['HTTP', 'network', 'JSON'])(
+
+	it.each(['provider', 'network', 'malformed'])(
 		'marks a %s catalog failure stale and retries on reopening the empty switcher',
 		async (kind) => {
 			const h = harness();
-			if (kind === 'HTTP') h.http.instruments.mockResolvedValueOnce(response({}, false));
-			if (kind === 'network') h.http.instruments.mockRejectedValueOnce(new Error('offline'));
-			if (kind === 'JSON')
-				h.http.instruments.mockResolvedValueOnce({
-					ok: true,
-					json: () => Promise.reject(new Error('invalid JSON'))
-				});
+			if (kind === 'provider') {
+				h.transport.listInstruments.mockRejectedValueOnce(new Error('Provider unavailable'));
+			}
+			if (kind === 'network') {
+				h.transport.listInstruments.mockRejectedValueOnce(new Error('offline'));
+			}
+			if (kind === 'malformed') {
+				h.transport.listInstruments.mockResolvedValueOnce({} as InstrumentsResponse);
+			}
 			await h.session.ensureInstrumentsLoaded();
 			expect(h.snapshot).toMatchObject({
 				instruments: [],
@@ -378,9 +383,13 @@ describe('Market Data Session', () => {
 				error: null
 			});
 			expect(h.snapshot.instrumentsError).toBeTruthy();
-			h.http.instruments.mockResolvedValueOnce(response({ instruments: [], stale: false }));
+			h.transport.listInstruments.mockResolvedValueOnce({
+				instruments: [],
+				stale: false,
+				syncedAt: null
+			});
 			await h.session.ensureInstrumentsLoaded();
-			expect(h.http.instruments).toHaveBeenCalledTimes(2);
+			expect(h.transport.listInstruments).toHaveBeenCalledTimes(2);
 			expect(h.snapshot).toMatchObject({
 				instrumentsStale: false,
 				instrumentsError: null,
@@ -388,32 +397,34 @@ describe('Market Data Session', () => {
 			});
 		}
 	);
+
 	it.each(['success', 'failure'])(
-		'ignores late catalog JSON %s and aborts the request after disposal',
+		'ignores late catalog %s and aborts the request after disposal',
 		async (outcome) => {
 			const h = harness();
-			const json = deferred<unknown>();
-			h.http.instruments.mockResolvedValueOnce({ ok: true, json: () => json.promise });
+			const catalog = deferred<InstrumentsResponse>();
+			h.transport.listInstruments.mockReturnValueOnce(catalog.promise);
 			const pending = h.session.ensureInstrumentsLoaded();
 			await Promise.resolve();
 			h.session.dispose();
 			const disposed = h.snapshot;
-			expect(h.http.instruments.mock.calls[0][0].aborted).toBe(true);
-			if (outcome === 'success') json.resolve({ instruments: [], stale: false });
-			else json.reject(new Error('late parse failure'));
+			expect(h.transport.listInstruments.mock.calls[0][0].aborted).toBe(true);
+			if (outcome === 'success') catalog.resolve({ instruments: [], stale: false, syncedAt: null });
+			else catalog.reject(new Error('late catalog failure'));
 			await pending;
 			expect(h.snapshot).toBe(disposed);
 		}
 	);
+
 	it.each(['same Instrument', 'another Instrument', 'Instrument then Timeframe'])(
 		'retains Candles only for the displayed Instrument on failure: %s',
 		async (mode) => {
 			const h = harness();
 			if (mode === 'Instrument then Timeframe') {
-				h.http.candles.mockReturnValueOnce(new Promise(() => {}));
+				h.transport.loadCandles.mockReturnValueOnce(new Promise(() => {}));
 				void h.session.select({ instrument: 'KRAKEN:ETH/USD', timeframe: '1D' });
 			}
-			h.http.candles.mockResolvedValueOnce(response({ error: 'Upstream unavailable' }, false));
+			h.transport.loadCandles.mockRejectedValueOnce(new Error('Upstream unavailable'));
 			const instrument = mode === 'same Instrument' ? 'KRAKEN:BTC/USD' : 'KRAKEN:ETH/USD';
 			await h.session.select({ instrument, timeframe: '4H', priceDecimals: 2 });
 			expect(h.snapshot).toMatchObject({
@@ -429,52 +440,56 @@ describe('Market Data Session', () => {
 			});
 		}
 	);
-	it.each(['network', 'JSON'])(
-		'ignores obsolete %s errors and completion while a newer target is pending',
-		async (kind) => {
-			const h = harness();
-			const old = deferred<ReturnType<typeof response>>();
-			const json = deferred<unknown>();
-			h.http.candles
-				.mockReturnValueOnce(
-					kind === 'network' ? old.promise : Promise.resolve({ ok: true, json: () => json.promise })
-				)
-				.mockReturnValueOnce(new Promise(() => {}));
-			const first = h.session.select({ instrument: 'KRAKEN:ETH/USD', timeframe: '1D' });
-			await Promise.resolve();
-			void h.session.select({ instrument: 'KRAKEN:DOGE/USD', timeframe: '4H' });
-			const current = h.snapshot;
-			if (kind === 'network') old.reject(new Error('old network failure'));
-			else json.reject(new Error('old parse failure'));
-			await first;
-			expect(h.snapshot).toBe(current);
-			expect(h.snapshot).toMatchObject({
-				loadingInstrument: true,
-				selectedInstrument: 'KRAKEN:DOGE/USD',
-				error: null
-			});
-			h.session.dispose();
-		}
-	);
+
+	it('ignores obsolete errors and completion while a newer target is pending', async () => {
+		const h = harness();
+		const old = deferred<CandlesResponse>();
+		h.transport.loadCandles
+			.mockReturnValueOnce(old.promise)
+			.mockReturnValueOnce(new Promise(() => {}));
+		const first = h.session.select({ instrument: 'KRAKEN:ETH/USD', timeframe: '1D' });
+		await Promise.resolve();
+		void h.session.select({ instrument: 'KRAKEN:DOGE/USD', timeframe: '4H' });
+		const current = h.snapshot;
+		old.reject(new Error('old network failure'));
+		await first;
+		expect(h.snapshot).toBe(current);
+		expect(h.snapshot).toMatchObject({
+			loadingInstrument: true,
+			selectedInstrument: 'KRAKEN:DOGE/USD',
+			error: null
+		});
+		h.session.dispose();
+	});
+
 	it('retries failures and different loaded identities, deduplicates pending targets, and skips a successfully loaded target', async () => {
 		const h = harness();
-		h.http.candles.mockRejectedValueOnce(new Error('offline'));
+		h.transport.loadCandles.mockRejectedValueOnce(new Error('offline'));
 		await h.session.select({ instrument: 'KRAKEN:BTC/USD', timeframe: '4H' });
-		const retry = deferred<ReturnType<typeof response>>();
-		h.http.candles.mockReturnValueOnce(retry.promise);
+		const retry = deferred<CandlesResponse>();
+		h.transport.loadCandles.mockReturnValueOnce(retry.promise);
 		const pending = h.session.select({ instrument: 'KRAKEN:BTC/USD', timeframe: '4H' });
 		await h.session.select({ instrument: 'KRAKEN:BTC/USD', timeframe: '4H' });
-		expect(h.http.candles).toHaveBeenCalledTimes(2);
-		retry.resolve(response(payload('KRAKEN:BTC/USD')));
+		expect(h.transport.loadCandles).toHaveBeenCalledTimes(2);
+		retry.resolve(candlesPayload('KRAKEN:BTC/USD'));
 		await pending;
 		await h.session.select({ instrument: 'KRAKEN:BTC/USD', timeframe: '4H' });
-		expect(h.http.candles).toHaveBeenCalledTimes(2);
+		expect(h.transport.loadCandles).toHaveBeenCalledTimes(2);
 		expect(h.snapshot.error).toBeNull();
 		expect(h.snapshot.loadedTimeframe).toBe('4H');
 	});
-	it('clears an initial server error after recovery on the same selection', async () => {
+
+	it('refresh() bypasses successful-selection deduplication while preserving ownership checks', async () => {
+		const h = harness();
+		h.transport.loadCandles.mockResolvedValueOnce(candlesPayload('KRAKEN:BTC/USD', '1D', 250));
+		await h.session.refresh();
+		expect(h.transport.loadCandles).toHaveBeenCalledTimes(1);
+		expect(h.snapshot.candles[0].close).toBe(250);
+	});
+
+	it('clears an initial error after recovery on the same selection', async () => {
 		const h = harness({ ...initial, error: 'initial failure', stale: true });
-		h.http.candles.mockResolvedValueOnce(response(payload('KRAKEN:BTC/USD', '1D')));
+		h.transport.loadCandles.mockResolvedValueOnce(candlesPayload('KRAKEN:BTC/USD', '1D'));
 		await h.session.select({ instrument: 'KRAKEN:BTC/USD', timeframe: '1D' });
 		expect(h.snapshot).toMatchObject({
 			error: null,
@@ -482,35 +497,26 @@ describe('Market Data Session', () => {
 			loadedInstrument: 'KRAKEN:BTC/USD'
 		});
 	});
-	it.each(['network', 'JSON'])(
-		'aborts pending Candles and ignores late %s work after disposal',
-		async (kind) => {
-			const h = harness();
-			const result = deferred<ReturnType<typeof response>>();
-			const json = deferred<unknown>();
-			h.http.candles.mockReturnValueOnce(
-				kind === 'network'
-					? result.promise
-					: Promise.resolve({ ok: true, json: () => json.promise })
-			);
-			const pending = h.session.select({ instrument: 'KRAKEN:ETH/USD', timeframe: '4H' });
-			await Promise.resolve();
-			h.session.dispose();
-			const disposed = h.snapshot;
-			expect(h.http.candles.mock.calls[0][1].aborted).toBe(true);
-			if (kind === 'network') result.resolve(response(payload()));
-			else json.resolve(payload());
-			await pending;
-			expect(h.snapshot).toBe(disposed);
-		}
-	);
-	it('acknowledges selection immediately, aborts its predecessor, and ignores obsolete JSON completion', async () => {
+
+	it('aborts pending Candles and ignores late completion after disposal', async () => {
 		const h = harness();
-		const oldJson = deferred<unknown>();
-		const newer = deferred<ReturnType<typeof response>>();
-		h.http.candles
-			.mockResolvedValueOnce({ ok: true, json: () => oldJson.promise })
-			.mockReturnValueOnce(newer.promise);
+		const result = deferred<CandlesResponse>();
+		h.transport.loadCandles.mockReturnValueOnce(result.promise);
+		const pending = h.session.select({ instrument: 'KRAKEN:ETH/USD', timeframe: '4H' });
+		await Promise.resolve();
+		h.session.dispose();
+		const disposed = h.snapshot;
+		expect(h.transport.loadCandles.mock.calls[0][1].aborted).toBe(true);
+		result.resolve(candlesPayload());
+		await pending;
+		expect(h.snapshot).toBe(disposed);
+	});
+
+	it('acknowledges selection immediately, aborts its predecessor, and ignores obsolete completion', async () => {
+		const h = harness();
+		const old = deferred<CandlesResponse>();
+		const newer = deferred<CandlesResponse>();
+		h.transport.loadCandles.mockReturnValueOnce(old.promise).mockReturnValueOnce(newer.promise);
 		const first = h.session.select({
 			instrument: 'KRAKEN:ETH/USD',
 			timeframe: '1D',
@@ -528,11 +534,11 @@ describe('Market Data Session', () => {
 			timeframe: '4H',
 			priceDecimals: 2
 		});
-		expect(h.http.candles.mock.calls[0][1].aborted).toBe(true);
-		newer.resolve(response(payload()));
+		expect(h.transport.loadCandles.mock.calls[0][1].aborted).toBe(true);
+		newer.resolve(candlesPayload());
 		await second;
 		const latest = h.snapshot;
-		oldJson.resolve(payload('KRAKEN:ETH/USD', '1D', 300));
+		old.resolve(candlesPayload('KRAKEN:ETH/USD', '1D', 300));
 		await first;
 		expect(h.snapshot).toBe(latest);
 		expect(h.snapshot).toMatchObject({
@@ -547,6 +553,7 @@ describe('Market Data Session', () => {
 			candles: [{ ...candles[0], close: 200 }]
 		});
 	});
+
 	it('starts live activity once and permanently ignores callbacks and commands after disposal', async () => {
 		const h = harness();
 		h.session.start();
@@ -574,22 +581,24 @@ describe('Market Data Session', () => {
 		expect(h.snapshot).toBe(disposed);
 		expect(h.live.disconnect).toHaveBeenCalledTimes(1);
 		expect(h.createLiveClient).toHaveBeenCalledTimes(1);
-		expect(h.http.candles).not.toHaveBeenCalled();
-		expect(h.http.instruments).not.toHaveBeenCalled();
+		expect(h.transport.loadCandles).not.toHaveBeenCalled();
+		expect(h.transport.listInstruments).not.toHaveBeenCalled();
 	});
+
 	it('cannot start a session disposed before startup', () => {
 		const h = harness();
 		h.session.dispose();
 		h.session.start();
 		expect(h.createLiveClient).not.toHaveBeenCalled();
 	});
-	it('publishes server-loaded Candles immediately without HTTP or live activity', () => {
-		const http = {
-			candles: vi.fn<MarketDataHttp['candles']>(),
-			instruments: vi.fn<MarketDataHttp['instruments']>()
+
+	it('publishes seeded Candles immediately without transport or live activity', () => {
+		const transport = {
+			loadCandles: vi.fn<MarketDataTransport['loadCandles']>(),
+			listInstruments: vi.fn<MarketDataTransport['listInstruments']>()
 		};
 		const createLiveClient = vi.fn();
-		const session = createMarketDataSession(initial, { http, createLiveClient });
+		const session = createMarketDataSession(initial, { transport, createLiveClient });
 		const snapshots: unknown[] = [];
 		const unsubscribe = session.subscribe((value) => snapshots.push(value));
 		expect(snapshots).toEqual([
@@ -602,13 +611,13 @@ describe('Market Data Session', () => {
 				error: null
 			})
 		]);
-		expect(http.candles).not.toHaveBeenCalled();
-		expect(http.instruments).not.toHaveBeenCalled();
+		expect(transport.loadCandles).not.toHaveBeenCalled();
+		expect(transport.listInstruments).not.toHaveBeenCalled();
 		expect(createLiveClient).not.toHaveBeenCalled();
 		unsubscribe();
 	});
 
-	it('propagates delayed and market_closed statuses while REST staleness overrides all live statuses', async () => {
+	it('propagates delayed and market_closed statuses while historical staleness overrides all live statuses', async () => {
 		const h = harness({
 			...initial,
 			instrument: 'NASDAQ:AAPL',
@@ -625,16 +634,14 @@ describe('Market Data Session', () => {
 		expect(h.snapshot.connectionStatus).toBe('market_closed');
 		expect(h.snapshot.status).toBe('market_closed');
 
-		// REST stale response overrides market_closed / delayed / live / reconnecting
-		h.http.candles.mockResolvedValueOnce(
-			response({
-				instrument: 'NASDAQ:AAPL',
-				timeframe: '4H',
-				candles,
-				stale: true,
-				error: 'Upstream unavailable'
-			})
-		);
+		// Stale response overrides market_closed / delayed / live / reconnecting
+		h.transport.loadCandles.mockResolvedValueOnce({
+			instrument: 'NASDAQ:AAPL',
+			timeframe: '4H',
+			candles,
+			stale: true,
+			error: 'Upstream unavailable'
+		});
 		await h.session.select({ instrument: 'NASDAQ:AAPL', timeframe: '4H' });
 		expect(h.snapshot.stale).toBe(true);
 		expect(h.snapshot.status).toBe('stale');
@@ -645,16 +652,14 @@ describe('Market Data Session', () => {
 			expect(h.snapshot.status).toBe('stale');
 		}
 
-		// Fresh REST load restores live status
+		// Fresh load restores live status
 		h.callbacks.onStatusChange?.('delayed');
-		h.http.candles.mockResolvedValueOnce(
-			response({
-				instrument: 'NASDAQ:AAPL',
-				timeframe: '1D',
-				candles,
-				stale: false
-			})
-		);
+		h.transport.loadCandles.mockResolvedValueOnce({
+			instrument: 'NASDAQ:AAPL',
+			timeframe: '1D',
+			candles,
+			stale: false
+		});
 		await h.session.select({ instrument: 'NASDAQ:AAPL', timeframe: '1D' });
 		expect(h.snapshot.stale).toBe(false);
 		expect(h.snapshot.status).toBe('delayed');

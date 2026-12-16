@@ -32,7 +32,7 @@
 	const chartAppearance = createChartAppearanceSettings();
 
 	const market = createMarketDataSession(initialMarketData(), {
-		http: createHttpMarketData(),
+		transport: createHttpMarketData(),
 		createLiveClient: createSseLiveClient
 	});
 	function initialMarketData() {

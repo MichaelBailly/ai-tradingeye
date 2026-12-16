@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::lifecycle::AppStartup;
+use crate::market::{CandlesResponse, InstrumentsResponse};
 use crate::preferences::{DesktopPreferences, LoadPreferencesResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +78,25 @@ pub async fn save_preferences(
     tokio::task::spawn_blocking(move || store.save(preferences))
         .await
         .map_err(|_| IpcError::internal("Preferences save task failed."))?
+}
+
+#[tauri::command]
+pub async fn list_instruments(
+    startup: State<'_, Arc<AppStartup>>,
+    query: Option<String>,
+) -> Result<InstrumentsResponse, IpcError> {
+    let service = startup.require_instruments()?;
+    service.list_instruments(query.as_deref()).await
+}
+
+#[tauri::command]
+pub async fn load_candles(
+    startup: State<'_, Arc<AppStartup>>,
+    instrument: String,
+    timeframe: String,
+) -> Result<CandlesResponse, IpcError> {
+    let service = startup.require_candles()?;
+    service.load_candles(&instrument, &timeframe).await
 }
 
 #[cfg(test)]
