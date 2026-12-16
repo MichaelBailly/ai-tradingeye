@@ -10,11 +10,14 @@ use crate::live::source::AttachFuture;
 use crate::live::{
     ConnectionStatus, LiveOhlcUpdate, LiveRecord, LiveRecordSink, LiveSource, LiveSubscriptionGuard,
 };
-use crate::market::{Timeframe, parse_instrument_id};
-use crate::provider_settings::{AlpacaFeed, AlpacaRuntimeConfig};
-use crate::providers::alpaca::is_alpaca_instrument;
+use crate::market::{Timeframe, now_millis, parse_instrument_id};
+use crate::provider_settings::AlpacaRuntimeConfig;
+use crate::providers::alpaca::{AlpacaApiError, is_alpaca_instrument};
 
 use super::aggregator::{AlpacaBarAggregator, AlpacaSubscriptionFeed, alpaca_feed_for_timeframe};
+use super::clock::{
+    AlpacaClockSnapshot, AlpacaMarketClock, HttpAlpacaMarketClock, resolve_alpaca_market_status,
+};
 use super::subscriptions::{
     ACKNOWLEDGEMENT_TIMEOUT, AlpacaFeedRequest, AlpacaSubscriptionState, FeedMembershipStatus,
     SubscriptionEffects,
@@ -29,19 +32,22 @@ pub const DEFAULT_ALPACA_MAX_SYMBOLS: usize = 30;
 pub const DEFAULT_TEARDOWN_GRACE: Duration = Duration::from_secs(5);
 const COMMAND_CHANNEL_CAPACITY: usize = 256;
 const SOCKET_EVENT_CHANNEL_CAPACITY: usize = 256;
+const CLOCK_EVENT_CHANNEL_CAPACITY: usize = 32;
 const TIMER_EVENT_CHANNEL_CAPACITY: usize = 128;
 const MAX_BACKOFF_MS: u64 = 30_000;
 const BASE_BACKOFF_MS: u64 = 1_000;
+const MAX_CLOCK_TIMEOUT_MS: i64 = 2_147_483_647;
 
 fn is_fatal_session_error(code: i64) -> bool {
     matches!(code, 401 | 402 | 404 | 406)
 }
 
-const fn ready_status_for_feed(feed: AlpacaFeed) -> ConnectionStatus {
-    match feed {
-        AlpacaFeed::DelayedSip => ConnectionStatus::Delayed,
-        AlpacaFeed::Sip | AlpacaFeed::Iex => ConnectionStatus::Live,
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MarketSession {
+    Unknown,
+    Open(ConnectionStatus),
+    MarketClosed,
+    ClockError,
 }
 
 fn backoff_duration(failed_attempts: u32) -> Duration {
@@ -85,6 +91,9 @@ enum TimerEvent {
         channel_key: String,
         teardown_gen: u64,
     },
+    ClockTransition {
+        clock_gen: u64,
+    },
 }
 
 struct ChannelState {
@@ -109,6 +118,8 @@ pub struct AlpacaLiveHubOptions {
     pub max_symbols: usize,
     pub teardown_grace: Duration,
     pub transport: Arc<dyn AlpacaWsTransport>,
+    pub clock: Arc<dyn AlpacaMarketClock>,
+    pub now_ms: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
 
 impl Default for AlpacaLiveHubOptions {
@@ -119,6 +130,8 @@ impl Default for AlpacaLiveHubOptions {
             max_symbols: DEFAULT_ALPACA_MAX_SYMBOLS,
             teardown_grace: DEFAULT_TEARDOWN_GRACE,
             transport: Arc::new(TungsteniteAlpacaTransport::new()),
+            clock: Arc::new(HttpAlpacaMarketClock::new(None)),
+            now_ms: Arc::new(now_millis),
         }
     }
 }
@@ -232,9 +245,13 @@ struct AlpacaHubActor {
     ws_base_url_override: Option<String>,
     teardown_grace: Duration,
     transport: Arc<dyn AlpacaWsTransport>,
+    clock: Arc<dyn AlpacaMarketClock>,
+    now_ms: Arc<dyn Fn() -> i64 + Send + Sync>,
     cmd_tx: mpsc::Sender<HubCommand>,
     socket_events_tx: mpsc::Sender<(u64, SocketEvent)>,
     socket_events_rx: Option<mpsc::Receiver<(u64, SocketEvent)>>,
+    clock_events_tx: mpsc::Sender<(u64, Result<AlpacaClockSnapshot, AlpacaApiError>)>,
+    clock_events_rx: Option<mpsc::Receiver<(u64, Result<AlpacaClockSnapshot, AlpacaApiError>)>>,
     timer_events_tx: mpsc::Sender<TimerEvent>,
     timer_events_rx: Option<mpsc::Receiver<TimerEvent>>,
     channels: HashMap<String, ChannelState>,
@@ -244,6 +261,11 @@ struct AlpacaHubActor {
     authenticated: bool,
     subscription_progress: bool,
     hub_status: Option<ConnectionStatus>,
+    market_session: MarketSession,
+    clock_gen: u64,
+    clock_check_in_flight: bool,
+    clock_fetch_abort: Option<AbortHandle>,
+    clock_timer_abort: Option<AbortHandle>,
     failed_attempts: u32,
     reconnect_gen: u64,
     reconnect_abort: Option<AbortHandle>,
@@ -255,6 +277,7 @@ struct AlpacaHubActor {
 impl AlpacaHubActor {
     fn new(options: AlpacaLiveHubOptions, cmd_tx: mpsc::Sender<HubCommand>) -> Self {
         let (socket_events_tx, socket_events_rx) = mpsc::channel(SOCKET_EVENT_CHANNEL_CAPACITY);
+        let (clock_events_tx, clock_events_rx) = mpsc::channel(CLOCK_EVENT_CHANNEL_CAPACITY);
         let (timer_events_tx, timer_events_rx) = mpsc::channel(TIMER_EVENT_CHANNEL_CAPACITY);
 
         Self {
@@ -262,9 +285,13 @@ impl AlpacaHubActor {
             ws_base_url_override: options.ws_base_url_override,
             teardown_grace: options.teardown_grace,
             transport: options.transport,
+            clock: options.clock,
+            now_ms: options.now_ms,
             cmd_tx,
             socket_events_tx,
             socket_events_rx: Some(socket_events_rx),
+            clock_events_tx,
+            clock_events_rx: Some(clock_events_rx),
             timer_events_tx,
             timer_events_rx: Some(timer_events_rx),
             channels: HashMap::new(),
@@ -274,6 +301,11 @@ impl AlpacaHubActor {
             authenticated: false,
             subscription_progress: false,
             hub_status: None,
+            market_session: MarketSession::Unknown,
+            clock_gen: 0,
+            clock_check_in_flight: false,
+            clock_fetch_abort: None,
+            clock_timer_abort: None,
             failed_attempts: 0,
             reconnect_gen: 0,
             reconnect_abort: None,
@@ -288,6 +320,10 @@ impl AlpacaHubActor {
             .socket_events_rx
             .take()
             .expect("socket_events_rx initialized");
+        let mut clock_events_rx = self
+            .clock_events_rx
+            .take()
+            .expect("clock_events_rx initialized");
         let mut timer_events_rx = self
             .timer_events_rx
             .take()
@@ -325,6 +361,11 @@ impl AlpacaHubActor {
                         self.handle_socket_event(socket_gen, ev);
                     }
                 }
+                clock_event = clock_events_rx.recv() => {
+                    if let Some((clock_gen, result)) = clock_event {
+                        self.handle_clock_result(clock_gen, result);
+                    }
+                }
                 timer = timer_events_rx.recv() => {
                     if let Some(ev) = timer {
                         self.handle_timer_event(ev);
@@ -334,7 +375,19 @@ impl AlpacaHubActor {
         }
     }
 
+    fn cancel_clock_work(&mut self) {
+        self.clock_gen += 1;
+        self.clock_check_in_flight = false;
+        if let Some(abort) = self.clock_fetch_abort.take() {
+            abort.abort();
+        }
+        if let Some(abort) = self.clock_timer_abort.take() {
+            abort.abort();
+        }
+    }
+
     fn shutdown(&mut self) {
+        self.cancel_clock_work();
         self.close_socket_without_reconnect();
         for channel in self.channels.values_mut() {
             if let Some(abort) = channel.teardown_abort.take() {
@@ -342,6 +395,7 @@ impl AlpacaHubActor {
             }
         }
         self.channels.clear();
+        self.market_session = MarketSession::Unknown;
         self.hub_status = None;
     }
 
@@ -403,11 +457,6 @@ impl AlpacaHubActor {
         let effects = self.subscriptions.add(&key, &symbol, feed);
         self.apply_subscription_effects(effects);
 
-        // Ensure initial status is set to Reconnecting before opening the socket.
-        if self.hub_status.is_none() {
-            self.hub_status = Some(ConnectionStatus::Reconnecting);
-        }
-
         if let Some(status) = self.channel_status(&key) {
             if let Some(ch) = self.channels.get_mut(&key) {
                 ch.status = Some(status);
@@ -420,8 +469,16 @@ impl AlpacaHubActor {
             }
         }
 
-        if self.socket.is_none() && self.reconnect_abort.is_none() {
-            self.open_socket(false);
+        match self.market_session {
+            MarketSession::Unknown => {
+                self.refresh_market_clock();
+            }
+            MarketSession::Open(_) => {
+                if self.socket.is_none() && self.reconnect_abort.is_none() {
+                    self.open_socket(false);
+                }
+            }
+            MarketSession::MarketClosed | MarketSession::ClockError => {}
         }
 
         let cmd_tx = self.cmd_tx.clone();
@@ -480,6 +537,9 @@ impl AlpacaHubActor {
             _ => true,
         };
         self.config = next_config;
+        self.cancel_clock_work();
+        self.clock.clear_cache();
+        self.market_session = MarketSession::Unknown;
         self.close_socket_without_reconnect();
         self.failed_attempts = 0;
 
@@ -493,8 +553,94 @@ impl AlpacaHubActor {
         if self.config.is_none() {
             self.set_hub_status(ConnectionStatus::Stale);
         } else if !self.channels.is_empty() {
-            self.set_hub_status(ConnectionStatus::Reconnecting);
-            self.open_socket(false);
+            self.refresh_market_clock();
+        }
+    }
+
+    fn refresh_market_clock(&mut self) {
+        if self.clock_check_in_flight || self.channels.is_empty() {
+            return;
+        }
+        let Some(config) = self.config.clone() else {
+            return;
+        };
+
+        if let Some(abort) = self.clock_timer_abort.take() {
+            abort.abort();
+        }
+        self.clock_gen += 1;
+        let clock_gen = self.clock_gen;
+        self.clock_check_in_flight = true;
+
+        let clock = Arc::clone(&self.clock);
+        let clock_tx = self.clock_events_tx.clone();
+        let handle = tokio::spawn(async move {
+            let result = clock.get_clock(&config).await;
+            let _ = clock_tx.send((clock_gen, result)).await;
+        });
+        self.clock_fetch_abort = Some(handle.abort_handle());
+    }
+
+    fn handle_clock_result(
+        &mut self,
+        clock_gen: u64,
+        result: Result<AlpacaClockSnapshot, AlpacaApiError>,
+    ) {
+        if clock_gen != self.clock_gen {
+            return;
+        }
+        self.clock_check_in_flight = false;
+        self.clock_fetch_abort = None;
+        if self.channels.is_empty() {
+            return;
+        }
+        let Some(config) = self.config.as_ref() else {
+            return;
+        };
+
+        match result {
+            Ok(snapshot) => {
+                let next_status = resolve_alpaca_market_status(snapshot.is_open, config.feed);
+                let next_transition_ms = if snapshot.is_open {
+                    snapshot.next_close_ms
+                } else {
+                    snapshot.next_open_ms
+                };
+                let delay_ms = next_transition_ms - (self.now_ms)();
+                if delay_ms > 0 && delay_ms <= MAX_CLOCK_TIMEOUT_MS {
+                    let timer_tx = self.timer_events_tx.clone();
+                    let delay = Duration::from_millis(delay_ms as u64);
+                    let handle = tokio::spawn(async move {
+                        tokio::time::sleep(delay).await;
+                        let _ = timer_tx
+                            .send(TimerEvent::ClockTransition { clock_gen })
+                            .await;
+                    });
+                    self.clock_timer_abort = Some(handle.abort_handle());
+                }
+
+                if next_status == ConnectionStatus::MarketClosed {
+                    self.market_session = MarketSession::MarketClosed;
+                    self.failed_attempts = 0;
+                    self.close_socket_without_reconnect();
+                    self.set_hub_status(ConnectionStatus::MarketClosed);
+                } else {
+                    self.market_session = MarketSession::Open(next_status);
+                    if self.authenticated && self.socket.is_some() {
+                        self.set_hub_status(next_status);
+                    } else {
+                        self.set_hub_status(ConnectionStatus::Reconnecting);
+                        if self.socket.is_none() && self.reconnect_abort.is_none() {
+                            self.open_socket(false);
+                        }
+                    }
+                }
+            }
+            Err(_) => {
+                self.market_session = MarketSession::ClockError;
+                self.close_socket_without_reconnect();
+                self.set_hub_status(ConnectionStatus::Stale);
+            }
         }
     }
 
@@ -649,10 +795,19 @@ impl AlpacaHubActor {
                 self.apply_subscription_effects(effects);
 
                 if self.channels.is_empty() {
+                    self.cancel_clock_work();
                     self.failed_attempts = 0;
+                    self.market_session = MarketSession::Unknown;
                     self.hub_status = None;
                     self.close_socket_without_reconnect();
                 }
+            }
+            TimerEvent::ClockTransition { clock_gen } => {
+                if clock_gen != self.clock_gen {
+                    return;
+                }
+                self.clock_timer_abort = None;
+                self.refresh_market_clock();
             }
         }
     }
@@ -683,8 +838,8 @@ impl AlpacaHubActor {
         if effects.progress {
             self.subscription_progress = true;
             self.failed_attempts = 0;
-            if let Some(config) = self.config.as_ref() {
-                self.set_hub_status(ready_status_for_feed(config.feed));
+            if let MarketSession::Open(status) = self.market_session {
+                self.set_hub_status(status);
             }
         } else if effects.changed {
             self.publish_statuses();
@@ -737,6 +892,11 @@ impl AlpacaHubActor {
     fn channel_status(&self, channel_key: &str) -> Option<ConnectionStatus> {
         if self.config.is_none() {
             return Some(ConnectionStatus::Stale);
+        }
+        if self.hub_status == Some(ConnectionStatus::MarketClosed)
+            || self.market_session == MarketSession::ClockError
+        {
+            return self.hub_status;
         }
         match self.subscriptions.status(channel_key) {
             FeedMembershipStatus::Rejected => Some(ConnectionStatus::Stale),
@@ -793,7 +953,10 @@ impl AlpacaHubActor {
     }
 
     fn schedule_reconnect(&mut self) {
-        if self.channels.is_empty() || self.config.is_none() {
+        if self.channels.is_empty()
+            || self.config.is_none()
+            || !matches!(self.market_session, MarketSession::Open(_))
+        {
             return;
         }
         let next_status = if self.failed_attempts >= 3 {
@@ -818,7 +981,7 @@ impl AlpacaHubActor {
     }
 
     fn open_socket(&mut self, is_reconnect: bool) {
-        if self.channels.is_empty() {
+        if self.channels.is_empty() || !matches!(self.market_session, MarketSession::Open(_)) {
             return;
         }
         let Some(config) = self.config.as_ref() else {
