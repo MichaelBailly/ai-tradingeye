@@ -2,9 +2,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::thread;
 
+use crate::candles::CandleService;
+use crate::instruments::InstrumentService;
 use crate::ipc::{IpcError, StartupState};
 use crate::persistence::DatabaseWorker;
 use crate::preferences::PreferencesStore;
+use crate::providers::kraken::{KrakenMarketClient, KrakenRestClient};
 
 #[derive(Debug)]
 enum StartupPhase {
@@ -12,6 +15,8 @@ enum StartupPhase {
     Ready {
         db: DatabaseWorker,
         preferences: Arc<PreferencesStore>,
+        instruments: InstrumentService,
+        candles: CandleService,
     },
     Failed(String),
 }
@@ -37,6 +42,14 @@ impl AppStartup {
     /// Starts local storage initialization once in Rust composition on a background thread.
     /// Observing `get_startup_state` never restarts migrations.
     pub fn begin_initialization(data_dir: PathBuf, config_dir: PathBuf) -> Arc<Self> {
+        Self::begin_initialization_with_kraken_url(data_dir, config_dir, None)
+    }
+
+    pub fn begin_initialization_with_kraken_url(
+        data_dir: PathBuf,
+        config_dir: PathBuf,
+        kraken_base_url: Option<String>,
+    ) -> Arc<Self> {
         let startup = Arc::new(Self::new_initializing());
         let handle = Arc::clone(&startup);
 
@@ -44,8 +57,14 @@ impl AppStartup {
             .name("tradingeye-startup".to_string())
             .spawn(move || {
                 let preferences = Arc::new(PreferencesStore::new(config_dir));
+                let kraken: Arc<dyn KrakenMarketClient> =
+                    Arc::new(KrakenRestClient::new(kraken_base_url));
                 match DatabaseWorker::open(data_dir) {
-                    Ok(db) => handle.mark_ready(db, preferences),
+                    Ok(db) => {
+                        let instruments = InstrumentService::new(db.clone(), Arc::clone(&kraken));
+                        let candles = CandleService::new(db.clone(), kraken);
+                        handle.mark_ready_with_services(db, preferences, instruments, candles);
+                    }
                     Err(err) => handle.mark_failed(err.sanitized_message()),
                 }
             });
@@ -58,11 +77,29 @@ impl AppStartup {
     }
 
     pub fn mark_ready(&self, db: DatabaseWorker, preferences: Arc<PreferencesStore>) {
+        let kraken: Arc<dyn KrakenMarketClient> = Arc::new(KrakenRestClient::new(None));
+        let instruments = InstrumentService::new(db.clone(), Arc::clone(&kraken));
+        let candles = CandleService::new(db.clone(), kraken);
+        self.mark_ready_with_services(db, preferences, instruments, candles);
+    }
+
+    pub fn mark_ready_with_services(
+        &self,
+        db: DatabaseWorker,
+        preferences: Arc<PreferencesStore>,
+        instruments: InstrumentService,
+        candles: CandleService,
+    ) {
         let mut guard = self
             .phase
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *guard = StartupPhase::Ready { db, preferences };
+        *guard = StartupPhase::Ready {
+            db,
+            preferences,
+            instruments,
+            candles,
+        };
     }
 
     pub fn mark_failed(&self, sanitized_message: impl Into<String>) {
@@ -106,6 +143,34 @@ impl AppStartup {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         match &*guard {
             StartupPhase::Ready { preferences, .. } => Ok(Arc::clone(preferences)),
+            StartupPhase::Initializing => Err(IpcError::storage_failure(
+                "Local storage is still initializing.",
+            )),
+            StartupPhase::Failed(message) => Err(IpcError::storage_failure(message.clone())),
+        }
+    }
+
+    pub fn require_instruments(&self) -> Result<InstrumentService, IpcError> {
+        let guard = self
+            .phase
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match &*guard {
+            StartupPhase::Ready { instruments, .. } => Ok(instruments.clone()),
+            StartupPhase::Initializing => Err(IpcError::storage_failure(
+                "Local storage is still initializing.",
+            )),
+            StartupPhase::Failed(message) => Err(IpcError::storage_failure(message.clone())),
+        }
+    }
+
+    pub fn require_candles(&self) -> Result<CandleService, IpcError> {
+        let guard = self
+            .phase
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match &*guard {
+            StartupPhase::Ready { candles, .. } => Ok(candles.clone()),
             StartupPhase::Initializing => Err(IpcError::storage_failure(
                 "Local storage is still initializing.",
             )),
