@@ -345,4 +345,64 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 		await expect.element(root).toHaveAttribute('data-drawing-count', '1');
 		await expect.element(page.getByTestId('drawing-load-error')).not.toBeInTheDocument();
 	});
+
+	it('shows actionable Configure Alpaca to continue state for an unavailable Stock while Kraken remains usable', async () => {
+		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
+			if (cmd === 'load_candles') {
+				const instrument = typeof args?.instrument === 'string' ? args.instrument : '';
+				if (instrument === 'NASDAQ:AAPL') {
+					return Promise.reject(
+						new DesktopIpcError(
+							'provider_unavailable',
+							'No data provider available for instrument "NASDAQ:AAPL".'
+						)
+					);
+				}
+				return Promise.resolve({
+					instrument,
+					timeframe: '1D',
+					candles: BTC_CANDLES,
+					stale: false
+				});
+			}
+			return Promise.reject(new Error(`Unexpected IPC command: ${cmd}`));
+		});
+
+		const providerSettings = {
+			getConfiguration: vi.fn().mockResolvedValue({
+				alpaca: { configured: false, feed: 'delayed_sip' as const, paper: true }
+			}),
+			testConfiguration: vi.fn().mockResolvedValue({ valid: true as const }),
+			applyConfiguration: vi.fn().mockResolvedValue({
+				alpaca: { configured: true, feed: 'delayed_sip' as const, paper: true }
+			}),
+			clearCredentials: vi.fn().mockResolvedValue({
+				alpaca: { configured: false, feed: 'delayed_sip' as const, paper: true }
+			})
+		};
+
+		const { persistence } = createSpyDrawingPersistence();
+		await render(DesktopChartPage, {
+			transport: createIpcMarketData(invoke as never),
+			drawingPersistence: persistence,
+			providerSettings,
+			initialInstrument: 'NASDAQ:AAPL'
+		});
+
+		await expect.element(page.getByTestId('configure-alpaca-to-continue-btn')).toBeVisible();
+		await page.getByTestId('configure-alpaca-to-continue-btn').click();
+		await expect.element(page.getByTestId('provider-settings-modal')).toBeVisible();
+
+		await page.getByTestId('provider-settings-close-btn').click();
+		await expect.element(page.getByTestId('provider-settings-modal')).not.toBeInTheDocument();
+
+		// Switch back to Kraken BTC/USD — Kraken remains usable
+		await page.getByTestId('switch-to-kraken-btn').click();
+		await expect
+			.element(page.getByTestId('desktop-chart-page'))
+			.toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+		await expect
+			.element(page.getByTestId('desktop-chart-page'))
+			.toHaveAttribute('data-candle-count', '2');
+	});
 });

@@ -8,6 +8,10 @@ use crate::instruments::InstrumentService;
 use crate::ipc::{IpcError, StartupState};
 use crate::persistence::DatabaseWorker;
 use crate::preferences::PreferencesStore;
+use crate::provider_settings::{
+    AlpacaCredentialValidator, AlpacaHttpValidator, ProviderConfigChangeKind,
+    ProviderSettingsService,
+};
 use crate::providers::kraken::{KrakenMarketClient, KrakenRestClient};
 
 #[derive(Debug)]
@@ -17,6 +21,7 @@ struct ReadyServices {
     instruments: InstrumentService,
     candles: CandleService,
     drawings: DrawingService,
+    provider_settings: ProviderSettingsService,
 }
 
 #[derive(Debug)]
@@ -55,6 +60,15 @@ impl AppStartup {
         config_dir: PathBuf,
         kraken_base_url: Option<String>,
     ) -> Arc<Self> {
+        Self::begin_initialization_with_provider_urls(data_dir, config_dir, kraken_base_url, None)
+    }
+
+    pub fn begin_initialization_with_provider_urls(
+        data_dir: PathBuf,
+        config_dir: PathBuf,
+        kraken_base_url: Option<String>,
+        alpaca_base_url: Option<String>,
+    ) -> Arc<Self> {
         let startup = Arc::new(Self::new_initializing());
         let handle = Arc::clone(&startup);
 
@@ -64,11 +78,33 @@ impl AppStartup {
                 let preferences = Arc::new(PreferencesStore::new(config_dir));
                 let kraken: Arc<dyn KrakenMarketClient> =
                     Arc::new(KrakenRestClient::new(kraken_base_url));
+                let alpaca_validator: Arc<dyn AlpacaCredentialValidator> =
+                    Arc::new(AlpacaHttpValidator::new(alpaca_base_url));
                 match DatabaseWorker::open(data_dir) {
                     Ok(db) => {
                         let instruments = InstrumentService::new(db.clone(), Arc::clone(&kraken));
                         let candles = CandleService::new(db.clone(), kraken);
-                        handle.mark_ready_with_services(db, preferences, instruments, candles);
+                        let provider_settings =
+                            ProviderSettingsService::new(db.clone(), alpaca_validator);
+                        let candles_for_hook = candles.clone();
+                        provider_settings.register_invalidation_hook(Arc::new(move |event| {
+                            if matches!(
+                                event.kind,
+                                ProviderConfigChangeKind::Applied {
+                                    feed_changed: true,
+                                    ..
+                                }
+                            ) {
+                                candles_for_hook.invalidate_alpaca_sync_state();
+                            }
+                        }));
+                        handle.mark_ready_with_all_services(
+                            db,
+                            preferences,
+                            instruments,
+                            candles,
+                            provider_settings,
+                        );
                     }
                     Err(err) => handle.mark_failed(err.sanitized_message()),
                 }
@@ -95,6 +131,19 @@ impl AppStartup {
         instruments: InstrumentService,
         candles: CandleService,
     ) {
+        let provider_settings =
+            ProviderSettingsService::new(db.clone(), Arc::new(AlpacaHttpValidator::new(None)));
+        self.mark_ready_with_all_services(db, preferences, instruments, candles, provider_settings);
+    }
+
+    pub fn mark_ready_with_all_services(
+        &self,
+        db: DatabaseWorker,
+        preferences: Arc<PreferencesStore>,
+        instruments: InstrumentService,
+        candles: CandleService,
+        provider_settings: ProviderSettingsService,
+    ) {
         let drawings = DrawingService::new(db.clone());
         let mut guard = self
             .phase
@@ -106,6 +155,7 @@ impl AppStartup {
             instruments,
             candles,
             drawings,
+            provider_settings,
         }));
     }
 
@@ -192,6 +242,20 @@ impl AppStartup {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         match &*guard {
             StartupPhase::Ready(ready) => Ok(ready.drawings.clone()),
+            StartupPhase::Initializing => Err(IpcError::storage_failure(
+                "Local storage is still initializing.",
+            )),
+            StartupPhase::Failed(message) => Err(IpcError::storage_failure(message.clone())),
+        }
+    }
+
+    pub fn require_provider_settings(&self) -> Result<ProviderSettingsService, IpcError> {
+        let guard = self
+            .phase
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match &*guard {
+            StartupPhase::Ready(ready) => Ok(ready.provider_settings.clone()),
             StartupPhase::Initializing => Err(IpcError::storage_failure(
                 "Local storage is still initializing.",
             )),

@@ -7,6 +7,9 @@ use crate::drawings::{Drawing, DrawingsResponse};
 use crate::lifecycle::AppStartup;
 use crate::market::{CandlesResponse, InstrumentsResponse};
 use crate::preferences::{DesktopPreferences, LoadPreferencesResult};
+use crate::provider_settings::{
+    ProviderConfiguration, ProviderConfigurationInput, TestProviderConfigurationResult,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -135,6 +138,40 @@ pub async fn delete_drawing(
 ) -> Result<(), IpcError> {
     let service = startup.require_drawings()?;
     service.delete_drawing(&id).await
+}
+
+#[tauri::command]
+pub async fn get_provider_configuration(
+    startup: State<'_, Arc<AppStartup>>,
+) -> Result<ProviderConfiguration, IpcError> {
+    let service = startup.require_provider_settings()?;
+    service.get_configuration().await
+}
+
+#[tauri::command]
+pub async fn test_provider_configuration(
+    startup: State<'_, Arc<AppStartup>>,
+    input: ProviderConfigurationInput,
+) -> Result<TestProviderConfigurationResult, IpcError> {
+    let service = startup.require_provider_settings()?;
+    service.test_configuration(input).await
+}
+
+#[tauri::command]
+pub async fn apply_provider_configuration(
+    startup: State<'_, Arc<AppStartup>>,
+    input: ProviderConfigurationInput,
+) -> Result<ProviderConfiguration, IpcError> {
+    let service = startup.require_provider_settings()?;
+    service.apply_configuration(input).await
+}
+
+#[tauri::command]
+pub async fn clear_provider_credentials(
+    startup: State<'_, Arc<AppStartup>>,
+) -> Result<ProviderConfiguration, IpcError> {
+    let service = startup.require_provider_settings()?;
+    service.clear_credentials().await
 }
 
 #[cfg(test)]
