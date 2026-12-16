@@ -453,7 +453,7 @@ fn get_bar_close_time_ms(open_time_seconds: i64, timeframe: Timeframe) -> i64 {
 /// Returns whether a Unix timestamp in seconds falls within US Eastern Daylight Time (EDT, UTC-4).
 /// Uses the post-2007 US DST rule: 2nd Sunday in March at 07:00 UTC (02:00 EST)
 /// to 1st Sunday in November at 06:00 UTC (02:00 EDT).
-fn is_us_eastern_dst(unix_seconds: i64) -> bool {
+pub(crate) fn is_us_eastern_dst(unix_seconds: i64) -> bool {
     let days = unix_seconds.div_euclid(86_400);
     let (year, _, _) = civil_from_days(days);
 

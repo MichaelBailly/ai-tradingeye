@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::live::{LiveOhlcUpdate, LiveVolumeMode};
 use crate::market::{Timeframe, get_utc_month_start_seconds};
+use crate::providers::alpaca::is_us_eastern_dst;
 
 use super::ws_protocol::{AlpacaWsBar, AlpacaWsBarKind};
 
@@ -27,18 +28,37 @@ pub const fn alpaca_feed_for_timeframe(timeframe: Timeframe) -> AlpacaSubscripti
     }
 }
 
+/// Returns Alpaca's `1Week` bar open boundary: Monday `00:00:00 America/New_York`
+/// (`05:00:00Z` during EST, `04:00:00Z` during EDT) in Unix seconds.
+pub fn get_alpaca_week_start_seconds(open_time_seconds: i64) -> i64 {
+    let offset_seconds = if is_us_eastern_dst(open_time_seconds) {
+        -4 * 3_600
+    } else {
+        -5 * 3_600
+    };
+    let local_seconds = open_time_seconds + offset_seconds;
+    let local_days = local_seconds.div_euclid(86_400);
+    // 1970-01-01 was Thursday (4 where 0 = Sun, 1 = Mon, ..., 6 = Sat).
+    let local_dow = (local_days + 4).rem_euclid(7);
+    let days_since_monday = (local_dow + 6).rem_euclid(7);
+    let monday_days = local_days - days_since_monday;
+    // US DST transitions happen on Sundays at 02:00 local, so Monday noon UTC always
+    // reflects Monday's exact EST/EDT offset.
+    let monday_noon_utc = monday_days * 86_400 + 12 * 3_600;
+    let monday_utc_offset_hours = if is_us_eastern_dst(monday_noon_utc) {
+        4
+    } else {
+        5
+    };
+    monday_days * 86_400 + monday_utc_offset_hours * 3_600
+}
+
 fn bucket_open_time(open_time_seconds: i64, timeframe: Timeframe) -> i64 {
     match timeframe {
         Timeframe::H1 => open_time_seconds.div_euclid(3_600) * 3_600,
         Timeframe::H4 => open_time_seconds.div_euclid(14_400) * 14_400,
         Timeframe::D1 => open_time_seconds,
-        // Weekly NY-midnight EST/EDT boundary is completed in #131; UTC Monday fallback here.
-        Timeframe::W1 => {
-            const WEEK_SECONDS: i64 = 7 * 86_400;
-            const THURSDAY_TO_MONDAY_OFFSET: i64 = 3 * 86_400;
-            (open_time_seconds + THURSDAY_TO_MONDAY_OFFSET).div_euclid(WEEK_SECONDS) * WEEK_SECONDS
-                - THURSDAY_TO_MONDAY_OFFSET
-        }
+        Timeframe::W1 => get_alpaca_week_start_seconds(open_time_seconds),
         Timeframe::M1 => get_utc_month_start_seconds(open_time_seconds),
     }
 }
@@ -388,6 +408,286 @@ mod tests {
                 low: 103.0,
                 close: 104.2,
                 volume: 300.0,
+                partial_volume: None,
+            })
+        );
+    }
+
+    #[test]
+    fn computes_alpaca_monday_ny_midnight_week_starts_across_est_and_edt() {
+        let ts = |iso: &str| parse_rfc3339_to_unix_seconds(iso).unwrap();
+
+        // 2025-01-20 is Monday (EST -> 05:00:00Z)
+        let jan_mon = ts("2025-01-20T05:00:00Z");
+        assert_eq!(
+            get_alpaca_week_start_seconds(ts("2025-01-20T05:00:00Z")),
+            jan_mon
+        );
+        assert_eq!(
+            get_alpaca_week_start_seconds(ts("2025-01-22T05:00:00Z")),
+            jan_mon
+        );
+        assert_eq!(
+            get_alpaca_week_start_seconds(ts("2025-01-26T23:59:00Z")),
+            jan_mon
+        );
+        assert_eq!(
+            get_alpaca_week_start_seconds(ts("2025-01-27T04:59:00Z")),
+            jan_mon
+        );
+
+        // Next Monday 2025-01-27 (EST -> 05:00:00Z)
+        let next_jan_mon = ts("2025-01-27T05:00:00Z");
+        assert_eq!(
+            get_alpaca_week_start_seconds(ts("2025-01-27T05:00:00Z")),
+            next_jan_mon
+        );
+
+        // Summer week: 2025-07-07 is Monday (EDT -> 04:00:00Z)
+        let jul_mon = ts("2025-07-07T04:00:00Z");
+        assert_eq!(
+            get_alpaca_week_start_seconds(ts("2025-07-07T04:00:00Z")),
+            jul_mon
+        );
+        assert_eq!(
+            get_alpaca_week_start_seconds(ts("2025-07-09T04:00:00Z")),
+            jul_mon
+        );
+
+        // Monday right after spring-forward DST (2025-03-10 -> EDT 04:00:00Z)
+        let post_dst_mon = ts("2025-03-10T04:00:00Z");
+        assert_eq!(
+            get_alpaca_week_start_seconds(ts("2025-03-11T04:00:00Z")),
+            post_dst_mon
+        );
+
+        // Sunday after spring-forward DST (2025-03-09 -> still belongs to EST Monday 2025-03-03 05:00Z)
+        let pre_dst_mon = ts("2025-03-03T05:00:00Z");
+        assert_eq!(
+            get_alpaca_week_start_seconds(ts("2025-03-09T12:00:00Z")),
+            pre_dst_mon
+        );
+
+        // Fall-back DST: Monday 2025-11-03 is EST 05:00Z, Sunday 2025-11-02 belongs to EDT Monday 2025-10-27 04:00Z
+        let pre_fallback_mon = ts("2025-10-27T04:00:00Z");
+        assert_eq!(
+            get_alpaca_week_start_seconds(ts("2025-11-02T12:00:00Z")),
+            pre_fallback_mon
+        );
+        let post_fallback_mon = ts("2025-11-03T05:00:00Z");
+        assert_eq!(
+            get_alpaca_week_start_seconds(ts("2025-11-03T05:00:00Z")),
+            post_fallback_mon
+        );
+    }
+
+    #[test]
+    fn aggregates_daily_bars_into_1d_1w_and_1m_with_replacement_downward_correction_and_rollover() {
+        let ts = |iso: &str| parse_rfc3339_to_unix_seconds(iso).unwrap();
+        let mut daily = AlpacaBarAggregator::new("ARCA:SPY", Timeframe::D1);
+        let mut weekly = AlpacaBarAggregator::new("ARCA:SPY", Timeframe::W1);
+        let mut monthly = AlpacaBarAggregator::new("ARCA:SPY", Timeframe::M1);
+
+        // Ignores intraday minute bars on 1D/1W/1M
+        let minute_bar = make_bar(
+            AlpacaWsBarKind::Bar,
+            "2025-01-21T15:00:00Z",
+            500.0,
+            501.0,
+            499.0,
+            500.5,
+            100.0,
+        );
+        assert_eq!(daily.apply(&minute_bar), None);
+        assert_eq!(weekly.apply(&minute_bar), None);
+        assert_eq!(monthly.apply(&minute_bar), None);
+
+        let tue1 = make_bar(
+            AlpacaWsBarKind::DailyBar,
+            "2025-01-21T05:00:00Z",
+            500.0,
+            505.0,
+            498.0,
+            502.0,
+            100_000.0,
+        );
+        let tue2 = make_bar(
+            AlpacaWsBarKind::DailyBar,
+            "2025-01-21T05:00:00Z",
+            500.0,
+            508.0,
+            498.0,
+            507.0,
+            250_000.0,
+        );
+        let wed = make_bar(
+            AlpacaWsBarKind::DailyBar,
+            "2025-01-22T05:00:00Z",
+            507.0,
+            512.0,
+            506.0,
+            510.0,
+            150_000.0,
+        );
+        let next_mon = make_bar(
+            AlpacaWsBarKind::DailyBar,
+            "2025-01-27T05:00:00Z",
+            510.0,
+            515.0,
+            509.0,
+            514.0,
+            120_000.0,
+        );
+        let feb = make_bar(
+            AlpacaWsBarKind::DailyBar,
+            "2025-02-03T05:00:00Z",
+            514.0,
+            520.0,
+            513.0,
+            518.0,
+            90_000.0,
+        );
+        let feb_corrected = make_bar(
+            AlpacaWsBarKind::DailyBar,
+            "2025-02-03T05:00:00Z",
+            514.0,
+            519.0,
+            513.5,
+            517.0,
+            75_000.0,
+        );
+
+        // 1D: never sets partial_volume, replaces same-day snapshot without double-counting
+        assert_eq!(
+            daily.apply(&tue1),
+            Some(LiveOhlcUpdate {
+                instrument: "ARCA:SPY".to_string(),
+                timeframe: Timeframe::D1,
+                volume_mode: LiveVolumeMode::Total,
+                open_time: ts("2025-01-21T05:00:00Z"),
+                open: 500.0,
+                high: 505.0,
+                low: 498.0,
+                close: 502.0,
+                volume: 100_000.0,
+                partial_volume: None,
+            })
+        );
+        assert_eq!(
+            daily.apply(&tue2),
+            Some(LiveOhlcUpdate {
+                instrument: "ARCA:SPY".to_string(),
+                timeframe: Timeframe::D1,
+                volume_mode: LiveVolumeMode::Total,
+                open_time: ts("2025-01-21T05:00:00Z"),
+                open: 500.0,
+                high: 508.0,
+                low: 498.0,
+                close: 507.0,
+                volume: 250_000.0,
+                partial_volume: None,
+            })
+        );
+        assert_eq!(
+            daily.apply(&wed),
+            Some(LiveOhlcUpdate {
+                instrument: "ARCA:SPY".to_string(),
+                timeframe: Timeframe::D1,
+                volume_mode: LiveVolumeMode::Total,
+                open_time: ts("2025-01-22T05:00:00Z"),
+                open: 507.0,
+                high: 512.0,
+                low: 506.0,
+                close: 510.0,
+                volume: 150_000.0,
+                partial_volume: None,
+            })
+        );
+
+        // 1W: anchored at Monday 00:00 America/New_York (EST 05:00:00Z)
+        let jan20_week = ts("2025-01-20T05:00:00Z");
+        let jan27_week = ts("2025-01-27T05:00:00Z");
+        assert_eq!(weekly.apply(&tue1).unwrap().volume, 100_000.0);
+        assert_eq!(weekly.apply(&tue2).unwrap().volume, 250_000.0);
+        assert_eq!(
+            weekly.apply(&wed),
+            Some(LiveOhlcUpdate {
+                instrument: "ARCA:SPY".to_string(),
+                timeframe: Timeframe::W1,
+                volume_mode: LiveVolumeMode::Total,
+                open_time: jan20_week,
+                open: 500.0,
+                high: 512.0,
+                low: 498.0,
+                close: 510.0,
+                volume: 400_000.0,
+                partial_volume: Some(true),
+            })
+        );
+        assert_eq!(
+            weekly.apply(&next_mon),
+            Some(LiveOhlcUpdate {
+                instrument: "ARCA:SPY".to_string(),
+                timeframe: Timeframe::W1,
+                volume_mode: LiveVolumeMode::Total,
+                open_time: jan27_week,
+                open: 510.0,
+                high: 515.0,
+                low: 509.0,
+                close: 514.0,
+                volume: 120_000.0,
+                partial_volume: None,
+            })
+        );
+
+        // 1M: anchored at UTC month start, downward correction replaces day volume cleanly
+        let jan1_month = ts("2025-01-01T00:00:00Z");
+        let feb1_month = ts("2025-02-01T00:00:00Z");
+        assert_eq!(monthly.apply(&tue1).unwrap().volume, 100_000.0);
+        assert_eq!(monthly.apply(&tue2).unwrap().volume, 250_000.0);
+        assert_eq!(monthly.apply(&wed).unwrap().volume, 400_000.0);
+        assert_eq!(
+            monthly.apply(&next_mon),
+            Some(LiveOhlcUpdate {
+                instrument: "ARCA:SPY".to_string(),
+                timeframe: Timeframe::M1,
+                volume_mode: LiveVolumeMode::Total,
+                open_time: jan1_month,
+                open: 500.0,
+                high: 515.0,
+                low: 498.0,
+                close: 514.0,
+                volume: 520_000.0,
+                partial_volume: Some(true),
+            })
+        );
+        assert_eq!(
+            monthly.apply(&feb),
+            Some(LiveOhlcUpdate {
+                instrument: "ARCA:SPY".to_string(),
+                timeframe: Timeframe::M1,
+                volume_mode: LiveVolumeMode::Total,
+                open_time: feb1_month,
+                open: 514.0,
+                high: 520.0,
+                low: 513.0,
+                close: 518.0,
+                volume: 90_000.0,
+                partial_volume: None,
+            })
+        );
+        assert_eq!(
+            monthly.apply(&feb_corrected),
+            Some(LiveOhlcUpdate {
+                instrument: "ARCA:SPY".to_string(),
+                timeframe: Timeframe::M1,
+                volume_mode: LiveVolumeMode::Total,
+                open_time: feb1_month,
+                open: 514.0,
+                high: 519.0,
+                low: 513.5,
+                close: 517.0,
+                volume: 75_000.0,
                 partial_volume: None,
             })
         );

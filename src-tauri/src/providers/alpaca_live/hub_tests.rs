@@ -1,11 +1,11 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use tokio::time::advance;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -17,11 +17,11 @@ use crate::live::{
 };
 use crate::market::Timeframe;
 use crate::provider_settings::{AlpacaFeed, AlpacaRuntimeConfig};
-use crate::providers::alpaca::parse_rfc3339_to_unix_seconds;
+use crate::providers::alpaca::{AlpacaApiError, parse_rfc3339_to_unix_seconds};
 
 use super::{
-    AlpacaLiveHub, AlpacaLiveHubOptions, AlpacaWsTransport, SocketEvent, SocketHandle,
-    TungsteniteAlpacaTransport,
+    AlpacaClockSnapshot, AlpacaLiveHub, AlpacaLiveHubOptions, AlpacaMarketClock, AlpacaWsTransport,
+    ClockFuture, SocketEvent, SocketHandle, TungsteniteAlpacaTransport,
 };
 
 struct RecordingSink {
@@ -197,6 +197,78 @@ async fn settle() {
     }
 }
 
+const TEST_START_MS: i64 = 1_737_471_600_000; // 2025-01-21T15:00:00Z
+
+struct FakeMarketClock {
+    result: Mutex<Result<AlpacaClockSnapshot, AlpacaApiError>>,
+    calls: AtomicUsize,
+    gate: Mutex<Option<Arc<Notify>>>,
+}
+
+impl FakeMarketClock {
+    fn open(next_close_ms: i64) -> Arc<Self> {
+        Arc::new(Self {
+            result: Mutex::new(Ok(AlpacaClockSnapshot {
+                is_open: true,
+                timestamp_ms: TEST_START_MS,
+                next_open_ms: TEST_START_MS + 86_400_000,
+                next_close_ms,
+            })),
+            calls: AtomicUsize::new(0),
+            gate: Mutex::new(None),
+        })
+    }
+
+    fn closed(next_open_ms: i64) -> Arc<Self> {
+        Arc::new(Self {
+            result: Mutex::new(Ok(AlpacaClockSnapshot {
+                is_open: false,
+                timestamp_ms: TEST_START_MS,
+                next_open_ms,
+                next_close_ms: next_open_ms + 23_400_000,
+            })),
+            calls: AtomicUsize::new(0),
+            gate: Mutex::new(None),
+        })
+    }
+
+    fn set_snapshot(&self, is_open: bool, next_open_ms: i64, next_close_ms: i64) {
+        *self.result.lock().unwrap() = Ok(AlpacaClockSnapshot {
+            is_open,
+            timestamp_ms: TEST_START_MS,
+            next_open_ms,
+            next_close_ms,
+        });
+    }
+
+    fn set_error(&self, err: AlpacaApiError) {
+        *self.result.lock().unwrap() = Err(err);
+    }
+
+    fn set_gate(&self, gate: Option<Arc<Notify>>) {
+        *self.gate.lock().unwrap() = gate;
+    }
+
+    fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+}
+
+impl AlpacaMarketClock for FakeMarketClock {
+    fn get_clock(&self, _config: &AlpacaRuntimeConfig) -> ClockFuture<'_> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let gate = self.gate.lock().unwrap().clone();
+        Box::pin(async move {
+            if let Some(g) = gate {
+                g.notified().await;
+            }
+            self.result.lock().unwrap().clone()
+        })
+    }
+
+    fn clear_cache(&self) {}
+}
+
 fn test_config(feed: AlpacaFeed) -> AlpacaRuntimeConfig {
     AlpacaRuntimeConfig {
         key_id: "PK_KEY".to_string(),
@@ -207,13 +279,33 @@ fn test_config(feed: AlpacaFeed) -> AlpacaRuntimeConfig {
 }
 
 fn spawn_hub(feed: AlpacaFeed) -> (AlpacaLiveHub, Arc<FakeWsTransport>) {
+    let (hub, transport, _, _) =
+        spawn_hub_with(feed, 30, FakeMarketClock::open(TEST_START_MS + 3_600_000));
+    (hub, transport)
+}
+
+fn spawn_hub_with(
+    feed: AlpacaFeed,
+    max_symbols: usize,
+    clock: Arc<FakeMarketClock>,
+) -> (
+    AlpacaLiveHub,
+    Arc<FakeWsTransport>,
+    Arc<FakeMarketClock>,
+    Arc<AtomicI64>,
+) {
     let transport = FakeWsTransport::new();
+    let now_ms = Arc::new(AtomicI64::new(TEST_START_MS));
+    let now_reader = Arc::clone(&now_ms);
     let hub = AlpacaLiveHub::spawn(AlpacaLiveHubOptions {
         initial_config: Some(test_config(feed)),
+        max_symbols,
         transport: transport.clone(),
+        clock: clock.clone(),
+        now_ms: Arc::new(move || now_reader.load(Ordering::SeqCst)),
         ..Default::default()
     });
-    (hub, transport)
+    (hub, transport, clock, now_ms)
 }
 
 #[tokio::test(start_paused = true)]
@@ -752,9 +844,12 @@ async fn recovers_when_error_follows_partial_subscription_and_resolves_abandoned
 #[tokio::test(start_paused = true)]
 async fn rejects_unconfigured_alpaca_and_handles_config_updates_and_channel_invalidation() {
     let transport = FakeWsTransport::new();
+    let clock = FakeMarketClock::open(TEST_START_MS + 3_600_000);
     let hub = AlpacaLiveHub::spawn(AlpacaLiveHubOptions {
         initial_config: None,
         transport: transport.clone(),
+        clock,
+        now_ms: Arc::new(|| TEST_START_MS),
         ..Default::default()
     });
 
@@ -931,6 +1026,8 @@ async fn native_fake_ws_server_delivers_intraday_forming_candles_and_isolates_re
         initial_config: Some(test_config(AlpacaFeed::DelayedSip)),
         ws_base_url_override: Some(format!("ws://{addr}/v2")),
         transport: Arc::new(TungsteniteAlpacaTransport::new()),
+        clock: FakeMarketClock::open(TEST_START_MS + 3_600_000),
+        now_ms: Arc::new(|| TEST_START_MS),
         ..Default::default()
     });
 
@@ -1127,4 +1224,507 @@ async fn routing_live_source_routes_stocks_to_alpaca_and_crypto_to_fallback() {
     assert_eq!(transport.count(), 1);
 
     alpaca_hub.shutdown();
+}
+
+#[tokio::test(start_paused = true)]
+async fn daily_bars_confirmed_readiness_aggregates_1d_1w_1m_replays_within_grace_and_shares_rejection()
+ {
+    let (hub, transport) = spawn_hub(AlpacaFeed::Sip);
+
+    let d1_sink = RecordingSink::new();
+    let w1_sink = RecordingSink::new();
+    let m1_sink = RecordingSink::new();
+    let d1_guard = hub
+        .attach(
+            "ARCA:SPY",
+            Timeframe::D1,
+            LiveRecordSink::new(Arc::downgrade(&d1_sink) as _),
+        )
+        .await
+        .unwrap();
+    let w1_guard = hub
+        .attach(
+            "ARCA:SPY",
+            Timeframe::W1,
+            LiveRecordSink::new(Arc::downgrade(&w1_sink) as _),
+        )
+        .await
+        .unwrap();
+    let m1_guard = hub
+        .attach(
+            "ARCA:SPY",
+            Timeframe::M1,
+            LiveRecordSink::new(Arc::downgrade(&m1_sink) as _),
+        )
+        .await
+        .unwrap();
+    settle().await;
+
+    let ws = transport.socket(0);
+    assert_eq!(ws.url, "wss://stream.data.alpaca.markets/v2/sip");
+    ws.authenticate().await;
+
+    // Only one shared dailyBars subscription for 1D, 1W, 1M
+    assert_eq!(
+        ws.sent_messages(),
+        vec![
+            json!({ "action": "auth", "key": "PK_KEY", "secret": "SECRET_KEY" }),
+            json!({ "action": "subscribe", "dailyBars": ["SPY"] }),
+        ]
+    );
+    assert_eq!(d1_sink.statuses(), vec![ConnectionStatus::Reconnecting]);
+
+    // Confirm dailyBars -> all three timeframes transition to Live (sip)
+    ws.send_payload(
+        json!([{ "T": "subscription", "bars": [], "updatedBars": [], "dailyBars": ["SPY"] }]),
+    )
+    .await;
+    assert_eq!(d1_sink.statuses().last(), Some(&ConnectionStatus::Live));
+    assert_eq!(w1_sink.statuses().last(), Some(&ConnectionStatus::Live));
+    assert_eq!(m1_sink.statuses().last(), Some(&ConnectionStatus::Live));
+
+    // Push dailyBar on Tuesday 2025-01-21 (EST) -> updates 1D, 1W (Mon 2025-01-20 05:00Z), 1M (Jan 1 00:00Z)
+    ws.send_payload(json!([{
+        "T": "d",
+        "S": "SPY",
+        "o": 500.0,
+        "h": 508.0,
+        "l": 498.0,
+        "c": 507.0,
+        "v": 250_000.0,
+        "t": "2025-01-21T05:00:00Z"
+    }]))
+    .await;
+
+    assert_eq!(
+        d1_sink.updates().last().unwrap().open_time,
+        parse_rfc3339_to_unix_seconds("2025-01-21T05:00:00Z").unwrap()
+    );
+    assert_eq!(
+        w1_sink.updates().last().unwrap().open_time,
+        parse_rfc3339_to_unix_seconds("2025-01-20T05:00:00Z").unwrap()
+    );
+    assert_eq!(
+        m1_sink.updates().last().unwrap().open_time,
+        parse_rfc3339_to_unix_seconds("2025-01-01T00:00:00Z").unwrap()
+    );
+
+    // Drop 1W subscriber and re-subscribe within 5s grace -> replays latest weekly Forming Candle without unsubscribing
+    drop(w1_guard);
+    settle().await;
+    advance(Duration::from_secs(4)).await;
+    settle().await;
+
+    let w1_returning = RecordingSink::new();
+    let _w1_guard2 = hub
+        .attach(
+            "ARCA:SPY",
+            Timeframe::W1,
+            LiveRecordSink::new(Arc::downgrade(&w1_returning) as _),
+        )
+        .await
+        .unwrap();
+    settle().await;
+    assert_eq!(w1_returning.statuses(), vec![ConnectionStatus::Live]);
+    assert_eq!(w1_returning.updates().len(), 1);
+    assert_eq!(w1_returning.updates()[0].close, 507.0);
+
+    // Subscribe rejected daily Ticker (TSLA) on 1D -> late 1W & 1M joiners inherit Stale without resending
+    let tsla_1d = RecordingSink::new();
+    let _tsla_1d_guard = hub
+        .attach(
+            "NASDAQ:TSLA",
+            Timeframe::D1,
+            LiveRecordSink::new(Arc::downgrade(&tsla_1d) as _),
+        )
+        .await
+        .unwrap();
+    settle().await;
+    ws.send_payload(json!([{ "T": "error", "code": 405, "msg": "symbol limit exceeded" }]))
+        .await;
+    assert_eq!(tsla_1d.statuses().last(), Some(&ConnectionStatus::Stale));
+
+    let sent_before_late = ws.sent_messages().len();
+    let tsla_1m = RecordingSink::new();
+    let _tsla_1m_guard = hub
+        .attach(
+            "NASDAQ:TSLA",
+            Timeframe::M1,
+            LiveRecordSink::new(Arc::downgrade(&tsla_1m) as _),
+        )
+        .await
+        .unwrap();
+    settle().await;
+    assert_eq!(tsla_1m.statuses(), vec![ConnectionStatus::Stale]);
+    assert_eq!(ws.sent_messages().len(), sent_before_late);
+
+    drop(d1_guard);
+    drop(m1_guard);
+}
+
+#[tokio::test(start_paused = true)]
+async fn counts_ticker_once_across_both_feeds_and_acknowledges_all_idle_removals_before_replacement()
+ {
+    let clock = FakeMarketClock::open(TEST_START_MS + 3_600_000);
+    let (hub, transport, _, _) = spawn_hub_with(AlpacaFeed::DelayedSip, 1, clock);
+
+    let aapl_1h = RecordingSink::new();
+    let aapl_1d = RecordingSink::new();
+    let guard_1h = hub
+        .attach(
+            "NASDAQ:AAPL",
+            Timeframe::H1,
+            LiveRecordSink::new(Arc::downgrade(&aapl_1h) as _),
+        )
+        .await
+        .unwrap();
+    let guard_1d = hub
+        .attach(
+            "NASDAQ:AAPL",
+            Timeframe::D1,
+            LiveRecordSink::new(Arc::downgrade(&aapl_1d) as _),
+        )
+        .await
+        .unwrap();
+    settle().await;
+
+    let ws = transport.socket(0);
+    ws.authenticate().await;
+    ws.send_payload(
+        json!([{ "T": "subscription", "bars": ["AAPL"], "updatedBars": ["AAPL"], "dailyBars": [] }]),
+    )
+    .await;
+    ws.send_payload(
+        json!([{ "T": "subscription", "bars": ["AAPL"], "updatedBars": ["AAPL"], "dailyBars": ["AAPL"] }]),
+    )
+    .await;
+    assert_eq!(aapl_1h.statuses().last(), Some(&ConnectionStatus::Delayed));
+    assert_eq!(aapl_1d.statuses().last(), Some(&ConnectionStatus::Delayed));
+
+    // Only 1H becomes idle; 1D is still active -> AAPL cannot be evicted
+    drop(guard_1h);
+    settle().await;
+
+    let tsla_1h = RecordingSink::new();
+    let _guard_tsla = hub
+        .attach(
+            "NASDAQ:TSLA",
+            Timeframe::H1,
+            LiveRecordSink::new(Arc::downgrade(&tsla_1h) as _),
+        )
+        .await
+        .unwrap();
+    settle().await;
+
+    // Active-capacity rejection remains provider-authoritative
+    assert_eq!(
+        ws.sent_messages().last(),
+        Some(&json!({ "action": "subscribe", "bars": ["TSLA"], "updatedBars": ["TSLA"] }))
+    );
+    ws.send_payload(json!([{ "T": "error", "code": 405, "msg": "symbol limit exceeded" }]))
+        .await;
+    assert_eq!(tsla_1h.statuses().last(), Some(&ConnectionStatus::Stale));
+    assert_eq!(aapl_1d.statuses().last(), Some(&ConnectionStatus::Delayed));
+
+    // Now 1D also becomes idle -> AAPL is fully idle across both feeds and eligible for eviction
+    drop(guard_1d);
+    settle().await;
+
+    let nvda_1d = RecordingSink::new();
+    let _guard_nvda = hub
+        .attach(
+            "NASDAQ:NVDA",
+            Timeframe::D1,
+            LiveRecordSink::new(Arc::downgrade(&nvda_1d) as _),
+        )
+        .await
+        .unwrap();
+    settle().await;
+
+    // Must unsubscribe AAPL intraday first and wait for ack
+    assert_eq!(
+        ws.sent_messages().last(),
+        Some(&json!({ "action": "unsubscribe", "bars": ["AAPL"], "updatedBars": ["AAPL"] }))
+    );
+    ws.send_payload(
+        json!([{ "T": "subscription", "bars": [], "updatedBars": [], "dailyBars": ["AAPL"] }]),
+    )
+    .await;
+
+    // Then unsubscribe AAPL daily and wait for ack
+    assert_eq!(
+        ws.sent_messages().last(),
+        Some(&json!({ "action": "unsubscribe", "dailyBars": ["AAPL"] }))
+    );
+    ws.send_payload(
+        json!([{ "T": "subscription", "bars": [], "updatedBars": [], "dailyBars": [] }]),
+    )
+    .await;
+
+    // Only after both removals are acknowledged does NVDA subscribe
+    assert_eq!(
+        ws.sent_messages().last(),
+        Some(&json!({ "action": "subscribe", "dailyBars": ["NVDA"] }))
+    );
+    ws.send_payload(
+        json!([{ "T": "subscription", "bars": [], "updatedBars": [], "dailyBars": ["NVDA"] }]),
+    )
+    .await;
+
+    advance(Duration::from_secs(10)).await;
+    settle().await;
+    assert_eq!(nvda_1d.statuses().last(), Some(&ConnectionStatus::Delayed));
+    assert_eq!(tsla_1h.statuses().last(), Some(&ConnectionStatus::Stale));
+}
+
+#[tokio::test(start_paused = true)]
+async fn evicts_oldest_fully_idle_ticker_first_at_capacity() {
+    let clock = FakeMarketClock::open(TEST_START_MS + 3_600_000);
+    let (hub, transport, _, _) = spawn_hub_with(AlpacaFeed::DelayedSip, 2, clock);
+
+    let aapl = RecordingSink::new();
+    let msft = RecordingSink::new();
+    let guard_aapl = hub
+        .attach(
+            "NASDAQ:AAPL",
+            Timeframe::H1,
+            LiveRecordSink::new(Arc::downgrade(&aapl) as _),
+        )
+        .await
+        .unwrap();
+    let guard_msft = hub
+        .attach(
+            "NASDAQ:MSFT",
+            Timeframe::D1,
+            LiveRecordSink::new(Arc::downgrade(&msft) as _),
+        )
+        .await
+        .unwrap();
+    settle().await;
+
+    let ws = transport.socket(0);
+    ws.authenticate().await;
+    ws.send_payload(
+        json!([{ "T": "subscription", "bars": ["AAPL"], "updatedBars": ["AAPL"], "dailyBars": [] }]),
+    )
+    .await;
+    ws.send_payload(
+        json!([{ "T": "subscription", "bars": ["AAPL"], "updatedBars": ["AAPL"], "dailyBars": ["MSFT"] }]),
+    )
+    .await;
+
+    // MSFT goes idle first, then AAPL goes idle second -> MSFT is the oldest fully idle Ticker
+    drop(guard_msft);
+    settle().await;
+    advance(Duration::from_secs(1)).await;
+    drop(guard_aapl);
+    settle().await;
+
+    let nvda = RecordingSink::new();
+    let _guard_nvda = hub
+        .attach(
+            "NASDAQ:NVDA",
+            Timeframe::H1,
+            LiveRecordSink::new(Arc::downgrade(&nvda) as _),
+        )
+        .await
+        .unwrap();
+    settle().await;
+
+    assert_eq!(
+        ws.sent_messages().last(),
+        Some(&json!({ "action": "unsubscribe", "dailyBars": ["MSFT"] }))
+    );
+    ws.send_payload(
+        json!([{ "T": "subscription", "bars": ["AAPL"], "updatedBars": ["AAPL"], "dailyBars": [] }]),
+    )
+    .await;
+    assert_eq!(
+        ws.sent_messages().last(),
+        Some(&json!({ "action": "subscribe", "bars": ["NVDA"], "updatedBars": ["NVDA"] }))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn emits_market_closed_without_opening_socket_and_cancels_work_on_close_then_reopens() {
+    // 1. Initial subscribe while market is closed -> emits MarketClosed immediately, 0 sockets opened
+    let closed_clock = FakeMarketClock::closed(TEST_START_MS + 60_000);
+    let (closed_hub, closed_transport, _, _) =
+        spawn_hub_with(AlpacaFeed::DelayedSip, 30, closed_clock);
+    let closed_sink = RecordingSink::new();
+    let _closed_guard = closed_hub
+        .attach(
+            "NASDAQ:AAPL",
+            Timeframe::D1,
+            LiveRecordSink::new(Arc::downgrade(&closed_sink) as _),
+        )
+        .await
+        .unwrap();
+    settle().await;
+    assert_eq!(closed_sink.statuses(), vec![ConnectionStatus::MarketClosed]);
+    assert_eq!(closed_transport.count(), 0);
+
+    // 2. Open -> Closed cancels rejected + pending feeds & ack deadlines, then Closed -> Open retries both
+    let clock = FakeMarketClock::open(TEST_START_MS + 2_000);
+    let (hub, transport, clock, now_ms) = spawn_hub_with(AlpacaFeed::DelayedSip, 30, clock);
+
+    let rejected_sink = RecordingSink::new();
+    let pending_sink = RecordingSink::new();
+    let _g1 = hub
+        .attach(
+            "NASDAQ:TSLA",
+            Timeframe::H1,
+            LiveRecordSink::new(Arc::downgrade(&rejected_sink) as _),
+        )
+        .await
+        .unwrap();
+    let _g2 = hub
+        .attach(
+            "NASDAQ:MSFT",
+            Timeframe::D1,
+            LiveRecordSink::new(Arc::downgrade(&pending_sink) as _),
+        )
+        .await
+        .unwrap();
+    settle().await;
+
+    let ws0 = transport.socket(0);
+    ws0.authenticate().await;
+    // TSLA is rejected (405); MSFT dailyBars is now in-flight with 10s ack deadline
+    ws0.send_payload(json!([{ "T": "error", "code": 405, "msg": "symbol limit exceeded" }]))
+        .await;
+    assert_eq!(
+        rejected_sink.statuses().last(),
+        Some(&ConnectionStatus::Stale)
+    );
+    assert_eq!(
+        pending_sink.statuses().last(),
+        Some(&ConnectionStatus::Reconnecting)
+    );
+
+    // Market closes at +2s
+    clock.set_snapshot(false, TEST_START_MS + 4_000, TEST_START_MS + 27_400_000);
+    now_ms.store(TEST_START_MS + 2_000, Ordering::SeqCst);
+    advance(Duration::from_secs(2)).await;
+    settle().await;
+
+    assert!(ws0.is_closed());
+    assert_eq!(
+        rejected_sink.statuses().last(),
+        Some(&ConnectionStatus::MarketClosed)
+    );
+    assert_eq!(
+        pending_sink.statuses().last(),
+        Some(&ConnectionStatus::MarketClosed)
+    );
+
+    // Late message/close from obsolete socket generation cannot reactivate work while closed
+    ws0.send_payload(
+        json!([{ "T": "subscription", "bars": [], "updatedBars": [], "dailyBars": ["MSFT"] }]),
+    )
+    .await;
+    ws0.close().await;
+    assert_eq!(transport.count(), 1);
+
+    // Market reopens at +4s (2s later) -> fresh socket retries BOTH TSLA and MSFT
+    clock.set_snapshot(true, TEST_START_MS + 90_000, TEST_START_MS + 64_000);
+    now_ms.store(TEST_START_MS + 4_000, Ordering::SeqCst);
+    advance(Duration::from_secs(2)).await;
+    settle().await;
+
+    assert_eq!(transport.count(), 2);
+    let ws1 = transport.socket(1);
+    ws1.authenticate().await;
+    ws1.send_payload(
+        json!([{ "T": "subscription", "bars": ["TSLA"], "updatedBars": ["TSLA"], "dailyBars": [] }]),
+    )
+    .await;
+    ws1.send_payload(
+        json!([{ "T": "subscription", "bars": ["TSLA"], "updatedBars": ["TSLA"], "dailyBars": ["MSFT"] }]),
+    )
+    .await;
+
+    // Advance past old 10s ack deadline to confirm it was cancelled cleanly
+    advance(Duration::from_secs(10)).await;
+    settle().await;
+    assert_eq!(
+        rejected_sink.statuses().last(),
+        Some(&ConnectionStatus::Delayed)
+    );
+    assert_eq!(
+        pending_sink.statuses().last(),
+        Some(&ConnectionStatus::Delayed)
+    );
+    assert_eq!(transport.count(), 2);
+    assert!(!ws1.is_closed());
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancels_ack_deadlines_and_reports_stale_on_clock_failure_without_autonomous_retry() {
+    let clock = FakeMarketClock::open(TEST_START_MS + 2_000);
+    let (hub, transport, clock, now_ms) = spawn_hub_with(AlpacaFeed::DelayedSip, 30, clock);
+
+    let sink = RecordingSink::new();
+    let _guard = hub
+        .attach(
+            "NASDAQ:AAPL",
+            Timeframe::H1,
+            LiveRecordSink::new(Arc::downgrade(&sink) as _),
+        )
+        .await
+        .unwrap();
+    settle().await;
+
+    let ws = transport.socket(0);
+    ws.authenticate().await;
+    // Subscription is in-flight (no ack yet), 10s deadline active
+
+    clock.set_error(AlpacaApiError::ProviderFailure(
+        "Clock unavailable".to_string(),
+    ));
+    now_ms.store(TEST_START_MS + 2_000, Ordering::SeqCst);
+    advance(Duration::from_secs(2)).await;
+    settle().await;
+
+    assert!(ws.is_closed());
+    assert_eq!(sink.statuses().last(), Some(&ConnectionStatus::Stale));
+    let calls_at_failure = clock.calls();
+
+    // Advance 60s: no autonomous clock retries and no reconnect sockets opened
+    advance(Duration::from_secs(60)).await;
+    settle().await;
+    assert_eq!(clock.calls(), calls_at_failure);
+    assert_eq!(transport.count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn obsolete_in_flight_clock_response_cannot_reactivate_work_after_channels_leave_or_config_clears()
+ {
+    let gate = Arc::new(Notify::new());
+    let clock = FakeMarketClock::open(TEST_START_MS + 60_000);
+    clock.set_gate(Some(Arc::clone(&gate)));
+    let (hub, transport, _, _) = spawn_hub_with(AlpacaFeed::DelayedSip, 30, clock);
+
+    let sink = RecordingSink::new();
+    let guard = hub
+        .attach(
+            "NASDAQ:AAPL",
+            Timeframe::D1,
+            LiveRecordSink::new(Arc::downgrade(&sink) as _),
+        )
+        .await
+        .unwrap();
+    settle().await;
+    assert_eq!(transport.count(), 0);
+
+    // Final subscriber leaves and grace period expires while clock fetch is still in flight
+    drop(guard);
+    settle().await;
+    advance(Duration::from_secs(6)).await;
+    settle().await;
+
+    // Release the obsolete in-flight clock response -> must NOT open any socket
+    gate.notify_waiters();
+    settle().await;
+    assert_eq!(transport.count(), 0);
 }

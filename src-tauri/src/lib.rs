@@ -17,7 +17,7 @@ use tauri::Manager;
 
 use crate::lifecycle::AppStartup;
 use crate::live::{LiveDeliveryManager, RoutingLiveSource};
-use crate::providers::alpaca_live::{AlpacaLiveHub, AlpacaLiveHubOptions};
+use crate::providers::alpaca_live::{AlpacaLiveHub, AlpacaLiveHubOptions, HttpAlpacaMarketClock};
 use crate::providers::kraken_live::KrakenLiveHub;
 
 /// Returns whether this binary was compiled with the dedicated E2E automation feature.
@@ -109,6 +109,7 @@ pub fn run() {
                 &rt_handle,
                 AlpacaLiveHubOptions {
                     ws_base_url_override: alpaca_ws_url,
+                    clock: Arc::new(HttpAlpacaMarketClock::new(alpaca_base_url.clone())),
                     ..Default::default()
                 },
             );
