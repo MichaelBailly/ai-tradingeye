@@ -1,10 +1,10 @@
 # Tauri IPC Contract
 
-Status: agreed planning specification for the desktop-only port, not implemented. Decision: [Decide Tauri IPC command contract and live Forming Candle streaming boundary](https://github.com/MichaelBailly/ai-tradingeye/issues/110). Rationale: [ADR-0013](../adr/0013-tauri-ipc-and-live-delivery.md). This specifies frontend/Rust communication; credential UX, SPA startup, and provider-hub internals retain their own decision tickets.
+Status: agreed planning specification for the desktop-only port, not implemented. Decision: [Decide Tauri IPC command contract and live Forming Candle streaming boundary](https://github.com/MichaelBailly/ai-tradingeye/issues/110). Rationale: [ADR-0013](../adr/0013-tauri-ipc-and-live-delivery.md). This specifies frontend/Rust communication; the integrated [desktop port specification](tauri-port.md) supplies credential UX, SPA startup, lifecycle and provider-hub requirements.
 
 ## Ownership and serialization
 
-The framework-independent Market Data Session retains selection, loaded identity, historical Candles, precision, catalog loading, live merging, and loading/error/stale state. Drawing Editing retains optimistic editing, queued writes, and Instrument isolation. The route retains navigation and coordination. Rust commands delegate to the modules defined by [ADR-0012](../adr/0012-tauri-rust-backend-and-persistence.md); provider protocols and SQLite never enter the frontend.
+The framework-independent Market Data Session retains selection, loaded identity, historical Candles, precision, catalog loading, live merging, and loading/error/stale state. Drawing Editing retains optimistic editing, queued writes, and Instrument isolation. The route retains desktop selection remembering and coordination; browser navigation is replaced by Rust-managed startup preferences. Rust commands delegate to the modules defined by [ADR-0012](../adr/0012-tauri-rust-backend-and-persistence.md); provider protocols and SQLite never enter the frontend.
 
 Frontend transport adapters encapsulate `invoke` and `Channel`. Replace the session's HTTP `Response` interface with typed async results, preserving race checks after completion and validation. Tests inject these same operation-oriented interfaces. Do not retain a fake HTTP response layer or move session state into Rust.
 
@@ -49,6 +49,8 @@ type IpcError = {
 		| 'template_revision_conflict'
 		| 'provider_unavailable'
 		| 'provider_failure'
+		| 'provider_authentication_failed'
+		| 'provider_feed_access_denied'
 		| 'storage_failure'
 		| 'subscription_superseded'
 		| 'internal';
@@ -138,7 +140,7 @@ A live-command observation timeout marks local delivery stale immediately and in
 
 ## Reconnect and status ownership
 
-Rust owns upstream connection/reconnect state, including existing backoff, per-subscription rejection, Alpaca shared feed acknowledgement/readiness, market-clock state, delayed-feed labeling, and grace/capacity behavior. Preserve stale-after-three and confirmed-progress reset rules where they currently apply. A healthy local Channel stays registered during an upstream outage. Provider reconnect alone does not trigger IPC teardown, transport resync, or REST gap repair.
+Rust owns upstream connection/reconnect state, including existing backoff, per-subscription rejection, Alpaca shared feed acknowledgement/readiness, market-clock state, delayed-feed labeling, and grace/capacity behavior. Preserve stale-after-three and confirmed-progress reset rules where they currently apply. Rust retains shared upstream ownership during an outage. After an established upstream connection drops and recovers, Market Data Session pauses live application, invalidates the old token, refreshes the current selection’s historical Candles, resets its merge baseline, and resumes with a fresh token only after a non-stale baseline. Coalesce this with sleep/resume, network and IPC recovery; preserve available Candles, Drawings and Viewport, and reject superseded selection results. This explicitly supersedes the earlier ordinary-upstream-reconnect exception under the [lifecycle resolution](https://github.com/MichaelBailly/ai-tradingeye/issues/112#issuecomment-7754293756). Shared provider connections remain independently managed by Rust.
 
 The frontend owns local IPC setup/delivery health. Effective status is the worse of local IPC health and provider status (`stale` before `reconnecting`, otherwise provider `live/delayed/market_closed`). Historical REST-result staleness, now command-result staleness, retains precedence in Market Data Session. SSE headers, comment keepalives, EventSource, and its browser-network reconnect loop disappear; the idle acknowledgement above serves local subscription health instead.
 
@@ -151,7 +153,32 @@ These are checks for the future port, not claims about code implemented by this 
 - Live tests use controlled callbacks/timers to cover replay before subscribe resolves, delayed superseded registration, old-token cleanup, synchronous cancellation during attachment, replacement, page-load/window/app teardown, no-traffic lease expiry, and release of every Channel clone/hub handle.
 - Delivery tests hold an acknowledgement, burst records past each count/byte limit, and verify bounded intermediary/in-flight state, preserved order/volume metadata, duplicate/future acknowledgements, stalled callbacks, send failure, and terminal-state discovery. A paused renderer must not cause unbounded Channel sends.
 - Recovery tests prove a real history reload bypasses selection deduplication, resets the monthly baseline, rejects stale fallback as a resume condition, and does not reopen a stream after selection/disposal. Cover failure after an uncertain subscribe and resumed operation following lease expiry.
-- Provider tests preserve shared hubs/readiness, Kraken monthly and Alpaca aggregation, delayed/closed statuses, rejection isolation, and ordinary reconnect without added historical repair.
+- Provider tests preserve shared hubs/readiness, Kraken monthly and Alpaca aggregation, delayed/closed statuses, rejection isolation, and established-connection reconnect with coordinated historical repair and a fresh subscription token.
+
+## Desktop startup, settings, and shutdown commands
+
+These additions follow the [final integration decision](https://github.com/MichaelBailly/ai-tradingeye/issues/118). All use the same named camelCase arguments, snake_case commands, finite JSON values, runtime validation and error conventions as the commands above. They expose no arbitrary SQL, filesystem paths or provider URLs.
+
+| Command                        | Arguments                           | Successful result                                                                                     |
+| ------------------------------ | ----------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `get_startup_state`            | none                                | `{ state: 'initializing' }` or `{ state: 'ready' }`                                                   |
+| `load_preferences`             | none                                | `{ preferences: DesktopPreferences, warning: string \| null }`                                        |
+| `save_preferences`             | `preferences: DesktopPreferences`   | `null`                                                                                                |
+| `get_provider_configuration`   | none                                | `ProviderConfiguration`                                                                               |
+| `test_provider_configuration`  | `input: ProviderConfigurationInput` | `{ valid: true }`                                                                                     |
+| `apply_provider_configuration` | `input: ProviderConfigurationInput` | `ProviderConfiguration`                                                                               |
+| `clear_provider_credentials`   | none                                | `ProviderConfiguration`                                                                               |
+| `prepare_shutdown`             | none                                | `{ state: 'ready' }` or `{ state: 'blocked', reason: 'timeout' \| 'write_failure', message: string }` |
+
+`DesktopPreferences` is a complete validated snapshot: `instrument`, `timeframe`, `chartAppearance`, `indicatorPreferences`, `rsiPaneHeight`, `priceScale`, `timezone`, and `drawingDefaults`. Reuse current domain field structures/ranges for appearance, Indicator settings, scales/timezone and type-specific Drawing defaults; do not invent alternate representations. The versioned JSON storage envelope is private to Rust, not a caller-controlled path/version. Rust merges defaults and validates individual stored fields before returning the snapshot. Invalid submitted values reject with `invalid_input` rather than silently accepting invalid drafts. The frontend serializes saves and sends the latest snapshot; Rust serializes file operations with atomic replacement. No active gesture, Viewport, open dialog or selected Drawing is persisted. An unreadable/unsupported file is preserved and reported through `warning`; replacement requires an explicit user recovery action, never an automatic startup save.
+
+`ProviderConfiguration` is `{ alpaca: { configured: boolean, feed: 'delayed_sip' | 'sip' | 'iex', paper: boolean } }`. Availability/status continues through existing catalog/live results. `ProviderConfigurationInput` is `{ credentials: { keyId: string, secretKey: string } | null, feed: 'delayed_sip' | 'sip' | 'iex', paper: boolean }`. Null credentials explicitly retain the saved pair, allowing feed/account edits without returning secrets; when no complete saved pair exists, testing/applying requires a complete replacement pair. Empty/incomplete replacements are invalid. Clearing is a separate confirmed UI action, retaining feed/account settings and cached data. Neither success nor failure echoes secrets.
+
+Test validates authentication and selected-feed access without saving/activating. Add `provider_authentication_failed` and `provider_feed_access_denied` to `IpcError.code`; network/other provider failures retain `provider_failure`. Apply validates before committing, serializes configuration changes and guards generations; obsolete validation cannot activate settings. Persistence failure returns `storage_failure` and leaves prior saved/active settings in force. Save provider settings and required feed-cache deletion transactionally before activating the new configuration. After commitment, invalidate old operations, reconnect and reload; subsequent provider connection failure is reported as current availability/status, never falsely reported as a failed database save. Clear disconnects and disables Stocks without deleting history or Drawings. Full invalidation/refresh behavior follows the port specification.
+
+Startup initialization begins once in Rust composition. `get_startup_state` observes it without restarting migrations. Database initialization failure rejects with sanitized `storage_failure`; keep the shell visible, preserve files, and offer retry by restarting initialization/application after the underlying issue is corrected. No chart commands are enabled before ready. Preference warnings do not relax this database gate and do not block chart use.
+
+Close orchestration first prevents the OS close and asks frontend Drawing Editing/configuration owners to flush/drain existing queues. It then invokes `prepare_shutdown`, which awaits backend writes and coordinates cleanup. The frontend owns a single overall five-second deadline covering both phases; timeout or a blocked result keeps the window open with Retry, Cancel Close, Quit Anyway. Do not start a second five-second allowance after frontend flushing. `prepare_shutdown` does not destroy the window, replay mutations, or permanently disable activity when close is cancelled. Desktop lifecycle authorizes final destruction only after successful preparation or explicit Quit Anyway. Repeated preparation observes outstanding work; uncertain mutations are never blindly retried.
 
 ## Tauri references
 

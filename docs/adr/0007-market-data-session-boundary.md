@@ -19,3 +19,7 @@ The route retains URL replacement and coordination with Drawing Editing, includi
 - HTTP, network, and response-parsing failures while loading the Pair catalog consistently retain available Pairs, mark the catalog stale, and clear loading. Loading remains lazy: reopening an empty switcher retries, while refreshing a populated catalog is outside this extraction.
 - Repeating the selected Pair/Timeframe retries after a Candle load error or when selected and loaded identities differ. Duplicate selection of an already pending request and repetition of a successfully loaded selection are no-ops.
 - Orchestration assertions move to Node tests with controlled HTTP promises and fake live callbacks. Browser tests retain route wiring, visible loading/errors, URL replacement, and Drawing coordination; Candle-merge tests retain their responsibilities, while live adapter tests follow the SSE transport established in ADR-0008.
+
+## Desktop port amendment
+
+The framework-independent session and Drawing separation remain. Typed IPC and client startup replace HTTP/SSE and server seeding; remembered requested selection replaces URL navigation. Historical recovery after resume/network/established upstream reconnect supersedes the earlier gap-repair exclusion. The [integrated port specification](../specs/tauri-port.md) and its linked resolution comments define the planned desktop requirements; the current web runtime is not changed by this amendment.

@@ -36,3 +36,7 @@ For the desktop port, this selectively supersedes the SvelteKit server/HTTP/SSE 
 The subsequent IPC decision is recorded in [ADR-0013](0013-tauri-ipc-and-live-delivery.md), with the full [command and live-delivery contract](../specs/tauri-ipc-contract.md).
 
 [ADR-0001](0001-custom-canvas-2d-renderer.md)'s renderer and [ADR-0007](0007-market-data-session-boundary.md)'s Market Data Session separation remain. [ADR-0005](0005-independent-database-backed-drawing-templates.md)'s Drawing Template semantics remain, with persistence now belonging to the local desktop installation rather than a server shared by browsers. [ADR-0011](0011-alpaca-shared-feed-subscriptions.md)'s shared Alpaca subscription behavior remains required. Detailed live-hub concurrency and app shutdown behavior are settled in follow-up decisions, not by the database ownership choice alone.
+
+## Desktop port amendment
+
+The later provider-settings decision places credentials and feed/account settings in SQLite, explicitly unencrypted at rest; versioned JSON under app_config_dir() holds other preferences. Historical orchestration coordinates affected Alpaca replay/aggregation invalidation through a provider control operation; live hubs remain database-decoupled. The [integrated port specification](../specs/tauri-port.md) and its linked resolution comments define the planned desktop requirements; the current web runtime is not changed by this amendment.
