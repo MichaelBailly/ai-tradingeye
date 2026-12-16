@@ -13,6 +13,7 @@
 		usStocksUnavailableReason?: string;
 		onSelect: (instrument: Instrument) => void;
 		onOpen?: () => void;
+		onConfigureAlpaca?: () => void;
 	}
 
 	const MAX_VISIBLE_RESULTS = 150;
@@ -31,7 +32,8 @@
 		usStocksAvailable = true,
 		usStocksUnavailableReason = ALPACA_UNCONFIGURED_HINT,
 		onSelect,
-		onOpen
+		onOpen,
+		onConfigureAlpaca = undefined
 	}: Props = $props();
 
 	let open = $state(false);
@@ -246,9 +248,22 @@
 			{#if !usStocksAvailable}
 				<div
 					data-testid="us-stocks-config-hint"
-					class="border-b border-[#2a2e39] bg-[#131722]/70 px-2.5 py-1.5 text-[11px] text-[#787b86]"
+					class="flex items-center justify-between gap-2 border-b border-[#2a2e39] bg-[#131722]/70 px-2.5 py-1.5 text-[11px] text-[#787b86]"
 				>
-					{usStocksUnavailableReason}
+					<span>{usStocksUnavailableReason}</span>
+					{#if onConfigureAlpaca}
+						<button
+							type="button"
+							data-testid="switcher-configure-alpaca-btn"
+							onclick={() => {
+								closeSwitcher();
+								onConfigureAlpaca();
+							}}
+							class="shrink-0 rounded border border-[#363a45] bg-[#1e222d] px-2 py-0.5 text-[11px] font-medium text-[#d1d4dc] hover:border-[#2962ff] hover:text-white"
+						>
+							Configure
+						</button>
+					{/if}
 				</div>
 			{/if}
 

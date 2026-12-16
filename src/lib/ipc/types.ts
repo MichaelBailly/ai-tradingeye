@@ -58,4 +58,33 @@ export interface LoadPreferencesResult {
 	warning: string | null;
 }
 
+export const ALPACA_DATA_FEEDS = ['delayed_sip', 'sip', 'iex'] as const;
+
+export type AlpacaDataFeed = (typeof ALPACA_DATA_FEEDS)[number];
+
+export interface AlpacaProviderConfiguration {
+	configured: boolean;
+	feed: AlpacaDataFeed;
+	paper: boolean;
+}
+
+export interface ProviderConfiguration {
+	alpaca: AlpacaProviderConfiguration;
+}
+
+export interface AlpacaCredentialsInput {
+	keyId: string;
+	secretKey: string;
+}
+
+export interface ProviderConfigurationInput {
+	credentials: AlpacaCredentialsInput | null;
+	feed: AlpacaDataFeed;
+	paper: boolean;
+}
+
+export interface TestProviderConfigurationResult {
+	valid: true;
+}
+
 export type TauriInvoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;

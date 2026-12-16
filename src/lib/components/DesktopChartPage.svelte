@@ -8,6 +8,7 @@
 	import DrawingToolbar from '#lib/components/DrawingToolbar.svelte';
 	import IndicatorsMenu from '#lib/components/IndicatorsMenu.svelte';
 	import InstrumentSwitcher from '#lib/components/InstrumentSwitcher.svelte';
+	import ProviderSettingsModal from '#lib/components/ProviderSettingsModal.svelte';
 	import SettingsGearIcon from '#lib/components/SettingsGearIcon.svelte';
 	import TimeframeSelector from '#lib/components/TimeframeSelector.svelte';
 	import TimezoneToggle from '#lib/components/TimezoneToggle.svelte';
@@ -15,6 +16,10 @@
 	import { createUnportedDrawingPersistence } from '#lib/drawings/unported.ts';
 	import { createIndicatorSettings } from '#lib/indicators/settings.ts';
 	import { createIpcMarketData } from '#lib/ipc/market.ts';
+	import {
+		createIpcProviderSettings,
+		type ProviderSettingsClient
+	} from '#lib/ipc/providerSettings.ts';
 	import type { LiveClient } from '#lib/live/client.ts';
 	import {
 		createMarketDataSession,
@@ -32,6 +37,7 @@
 	interface Props {
 		transport?: MarketDataTransport;
 		drawingPersistence?: DrawingPersistence;
+		providerSettings?: ProviderSettingsClient;
 		createLiveClient?: MarketDataAdapters['createLiveClient'];
 		initialInstrument?: string;
 		initialTimeframe?: Timeframe;
@@ -49,6 +55,7 @@
 	let {
 		transport = createIpcMarketData(),
 		drawingPersistence = createUnportedDrawingPersistence(),
+		providerSettings = createIpcProviderSettings(),
 		createLiveClient = createDesktopPlaceholderLiveClient,
 		initialInstrument = DEFAULT_INSTRUMENT,
 		initialTimeframe = DEFAULT_TIMEFRAME
@@ -56,6 +63,7 @@
 
 	let timezone: TimezoneMode = $state('local');
 	let chartSettingsOpen = $state(false);
+	let providerSettingsOpen = $state(false);
 	let activeTool = $state<DrawingTool>('pointer');
 
 	const settings = createIndicatorSettings();
@@ -89,6 +97,7 @@
 
 	const market = createInitialMarketSession();
 	const editing = createInitialDrawingEditing();
+	const selectedIsStock = $derived(!$market.selectedInstrument.startsWith('KRAKEN:'));
 
 	onMount(() => {
 		settings.restore();
@@ -119,6 +128,19 @@
 			void editing.loadInstrument(instrument);
 		}
 	}
+
+	function handleSwitchToDefaultKraken(): void {
+		const timeframe = $market.selectedTimeframe;
+		void market.select({ instrument: DEFAULT_INSTRUMENT, timeframe });
+		activeTool = 'pointer';
+		void editing.loadInstrument(DEFAULT_INSTRUMENT);
+	}
+
+	function handleProviderConfigurationChanged(): void {
+		if (selectedIsStock) {
+			void market.refresh();
+		}
+	}
 </script>
 
 <div
@@ -145,6 +167,9 @@
 				usStocksUnavailableReason={$market.providers.alpaca?.reason}
 				onSelect={handleSelectInstrument}
 				onOpen={() => market.ensureInstrumentsLoaded()}
+				onConfigureAlpaca={() => {
+					providerSettingsOpen = true;
+				}}
 			/>
 			<TimeframeSelector timeframe={$market.selectedTimeframe} onSelect={handleTimeframeSelect} />
 			<IndicatorsMenu
@@ -164,6 +189,22 @@
 		</div>
 
 		<div class="flex items-center gap-2 text-xs">
+			<button
+				type="button"
+				data-testid="provider-settings-btn"
+				aria-label="Provider Settings"
+				title="Configure Alpaca Market Data"
+				aria-haspopup="dialog"
+				aria-expanded={providerSettingsOpen}
+				onclick={() => {
+					providerSettingsOpen = !providerSettingsOpen;
+				}}
+				class="inline-flex h-7 items-center rounded border px-2 text-xs font-medium transition-colors focus-visible:border-[#2962ff] focus-visible:outline-none {providerSettingsOpen
+					? 'border-[#2962ff] bg-[#2a2e39] text-white'
+					: 'border-[#2a2e39] bg-[#1e222d] text-[#d1d4dc] hover:border-[#363a45] hover:bg-[#2a2e39] hover:text-white'}"
+			>
+				Alpaca
+			</button>
 			<button
 				type="button"
 				data-testid="chart-settings-btn"
@@ -225,13 +266,37 @@
 							Unable to load {$market.selectedInstrument} ({$market.selectedTimeframe})
 						</p>
 						<p class="mt-1 text-xs text-[#787b86]">{$market.error}</p>
-						<button
-							type="button"
-							class="mt-3 rounded bg-[#2962ff] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1e53e5]"
-							onclick={() => void market.refresh()}
-						>
-							Retry
-						</button>
+						<div class="mt-3 flex flex-wrap items-center justify-center gap-2">
+							{#if selectedIsStock}
+								<button
+									type="button"
+									data-testid="configure-alpaca-to-continue-btn"
+									class="rounded bg-[#2962ff] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1e53e5]"
+									onclick={() => {
+										providerSettingsOpen = true;
+									}}
+								>
+									Configure Alpaca to continue
+								</button>
+								<button
+									type="button"
+									data-testid="switch-to-kraken-btn"
+									class="rounded border border-[#363a45] bg-[#131722] px-3 py-1.5 text-xs font-medium text-[#d1d4dc] hover:border-[#4b5162] hover:text-white"
+									onclick={handleSwitchToDefaultKraken}
+								>
+									Switch to BTC/USD
+								</button>
+							{/if}
+							<button
+								type="button"
+								class="rounded px-3 py-1.5 text-xs font-medium {selectedIsStock
+									? 'border border-[#363a45] bg-[#131722] text-[#d1d4dc] hover:border-[#4b5162] hover:text-white'
+									: 'bg-[#2962ff] text-white hover:bg-[#1e53e5]'}"
+								onclick={() => void market.refresh()}
+							>
+								Retry
+							</button>
+						</div>
 					</div>
 				</div>
 			{:else}
@@ -285,6 +350,17 @@
 			onReset={chartAppearance.reset}
 			onClose={() => {
 				chartSettingsOpen = false;
+			}}
+		/>
+	{/if}
+
+	{#if providerSettingsOpen}
+		<ProviderSettingsModal
+			{providerSettings}
+			onConfigurationApplied={handleProviderConfigurationChanged}
+			onCredentialsCleared={handleProviderConfigurationChanged}
+			onClose={() => {
+				providerSettingsOpen = false;
 			}}
 		/>
 	{/if}
