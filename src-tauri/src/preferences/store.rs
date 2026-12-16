@@ -175,7 +175,8 @@ fn write_atomic(dir: &Path, target: &Path, bytes: &[u8]) -> std::io::Result<()> 
 mod tests {
     use super::*;
     use crate::ipc::IpcErrorCode;
-    use crate::preferences::model::{PriceScaleMode, Timeframe, TimezoneMode};
+    use crate::market::Timeframe;
+    use crate::preferences::model::{PriceScaleMode, TimezoneMode};
     use tempfile::tempdir;
 
     #[test]

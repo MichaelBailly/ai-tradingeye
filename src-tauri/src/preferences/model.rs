@@ -2,39 +2,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::ipc::{IpcError, IpcErrorCode};
+use crate::market::{DEFAULT_INSTRUMENT, Timeframe};
 
-pub const DEFAULT_INSTRUMENT: &str = "KRAKEN:BTC/USD";
 pub const DEFAULT_RSI_PANE_HEIGHT: f64 = 0.25;
 pub const MIN_RSI_PANE_HEIGHT: f64 = 0.15;
 pub const MAX_RSI_PANE_HEIGHT: f64 = 0.5;
 pub const MAX_FIBONACCI_LEVELS: usize = 24;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Timeframe {
-    #[serde(rename = "1H")]
-    H1,
-    #[serde(rename = "4H")]
-    H4,
-    #[serde(rename = "1D")]
-    D1,
-    #[serde(rename = "1W")]
-    W1,
-    #[serde(rename = "1M")]
-    M1,
-}
-
-impl Timeframe {
-    fn from_str(raw: &str) -> Option<Self> {
-        match raw {
-            "1H" => Some(Self::H1),
-            "4H" => Some(Self::H4),
-            "1D" => Some(Self::D1),
-            "1W" => Some(Self::W1),
-            "1M" => Some(Self::M1),
-            _ => None,
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -631,7 +604,7 @@ pub fn normalize_preferences_from_object(obj: &Map<String, Value>) -> DesktopPre
     let timeframe = obj
         .get("timeframe")
         .and_then(Value::as_str)
-        .and_then(Timeframe::from_str)
+        .and_then(Timeframe::parse)
         .unwrap_or(defaults.timeframe);
 
     let chart_appearance = normalize_chart_appearance(obj.get("chartAppearance"));
