@@ -171,6 +171,7 @@
 	}
 
 	function handleProviderConfigurationChanged(): void {
+		void market.refreshInstruments();
 		if (selectedIsStock) {
 			void market.refresh();
 		}

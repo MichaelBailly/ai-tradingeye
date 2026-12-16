@@ -651,6 +651,124 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 			.toHaveAttribute('data-candle-count', '2');
 	});
 
+	it('searches and selects US Stocks alongside Kraken Pairs across all Timeframes and reflects stale fallback', async () => {
+		const AAPL_CANDLES: Candle[] = [
+			{
+				openTime: 1714572000,
+				open: 181.5,
+				high: 184.2,
+				low: 180.1,
+				close: 183.75,
+				volume: 4250000,
+				isClosed: true
+			}
+		];
+		const MULTI_CATALOG: Instrument[] = [
+			...CATALOG,
+			{
+				id: 'NASDAQ:AAPL',
+				provider: 'alpaca',
+				assetClass: 'us_equity',
+				exchange: 'NASDAQ',
+				symbol: 'AAPL',
+				displayName: 'Apple Inc.',
+				base: null,
+				quote: null,
+				wireSymbol: 'AAPL',
+				priceDecimals: 2,
+				volumeDecimals: 0
+			},
+			{
+				id: 'NYSE:BRK.B',
+				provider: 'alpaca',
+				assetClass: 'us_equity',
+				exchange: 'NYSE',
+				symbol: 'BRK.B',
+				displayName: 'Berkshire Hathaway Inc.',
+				base: null,
+				quote: null,
+				wireSymbol: 'BRK.B',
+				priceDecimals: 2,
+				volumeDecimals: 0
+			}
+		];
+
+		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
+			if (cmd === 'load_candles') {
+				const instrument = typeof args?.instrument === 'string' ? args.instrument : '';
+				const timeframe = (
+					typeof args?.timeframe === 'string' ? args.timeframe : '1D'
+				) as Timeframe;
+				if (instrument === 'NASDAQ:AAPL') {
+					return Promise.resolve({
+						instrument,
+						timeframe,
+						candles: AAPL_CANDLES,
+						stale: timeframe === '1W',
+						error:
+							timeframe === '1W'
+								? 'Alpaca bars rate limit exceeded (HTTP 429). Please retry shortly.'
+								: undefined
+					});
+				}
+				return Promise.resolve({
+					instrument,
+					timeframe,
+					candles: BTC_CANDLES,
+					stale: false
+				});
+			}
+			if (cmd === 'list_instruments') {
+				return Promise.resolve({
+					instruments: MULTI_CATALOG,
+					stale: false,
+					syncedAt: 1714572000000,
+					providers: {
+						kraken: { available: true },
+						alpaca: { available: true }
+					}
+				});
+			}
+			return Promise.reject(new Error(`Unexpected IPC command: ${cmd}`));
+		});
+
+		const { persistence, loadSpy } = createSpyDrawingPersistence();
+		await render(DesktopChartPage, {
+			transport: createIpcMarketData(invoke as never),
+			drawingPersistence: persistence,
+			createLiveClient: createMockLiveClient,
+			...createDefaultPrefsMocks(),
+			saveDebounceMs: 0
+		});
+
+		const root = page.getByTestId('desktop-chart-page');
+		await expect.element(root).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+		// Open InstrumentSwitcher, switch to US Stocks tab, search "Apple", select NASDAQ:AAPL
+		await page.getByTestId('instrument-switcher-trigger').click();
+		await page.getByTestId('market-tab-us_equity').click();
+		await page.getByTestId('instrument-search-input').fill('Apple');
+		await expect.element(page.getByText('Apple Inc.')).toBeVisible();
+		await page.getByText('Apple Inc.').click();
+
+		await expect.element(root).toHaveAttribute('data-loaded-instrument', 'NASDAQ:AAPL');
+		await expect.element(root).toHaveAttribute('data-loaded-timeframe', '1D');
+		await expect.element(root).toHaveAttribute('data-candle-count', '1');
+		await expect.element(root).toHaveAttribute('data-stale', 'false');
+		expect(loadSpy).toHaveBeenCalledWith('NASDAQ:AAPL');
+
+		// Browse all Stock Timeframes: 1H, 4H, 1W (stale fallback), 1M
+		for (const tf of ['1H', '4H', '1W', '1M'] as const) {
+			await page.getByRole('button', { name: tf, exact: true }).click();
+			await expect.element(root).toHaveAttribute('data-loaded-timeframe', tf);
+			await expect.element(root).toHaveAttribute('data-stale', tf === '1W' ? 'true' : 'false');
+			expect(invoke).toHaveBeenCalledWith('load_candles', {
+				instrument: 'NASDAQ:AAPL',
+				timeframe: tf
+			});
+		}
+	});
+
 	it('renders deterministic live status and Forming Candle updates over acknowledged IPC', async () => {
 		const ackedSequences: number[] = [];
 		let liveChannel: LiveChannelLike<LiveFrame> | null = null;
