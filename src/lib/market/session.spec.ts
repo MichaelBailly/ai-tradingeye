@@ -1000,4 +1000,175 @@ describe('Market Data Session', () => {
 			}
 		});
 	});
+
+	describe('provider configuration reconnect and clear', () => {
+		const aaplSeed: MarketDataSeed = {
+			instrument: 'NASDAQ:AAPL',
+			timeframe: '1D',
+			candles: [
+				{
+					openTime: 1704067200,
+					open: 180,
+					high: 185,
+					low: 179,
+					close: 182,
+					volume: 1000,
+					isClosed: true
+				}
+			],
+			stale: false,
+			error: null,
+			instruments: [],
+			instrumentsStale: false
+		};
+
+		it('reconnectProvider cancels recovery/in-flight history, disconnects old live token, ignores late frames, reloads, and resubscribes on non-stale baseline', async () => {
+			const h = harness(aaplSeed);
+			h.session.start();
+
+			// Start an in-flight recovery that must be superseded by provider reconnect
+			const oldRecovery = deferred<CandlesResponse>();
+			const postApplyReload = deferred<CandlesResponse>();
+			h.transport.loadCandles
+				.mockReturnValueOnce(oldRecovery.promise)
+				.mockReturnValueOnce(postApplyReload.promise);
+
+			const pendingRecovery = h.session.requestRecovery('upstream_reconnect');
+			expect(h.transport.loadCandles).toHaveBeenCalledTimes(1);
+
+			const reconnectPromise = h.session.reconnectProvider();
+			expect(h.live.disconnect).toHaveBeenCalledTimes(2);
+			expect(h.transport.loadCandles).toHaveBeenCalledTimes(2);
+
+			// Late pre-change live frame arriving while reload is in flight must be ignored
+			h.callbacks.onUpdate([
+				{
+					instrument: 'NASDAQ:AAPL',
+					timeframe: '1D',
+					volumeMode: 'total',
+					openTime: 1704067200,
+					open: 180,
+					high: 999,
+					low: 179,
+					close: 999,
+					volume: 9999
+				}
+			]);
+			expect(h.snapshot.candles[0].close).toBe(182);
+
+			// Obsolete recovery completion must be ignored
+			oldRecovery.resolve(candlesPayload('NASDAQ:AAPL', '1D', 777));
+			await pendingRecovery;
+			expect(h.snapshot.candles[0].close).toBe(182);
+			expect(h.live.subscribe).not.toHaveBeenCalled();
+
+			// Fresh post-apply baseline arrives -> replaces candles and resubscribes live
+			postApplyReload.resolve({
+				instrument: 'NASDAQ:AAPL',
+				timeframe: '1D',
+				candles: [
+					{
+						openTime: 1704067200,
+						open: 190,
+						high: 195,
+						low: 189,
+						close: 194,
+						volume: 2000,
+						isClosed: false
+					}
+				],
+				stale: false
+			});
+			await reconnectPromise;
+
+			expect(h.snapshot.candles[0].close).toBe(194);
+			expect(h.snapshot.stale).toBe(false);
+			expect(h.live.subscribe).toHaveBeenCalledTimes(1);
+			expect(h.live.subscribe).toHaveBeenCalledWith('NASDAQ:AAPL', '1D');
+
+			// Post-reconnect live update applies cleanly
+			h.callbacks.onUpdate([
+				{
+					instrument: 'NASDAQ:AAPL',
+					timeframe: '1D',
+					volumeMode: 'total',
+					openTime: 1704067200,
+					open: 190,
+					high: 198,
+					low: 189,
+					close: 197,
+					volume: 2500
+				}
+			]);
+			expect(h.snapshot.candles[0].close).toBe(197);
+		});
+
+		it('reconnectProvider keeps live paused and surfaces visible error when post-apply reload fails', async () => {
+			const h = harness(aaplSeed);
+			h.session.start();
+
+			const providerErr = Object.assign(new Error('Alpaca feed unavailable'), {
+				code: 'provider_failure'
+			});
+			h.transport.loadCandles.mockRejectedValueOnce(providerErr);
+
+			await h.session.reconnectProvider();
+
+			expect(h.live.disconnect).toHaveBeenCalledTimes(1);
+			expect(h.live.subscribe).not.toHaveBeenCalled();
+			expect(h.snapshot.stale).toBe(true);
+			expect(h.snapshot.status).toBe('stale');
+			expect(h.snapshot.error).toBe('Alpaca feed unavailable');
+			expect(h.snapshot.errorCode).toBe('provider_failure');
+		});
+
+		it('disconnectProvider cancels recovery, disconnects live, and retains cached candles and selected Stock with provider_unavailable', async () => {
+			vi.useFakeTimers();
+			try {
+				const h = harness(aaplSeed);
+				h.session.start();
+
+				const inFlight = deferred<CandlesResponse>();
+				h.transport.loadCandles.mockReturnValueOnce(inFlight.promise);
+				const pending = h.session.requestRecovery('resume');
+
+				h.session.disconnectProvider('Configure Alpaca to continue.', 'provider_unavailable');
+
+				expect(h.live.disconnect).toHaveBeenCalledTimes(2);
+				expect(h.snapshot.selectedInstrument).toBe('NASDAQ:AAPL');
+				expect(h.snapshot.loadedInstrument).toBe('NASDAQ:AAPL');
+				expect(h.snapshot.candles).toHaveLength(1);
+				expect(h.snapshot.candles[0].close).toBe(182);
+				expect(h.snapshot.stale).toBe(true);
+				expect(h.snapshot.status).toBe('stale');
+				expect(h.snapshot.error).toBe('Configure Alpaca to continue.');
+				expect(h.snapshot.errorCode).toBe('provider_unavailable');
+
+				// In-flight pre-clear load completion and late live frames must be ignored
+				inFlight.resolve(candlesPayload('NASDAQ:AAPL', '1D', 555));
+				await pending;
+				h.callbacks.onUpdate([
+					{
+						instrument: 'NASDAQ:AAPL',
+						timeframe: '1D',
+						volumeMode: 'total',
+						openTime: 1704067200,
+						open: 180,
+						high: 600,
+						low: 179,
+						close: 600,
+						volume: 9999
+					}
+				]);
+				expect(h.snapshot.candles[0].close).toBe(182);
+				expect(h.live.subscribe).not.toHaveBeenCalled();
+
+				// No recovery timer fires after disconnectProvider
+				await vi.advanceTimersByTimeAsync(60_000);
+				expect(h.transport.loadCandles).toHaveBeenCalledTimes(1);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+	});
 });

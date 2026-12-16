@@ -201,10 +201,17 @@
 		void editing.loadInstrument(DEFAULT_INSTRUMENT);
 	}
 
-	function handleProviderConfigurationChanged(): void {
+	function handleProviderConfigurationApplied(): void {
 		void market.refreshInstruments();
 		if (selectedIsStock) {
-			void market.refresh();
+			void market.reconnectProvider();
+		}
+	}
+
+	function handleProviderCredentialsCleared(): void {
+		void market.refreshInstruments();
+		if (selectedIsStock) {
+			market.disconnectProvider('Configure Alpaca to continue.', 'provider_unavailable');
 		}
 	}
 </script>
@@ -355,6 +362,38 @@
 			>
 				{$preferencesManager.saving ? 'Retrying…' : 'Retry'}
 			</button>
+		</div>
+	{/if}
+
+	{#if selectedIsStock && $market.errorCode === 'provider_unavailable' && $market.candles.length > 0}
+		<div
+			role="status"
+			data-testid="alpaca-unconfigured-banner"
+			data-suppress-chart-shortcuts="true"
+			class="flex shrink-0 items-center justify-between gap-3 border-b border-[#363a45] bg-[#1e222d] px-3 py-2 text-xs text-[#d1d4dc]"
+		>
+			<p class="min-w-0 flex-1">
+				Alpaca is not configured. Showing retained cached Candles and Drawings for
+				{$market.selectedInstrument}.
+			</p>
+			<div class="flex shrink-0 items-center gap-2">
+				<button
+					type="button"
+					data-testid="configure-alpaca-to-continue-btn"
+					onclick={openProviderSettings}
+					class="rounded bg-[#2962ff] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#1e53e5]"
+				>
+					Configure Alpaca to continue
+				</button>
+				<button
+					type="button"
+					data-testid="switch-to-kraken-btn"
+					onclick={handleSwitchToDefaultKraken}
+					class="rounded border border-[#363a45] bg-[#131722] px-2.5 py-1 text-xs font-medium text-[#d1d4dc] hover:border-[#4b5162] hover:text-white"
+				>
+					Switch to BTC/USD
+				</button>
+			</div>
 		</div>
 	{/if}
 
@@ -536,8 +575,8 @@
 	{#if providerSettingsOpen}
 		<ProviderSettingsModal
 			{providerSettings}
-			onConfigurationApplied={handleProviderConfigurationChanged}
-			onCredentialsCleared={handleProviderConfigurationChanged}
+			onConfigurationApplied={handleProviderConfigurationApplied}
+			onCredentialsCleared={handleProviderCredentialsCleared}
 			onClose={() => {
 				providerSettingsOpen = false;
 			}}

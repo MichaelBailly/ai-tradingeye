@@ -252,6 +252,8 @@ export async function startFakeProviderServer() {
 
 	const alpacaWsClients = new Set();
 	let alpacaTotalConnections = 0;
+	let alpacaBarsRequests = 0;
+	let alpacaAssetsRequests = 0;
 	const alpacaConnectedFeeds = [];
 	const alpacaConfirmed = {
 		bars: new Set(),
@@ -263,6 +265,11 @@ export async function startFakeProviderServer() {
 		error: false,
 		nextOpenOffsetMs: 3_600_000,
 		nextCloseOffsetMs: 3_600_000
+	};
+	let alpacaControlConfig = {
+		rejectFeeds: [],
+		rejectKeys: [],
+		iexCloseOverride: null
 	};
 
 	const server = http.createServer(async (req, res) => {
@@ -371,12 +378,30 @@ export async function startFakeProviderServer() {
 			return;
 		}
 
+		if (pathname === '/control/alpaca/config' && req.method === 'POST') {
+			try {
+				const body = await readJsonBody(req);
+				alpacaControlConfig = {
+					...alpacaControlConfig,
+					...body
+				};
+				res.writeHead(200);
+				res.end(JSON.stringify(alpacaControlConfig));
+			} catch {
+				res.writeHead(400);
+				res.end(JSON.stringify({ error: 'invalid_json' }));
+			}
+			return;
+		}
+
 		if (pathname === '/control/alpaca/ws/state' && req.method === 'GET') {
 			res.writeHead(200);
 			res.end(
 				JSON.stringify({
 					connections: alpacaTotalConnections,
 					activeConnections: alpacaWsClients.size,
+					barsRequests: alpacaBarsRequests,
+					assetsRequests: alpacaAssetsRequests,
 					feeds: alpacaConnectedFeeds,
 					bars: [...alpacaConfirmed.bars],
 					updatedBars: [...alpacaConfirmed.updatedBars],
@@ -403,12 +428,19 @@ export async function startFakeProviderServer() {
 		}
 
 		if (pathname === '/alpaca/v2/account') {
+			const keyId = String(req.headers['apca-api-key-id'] ?? '');
+			if (alpacaControlConfig.rejectKeys.includes(keyId)) {
+				res.writeHead(401);
+				res.end(JSON.stringify({ message: `forbidden ${keyId}` }));
+				return;
+			}
 			res.writeHead(200);
 			res.end(JSON.stringify({ id: 'fake-alpaca-account', status: 'ACTIVE' }));
 			return;
 		}
 
 		if (pathname === '/alpaca/v2/assets') {
+			alpacaAssetsRequests += 1;
 			res.writeHead(200);
 			res.end(JSON.stringify(FAKE_ALPACA_ASSETS));
 			return;
@@ -436,8 +468,28 @@ export async function startFakeProviderServer() {
 		if (pathname === '/alpaca/v2/stocks/bars') {
 			const symbol = parsedUrl.searchParams.get('symbols') || 'AAPL';
 			const timeframe = parsedUrl.searchParams.get('timeframe') || '1Day';
+			const feed = parsedUrl.searchParams.get('feed') || 'sip';
+			const hasEnd = parsedUrl.searchParams.has('end');
+			const logicalFeed = feed === 'sip' && hasEnd ? 'delayed_sip' : feed;
+			if (alpacaControlConfig.rejectFeeds.includes(logicalFeed)) {
+				res.writeHead(403);
+				res.end(JSON.stringify({ message: `subscription does not permit ${logicalFeed}` }));
+				return;
+			}
+			alpacaBarsRequests += 1;
+			const payload = buildAlpacaBars(symbol, timeframe);
+			if (logicalFeed === 'iex' && typeof alpacaControlConfig.iexCloseOverride === 'number') {
+				const list = payload.bars[symbol];
+				if (Array.isArray(list) && list.length > 0) {
+					list[list.length - 1] = {
+						...list[list.length - 1],
+						c: alpacaControlConfig.iexCloseOverride,
+						h: Math.max(list[list.length - 1].h, alpacaControlConfig.iexCloseOverride)
+					};
+				}
+			}
 			res.writeHead(200);
-			res.end(JSON.stringify(buildAlpacaBars(symbol, timeframe)));
+			res.end(JSON.stringify(payload));
 			return;
 		}
 
