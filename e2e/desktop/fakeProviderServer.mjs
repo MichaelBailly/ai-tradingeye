@@ -115,8 +115,131 @@ function readJsonBody(req) {
 	});
 }
 
+const FAKE_ALPACA_ASSETS = [
+	{
+		id: 'aapl-1',
+		class: 'us_equity',
+		exchange: 'NASDAQ',
+		symbol: 'AAPL',
+		name: 'Apple Inc.',
+		status: 'active',
+		tradable: true
+	},
+	{
+		id: 'spy-1',
+		class: 'us_equity',
+		exchange: 'ARCA',
+		symbol: 'SPY',
+		name: 'SPDR S&P 500 ETF Trust',
+		status: 'active',
+		tradable: true
+	}
+];
+
+function buildAlpacaBars(symbol, timeframe) {
+	const basePrice = symbol === 'SPY' ? 500 : 190;
+	if (timeframe === '1Hour' || timeframe === '4Hour') {
+		return {
+			bars: {
+				[symbol]: [
+					{
+						t: '2025-01-21T15:00:00Z',
+						o: basePrice,
+						h: basePrice + 2,
+						l: basePrice - 1,
+						c: basePrice + 1.5,
+						v: 50000
+					},
+					{
+						t: '2025-01-21T16:00:00Z',
+						o: basePrice + 1.5,
+						h: basePrice + 3,
+						l: basePrice + 1,
+						c: basePrice + 2.5,
+						v: 60000
+					}
+				]
+			},
+			next_page_token: null
+		};
+	}
+	if (timeframe === '1Week') {
+		return {
+			bars: {
+				[symbol]: [
+					{
+						t: '2025-01-13T05:00:00Z',
+						o: basePrice,
+						h: basePrice + 4,
+						l: basePrice - 2,
+						c: basePrice + 2,
+						v: 500000
+					},
+					{
+						t: '2025-01-20T05:00:00Z',
+						o: basePrice + 2,
+						h: basePrice + 6,
+						l: basePrice + 1,
+						c: basePrice + 5,
+						v: 400000
+					}
+				]
+			},
+			next_page_token: null
+		};
+	}
+	if (timeframe === '1Month') {
+		return {
+			bars: {
+				[symbol]: [
+					{
+						t: '2024-12-01T05:00:00Z',
+						o: basePrice - 5,
+						h: basePrice + 2,
+						l: basePrice - 6,
+						c: basePrice,
+						v: 1200000
+					},
+					{
+						t: '2025-01-01T05:00:00Z',
+						o: basePrice,
+						h: basePrice + 6,
+						l: basePrice - 2,
+						c: basePrice + 5,
+						v: 900000
+					}
+				]
+			},
+			next_page_token: null
+		};
+	}
+	return {
+		bars: {
+			[symbol]: [
+				{
+					t: '2025-01-20T05:00:00Z',
+					o: basePrice,
+					h: basePrice + 3,
+					l: basePrice - 1,
+					c: basePrice + 2,
+					v: 150000
+				},
+				{
+					t: '2025-01-21T05:00:00Z',
+					o: basePrice + 2,
+					h: basePrice + 5,
+					l: basePrice + 1,
+					c: basePrice + 4,
+					v: 180000
+				}
+			]
+		},
+		next_page_token: null
+	};
+}
+
 /**
- * Deterministic local fake Data Provider server (REST + Kraken WS v2) for isolated desktop E2E runs.
+ * Deterministic local fake Data Provider server (REST + Kraken WS v2 + Alpaca WS v2) for isolated desktop E2E runs.
  * Binds to 127.0.0.1:0 so parallel runs never collide and zero public network calls occur.
  */
 export async function startFakeProviderServer() {
@@ -124,6 +247,21 @@ export async function startFakeProviderServer() {
 	let totalConnections = 0;
 	const subscriptions = [];
 	const unsubscriptions = [];
+
+	const alpacaWsClients = new Set();
+	let alpacaTotalConnections = 0;
+	const alpacaConnectedFeeds = [];
+	const alpacaConfirmed = {
+		bars: new Set(),
+		updatedBars: new Set(),
+		dailyBars: new Set()
+	};
+	let alpacaClockState = {
+		isOpen: true,
+		error: false,
+		nextOpenOffsetMs: 3_600_000,
+		nextCloseOffsetMs: 3_600_000
+	};
 
 	const server = http.createServer(async (req, res) => {
 		const parsedUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -195,6 +333,92 @@ export async function startFakeProviderServer() {
 			return;
 		}
 
+		if (pathname === '/control/alpaca/clock' && req.method === 'POST') {
+			try {
+				const body = await readJsonBody(req);
+				alpacaClockState = {
+					...alpacaClockState,
+					...body
+				};
+				res.writeHead(200);
+				res.end(JSON.stringify(alpacaClockState));
+			} catch {
+				res.writeHead(400);
+				res.end(JSON.stringify({ error: 'invalid_json' }));
+			}
+			return;
+		}
+
+		if (pathname === '/control/alpaca/ws/state' && req.method === 'GET') {
+			res.writeHead(200);
+			res.end(
+				JSON.stringify({
+					connections: alpacaTotalConnections,
+					activeConnections: alpacaWsClients.size,
+					feeds: alpacaConnectedFeeds,
+					bars: [...alpacaConfirmed.bars],
+					updatedBars: [...alpacaConfirmed.updatedBars],
+					dailyBars: [...alpacaConfirmed.dailyBars]
+				})
+			);
+			return;
+		}
+
+		if (pathname === '/control/alpaca/ws/push' && req.method === 'POST') {
+			try {
+				const body = await readJsonBody(req);
+				const serialized = JSON.stringify(body);
+				for (const client of alpacaWsClients) {
+					client.sendText(serialized);
+				}
+				res.writeHead(200);
+				res.end(JSON.stringify({ delivered: alpacaWsClients.size }));
+			} catch {
+				res.writeHead(400);
+				res.end(JSON.stringify({ error: 'invalid_json' }));
+			}
+			return;
+		}
+
+		if (pathname === '/alpaca/v2/account') {
+			res.writeHead(200);
+			res.end(JSON.stringify({ id: 'fake-alpaca-account', status: 'ACTIVE' }));
+			return;
+		}
+
+		if (pathname === '/alpaca/v2/assets') {
+			res.writeHead(200);
+			res.end(JSON.stringify(FAKE_ALPACA_ASSETS));
+			return;
+		}
+
+		if (pathname === '/alpaca/v2/clock') {
+			if (alpacaClockState.error) {
+				res.writeHead(503);
+				res.end(JSON.stringify({ message: 'Clock service unavailable' }));
+				return;
+			}
+			const nowMs = Date.now();
+			res.writeHead(200);
+			res.end(
+				JSON.stringify({
+					timestamp: new Date(nowMs).toISOString(),
+					is_open: Boolean(alpacaClockState.isOpen),
+					next_open: new Date(nowMs + alpacaClockState.nextOpenOffsetMs).toISOString(),
+					next_close: new Date(nowMs + alpacaClockState.nextCloseOffsetMs).toISOString()
+				})
+			);
+			return;
+		}
+
+		if (pathname === '/alpaca/v2/stocks/bars') {
+			const symbol = parsedUrl.searchParams.get('symbols') || 'AAPL';
+			const timeframe = parsedUrl.searchParams.get('timeframe') || '1Day';
+			res.writeHead(200);
+			res.end(JSON.stringify(buildAlpacaBars(symbol, timeframe)));
+			return;
+		}
+
 		if (pathname.startsWith('/alpaca/')) {
 			res.writeHead(200);
 			res.end(JSON.stringify({ bars: {} }));
@@ -207,7 +431,9 @@ export async function startFakeProviderServer() {
 
 	server.on('upgrade', (req, socket) => {
 		const parsedUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
-		if (parsedUrl.pathname !== '/kraken/ws') {
+		const isKraken = parsedUrl.pathname === '/kraken/ws';
+		const isAlpaca = parsedUrl.pathname.startsWith('/alpaca/ws/');
+		if (!isKraken && !isAlpaca) {
 			socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
 			socket.destroy();
 			return;
@@ -232,11 +458,20 @@ export async function startFakeProviderServer() {
 			].join('\r\n')
 		);
 
-		totalConnections += 1;
+		if (isKraken) {
+			totalConnections += 1;
+		} else {
+			alpacaTotalConnections += 1;
+			alpacaConnectedFeeds.push(parsedUrl.pathname.replace('/alpaca/ws/', ''));
+			alpacaConfirmed.bars.clear();
+			alpacaConfirmed.updatedBars.clear();
+			alpacaConfirmed.dailyBars.clear();
+		}
 
 		let buffer = Buffer.alloc(0);
 		let closed = false;
 
+		const clientSet = isKraken ? wsClients : alpacaWsClients;
 		const client = {
 			sendText(text) {
 				if (closed || socket.destroyed) return;
@@ -245,7 +480,7 @@ export async function startFakeProviderServer() {
 			close() {
 				if (closed) return;
 				closed = true;
-				wsClients.delete(client);
+				clientSet.delete(client);
 				if (!socket.destroyed) {
 					try {
 						socket.write(encodeWsFrame(0x8, Buffer.alloc(0)));
@@ -257,7 +492,10 @@ export async function startFakeProviderServer() {
 			}
 		};
 
-		wsClients.add(client);
+		clientSet.add(client);
+		if (isAlpaca) {
+			client.sendText(JSON.stringify([{ T: 'success', msg: 'connected' }]));
+		}
 
 		socket.on('data', (chunk) => {
 			buffer = Buffer.concat([buffer, chunk]);
@@ -304,30 +542,60 @@ export async function startFakeProviderServer() {
 				if (opcode === 0x1) {
 					try {
 						const msg = JSON.parse(payload.toString('utf8'));
-						if (msg.method === 'subscribe' && msg.params?.channel === 'ohlc') {
-							subscriptions.push({
-								reqId: msg.req_id,
-								symbol: msg.params.symbol,
-								interval: msg.params.interval,
-								snapshot: msg.params.snapshot
-							});
-							client.sendText(
-								JSON.stringify({
-									method: 'subscribe',
-									req_id: msg.req_id,
-									success: true,
-									result: {
-										channel: 'ohlc',
-										symbol: msg.params.symbol?.[0],
-										interval: msg.params.interval
+						if (isKraken) {
+							if (msg.method === 'subscribe' && msg.params?.channel === 'ohlc') {
+								subscriptions.push({
+									reqId: msg.req_id,
+									symbol: msg.params.symbol,
+									interval: msg.params.interval,
+									snapshot: msg.params.snapshot
+								});
+								client.sendText(
+									JSON.stringify({
+										method: 'subscribe',
+										req_id: msg.req_id,
+										success: true,
+										result: {
+											channel: 'ohlc',
+											symbol: msg.params.symbol?.[0],
+											interval: msg.params.interval
+										}
+									})
+								);
+							} else if (msg.method === 'unsubscribe' && msg.params?.channel === 'ohlc') {
+								unsubscriptions.push({
+									symbol: msg.params.symbol,
+									interval: msg.params.interval
+								});
+							}
+						} else if (isAlpaca) {
+							if (msg.action === 'auth') {
+								client.sendText(JSON.stringify([{ T: 'success', msg: 'authenticated' }]));
+							} else if (msg.action === 'subscribe' || msg.action === 'unsubscribe') {
+								const apply = (field) => {
+									const list = Array.isArray(msg[field]) ? msg[field] : [];
+									for (const sym of list) {
+										if (msg.action === 'subscribe') {
+											alpacaConfirmed[field].add(sym);
+										} else {
+											alpacaConfirmed[field].delete(sym);
+										}
 									}
-								})
-							);
-						} else if (msg.method === 'unsubscribe' && msg.params?.channel === 'ohlc') {
-							unsubscriptions.push({
-								symbol: msg.params.symbol,
-								interval: msg.params.interval
-							});
+								};
+								apply('bars');
+								apply('updatedBars');
+								apply('dailyBars');
+								client.sendText(
+									JSON.stringify([
+										{
+											T: 'subscription',
+											bars: [...alpacaConfirmed.bars],
+											updatedBars: [...alpacaConfirmed.updatedBars],
+											dailyBars: [...alpacaConfirmed.dailyBars]
+										}
+									])
+								);
+							}
 						}
 					} catch {
 						// Ignore non-JSON client frames.
@@ -338,11 +606,11 @@ export async function startFakeProviderServer() {
 
 		socket.on('close', () => {
 			closed = true;
-			wsClients.delete(client);
+			clientSet.delete(client);
 		});
 		socket.on('error', () => {
 			closed = true;
-			wsClients.delete(client);
+			clientSet.delete(client);
 		});
 	});
 
@@ -362,9 +630,10 @@ export async function startFakeProviderServer() {
 		krakenBaseUrl: `${baseUrl}/kraken`,
 		krakenWsUrl: `ws://127.0.0.1:${port}/kraken/ws`,
 		alpacaBaseUrl: `${baseUrl}/alpaca`,
+		alpacaWsUrl: `ws://127.0.0.1:${port}/alpaca/ws`,
 		close: () =>
 			new Promise((resolve) => {
-				for (const client of [...wsClients]) {
+				for (const client of [...wsClients, ...alpacaWsClients]) {
 					client.close();
 				}
 				server.close(() => resolve());

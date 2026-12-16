@@ -175,6 +175,8 @@ describe('Desktop Kraken live Forming Candles via Rust single-owner hub', () => 
 			async () => (await chartPage.getAttribute('data-loaded-timeframe')) === '1D',
 			{ timeout: 15_000, timeoutMsg: 'Expected switch back to 1D before reload' }
 		);
+		// Allow debounced preferences save to flush 1D before refreshing the WebView.
+		await browser.pause(600);
 		await browser.refresh();
 		const reloadedPage = await $('[data-testid="desktop-chart-page"]');
 		await reloadedPage.waitForExist({ timeout: 20_000 });
