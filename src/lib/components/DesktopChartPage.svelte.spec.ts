@@ -3,8 +3,11 @@ import { render } from 'vitest-browser-svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { DrawingPersistence } from '#lib/drawings/editing.ts';
 import { createIpcDrawingPersistence } from '#lib/ipc/drawings.ts';
+import { createIpcLiveClient } from '#lib/ipc/live.ts';
 import { createIpcMarketData } from '#lib/ipc/market.ts';
 import { DesktopIpcError } from '#lib/ipc/startup.ts';
+import type { LiveChannelLike, LiveFrame, LiveToken } from '#lib/ipc/types.ts';
+import type { LiveClientCallbacks } from '#lib/live/client.ts';
 import {
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	DEFAULT_RAY_STYLE,
@@ -90,6 +93,21 @@ function createSpyDrawingPersistence(): {
 	return { persistence, loadSpy };
 }
 
+function createMockLiveClient(callbacks: LiveClientCallbacks) {
+	return createIpcLiveClient({
+		...callbacks,
+		createChannel: () => ({ onmessage: null }),
+		invoke: (cmd, args) => {
+			if (cmd === 'subscribe_live') {
+				return Promise.resolve({ subscription: args!.subscription }) as never;
+			}
+			if (cmd === 'ack_live') return Promise.resolve({ state: 'active' }) as never;
+			if (cmd === 'unsubscribe_live') return Promise.resolve(null) as never;
+			return Promise.reject(new Error(`Unexpected live IPC command: ${cmd}`));
+		}
+	});
+}
+
 describe('DesktopChartPage (mocked Rust IPC)', () => {
 	it('loads initial BTC/USD 1D candles via IPC, switches timeframe and instrument, and coordinates drawings independently', async () => {
 		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
@@ -126,7 +144,20 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 
 		await render(DesktopChartPage, {
 			transport: createIpcMarketData(invoke as never),
-			drawingPersistence: persistence
+			drawingPersistence: persistence,
+			createLiveClient: (callbacks: LiveClientCallbacks) =>
+				createIpcLiveClient({
+					...callbacks,
+					createChannel: () => ({ onmessage: null }),
+					invoke: (cmd, args) => {
+						if (cmd === 'subscribe_live') {
+							return Promise.resolve({ subscription: args!.subscription }) as never;
+						}
+						if (cmd === 'ack_live') return Promise.resolve({ state: 'active' }) as never;
+						if (cmd === 'unsubscribe_live') return Promise.resolve(null) as never;
+						return Promise.reject(new Error(`Unexpected live IPC command: ${cmd}`));
+					}
+				})
 		});
 
 		const root = page.getByTestId('desktop-chart-page');
@@ -177,7 +208,20 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 		const { persistence } = createSpyDrawingPersistence();
 		await render(DesktopChartPage, {
 			transport: createIpcMarketData(invoke as never),
-			drawingPersistence: persistence
+			drawingPersistence: persistence,
+			createLiveClient: (callbacks: LiveClientCallbacks) =>
+				createIpcLiveClient({
+					...callbacks,
+					createChannel: () => ({ onmessage: null }),
+					invoke: (cmd, args) => {
+						if (cmd === 'subscribe_live') {
+							return Promise.resolve({ subscription: args!.subscription }) as never;
+						}
+						if (cmd === 'ack_live') return Promise.resolve({ state: 'active' }) as never;
+						if (cmd === 'unsubscribe_live') return Promise.resolve(null) as never;
+						return Promise.reject(new Error(`Unexpected live IPC command: ${cmd}`));
+					}
+				})
 		});
 
 		await expect.element(page.getByTestId('market-error-panel')).toBeVisible();
@@ -264,7 +308,8 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 
 		await render(DesktopChartPage, {
 			transport: createIpcMarketData(invoke as never),
-			drawingPersistence: createIpcDrawingPersistence(invoke as never)
+			drawingPersistence: createIpcDrawingPersistence(invoke as never),
+			createLiveClient: createMockLiveClient
 		});
 
 		const root = page.getByTestId('desktop-chart-page');
@@ -329,7 +374,8 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 
 		await render(DesktopChartPage, {
 			transport: createIpcMarketData(invoke as never),
-			drawingPersistence: createIpcDrawingPersistence(invoke as never)
+			drawingPersistence: createIpcDrawingPersistence(invoke as never),
+			createLiveClient: createMockLiveClient
 		});
 
 		const root = page.getByTestId('desktop-chart-page');
@@ -386,6 +432,7 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 			transport: createIpcMarketData(invoke as never),
 			drawingPersistence: persistence,
 			providerSettings,
+			createLiveClient: createMockLiveClient,
 			initialInstrument: 'NASDAQ:AAPL'
 		});
 
@@ -404,5 +451,78 @@ describe('DesktopChartPage (mocked Rust IPC)', () => {
 		await expect
 			.element(page.getByTestId('desktop-chart-page'))
 			.toHaveAttribute('data-candle-count', '2');
+	});
+
+	it('renders deterministic live status and Forming Candle updates over acknowledged IPC', async () => {
+		const ackedSequences: number[] = [];
+		let liveChannel: LiveChannelLike<LiveFrame> | null = null;
+		let liveToken: LiveToken | null = null;
+		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
+			if (cmd === 'load_candles') {
+				return Promise.resolve({
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1D',
+					candles: BTC_CANDLES,
+					stale: false
+				});
+			}
+			if (cmd === 'subscribe_live') {
+				liveToken = args!.subscription as LiveToken;
+				liveChannel = args!.onEvent as LiveChannelLike<LiveFrame>;
+				return Promise.resolve({ subscription: liveToken });
+			}
+			if (cmd === 'ack_live') {
+				ackedSequences.push(args!.sequence as number);
+				return Promise.resolve({ state: 'active' });
+			}
+			if (cmd === 'unsubscribe_live') {
+				return Promise.resolve(null);
+			}
+			return Promise.reject(new Error(`Unexpected IPC command: ${cmd}`));
+		});
+
+		const { persistence } = createSpyDrawingPersistence();
+		await render(DesktopChartPage, {
+			transport: createIpcMarketData(invoke as never),
+			drawingPersistence: persistence,
+			createLiveClient: (callbacks: LiveClientCallbacks) =>
+				createIpcLiveClient({
+					...callbacks,
+					createChannel: () => ({ onmessage: null }),
+					invoke: invoke as never
+				})
+		});
+
+		const root = page.getByTestId('desktop-chart-page');
+		await expect.element(root).toHaveAttribute('data-candle-count', '2');
+
+		// Emit deterministic live frame over the subscribed IPC Channel after initial history loads.
+		expect(liveChannel).not.toBeNull();
+		expect(liveToken).not.toBeNull();
+		liveChannel!.onmessage?.({
+			subscription: liveToken!,
+			sequence: 1,
+			records: [
+				{ kind: 'status', status: 'live' },
+				{
+					kind: 'ohlc',
+					update: {
+						instrument: 'KRAKEN:BTC/USD',
+						timeframe: '1D',
+						volumeMode: 'total',
+						openTime: 1704240000,
+						open: 43800,
+						high: 44500,
+						low: 43600,
+						close: 44250,
+						volume: 300
+					}
+				}
+			]
+		});
+
+		await expect.element(root).toHaveAttribute('data-candle-count', '3');
+		await expect.element(page.getByText('Live')).toBeVisible();
+		expect(ackedSequences).toContain(1);
 	});
 });
