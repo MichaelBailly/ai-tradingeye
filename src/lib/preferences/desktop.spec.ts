@@ -195,7 +195,7 @@ describe('createDesktopPreferencesManager', () => {
 	it('retains in-memory values on save failure, shows a persistent error, and recovers on retrySave', async () => {
 		const load = vi.fn<() => Promise<LoadPreferencesResult>>().mockResolvedValue({
 			preferences: cloneDesktopPreferences(DEFAULT_DESKTOP_PREFERENCES),
-			warning: 'Saved preferences file is malformed.'
+			warning: null
 		});
 		const save = vi
 			.fn<(prefs: DesktopPreferences) => Promise<void>>()
@@ -219,7 +219,7 @@ describe('createDesktopPreferencesManager', () => {
 				timeframe: '1W'
 			}),
 			saveError: 'Disk full',
-			loadWarning: 'Saved preferences file is malformed.',
+			loadWarning: null,
 			saving: false,
 			hasPendingSave: true
 		});
@@ -235,6 +235,51 @@ describe('createDesktopPreferencesManager', () => {
 			saveError: null,
 			loadWarning: null,
 			saving: false,
+			hasPendingSave: false
+		});
+	});
+
+	it('does not auto-save routine updates while loadWarning is active until explicit recovery save', async () => {
+		vi.useFakeTimers();
+		const load = vi.fn<() => Promise<LoadPreferencesResult>>().mockResolvedValue({
+			preferences: cloneDesktopPreferences(DEFAULT_DESKTOP_PREFERENCES),
+			warning: 'Saved preferences file is malformed.'
+		});
+		const save = vi.fn<(prefs: DesktopPreferences) => Promise<void>>().mockResolvedValue();
+
+		const manager = createDesktopPreferencesManager({ load, save, debounceMs: 50 });
+		await manager.load();
+
+		manager.update((current) => ({
+			...current,
+			instrument: 'KRAKEN:ETH/USD',
+			timeframe: '4H'
+		}));
+
+		expect(get(manager)).toMatchObject({
+			preferences: expect.objectContaining({
+				instrument: 'KRAKEN:ETH/USD',
+				timeframe: '4H'
+			}),
+			loadWarning: 'Saved preferences file is malformed.',
+			hasPendingSave: false
+		});
+
+		await vi.advanceTimersByTimeAsync(200);
+		await expect(manager.flush()).resolves.toBe(true);
+		expect(save).not.toHaveBeenCalled();
+
+		await expect(manager.retrySave()).resolves.toBe(true);
+		expect(save).toHaveBeenCalledTimes(1);
+		expect(save).toHaveBeenCalledWith(
+			expect.objectContaining({
+				instrument: 'KRAKEN:ETH/USD',
+				timeframe: '4H'
+			})
+		);
+		expect(get(manager)).toMatchObject({
+			loadWarning: null,
+			saveError: null,
 			hasPendingSave: false
 		});
 	});

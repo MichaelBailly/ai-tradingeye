@@ -1,8 +1,7 @@
-use std::fs::{self, File};
+use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -15,8 +14,6 @@ use crate::preferences::model::{
 
 pub const PREFERENCES_FILENAME: &str = "preferences.json";
 pub const CURRENT_PREFERENCES_VERSION: u64 = 1;
-
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Serialize)]
 struct PreferencesEnvelope<'a> {
@@ -164,42 +161,14 @@ fn write_atomic(dir: &Path, target: &Path, bytes: &[u8]) -> std::io::Result<()> 
     }
     fs::create_dir_all(dir)?;
 
-    let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let tmp_name = format!(".{PREFERENCES_FILENAME}.{}.{seq}.tmp", std::process::id());
-    let tmp_path = dir.join(tmp_name);
-
-    let write_result = (|| -> std::io::Result<()> {
-        let mut file = File::create(&tmp_path)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        drop(file);
-        replace_file(&tmp_path, target)?;
-        Ok(())
-    })();
-
-    if write_result.is_err() {
-        let _ = fs::remove_file(&tmp_path);
-    }
-
-    write_result
-}
-
-#[cfg(not(windows))]
-fn replace_file(tmp_path: &Path, target: &Path) -> std::io::Result<()> {
-    fs::rename(tmp_path, target)
-}
-
-#[cfg(windows)]
-fn replace_file(tmp_path: &Path, target: &Path) -> std::io::Result<()> {
-    if fs::rename(tmp_path, target).is_ok() {
-        return Ok(());
-    }
-    // On Windows, rename onto an existing target can fail with AlreadyExists; fall back to
-    // remove + rename while the store mutex serializes all writers.
-    if target.exists() {
-        fs::remove_file(target)?;
-    }
-    fs::rename(tmp_path, target)
+    let mut temp = tempfile::Builder::new()
+        .prefix(&format!(".{PREFERENCES_FILENAME}."))
+        .suffix(".tmp")
+        .tempfile_in(dir)?;
+    temp.write_all(bytes)?;
+    temp.as_file().sync_all()?;
+    temp.persist(target).map_err(|err| err.error)?;
+    Ok(())
 }
 
 #[cfg(test)]

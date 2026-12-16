@@ -209,6 +209,11 @@ export function createDesktopPreferencesManager(
 
 		update(updater: (current: DesktopPreferences) => DesktopPreferences): void {
 			const next = updater(state.preferences);
+			if (state.loadWarning !== null) {
+				// Preserve the unreadable or unsupported file on disk until explicit user recovery.
+				publish({ preferences: next });
+				return;
+			}
 			dirty = true;
 			publish({
 				preferences: next,
