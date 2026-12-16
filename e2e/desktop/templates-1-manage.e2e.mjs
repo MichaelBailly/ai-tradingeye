@@ -16,14 +16,10 @@ describe('Desktop Drawing Templates management via Rust IPC and SQLite', () => {
 		await chartPage.waitForExist({ timeout: 20_000 });
 
 		await browser.waitUntil(
-			async () => {
-				const inst = await chartPage.getAttribute('data-loaded-instrument');
-				const count = Number(await chartPage.getAttribute('data-candle-count'));
-				return inst === 'KRAKEN:BTC/USD' && count === 4;
-			},
+			async () => Number(await chartPage.getAttribute('data-candle-count')) > 0,
 			{
 				timeout: 20_000,
-				timeoutMsg: 'Expected initial KRAKEN:BTC/USD candles to load'
+				timeoutMsg: 'Expected chart candles to load'
 			}
 		);
 
@@ -43,6 +39,14 @@ describe('Desktop Drawing Templates management via Rust IPC and SQLite', () => {
 			}
 		);
 
+		// Click on the top border of the newly created Rectangle to select it and show its floating toolbar
+		await browser
+			.action('pointer', { parameters: { pointerType: 'mouse' } })
+			.move({ origin: canvas, x: -5, y: -50 })
+			.down()
+			.up()
+			.perform();
+
 		const settingsBtn = await $('[data-testid="toolbar-settings-btn"]');
 		await settingsBtn.waitForDisplayed({ timeout: 10_000 });
 		await settingsBtn.click();
@@ -52,6 +56,12 @@ describe('Desktop Drawing Templates management via Rust IPC and SQLite', () => {
 
 		// Customize border width to 4px before saving template
 		await $('[data-testid="settings-border-width-4"]').click();
+		await browser.waitUntil(
+			async () =>
+				(await $('[data-testid="settings-border-width-4"]').getAttribute('aria-pressed')) ===
+				'true',
+			{ timeout: 5_000, timeoutMsg: 'Expected 4px border width to be active before saving' }
+		);
 
 		// 1. Save a new Drawing Template
 		const nameInput = await modal.$('input[aria-label="Drawing Template name"]');

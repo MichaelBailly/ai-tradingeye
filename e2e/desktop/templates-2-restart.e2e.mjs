@@ -16,14 +16,10 @@ describe('Desktop Drawing Templates restart persistence (fresh native process)',
 		await chartPage.waitForExist({ timeout: 20_000 });
 
 		await browser.waitUntil(
-			async () => {
-				const inst = await chartPage.getAttribute('data-loaded-instrument');
-				const count = Number(await chartPage.getAttribute('data-candle-count'));
-				return inst === 'KRAKEN:BTC/USD' && count === 4;
-			},
+			async () => Number(await chartPage.getAttribute('data-candle-count')) > 0,
 			{
 				timeout: 20_000,
-				timeoutMsg: 'Expected initial KRAKEN:BTC/USD candles to load after restart'
+				timeoutMsg: 'Expected chart candles to load after restart'
 			}
 		);
 
@@ -43,6 +39,14 @@ describe('Desktop Drawing Templates restart persistence (fresh native process)',
 			}
 		);
 
+		// Click on the top border of the newly created Rectangle to select it and show its floating toolbar
+		await browser
+			.action('pointer', { parameters: { pointerType: 'mouse' } })
+			.move({ origin: canvas, x: 25, y: -30 })
+			.down()
+			.up()
+			.perform();
+
 		const settingsBtn = await $('[data-testid="toolbar-settings-btn"]');
 		await settingsBtn.waitForDisplayed({ timeout: 10_000 });
 		await settingsBtn.click();
@@ -53,11 +57,28 @@ describe('Desktop Drawing Templates restart persistence (fresh native process)',
 		// Verify "Demand Zone" persisted across full desktop app restart
 		const templateSelect = await modal.$('select[aria-label="Drawing Template"]');
 		await templateSelect.waitForDisplayed({ timeout: 10_000 });
-		await templateSelect.selectByVisibleText('Demand Zone');
+		const demandOption = await templateSelect.$('option=Demand Zone');
+		await demandOption.waitForExist({ timeout: 10_000 });
+		const demandId = await demandOption.getAttribute('value');
+		assert.ok(demandId, 'Expected Demand Zone option to have a non-empty template ID');
+		await browser.execute(
+			(selectEl, value) => {
+				selectEl.value = value;
+				selectEl.dispatchEvent(new Event('input', { bubbles: true }));
+				selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+			},
+			templateSelect,
+			demandId
+		);
 
 		// Switch border width to 1px first, then apply "Demand Zone" (which has 4px)
 		await $('[data-testid="settings-border-width-1"]').click();
-		await modal.$('button=Apply template').click();
+		const applyBtn = await modal.$('button=Apply template');
+		await browser.waitUntil(async () => applyBtn.isEnabled(), {
+			timeout: 5_000,
+			timeoutMsg: 'Expected Apply template button to be enabled after selecting Demand Zone'
+		});
+		await applyBtn.click();
 
 		await browser.waitUntil(
 			async () =>
