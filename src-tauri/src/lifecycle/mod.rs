@@ -14,6 +14,7 @@ use crate::provider_settings::{
     ProviderSettingsService,
 };
 use crate::providers::alpaca::{AlpacaMarketClient, AlpacaRestClient};
+use crate::providers::alpaca_live::AlpacaLiveHub;
 use crate::providers::kraken::{KrakenMarketClient, KrakenRestClient};
 
 #[derive(Debug)]
@@ -72,6 +73,22 @@ impl AppStartup {
         kraken_base_url: Option<String>,
         alpaca_base_url: Option<String>,
     ) -> Arc<Self> {
+        Self::begin_initialization_with_live_hub(
+            data_dir,
+            config_dir,
+            kraken_base_url,
+            alpaca_base_url,
+            None,
+        )
+    }
+
+    pub fn begin_initialization_with_live_hub(
+        data_dir: PathBuf,
+        config_dir: PathBuf,
+        kraken_base_url: Option<String>,
+        alpaca_base_url: Option<String>,
+        alpaca_live: Option<(AlpacaLiveHub, tokio::runtime::Handle)>,
+    ) -> Arc<Self> {
         let startup = Arc::new(Self::new_initializing());
         let handle = Arc::clone(&startup);
 
@@ -102,17 +119,58 @@ impl AppStartup {
                             provider_settings.clone(),
                         );
                         let candles_for_hook = candles.clone();
-                        provider_settings.register_invalidation_hook(Arc::new(move |event| {
-                            if matches!(
-                                event.kind,
-                                ProviderConfigChangeKind::Applied {
-                                    feed_changed: true,
-                                    ..
-                                } | ProviderConfigChangeKind::Cleared
-                            ) {
-                                candles_for_hook.invalidate_alpaca_sync_state();
-                            }
-                        }));
+                        if let Some((hub, rt_handle)) = alpaca_live {
+                            // Sync initial saved Alpaca config to the database-decoupled live hub.
+                            let settings_init = provider_settings.clone();
+                            let hub_init = hub.clone();
+                            rt_handle.spawn(async move {
+                                if let Ok(cfg) = settings_init.active_alpaca_config().await {
+                                    hub_init.update_config(cfg);
+                                }
+                            });
+
+                            // Keep live hub synchronized on provider config apply/clear.
+                            let settings_for_hook = provider_settings.clone();
+                            let hub_for_settings = hub.clone();
+                            let rt_for_hook = rt_handle.clone();
+                            provider_settings.register_invalidation_hook(Arc::new(move |event| {
+                                if matches!(
+                                    event.kind,
+                                    ProviderConfigChangeKind::Applied {
+                                        feed_changed: true,
+                                        ..
+                                    } | ProviderConfigChangeKind::Cleared
+                                ) {
+                                    candles_for_hook.invalidate_alpaca_sync_state();
+                                }
+                                let settings = settings_for_hook.clone();
+                                let hub = hub_for_settings.clone();
+                                rt_for_hook.spawn(async move {
+                                    if let Ok(cfg) = settings.active_alpaca_config().await {
+                                        hub.update_config(cfg);
+                                    }
+                                });
+                            }));
+
+                            // Coordinate historical replacement invalidation with live hub replay/aggregation.
+                            candles.register_live_invalidation_hook(Arc::new(
+                                move |instrument, timeframe| {
+                                    hub.invalidate_channel(instrument, timeframe);
+                                },
+                            ));
+                        } else {
+                            provider_settings.register_invalidation_hook(Arc::new(move |event| {
+                                if matches!(
+                                    event.kind,
+                                    ProviderConfigChangeKind::Applied {
+                                        feed_changed: true,
+                                        ..
+                                    } | ProviderConfigChangeKind::Cleared
+                                ) {
+                                    candles_for_hook.invalidate_alpaca_sync_state();
+                                }
+                            }));
+                        }
                         handle.mark_ready_with_all_services(
                             db,
                             preferences,
@@ -306,6 +364,7 @@ pub mod e2e_overrides {
         pub kraken_base_url: Option<String>,
         pub kraken_ws_url: Option<String>,
         pub alpaca_base_url: Option<String>,
+        pub alpaca_ws_url: Option<String>,
     }
 
     impl E2eOverrides {
@@ -328,6 +387,7 @@ pub mod e2e_overrides {
                 kraken_base_url: non_empty("TRADINGEYE_E2E_KRAKEN_URL"),
                 kraken_ws_url: non_empty("TRADINGEYE_E2E_KRAKEN_WS_URL"),
                 alpaca_base_url: non_empty("TRADINGEYE_E2E_ALPACA_URL"),
+                alpaca_ws_url: non_empty("TRADINGEYE_E2E_ALPACA_WS_URL"),
             }
         }
     }
@@ -430,6 +490,7 @@ mod tests {
             "TRADINGEYE_E2E_CONFIG_DIR" => Some("   ".to_string()),
             "TRADINGEYE_E2E_KRAKEN_URL" => Some("http://127.0.0.1:45555".to_string()),
             "TRADINGEYE_E2E_KRAKEN_WS_URL" => Some("ws://127.0.0.1:45555/kraken/ws".to_string()),
+            "TRADINGEYE_E2E_ALPACA_WS_URL" => Some("ws://127.0.0.1:45555/alpaca/ws".to_string()),
             _ => None,
         });
 
@@ -447,5 +508,9 @@ mod tests {
             Some("ws://127.0.0.1:45555/kraken/ws".to_string())
         );
         assert_eq!(overrides.alpaca_base_url, None);
+        assert_eq!(
+            overrides.alpaca_ws_url,
+            Some("ws://127.0.0.1:45555/alpaca/ws".to_string())
+        );
     }
 }

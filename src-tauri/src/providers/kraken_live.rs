@@ -176,6 +176,7 @@ enum HubCommand {
         key: ChannelKey,
         subscriber_id: u64,
     },
+    Shutdown,
 }
 
 enum WsEvent {
@@ -252,8 +253,8 @@ impl KrakenLiveActor {
                         biased;
                         maybe_cmd = cmd_rx.recv() => {
                             match maybe_cmd {
+                                Some(HubCommand::Shutdown) | None => break,
                                 Some(cmd) => self.handle_command(cmd),
-                                None => break,
                             }
                         }
                         maybe_event = self.ws_event_rx.recv() => {
@@ -271,8 +272,8 @@ impl KrakenLiveActor {
                         biased;
                         maybe_cmd = cmd_rx.recv() => {
                             match maybe_cmd {
+                                Some(HubCommand::Shutdown) | None => break,
                                 Some(cmd) => self.handle_command(cmd),
-                                None => break,
                             }
                         }
                         maybe_event = self.ws_event_rx.recv() => {
@@ -374,6 +375,7 @@ impl KrakenLiveActor {
                     }
                 }
             }
+            HubCommand::Shutdown => {}
         }
     }
 
@@ -779,6 +781,17 @@ impl KrakenLiveHub {
 
     pub fn ws_url(&self) -> &str {
         &self.ws_url
+    }
+
+    pub fn shutdown(&self) {
+        let tx = self
+            .actor_tx
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(tx) = tx {
+            let _ = tx.try_send(HubCommand::Shutdown);
+        }
     }
 
     fn ensure_actor(&self) -> mpsc::Sender<HubCommand> {

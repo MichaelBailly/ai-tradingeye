@@ -22,6 +22,8 @@ struct SyncMetadata {
     config_generation: u64,
 }
 
+pub type LiveChannelInvalidationHook = Arc<dyn Fn(&str, Timeframe) + Send + Sync>;
+
 #[derive(Clone)]
 pub struct CandleService {
     db: DatabaseWorker,
@@ -31,6 +33,7 @@ pub struct CandleService {
     now: Arc<dyn Fn() -> i64 + Send + Sync>,
     cache_ttl_ms: i64,
     sync_by_key: Arc<Mutex<HashMap<String, SyncMetadata>>>,
+    live_invalidation_hooks: Arc<Mutex<Vec<LiveChannelInvalidationHook>>>,
 }
 
 impl std::fmt::Debug for CandleService {
@@ -60,6 +63,7 @@ impl CandleService {
             now,
             cache_ttl_ms,
             sync_by_key: Arc::new(Mutex::new(HashMap::new())),
+            live_invalidation_hooks: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
@@ -95,6 +99,26 @@ impl CandleService {
             now,
             cache_ttl_ms,
             sync_by_key: Arc::new(Mutex::new(HashMap::new())),
+            live_invalidation_hooks: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    pub fn register_live_invalidation_hook(&self, hook: LiveChannelInvalidationHook) {
+        let mut guard = self
+            .live_invalidation_hooks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.push(hook);
+    }
+
+    fn notify_live_channel_invalidated(&self, instrument: &str, timeframe: Timeframe) {
+        let hooks = self
+            .live_invalidation_hooks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        for hook in hooks {
+            hook(instrument, timeframe);
         }
     }
 
@@ -515,6 +539,7 @@ impl CandleService {
                 closed_fetched.clone(),
             )
             .await?;
+            self.notify_live_channel_invalidated(instrument, timeframe);
         } else {
             self.persist_closed_candles(instrument, timeframe, closed_fetched.clone())
                 .await?;
