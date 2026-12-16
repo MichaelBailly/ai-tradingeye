@@ -3,6 +3,7 @@ use std::sync::{Arc, RwLock};
 use std::thread;
 
 use crate::candles::CandleService;
+use crate::drawings::DrawingService;
 use crate::instruments::InstrumentService;
 use crate::ipc::{IpcError, StartupState};
 use crate::persistence::DatabaseWorker;
@@ -10,14 +11,18 @@ use crate::preferences::PreferencesStore;
 use crate::providers::kraken::{KrakenMarketClient, KrakenRestClient};
 
 #[derive(Debug)]
+struct ReadyServices {
+    db: DatabaseWorker,
+    preferences: Arc<PreferencesStore>,
+    instruments: InstrumentService,
+    candles: CandleService,
+    drawings: DrawingService,
+}
+
+#[derive(Debug)]
 enum StartupPhase {
     Initializing,
-    Ready {
-        db: DatabaseWorker,
-        preferences: Arc<PreferencesStore>,
-        instruments: InstrumentService,
-        candles: CandleService,
-    },
+    Ready(Box<ReadyServices>),
     Failed(String),
 }
 
@@ -90,16 +95,18 @@ impl AppStartup {
         instruments: InstrumentService,
         candles: CandleService,
     ) {
+        let drawings = DrawingService::new(db.clone());
         let mut guard = self
             .phase
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *guard = StartupPhase::Ready {
+        *guard = StartupPhase::Ready(Box::new(ReadyServices {
             db,
             preferences,
             instruments,
             candles,
-        };
+            drawings,
+        }));
     }
 
     pub fn mark_failed(&self, sanitized_message: impl Into<String>) {
@@ -117,7 +124,7 @@ impl AppStartup {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         match &*guard {
             StartupPhase::Initializing => Ok(StartupState::Initializing),
-            StartupPhase::Ready { .. } => Ok(StartupState::Ready),
+            StartupPhase::Ready(_) => Ok(StartupState::Ready),
             StartupPhase::Failed(message) => Err(IpcError::storage_failure(message.clone())),
         }
     }
@@ -128,7 +135,7 @@ impl AppStartup {
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         match &*guard {
-            StartupPhase::Ready { db, .. } => Ok(db.clone()),
+            StartupPhase::Ready(ready) => Ok(ready.db.clone()),
             StartupPhase::Initializing => Err(IpcError::storage_failure(
                 "Local storage is still initializing.",
             )),
@@ -142,7 +149,7 @@ impl AppStartup {
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         match &*guard {
-            StartupPhase::Ready { preferences, .. } => Ok(Arc::clone(preferences)),
+            StartupPhase::Ready(ready) => Ok(Arc::clone(&ready.preferences)),
             StartupPhase::Initializing => Err(IpcError::storage_failure(
                 "Local storage is still initializing.",
             )),
@@ -156,7 +163,7 @@ impl AppStartup {
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         match &*guard {
-            StartupPhase::Ready { instruments, .. } => Ok(instruments.clone()),
+            StartupPhase::Ready(ready) => Ok(ready.instruments.clone()),
             StartupPhase::Initializing => Err(IpcError::storage_failure(
                 "Local storage is still initializing.",
             )),
@@ -170,7 +177,21 @@ impl AppStartup {
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         match &*guard {
-            StartupPhase::Ready { candles, .. } => Ok(candles.clone()),
+            StartupPhase::Ready(ready) => Ok(ready.candles.clone()),
+            StartupPhase::Initializing => Err(IpcError::storage_failure(
+                "Local storage is still initializing.",
+            )),
+            StartupPhase::Failed(message) => Err(IpcError::storage_failure(message.clone())),
+        }
+    }
+
+    pub fn require_drawings(&self) -> Result<DrawingService, IpcError> {
+        let guard = self
+            .phase
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match &*guard {
+            StartupPhase::Ready(ready) => Ok(ready.drawings.clone()),
             StartupPhase::Initializing => Err(IpcError::storage_failure(
                 "Local storage is still initializing.",
             )),

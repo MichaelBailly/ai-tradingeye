@@ -12,8 +12,8 @@
 	import TimeframeSelector from '#lib/components/TimeframeSelector.svelte';
 	import TimezoneToggle from '#lib/components/TimezoneToggle.svelte';
 	import { createDrawingEditing, type DrawingPersistence } from '#lib/drawings/editing.ts';
-	import { createUnportedDrawingPersistence } from '#lib/drawings/unported.ts';
 	import { createIndicatorSettings } from '#lib/indicators/settings.ts';
+	import { createIpcDrawingPersistence } from '#lib/ipc/drawings.ts';
 	import { createIpcMarketData } from '#lib/ipc/market.ts';
 	import type { LiveClient } from '#lib/live/client.ts';
 	import {
@@ -48,7 +48,7 @@
 
 	let {
 		transport = createIpcMarketData(),
-		drawingPersistence = createUnportedDrawingPersistence(),
+		drawingPersistence = createIpcDrawingPersistence(),
 		createLiveClient = createDesktopPlaceholderLiveClient,
 		initialInstrument = DEFAULT_INSTRUMENT,
 		initialTimeframe = DEFAULT_TIMEFRAME
@@ -129,6 +129,7 @@
 	data-loaded-instrument={$market.loadedInstrument}
 	data-loaded-timeframe={$market.loadedTimeframe}
 	data-candle-count={$market.candles.length}
+	data-drawing-count={$editing.drawings.length}
 	data-stale={$market.stale ? 'true' : 'false'}
 >
 	<header
@@ -185,6 +186,28 @@
 	</header>
 
 	<main class="relative flex min-h-0 flex-1">
+		{#if $editing.loadError}
+			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+			<div
+				role="alert"
+				data-testid="drawing-load-error"
+				data-suppress-chart-shortcuts="true"
+				onpointerdown={(e) => e.stopPropagation()}
+				onmousedown={(e) => e.stopPropagation()}
+				onwheel={(e) => e.stopPropagation()}
+				class="absolute top-3 left-1/2 z-60 flex -translate-x-1/2 items-center gap-3 rounded border border-[#ef5350] bg-[#1e222d] px-4 py-2 text-xs text-[#d1d4dc] shadow-lg"
+			>
+				<span>Unable to load Drawings: {$editing.loadError}</span>
+				<button
+					type="button"
+					data-testid="drawing-load-retry"
+					class="rounded bg-[#2962ff] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#1e53e5]"
+					onclick={() => void editing.loadInstrument($market.selectedInstrument)}
+				>
+					Retry
+				</button>
+			</div>
+		{/if}
 		{#if $editing.creationError || $editing.updateError || $editing.deletionError}
 			<div
 				role="alert"
