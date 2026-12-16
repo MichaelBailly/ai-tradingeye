@@ -71,6 +71,10 @@
 		inputEl?.focus();
 	}
 
+	export function openMenu(): Promise<void> {
+		return openSwitcher();
+	}
+
 	function closeSwitcher(): void {
 		open = false;
 		query = '';
