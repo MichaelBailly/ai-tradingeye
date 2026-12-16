@@ -223,6 +223,28 @@ export function createDrawingEditing(options: {
 	type ErrorKey = 'updateError' | 'creationError' | 'deletionError';
 	const errorDismissals: Partial<Record<ErrorKey, () => void>> = {};
 	let cancelTimer: (() => void) | null = null;
+	let drainError: string | null = null;
+	let drainingCount = 0;
+	let activeWrites = 0;
+	const idleWaiters = new Set<() => void>();
+	function notifyIfIdle() {
+		if (activeWrites === 0 && idleWaiters.size > 0) {
+			for (const resolve of idleWaiters) resolve();
+			idleWaiters.clear();
+		}
+	}
+	function beginWrite() {
+		activeWrites += 1;
+	}
+	function endWrite() {
+		activeWrites = Math.max(0, activeWrites - 1);
+		notifyIfIdle();
+	}
+	function recordDrainFailure(message: string) {
+		if (drainingCount > 0 && drainError === null) {
+			drainError = message;
+		}
+	}
 	const scheduler = options.scheduler ?? {
 		schedule(callback: () => void, delay: number) {
 			const timer = setTimeout(callback, delay);
@@ -359,10 +381,12 @@ export function createDrawingEditing(options: {
 		const patch: UpdateDrawingInput = {};
 		if (operation.intent.some((c) => c.kind !== 'points')) patch.style = intended.style;
 		if (operation.intent.some((c) => c.kind === 'points')) patch.points = intended.points;
+		beginWrite();
 		try {
 			saving.confirmed = (await options.persistence.update(id, patch)) ?? intended;
 		} catch {
 			reportError('updateError', 'Unable to save Drawing changes.');
+			recordDrainFailure('Unable to save Drawing changes.');
 		}
 		saving.operations.shift();
 		changed(id);
@@ -375,6 +399,7 @@ export function createDrawingEditing(options: {
 		if (saving.deletion) void deleteSaved(id, saving);
 		else if (saving.operations.length) void saveNext(id, saving);
 		else if (updates.get(id) === saving) updates.delete(id);
+		endWrite();
 	}
 	function activate(instrument: string) {
 		if (state.instrument !== instrument) {
@@ -473,6 +498,7 @@ export function createDrawingEditing(options: {
 	}
 	async function deleteSaved(id: string, saving: Updates) {
 		const deletion = saving.deletion!;
+		beginWrite();
 		try {
 			await options.persistence.delete(id);
 		} catch {
@@ -480,11 +506,13 @@ export function createDrawingEditing(options: {
 			restored.splice(Math.min(deletion.index, restored.length), 0, saving.confirmed);
 			setList(saving.instrument, restored);
 			reportError('deletionError', 'Unable to delete Drawing.');
+			recordDrainFailure('Unable to delete Drawing.');
 		}
 		changed(id);
 		updates.delete(id);
 		publish();
 		deletion.finish();
+		endWrite();
 	}
 
 	async function create(draft: DrawingDraft) {
@@ -497,6 +525,7 @@ export function createDrawingEditing(options: {
 		changed(id);
 		setList(instrument, [...list(instrument), drawing]);
 		publish();
+		beginWrite();
 		try {
 			const saved = await options.persistence.create({ ...draft, instrument });
 			// Callback-only hosts supply their own list. Without a saved identity,
@@ -543,9 +572,47 @@ export function createDrawingEditing(options: {
 			}
 			deferredLoads.get(instrument)?.();
 			reportError('creationError', 'Unable to create Drawing.');
+			recordDrainFailure('Unable to create Drawing.');
 			publish();
+		} finally {
+			endWrite();
 		}
 	}
+
+	async function drainPendingWrites(): Promise<{ ok: boolean; error: string | null }> {
+		drainingCount += 1;
+		try {
+			flush();
+			while (activeWrites > 0) {
+				await new Promise<void>((resolve) => {
+					idleWaiters.add(resolve);
+				});
+			}
+			if (drainError !== null) {
+				return { ok: false, error: drainError };
+			}
+			return { ok: true, error: null };
+		} finally {
+			drainingCount = Math.max(0, drainingCount - 1);
+		}
+	}
+
+	function clearDrainError(): void {
+		drainError = null;
+	}
+
+	function dispose(): void {
+		cancelTimer?.();
+		cancelTimer = null;
+		pending = null;
+		for (const key of Object.keys(errorDismissals) as ErrorKey[]) {
+			errorDismissals[key]?.();
+			delete errorDismissals[key];
+		}
+		loads.clear();
+		deferredLoads.clear();
+	}
+
 	return {
 		subscribe: store.subscribe,
 		select,
@@ -559,7 +626,10 @@ export function createDrawingEditing(options: {
 		applyTemplate,
 		commitPoints,
 		delete: remove,
-		flush
+		flush,
+		drainPendingWrites,
+		clearDrainError,
+		dispose
 	};
 }
 

@@ -5,7 +5,10 @@ use tauri::{State, WebviewWindow, ipc::Channel};
 
 use crate::drawing_templates::{DrawingTemplate, DrawingTemplatesResponse};
 use crate::drawings::{Drawing, DrawingsResponse};
-use crate::lifecycle::AppStartup;
+use crate::lifecycle::{
+    AppStartup, DEFAULT_SHUTDOWN_TIMEOUT, PrepareShutdownResult, ShutdownCoordinator,
+    TrackedWriteKind,
+};
 use crate::live::{
     LiveDeliveryManager, LiveFrame, LiveHealth, LiveToken, SubscribeLiveResponse,
     TauriChannelSender,
@@ -81,12 +84,18 @@ pub async fn load_preferences(
 #[tauri::command]
 pub async fn save_preferences(
     startup: State<'_, Arc<AppStartup>>,
+    shutdown: State<'_, Arc<ShutdownCoordinator>>,
     preferences: DesktopPreferences,
 ) -> Result<(), IpcError> {
     let store = startup.require_preferences()?;
-    tokio::task::spawn_blocking(move || store.save(preferences))
+    let shutdown = Arc::clone(&shutdown);
+    shutdown
+        .track_write(TrackedWriteKind::Preferences, async move {
+            tokio::task::spawn_blocking(move || store.save(preferences))
+                .await
+                .map_err(|_| IpcError::internal("Preferences save task failed."))?
+        })
         .await
-        .map_err(|_| IpcError::internal("Preferences save task failed."))?
 }
 
 #[tauri::command]
@@ -120,29 +129,47 @@ pub async fn list_drawings(
 #[tauri::command]
 pub async fn create_drawing(
     startup: State<'_, Arc<AppStartup>>,
+    shutdown: State<'_, Arc<ShutdownCoordinator>>,
     input: serde_json::Value,
 ) -> Result<Drawing, IpcError> {
     let service = startup.require_drawings()?;
-    service.create_drawing(input).await
+    let shutdown = Arc::clone(&shutdown);
+    shutdown
+        .track_write(TrackedWriteKind::Drawing, async move {
+            service.create_drawing(input).await
+        })
+        .await
 }
 
 #[tauri::command]
 pub async fn update_drawing(
     startup: State<'_, Arc<AppStartup>>,
+    shutdown: State<'_, Arc<ShutdownCoordinator>>,
     id: String,
     input: serde_json::Value,
 ) -> Result<Drawing, IpcError> {
     let service = startup.require_drawings()?;
-    service.update_drawing(&id, input).await
+    let shutdown = Arc::clone(&shutdown);
+    shutdown
+        .track_write(TrackedWriteKind::Drawing, async move {
+            service.update_drawing(&id, input).await
+        })
+        .await
 }
 
 #[tauri::command]
 pub async fn delete_drawing(
     startup: State<'_, Arc<AppStartup>>,
+    shutdown: State<'_, Arc<ShutdownCoordinator>>,
     id: String,
 ) -> Result<(), IpcError> {
     let service = startup.require_drawings()?;
-    service.delete_drawing(&id).await
+    let shutdown = Arc::clone(&shutdown);
+    shutdown
+        .track_write(TrackedWriteKind::Drawing, async move {
+            service.delete_drawing(&id).await
+        })
+        .await
 }
 
 #[tauri::command]
@@ -157,43 +184,67 @@ pub async fn list_drawing_templates(
 #[tauri::command]
 pub async fn create_drawing_template(
     startup: State<'_, Arc<AppStartup>>,
+    shutdown: State<'_, Arc<ShutdownCoordinator>>,
     input: serde_json::Value,
 ) -> Result<DrawingTemplate, IpcError> {
     let service = startup.require_drawing_templates()?;
-    service.create_drawing_template(input).await
+    let shutdown = Arc::clone(&shutdown);
+    shutdown
+        .track_write(TrackedWriteKind::DrawingTemplate, async move {
+            service.create_drawing_template(input).await
+        })
+        .await
 }
 
 #[tauri::command]
 pub async fn rename_drawing_template(
     startup: State<'_, Arc<AppStartup>>,
+    shutdown: State<'_, Arc<ShutdownCoordinator>>,
     id: String,
     name: String,
 ) -> Result<DrawingTemplate, IpcError> {
     let service = startup.require_drawing_templates()?;
-    service.rename_drawing_template(&id, &name).await
+    let shutdown = Arc::clone(&shutdown);
+    shutdown
+        .track_write(TrackedWriteKind::DrawingTemplate, async move {
+            service.rename_drawing_template(&id, &name).await
+        })
+        .await
 }
 
 #[tauri::command]
 pub async fn overwrite_drawing_template(
     startup: State<'_, Arc<AppStartup>>,
+    shutdown: State<'_, Arc<ShutdownCoordinator>>,
     id: String,
     revision: serde_json::Value,
     style: serde_json::Value,
 ) -> Result<DrawingTemplate, IpcError> {
     let service = startup.require_drawing_templates()?;
-    service
-        .overwrite_drawing_template(&id, revision, style)
+    let shutdown = Arc::clone(&shutdown);
+    shutdown
+        .track_write(TrackedWriteKind::DrawingTemplate, async move {
+            service
+                .overwrite_drawing_template(&id, revision, style)
+                .await
+        })
         .await
 }
 
 #[tauri::command]
 pub async fn delete_drawing_template(
     startup: State<'_, Arc<AppStartup>>,
+    shutdown: State<'_, Arc<ShutdownCoordinator>>,
     id: String,
     revision: serde_json::Value,
 ) -> Result<(), IpcError> {
     let service = startup.require_drawing_templates()?;
-    service.delete_drawing_template(&id, revision).await
+    let shutdown = Arc::clone(&shutdown);
+    shutdown
+        .track_write(TrackedWriteKind::DrawingTemplate, async move {
+            service.delete_drawing_template(&id, revision).await
+        })
+        .await
 }
 
 #[tauri::command]
@@ -216,18 +267,76 @@ pub async fn test_provider_configuration(
 #[tauri::command]
 pub async fn apply_provider_configuration(
     startup: State<'_, Arc<AppStartup>>,
+    shutdown: State<'_, Arc<ShutdownCoordinator>>,
     input: ProviderConfigurationInput,
 ) -> Result<ProviderConfiguration, IpcError> {
     let service = startup.require_provider_settings()?;
-    service.apply_configuration(input).await
+    let shutdown = Arc::clone(&shutdown);
+    shutdown
+        .track_write(TrackedWriteKind::ProviderSettings, async move {
+            service.apply_configuration(input).await
+        })
+        .await
 }
 
 #[tauri::command]
 pub async fn clear_provider_credentials(
     startup: State<'_, Arc<AppStartup>>,
+    shutdown: State<'_, Arc<ShutdownCoordinator>>,
 ) -> Result<ProviderConfiguration, IpcError> {
     let service = startup.require_provider_settings()?;
-    service.clear_credentials().await
+    let shutdown = Arc::clone(&shutdown);
+    shutdown
+        .track_write(TrackedWriteKind::ProviderSettings, async move {
+            service.clear_credentials().await
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn prepare_shutdown(
+    startup: State<'_, Arc<AppStartup>>,
+    shutdown: State<'_, Arc<ShutdownCoordinator>>,
+) -> Result<PrepareShutdownResult, IpcError> {
+    let db_barrier = startup.require_db().ok();
+    let shutdown = Arc::clone(&shutdown);
+    Ok(shutdown
+        .prepare_shutdown(db_barrier.as_ref(), DEFAULT_SHUTDOWN_TIMEOUT)
+        .await)
+}
+
+#[cfg(feature = "e2e")]
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct E2eWriteGateStatus {
+    pub in_flight_writes: usize,
+    pub held_writes: usize,
+}
+
+#[cfg(feature = "e2e")]
+#[tauri::command]
+pub fn e2e_set_hold_writes(shutdown: State<'_, Arc<ShutdownCoordinator>>, hold: bool) {
+    shutdown.e2e_gate().set_hold_writes(hold);
+}
+
+#[cfg(feature = "e2e")]
+#[tauri::command]
+pub fn e2e_set_fail_next_write(
+    shutdown: State<'_, Arc<ShutdownCoordinator>>,
+    message: Option<String>,
+) {
+    shutdown.e2e_gate().set_fail_next_write(message);
+}
+
+#[cfg(feature = "e2e")]
+#[tauri::command]
+pub fn e2e_get_write_gate_status(
+    shutdown: State<'_, Arc<ShutdownCoordinator>>,
+) -> E2eWriteGateStatus {
+    E2eWriteGateStatus {
+        in_flight_writes: shutdown.in_flight_count(),
+        held_writes: shutdown.e2e_gate().held_count(),
+    }
 }
 
 #[tauri::command]
