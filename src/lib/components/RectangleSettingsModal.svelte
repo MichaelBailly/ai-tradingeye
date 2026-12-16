@@ -4,6 +4,7 @@
 	import ColorSliderRow from './ColorSliderRow.svelte';
 	import SegmentedControl from './SegmentedControl.svelte';
 	import DrawingCoordinatesForm from './DrawingCoordinatesForm.svelte';
+	import type { DrawingTemplateCollection } from '#lib/drawings/templates.ts';
 	import type { DrawingTemplate } from '#lib/types/drawingTemplates.ts';
 	import { opacityToPercent } from '#lib/chart/drawingStyleControls.ts';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
@@ -22,6 +23,7 @@
 		onPreviewStyle: (style: RectangleStyle) => void;
 		onCommitStyle: (style: RectangleStyle) => void;
 		onApplyTemplate: (template: DrawingTemplate<'rectangle'>) => void;
+		templateCollection?: DrawingTemplateCollection;
 		onCommitPoints: (points: RectanglePoints) => void;
 		onClose: () => void;
 	}
@@ -34,6 +36,7 @@
 		onPreviewStyle,
 		onCommitStyle,
 		onApplyTemplate,
+		templateCollection = undefined,
 		onCommitPoints,
 		onClose
 	}: Props = $props();
@@ -70,7 +73,12 @@
 	{onClose}
 >
 	<div class="space-y-4">
-		<DrawingTemplateControls type="rectangle" style={drawing.style} onApply={onApplyTemplate} />
+		<DrawingTemplateControls
+			type="rectangle"
+			style={drawing.style}
+			onApply={onApplyTemplate}
+			collection={templateCollection}
+		/>
 
 		<section aria-labelledby="settings-style-heading" class="space-y-3">
 			<h3

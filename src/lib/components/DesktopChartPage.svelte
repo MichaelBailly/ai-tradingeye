@@ -13,8 +13,10 @@
 	import TimeframeSelector from '#lib/components/TimeframeSelector.svelte';
 	import TimezoneToggle from '#lib/components/TimezoneToggle.svelte';
 	import { createDrawingEditing, type DrawingPersistence } from '#lib/drawings/editing.ts';
+	import type { DrawingTemplateCollection } from '#lib/drawings/templates.ts';
 	import { createIndicatorSettings } from '#lib/indicators/settings.ts';
 	import { createIpcDrawingPersistence } from '#lib/ipc/drawings.ts';
+	import { createIpcDrawingTemplateCollection } from '#lib/ipc/drawingTemplates.ts';
 	import { createIpcMarketData } from '#lib/ipc/market.ts';
 	import {
 		createIpcProviderSettings,
@@ -37,6 +39,7 @@
 	interface Props {
 		transport?: MarketDataTransport;
 		drawingPersistence?: DrawingPersistence;
+		drawingTemplates?: DrawingTemplateCollection;
 		providerSettings?: ProviderSettingsClient;
 		createLiveClient?: MarketDataAdapters['createLiveClient'];
 		initialInstrument?: string;
@@ -55,6 +58,7 @@
 	let {
 		transport = createIpcMarketData(),
 		drawingPersistence = createIpcDrawingPersistence(),
+		drawingTemplates = createIpcDrawingTemplateCollection(),
 		providerSettings = createIpcProviderSettings(),
 		createLiveClient = createDesktopPlaceholderLiveClient,
 		initialInstrument = DEFAULT_INSTRUMENT,
@@ -348,6 +352,7 @@
 					showCountdown={$market.status !== 'market_closed'}
 					{timezone}
 					{editing}
+					templateCollection={drawingTemplates}
 					{activeTool}
 					onActiveToolChange={(tool: DrawingTool) => {
 						activeTool = tool;

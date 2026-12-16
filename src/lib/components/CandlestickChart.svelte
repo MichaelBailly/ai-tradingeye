@@ -17,6 +17,7 @@
 		type AppliedIndicatorSettings
 	} from '#lib/indicators/appliedSettings.ts';
 	import { createDrawingEditing, type DrawingEditing } from '#lib/drawings/editing.ts';
+	import type { DrawingTemplateCollection } from '#lib/drawings/templates.ts';
 	import {
 		MIN_RSI_PANE_HEIGHT,
 		MAX_RSI_PANE_HEIGHT,
@@ -63,6 +64,7 @@
 
 	interface Props {
 		editing?: DrawingEditing;
+		templateCollection?: DrawingTemplateCollection;
 		candles: Candle[];
 		instrument: string;
 		timeframe: Timeframe;
@@ -104,6 +106,7 @@
 
 	let {
 		editing: providedEditing = undefined,
+		templateCollection = undefined,
 		candles,
 		instrument,
 		timeframe,
@@ -816,6 +819,7 @@
 			{timezone}
 			{priceDecimals}
 			identityReplacement={$editing.identityReplacement}
+			{templateCollection}
 			onApplyTemplate={(template: DrawingTemplate<'ray'>) => {
 				if (settingsRay) void editing.applyTemplate(settingsRay.id, template);
 			}}
@@ -835,6 +839,7 @@
 	{#if settingsFibonacci}
 		<FibonacciSettingsModal
 			drawing={settingsFibonacci}
+			{templateCollection}
 			onApplyTemplate={(template: DrawingTemplate<'fibonacci_retracement'>) => {
 				if (settingsFibonacci) void editing.applyTemplate(settingsFibonacci.id, template);
 			}}
@@ -857,6 +862,7 @@
 	{#if settingsRectangle}
 		<RectangleSettingsModal
 			drawing={settingsRectangle}
+			{templateCollection}
 			onApplyTemplate={(template: DrawingTemplate<'rectangle'>) => {
 				if (settingsRectangle) void editing.applyTemplate(settingsRectangle.id, template);
 			}}
