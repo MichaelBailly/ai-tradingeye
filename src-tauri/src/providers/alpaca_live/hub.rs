@@ -750,6 +750,10 @@ impl AlpacaHubActor {
             SocketEvent::Closed => {
                 let is_reconnect = active.is_reconnect;
                 self.close_socket_without_reconnect();
+                for channel in self.channels.values_mut() {
+                    channel.aggregator.reset();
+                    channel.latest = None;
+                }
                 if !self.subscription_progress && is_reconnect {
                     self.failed_attempts += 1;
                 }
