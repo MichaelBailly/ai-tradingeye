@@ -81,5 +81,60 @@ describe('Desktop Kraken historical browsing via Rust IPC', () => {
 				timeoutMsg: 'Expected KRAKEN:ETH/USD 1M candles to load via Rust IPC'
 			}
 		);
+
+		// Toggle UTC timezone and Log price scale, then verify preferences persist to app-config JSON
+		const utcBtn = await $('[data-testid="tz-utc"]');
+		await utcBtn.click();
+		const logBtn = await $('[data-testid="toggle-log"]');
+		await logBtn.click();
+
+		const configDir = process.env.TRADINGEYE_E2E_CONFIG_DIR;
+		assert.ok(configDir, 'Expected TRADINGEYE_E2E_CONFIG_DIR to be set for isolated desktop E2E');
+		const prefsPath = path.join(configDir, 'preferences.json');
+
+		await browser.waitUntil(
+			async () => {
+				if (!fs.existsSync(prefsPath)) return false;
+				try {
+					const raw = JSON.parse(fs.readFileSync(prefsPath, 'utf8'));
+					return (
+						raw.version === 1 &&
+						raw.preferences?.instrument === 'KRAKEN:ETH/USD' &&
+						raw.preferences?.timeframe === '1M' &&
+						raw.preferences?.timezone === 'utc' &&
+						raw.preferences?.priceScale?.mode === 'log'
+					);
+				} catch {
+					return false;
+				}
+			},
+			{
+				timeout: 15_000,
+				timeoutMsg: 'Expected preferences.json to persist ETH/USD 1M UTC Log preferences'
+			}
+		);
+
+		// Reload the desktop WebView (full document restart) and verify preferences restore before display
+		await browser.refresh();
+		const reloadedChart = await $('[data-testid="desktop-chart-page"]');
+		await reloadedChart.waitForExist({ timeout: 20_000 });
+
+		await browser.waitUntil(
+			async () => {
+				const inst = await reloadedChart.getAttribute('data-loaded-instrument');
+				const tf = await reloadedChart.getAttribute('data-loaded-timeframe');
+				const count = Number(await reloadedChart.getAttribute('data-candle-count'));
+				return inst === 'KRAKEN:ETH/USD' && tf === '1M' && count === 2;
+			},
+			{
+				timeout: 15_000,
+				timeoutMsg: 'Expected KRAKEN:ETH/USD 1M to be restored after restart'
+			}
+		);
+
+		const restoredUtc = await $('[data-testid="tz-utc"]');
+		assert.equal(await restoredUtc.getAttribute('aria-pressed'), 'true');
+		const restoredLog = await $('[data-testid="toggle-log"]');
+		assert.equal(await restoredLog.getAttribute('aria-pressed'), 'true');
 	});
 });

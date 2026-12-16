@@ -664,4 +664,69 @@ describe('Market Data Session', () => {
 		expect(h.snapshot.stale).toBe(false);
 		expect(h.snapshot.status).toBe('delayed');
 	});
+
+	it('refreshes the Instrument catalog and provider availability when refreshInstruments is called', async () => {
+		const ethInstrument = {
+			id: 'KRAKEN:ETH/USD',
+			provider: 'kraken' as const,
+			assetClass: 'crypto' as const,
+			exchange: 'KRAKEN',
+			symbol: 'ETH/USD',
+			displayName: 'ETH/USD',
+			base: 'ETH',
+			quote: 'USD',
+			wireSymbol: 'ETH/USD',
+			priceDecimals: 2,
+			volumeDecimals: 8
+		};
+		const h = harness();
+		h.transport.listInstruments
+			.mockResolvedValueOnce({
+				instruments: [ethInstrument],
+				stale: false,
+				syncedAt: 1000,
+				providers: {
+					kraken: { available: true },
+					alpaca: { available: false, reason: 'Configure Alpaca' }
+				}
+			})
+			.mockResolvedValueOnce({
+				instruments: [
+					ethInstrument,
+					{
+						id: 'NASDAQ:AAPL',
+						provider: 'alpaca',
+						assetClass: 'us_equity',
+						exchange: 'NASDAQ',
+						symbol: 'AAPL',
+						displayName: 'Apple Inc.',
+						base: null,
+						quote: null,
+						wireSymbol: 'AAPL',
+						priceDecimals: 2,
+						volumeDecimals: 0
+					}
+				],
+				stale: false,
+				syncedAt: 2000,
+				providers: {
+					kraken: { available: true },
+					alpaca: { available: true }
+				}
+			});
+
+		await h.session.ensureInstrumentsLoaded();
+		expect(h.snapshot.instruments).toHaveLength(1);
+		expect(h.snapshot.providers.alpaca?.available).toBe(false);
+
+		// Repeated ensureInstrumentsLoaded is a no-op once loaded
+		await h.session.ensureInstrumentsLoaded();
+		expect(h.transport.listInstruments).toHaveBeenCalledTimes(1);
+
+		// refreshInstruments forces a reload (e.g. after Alpaca credentials are applied)
+		await h.session.refreshInstruments();
+		expect(h.transport.listInstruments).toHaveBeenCalledTimes(2);
+		expect(h.snapshot.instruments.map((i) => i.id)).toEqual(['KRAKEN:ETH/USD', 'NASDAQ:AAPL']);
+		expect(h.snapshot.providers.alpaca?.available).toBe(true);
+	});
 });

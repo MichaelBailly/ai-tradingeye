@@ -8,12 +8,14 @@
 
 	interface Props {
 		value?: TimezoneMode;
+		persist?: boolean;
 		onchange?: (mode: TimezoneMode) => void;
 	}
 
-	let { value = $bindable<TimezoneMode>('local'), onchange }: Props = $props();
+	let { value = $bindable<TimezoneMode>('local'), persist = true, onchange }: Props = $props();
 
 	onMount(() => {
+		if (!persist) return;
 		const saved = loadTimezonePreference();
 		value = saved;
 		onchange?.(saved);
@@ -22,7 +24,9 @@
 	function select(mode: TimezoneMode): void {
 		if (value === mode) return;
 		value = mode;
-		saveTimezonePreference(mode);
+		if (persist) {
+			saveTimezonePreference(mode);
+		}
 		onchange?.(mode);
 	}
 </script>

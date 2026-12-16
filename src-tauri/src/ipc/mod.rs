@@ -1,11 +1,15 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{State, WebviewWindow, ipc::Channel};
 
 use crate::drawing_templates::{DrawingTemplate, DrawingTemplatesResponse};
 use crate::drawings::{Drawing, DrawingsResponse};
 use crate::lifecycle::AppStartup;
+use crate::live::{
+    LiveDeliveryManager, LiveFrame, LiveHealth, LiveToken, SubscribeLiveResponse,
+    TauriChannelSender,
+};
 use crate::market::{CandlesResponse, InstrumentsResponse};
 use crate::preferences::{DesktopPreferences, LoadPreferencesResult};
 use crate::provider_settings::{
@@ -224,6 +228,46 @@ pub async fn clear_provider_credentials(
 ) -> Result<ProviderConfiguration, IpcError> {
     let service = startup.require_provider_settings()?;
     service.clear_credentials().await
+}
+
+#[tauri::command]
+pub async fn subscribe_live(
+    window: WebviewWindow,
+    startup: State<'_, Arc<AppStartup>>,
+    live: State<'_, Arc<LiveDeliveryManager>>,
+    subscription: LiveToken,
+    instrument: String,
+    timeframe: String,
+    on_event: Channel<LiveFrame>,
+) -> Result<SubscribeLiveResponse, IpcError> {
+    let _ = startup.require_db()?;
+    live.subscribe_live(
+        window.label(),
+        subscription,
+        &instrument,
+        &timeframe,
+        Box::new(TauriChannelSender(on_event)),
+    )
+    .await
+}
+
+#[tauri::command]
+pub fn ack_live(
+    window: WebviewWindow,
+    live: State<'_, Arc<LiveDeliveryManager>>,
+    subscription: LiveToken,
+    sequence: u64,
+) -> Result<LiveHealth, IpcError> {
+    live.ack_live(window.label(), &subscription, sequence)
+}
+
+#[tauri::command]
+pub fn unsubscribe_live(
+    window: WebviewWindow,
+    live: State<'_, Arc<LiveDeliveryManager>>,
+    subscription: LiveToken,
+) -> Result<(), IpcError> {
+    live.unsubscribe_live(window.label(), &subscription)
 }
 
 #[cfg(test)]

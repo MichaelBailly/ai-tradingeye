@@ -13,6 +13,7 @@ use crate::provider_settings::{
     AlpacaCredentialValidator, AlpacaHttpValidator, ProviderConfigChangeKind,
     ProviderSettingsService,
 };
+use crate::providers::alpaca::{AlpacaMarketClient, AlpacaRestClient};
 use crate::providers::kraken::{KrakenMarketClient, KrakenRestClient};
 
 #[derive(Debug)]
@@ -81,13 +82,25 @@ impl AppStartup {
                 let kraken: Arc<dyn KrakenMarketClient> =
                     Arc::new(KrakenRestClient::new(kraken_base_url));
                 let alpaca_validator: Arc<dyn AlpacaCredentialValidator> =
-                    Arc::new(AlpacaHttpValidator::new(alpaca_base_url));
+                    Arc::new(AlpacaHttpValidator::new(alpaca_base_url.clone()));
+                let alpaca_market: Arc<dyn AlpacaMarketClient> =
+                    Arc::new(AlpacaRestClient::new(alpaca_base_url));
                 match DatabaseWorker::open(data_dir) {
                     Ok(db) => {
-                        let instruments = InstrumentService::new(db.clone(), Arc::clone(&kraken));
-                        let candles = CandleService::new(db.clone(), kraken);
                         let provider_settings =
                             ProviderSettingsService::new(db.clone(), alpaca_validator);
+                        let instruments = InstrumentService::with_providers(
+                            db.clone(),
+                            Arc::clone(&kraken),
+                            Arc::clone(&alpaca_market),
+                            provider_settings.clone(),
+                        );
+                        let candles = CandleService::with_providers(
+                            db.clone(),
+                            kraken,
+                            alpaca_market,
+                            provider_settings.clone(),
+                        );
                         let candles_for_hook = candles.clone();
                         provider_settings.register_invalidation_hook(Arc::new(move |event| {
                             if matches!(
@@ -95,7 +108,7 @@ impl AppStartup {
                                 ProviderConfigChangeKind::Applied {
                                     feed_changed: true,
                                     ..
-                                }
+                                } | ProviderConfigChangeKind::Cleared
                             ) {
                                 candles_for_hook.invalidate_alpaca_sync_state();
                             }

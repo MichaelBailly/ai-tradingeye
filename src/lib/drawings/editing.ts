@@ -16,6 +16,7 @@ import type {
 	RayStyle,
 	UpdateDrawingInput
 } from '#lib/types/drawings.ts';
+import type { DrawingDefaults } from '#lib/ipc/types.ts';
 import type { StorageLike } from '#lib/chart/preferences.ts';
 import type { DrawingTemplate } from '#lib/types/drawingTemplates.ts';
 
@@ -163,6 +164,8 @@ export function createDrawingEditing(options: {
 	drawings?: Drawing[];
 	persistence: DrawingPersistence;
 	storage?: StorageLike | null;
+	initialDrawingDefaults?: DrawingDefaults;
+	onDrawingDefaultsChange?: (defaults: DrawingDefaults) => void;
 	scheduler?: { schedule(callback: () => void, delay: number): () => void };
 }) {
 	const state = {
@@ -175,9 +178,20 @@ export function createDrawingEditing(options: {
 		creationError: null as string | null,
 		deletionError: null as string | null,
 		identityReplacement: null as { temporaryId: string; savedId: string } | null,
-		defaultRectangleStyle: loadDefaultRectangleStyle(options.storage),
-		defaultRayStyle: loadDefaultRayStyle(options.storage),
-		defaultFibonacciStyle: loadDefaultFibonacciStyle(options.storage)
+		defaultRectangleStyle: options.initialDrawingDefaults
+			? { ...options.initialDrawingDefaults.rectangle }
+			: loadDefaultRectangleStyle(options.storage),
+		defaultRayStyle: options.initialDrawingDefaults
+			? { ...options.initialDrawingDefaults.ray }
+			: loadDefaultRayStyle(options.storage),
+		defaultFibonacciStyle: options.initialDrawingDefaults
+			? {
+					...options.initialDrawingDefaults.fibonacciRetracement,
+					levels: options.initialDrawingDefaults.fibonacciRetracement.levels.map((level) => ({
+						...level
+					}))
+				}
+			: loadDefaultFibonacciStyle(options.storage)
 	};
 	const store = writable(state);
 	const instruments = new Map<string, Drawing[]>([[state.instrument, state.drawings]]);
@@ -264,6 +278,14 @@ export function createDrawingEditing(options: {
 		if ('borderColor' in style) state.defaultRectangleStyle = style;
 		else if ('lineStyle' in style) state.defaultRayStyle = style;
 		else state.defaultFibonacciStyle = style;
+		options.onDrawingDefaultsChange?.({
+			rectangle: { ...state.defaultRectangleStyle },
+			fibonacciRetracement: {
+				...state.defaultFibonacciStyle,
+				levels: state.defaultFibonacciStyle.levels.map((level) => ({ ...level }))
+			},
+			ray: { ...state.defaultRayStyle }
+		});
 	}
 	function previewStyle(id: string, style: Drawing['style']) {
 		rememberStyle(id, style);
