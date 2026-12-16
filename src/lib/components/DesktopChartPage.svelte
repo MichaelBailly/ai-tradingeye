@@ -14,8 +14,8 @@
 	import { createDrawingEditing, type DrawingPersistence } from '#lib/drawings/editing.ts';
 	import { createUnportedDrawingPersistence } from '#lib/drawings/unported.ts';
 	import { createIndicatorSettings } from '#lib/indicators/settings.ts';
+	import { createIpcLiveClient } from '#lib/ipc/live.ts';
 	import { createIpcMarketData } from '#lib/ipc/market.ts';
-	import type { LiveClient } from '#lib/live/client.ts';
 	import {
 		createMarketDataSession,
 		type MarketDataAdapters,
@@ -37,19 +37,10 @@
 		initialTimeframe?: Timeframe;
 	}
 
-	function createDesktopPlaceholderLiveClient(): LiveClient {
-		return {
-			connect() {},
-			subscribe() {},
-			disconnect() {},
-			getStatus: () => 'reconnecting'
-		};
-	}
-
 	let {
 		transport = createIpcMarketData(),
 		drawingPersistence = createUnportedDrawingPersistence(),
-		createLiveClient = createDesktopPlaceholderLiveClient,
+		createLiveClient = (callbacks) => createIpcLiveClient(callbacks),
 		initialInstrument = DEFAULT_INSTRUMENT,
 		initialTimeframe = DEFAULT_TIMEFRAME
 	}: Props = $props();

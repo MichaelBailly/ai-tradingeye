@@ -5,8 +5,9 @@ import type {
 	RsiPreferences
 } from '#lib/chart/preferences.ts';
 import type { TimezoneMode } from '#lib/chart/timezone.ts';
+import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 import type { FibonacciRetracementStyle, RayStyle, RectangleStyle } from '#lib/types/drawings.ts';
-import type { Timeframe } from '#lib/types/market.ts';
+import type { ConnectionStatus, Timeframe } from '#lib/types/market.ts';
 
 export const IPC_ERROR_CODES = [
 	'invalid_input',
@@ -59,3 +60,34 @@ export interface LoadPreferencesResult {
 }
 
 export type TauriInvoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+
+export interface LiveToken {
+	id: string;
+	generation: number;
+}
+
+export type LiveRecord =
+	{ kind: 'status'; status: ConnectionStatus } | { kind: 'ohlc'; update: LiveOhlcUpdate };
+
+export interface LiveFrame {
+	subscription: LiveToken;
+	sequence: number;
+	records: LiveRecord[];
+}
+
+export type LiveResyncReason = 'overflow' | 'ack_timeout' | 'delivery_failure';
+
+export type LiveHealth =
+	| { state: 'active' }
+	| { state: 'resync_required'; reason: LiveResyncReason }
+	| { state: 'expired' };
+
+export interface SubscribeLiveResponse {
+	subscription: LiveToken;
+}
+
+export interface LiveChannelLike<T = LiveFrame> {
+	onmessage: ((message: T) => void) | null;
+}
+
+export type LiveChannelFactory = () => LiveChannelLike<LiveFrame>;
