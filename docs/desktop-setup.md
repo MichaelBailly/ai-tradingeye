@@ -2,7 +2,7 @@
 
 ## Pinned Toolchain
 
-- **Node**: `26.15.0` (`.nvmrc`, `package.json#engines.node`)
+- **Node**: `26.15.0` (`.nvmrc`, `package.json#engines.node`) — development tooling and UI test harness only
 - **npm**: `11.21.3` (`package.json#packageManager`, `package.json#engines.npm`, `.npmrc` `engine-strict=true`)
 - **Rust**: `1.100.1` (`rust-toolchain.toml`, `profile = "minimal"`, components `rustfmt` and `clippy`; crate MSRV `rust-version = "1.100"`)
 - **Tauri v2**:
@@ -23,24 +23,35 @@ The initial candidate pins (`tauri 2.13.1`, `tauri-build 2.8.1`, `@tauri-apps/cl
 
 To keep stable `tauri-plugin-wdio-webdriver 1.5.1` and WebdriverIO 9 without adopting prerelease `2.0.0-next.1` plugins, the Tauri v2 suite is coordinated on the latest `gtk ^0.18` Tauri 2.x release line (`tauri 2.12.7`, `tauri-build 2.7.6`, `@tauri-apps/cli 2.12.6`, `@tauri-apps/api 2.12.5`).
 
-## Native Prerequisites
+## Build & Runtime Prerequisites
 
-Run `npm run check:prerequisites` to verify your host environment without modifying system packages.
+Run `npm run check:prerequisites` to verify your host build environment without modifying system packages.
 
 - **Linux (Ubuntu 22.04+ x86_64)**:
-  ```bash
-  sudo apt-get update && sudo apt-get install -y \
-    libwebkit2gtk-4.1-dev build-essential curl wget file \
-    libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev pkg-config
-  # Optional for headless desktop E2E:
-  sudo apt-get install -y xvfb xauth
-  ```
-- **Windows (x86_64, Windows 11 target)**:
-  - Visual Studio Build Tools with _Desktop development with C++_ and Windows SDK
-  - Rust target `x86_64-pc-windows-msvc`
-  - Evergreen WebView2 runtime (installer uses standard download bootstrapper)
+  - **Build libraries**:
+    ```bash
+    sudo apt-get update && sudo apt-get install -y \
+      libwebkit2gtk-4.1-dev build-essential curl wget file \
+      libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev pkg-config
+    # Optional for headless desktop E2E:
+    sudo apt-get install -y xvfb xauth
+    ```
+  - **Runtime libraries**: End-user systems running the `.deb` or `.AppImage` package require GTK 3 and WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`). For `.AppImage`, FUSE (`libfuse2`) or `--appimage-extract-and-run` is required.
+- **Windows (Windows 11 x86_64 target)**:
+  - **Build tools**: Visual Studio Build Tools with _Desktop development with C++_, Windows SDK, and Rust target `x86_64-pc-windows-msvc`.
+  - **Runtime requirement**: The NSIS `setup.exe` installer uses the Evergreen WebView2 download bootstrapper (`webviewInstallMode.type = "downloadBootstrapper"`). **An active internet connection is required during installation if the Evergreen WebView2 Runtime is not already installed on the target Windows machine.**
 - **macOS (14+ target, arm64 & x86_64)**:
-  - Xcode Command Line Tools (`xcode-select --install`)
+  - **Build tools**: Xcode Command Line Tools (`xcode-select --install`).
+  - **Runtime requirement**: macOS 14.0+ (`minimumSystemVersion: "14.0"`), architecture-specific `.app` / `.dmg` for Apple Silicon (`arm64`) or Intel (`x86_64`).
+
+## Packaging, Automation Isolation & Compatibility Notes
+
+- **Ordinary builds (`npm run build`)**: Produce unsigned native packages (`deb`, `appimage`, `nsis`, `app`, `dmg`) with `withGlobalTauri: false`, capability `["default"]`, and without the optional Cargo `e2e` feature or `VITE_TAURI_E2E=1`. Ordinary artifacts exclude the entire WDIO/E2E automation surface.
+- **Automation provisioning**:
+  - Browser UI E2E & Vitest component tests: `npm run test:e2e:install -- --with-deps chromium`
+  - Embedded desktop E2E: Uses locked `@wdio/*` npm devDependencies and builds a dedicated `--debug --no-bundle --features e2e --config src-tauri/tauri.e2e.conf.json` binary (`npm run test:e2e:desktop`). No external WebDriver binary is required; headless Linux requires `xvfb` and `xauth`.
+- **Hosted CI does not prove older OS baselines**: GitHub Actions native lanes (`ubuntu-22.04`, `windows-2022`, `macos-15`, `macos-15-intel`) build ordinary packages and execute embedded-WDIO smoke suites, but hosted CI alone does **not** prove compatibility on older or different product baselines (for example, `macos-15` does not prove macOS 14, and `windows-2022` does not prove Windows 11). See [`docs/specs/desktop-release-verification.md`](./specs/desktop-release-verification.md) for the recorded verification matrix.
+- **Out of scope**: Code signing and notarization, auto-updater, automated release publishing, offline Windows/MSI installers, Linux/Windows ARM64 packages, and universal macOS binaries remain out of scope.
 
 ## Worktree Bootstrap
 
