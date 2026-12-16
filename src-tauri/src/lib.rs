@@ -15,7 +15,8 @@ use std::sync::Arc;
 use tauri::Manager;
 
 use crate::lifecycle::AppStartup;
-use crate::live::{DeterministicLiveSource, LiveDeliveryManager};
+use crate::live::{DeterministicLiveSource, LiveDeliveryManager, RoutingLiveSource};
+use crate::providers::alpaca_live::{AlpacaLiveHub, AlpacaLiveHubOptions};
 
 /// Returns whether this binary was compiled with the dedicated E2E automation feature.
 pub const fn is_e2e_automation_enabled() -> bool {
@@ -79,24 +80,48 @@ pub fn run() {
                 }
             };
 
-            let startup = match (data_dir, config_dir) {
-                (Ok(data_dir), Ok(config_dir)) => {
-                    AppStartup::begin_initialization_with_provider_urls(
-                        data_dir,
-                        config_dir,
-                        kraken_base_url,
-                        alpaca_base_url,
-                    )
+            let alpaca_ws_url = {
+                #[cfg(feature = "e2e")]
+                {
+                    overrides.alpaca_ws_url.clone()
                 }
+                #[cfg(not(feature = "e2e"))]
+                {
+                    None
+                }
+            };
+
+            let rt_handle = tauri::async_runtime::handle().inner().clone();
+            let alpaca_hub = AlpacaLiveHub::spawn_on(
+                &rt_handle,
+                AlpacaLiveHubOptions {
+                    ws_base_url_override: alpaca_ws_url,
+                    ..Default::default()
+                },
+            );
+
+            let startup = match (data_dir, config_dir) {
+                (Ok(data_dir), Ok(config_dir)) => AppStartup::begin_initialization_with_live_hub(
+                    data_dir,
+                    config_dir,
+                    kraken_base_url,
+                    alpaca_base_url,
+                    Some((alpaca_hub.clone(), rt_handle)),
+                ),
                 _ => Arc::new(AppStartup::new_failed(
                     "Local storage directories could not be resolved for this operating system.",
                 )),
             };
 
+            let live_source = RoutingLiveSource::new(
+                Arc::new(alpaca_hub.clone()),
+                Arc::new(DeterministicLiveSource::default()),
+            );
             let live_manager = Arc::new(LiveDeliveryManager::with_default_budgets(Arc::new(
-                DeterministicLiveSource::default(),
+                live_source,
             )));
             app.manage(startup);
+            app.manage(alpaca_hub);
             app.manage(live_manager);
             Ok(())
         })
@@ -143,6 +168,8 @@ pub fn run() {
             if matches!(event, tauri::RunEvent::Exit) {
                 let live = app_handle.state::<Arc<LiveDeliveryManager>>();
                 live.on_app_exit();
+                let alpaca_hub = app_handle.state::<AlpacaLiveHub>();
+                alpaca_hub.shutdown();
             }
         });
 }

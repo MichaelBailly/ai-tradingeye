@@ -4,7 +4,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use crate::ipc::IpcError;
-use crate::market::Timeframe;
+use crate::market::{Timeframe, parse_instrument_id};
+use crate::providers::alpaca::is_alpaca_instrument;
 
 use super::types::{ConnectionStatus, LiveOhlcUpdate, LiveRecord, LiveVolumeMode};
 
@@ -223,5 +224,39 @@ impl LiveSource for DeterministicLiveSource {
 
             Ok(guard)
         })
+    }
+}
+
+/// Routes live subscriptions to the Alpaca hub for Stock instruments and a fallback source otherwise.
+pub struct RoutingLiveSource {
+    alpaca: Arc<dyn LiveSource>,
+    fallback: Arc<dyn LiveSource>,
+}
+
+impl std::fmt::Debug for RoutingLiveSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RoutingLiveSource").finish_non_exhaustive()
+    }
+}
+
+impl RoutingLiveSource {
+    pub fn new(alpaca: Arc<dyn LiveSource>, fallback: Arc<dyn LiveSource>) -> Self {
+        Self { alpaca, fallback }
+    }
+}
+
+impl LiveSource for RoutingLiveSource {
+    fn attach<'a>(
+        &'a self,
+        instrument: &'a str,
+        timeframe: Timeframe,
+        sink: LiveRecordSink,
+    ) -> AttachFuture<'a> {
+        let is_alpaca = parse_instrument_id(instrument).is_some_and(|p| is_alpaca_instrument(&p));
+        if is_alpaca {
+            self.alpaca.attach(instrument, timeframe, sink)
+        } else {
+            self.fallback.attach(instrument, timeframe, sink)
+        }
     }
 }
