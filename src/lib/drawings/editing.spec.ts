@@ -808,13 +808,12 @@ it.each([true, false])(
 	}
 );
 
-it('treats deletion of an already absent server Drawing as success', async () => {
-	const { createHttpDrawingPersistence } = await import('./http');
-	const request: typeof fetch = () => Promise.resolve(new Response(null, { status: 404 }));
+it('treats idempotent IPC deletion of an already absent Drawing as success', async () => {
+	const { createIpcDrawingPersistence } = await import('#lib/ipc/drawings.ts');
 	const editing = createDrawingEditing({
 		instrument: rectangle.instrument,
 		drawings: [rectangle],
-		persistence: createHttpDrawingPersistence(request),
+		persistence: createIpcDrawingPersistence(() => Promise.resolve(null as never)),
 		storage: null
 	});
 	editing.select(rectangle.id);
