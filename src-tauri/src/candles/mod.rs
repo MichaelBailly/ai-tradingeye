@@ -1,3 +1,4 @@
+mod archive;
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::pin::Pin;
@@ -9,8 +10,7 @@ use rusqlite::params;
 use crate::ipc::{IpcError, IpcErrorCode};
 use crate::market::{
     Candle, CandlesResponse, Timeframe, get_utc_month_start_seconds, get_utc_week_start_seconds,
-    now_millis, parse_instrument_id, rollup_daily_candles_to_monthly,
-    rollup_daily_candles_to_weekly,
+    now_millis, parse_instrument_id,
 };
 use crate::persistence::{DatabaseWorker, PersistenceError};
 use crate::provider_settings::{AlpacaRuntimeConfig, ProviderSettingsService};
@@ -33,6 +33,8 @@ pub type LiveChannelInvalidationHook =
 
 #[derive(Clone)]
 pub struct CandleService {
+    archive_source_url: String,
+    archive: Arc<archive::ArchiveJobs>,
     db: DatabaseWorker,
     kraken: Arc<dyn KrakenMarketClient>,
     alpaca: Option<Arc<dyn AlpacaMarketClient>>,
@@ -53,6 +55,11 @@ impl std::fmt::Debug for CandleService {
 }
 
 impl CandleService {
+    #[cfg(any(test, feature = "e2e"))]
+    pub fn with_archive_source(mut self, url: String) -> Self {
+        self.archive_source_url = url;
+        self
+    }
     pub fn new(db: DatabaseWorker, kraken: Arc<dyn KrakenMarketClient>) -> Self {
         Self::with_options(db, kraken, Arc::new(now_millis), DEFAULT_CACHE_TTL_MS)
     }
@@ -64,6 +71,8 @@ impl CandleService {
         cache_ttl_ms: i64,
     ) -> Self {
         Self {
+            archive_source_url: crate::providers::kraken_archive::DISCOVERY_URL.into(),
+            archive: Arc::new(archive::ArchiveJobs::default()),
             db,
             kraken,
             alpaca: None,
@@ -101,6 +110,8 @@ impl CandleService {
         cache_ttl_ms: i64,
     ) -> Self {
         Self {
+            archive_source_url: crate::providers::kraken_archive::DISCOVERY_URL.into(),
+            archive: Arc::new(archive::ArchiveJobs::default()),
             db,
             kraken,
             alpaca: Some(alpaca),
@@ -716,14 +727,14 @@ impl CandleService {
                 return Ok(CandlesResponse {
                     instrument: daily.instrument,
                     timeframe,
-                    candles: if timeframe == Timeframe::W1 {
-                        rollup_daily_candles_to_weekly(
-                            &daily.candles,
-                            (self.now)().div_euclid(1_000),
-                        )
-                    } else {
-                        rollup_daily_candles_to_monthly(&daily.candles)
-                    },
+                    candles: archive::aggregate(
+                        &daily.candles,
+                        &archive::coverage(&self.db, &parsed.id)
+                            .await
+                            .map_err(IpcError::internal)?,
+                        timeframe,
+                        (self.now)() / 1000,
+                    ),
                     stale: daily.stale,
                     error: daily.error,
                 });

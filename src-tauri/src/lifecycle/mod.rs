@@ -152,6 +152,17 @@ impl AppStartup {
                             alpaca_market,
                             provider_settings.clone(),
                         );
+                        #[cfg(feature = "e2e")]
+                        let candles = candles.with_archive_source(
+                            std::env::var("TRADINGEYE_E2E_ARCHIVE_URL").unwrap_or_else(|_| {
+                                format!(
+                                    "{}/archive/discovery",
+                                    std::env::var("TRADINGEYE_E2E_KRAKEN_URL")
+                                        .unwrap_or_else(|_| "http://127.0.0.1:1".into())
+                                )
+                            }),
+                        );
+
                         let candles_for_hook = candles.clone();
                         if let Some((hub, rt_handle)) = alpaca_live {
                             // Sync initial saved Alpaca config to the database-decoupled live hub,

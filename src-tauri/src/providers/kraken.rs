@@ -69,6 +69,19 @@ pub struct FetchKrakenOhlcResult {
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 pub trait KrakenMarketClient: Send + Sync {
+    fn fetch_archive_member_names<'a>(
+        &'a self,
+        instrument: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<String>, KrakenApiError>> {
+        Box::pin(async move {
+            let pairs = self.fetch_asset_pairs().await?;
+            let pair = pairs
+                .iter()
+                .find(|pair| pair.id == instrument)
+                .ok_or_else(|| KrakenApiError::new("Unknown archive Pair"))?;
+            Ok(super::kraken_archive::daily_member_names(&pair.symbol))
+        })
+    }
     fn fetch_asset_pairs(&self) -> BoxFuture<'_, Result<Vec<Instrument>, KrakenApiError>>;
 
     fn fetch_ohlc(
@@ -144,6 +157,65 @@ impl KrakenRestClient {
 }
 
 impl KrakenMarketClient for KrakenRestClient {
+    fn fetch_archive_member_names<'a>(
+        &'a self,
+        instrument: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<String>, KrakenApiError>> {
+        Box::pin(async move {
+            let result = self
+                .fetch_json(
+                    &format!("{}/0/public/AssetPairs", self.base_url),
+                    &[],
+                    "AssetPairs",
+                )
+                .await?;
+            let object = result
+                .as_object()
+                .ok_or_else(|| KrakenApiError::new("Invalid archive Pair catalog"))?;
+            let mut candidates = Vec::new();
+            let mut matches = 0;
+            for (key, value) in object {
+                if value["status"]
+                    .as_str()
+                    .is_some_and(|status| status != "online")
+                {
+                    continue;
+                }
+                let Some(wsname) = value["wsname"].as_str() else {
+                    continue;
+                };
+                let Some((base, quote)) = wsname.split_once('/') else {
+                    continue;
+                };
+                let symbol = format!(
+                    "{}/{}",
+                    normalize_kraken_asset(base),
+                    normalize_kraken_asset(quote)
+                );
+                if format!("KRAKEN:{symbol}") != instrument {
+                    continue;
+                }
+                matches += 1;
+                candidates.extend(super::kraken_archive::daily_member_names(&symbol));
+                for name in [Some(key.as_str()), value["altname"].as_str(), Some(wsname)]
+                    .into_iter()
+                    .flatten()
+                {
+                    let compact = name.replace('/', "");
+                    if compact.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                        candidates.push(format!("{compact}_1440.csv"));
+                    }
+                }
+            }
+            if matches != 1 {
+                return Err(KrakenApiError::new("Unknown or ambiguous archive Pair"));
+            }
+            candidates.sort();
+            candidates.dedup();
+            Ok(candidates)
+        })
+    }
+
     fn fetch_asset_pairs(&self) -> BoxFuture<'_, Result<Vec<Instrument>, KrakenApiError>> {
         Box::pin(async move {
             let url = format!("{}/0/public/AssetPairs", self.base_url);

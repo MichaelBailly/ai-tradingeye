@@ -1172,3 +1172,120 @@ describe('Market Data Session', () => {
 		});
 	});
 });
+
+describe('automatic archive history', () => {
+	it('publishes older history while preserving live Candles and cancels on selection changes', async () => {
+		const result = deferred<CandlesResponse>();
+		const backfillHistory = vi.fn().mockReturnValue(result.promise);
+		const session = createMarketDataSession(initial, {
+			transport: {
+				loadCandles: vi.fn().mockResolvedValue(candlesPayload()),
+				listInstruments: vi.fn(),
+				backfillHistory
+			},
+			createLiveClient: () => ({
+				connect() {},
+				subscribe() {},
+				disconnect() {},
+				getStatus: () => 'live'
+			})
+		});
+		let snapshot = initial.candles;
+		session.subscribe((value) => {
+			snapshot = value.candles;
+		});
+		session.start();
+		expect(backfillHistory).toHaveBeenCalledOnce();
+		const older = { ...candles[0], openTime: 1609459200, isClosed: true };
+		result.resolve({
+			instrument: initial.instrument,
+			timeframe: '1D',
+			candles: [older, { ...candles[0], close: 1 }],
+			stale: false
+		});
+		await vi.waitFor(() => expect(snapshot).toHaveLength(2));
+		expect(snapshot[1].close).toBe(105);
+		const signal = backfillHistory.mock.calls[0][1] as AbortSignal;
+		await session.select({ instrument: 'KRAKEN:ETH/USD', timeframe: '4H' });
+		expect(signal.aborted).toBe(true);
+		expect(backfillHistory).toHaveBeenCalledOnce();
+		session.dispose();
+	});
+});
+
+it('rejects archive results after switching away and back to the same selection', async () => {
+	const old = deferred<CandlesResponse>();
+	const current = deferred<CandlesResponse>();
+	const backfillHistory = vi
+		.fn()
+		.mockReturnValueOnce(old.promise)
+		.mockReturnValueOnce(current.promise);
+	const session = createMarketDataSession(initial, {
+		transport: {
+			loadCandles: vi
+				.fn()
+				.mockImplementation((selection: import('#lib/market/session.ts').MarketSelection) =>
+					Promise.resolve(candlesPayload(selection.instrument, selection.timeframe))
+				),
+			listInstruments: vi.fn(),
+			backfillHistory
+		},
+		createLiveClient: () => ({
+			connect() {},
+			subscribe() {},
+			disconnect() {},
+			getStatus: () => 'live'
+		})
+	});
+	let count = 0;
+	session.subscribe((value) => {
+		count = value.candles.length;
+	});
+	session.start();
+	const firstSignal = backfillHistory.mock.calls[0][1] as AbortSignal;
+	await session.select({ instrument: initial.instrument, timeframe: '1H' });
+	await session.select({ instrument: initial.instrument, timeframe: '1D' });
+	old.resolve({
+		instrument: initial.instrument,
+		timeframe: '1D',
+		candles: [candles[0], { ...candles[0], openTime: 1 }],
+		stale: false
+	});
+	await Promise.resolve();
+	expect(firstSignal.aborted).toBe(true);
+	expect(count).toBe(1);
+	expect(backfillHistory).toHaveBeenCalledTimes(2);
+	session.dispose();
+	expect((backfillHistory.mock.calls[1][1] as AbortSignal).aborted).toBe(true);
+});
+
+it('retries silent archive failure after cooldown and cancels its retry timer on dispose', async () => {
+	vi.useFakeTimers();
+	try {
+		const backfillHistory = vi.fn().mockRejectedValue(new Error('offline'));
+		const session = createMarketDataSession(initial, {
+			transport: { loadCandles: vi.fn(), listInstruments: vi.fn(), backfillHistory },
+			createLiveClient: () => ({
+				connect() {},
+				subscribe() {},
+				disconnect() {},
+				getStatus: () => 'live'
+			})
+		});
+		let error: string | null = null;
+		session.subscribe((value) => {
+			error = value.error;
+		});
+		session.start();
+		await vi.advanceTimersByTimeAsync(299_999);
+		expect(backfillHistory).toHaveBeenCalledOnce();
+		expect(error).toBeNull();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(backfillHistory).toHaveBeenCalledTimes(2);
+		session.dispose();
+		await vi.advanceTimersByTimeAsync(600_000);
+		expect(backfillHistory).toHaveBeenCalledTimes(2);
+	} finally {
+		vi.useRealTimers();
+	}
+});

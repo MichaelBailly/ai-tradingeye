@@ -13,3 +13,5 @@ We will source all cryptocurrency market data exclusively from Kraken's public A
 
 - Initial historical depth per pair is bounded by Kraken's 720-candle REST cap (30 days on `1H`, 120 days on `4H`, ~2 years on `1D`, ~13.8 years on `1W`, and ~24 months on synthesized `1M`), and grows forward as SQLite caches new candles over time.
 - Live updates on `1M` must subscribe to Kraken's `1D` (`1440`) WebSocket channel and roll the incoming daily bar into the current UTC month's forming candle.
+
+[ADR-0015](0015-automatic-kraken-archive-history.md) reopens the archive-import exclusion for automatic daily history on displayed Kraken charts.

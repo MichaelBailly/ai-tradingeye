@@ -150,12 +150,18 @@ pub fn run() {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
                 let live = webview.state::<Arc<LiveDeliveryManager>>();
                 live.on_page_load_started(webview.label());
+                if let Ok(service) = webview.state::<Arc<AppStartup>>().require_candles() {
+                    service.cancel_archive(webview.label(), None);
+                }
             }
         })
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 let live = window.state::<Arc<LiveDeliveryManager>>();
                 live.on_window_destroyed(window.label());
+                if let Ok(service) = window.state::<Arc<AppStartup>>().require_candles() {
+                    service.cancel_archive(window.label(), None);
+                }
             }
         });
     #[cfg(not(feature = "e2e"))]
@@ -166,6 +172,8 @@ pub fn run() {
         ipc::save_preferences,
         ipc::list_instruments,
         ipc::load_candles,
+        ipc::backfill_history,
+        ipc::cancel_history,
         ipc::list_drawings,
         ipc::create_drawing,
         ipc::update_drawing,
@@ -194,6 +202,8 @@ pub fn run() {
             ipc::save_preferences,
             ipc::list_instruments,
             ipc::load_candles,
+            ipc::backfill_history,
+            ipc::cancel_history,
             ipc::list_drawings,
             ipc::create_drawing,
             ipc::update_drawing,
