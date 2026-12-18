@@ -7,7 +7,11 @@ import {
 	DEFAULT_APPLIED_INDICATOR_SETTINGS,
 	type AppliedIndicatorSettings
 } from '#lib/indicators/appliedSettings.ts';
-import { DEFAULT_RSI_APPEARANCE } from '#lib/indicators/appearance.ts';
+import {
+	DEFAULT_RSI_APPEARANCE,
+	type IndicatorElementAppearance,
+	type RsiAppearance
+} from '#lib/indicators/appearance.ts';
 import {
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	DEFAULT_RECTANGLE_STYLE,
@@ -290,7 +294,11 @@ describe('Chart settings panels normalization', () => {
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				indicatorSettings,
-				onRsiAppearanceChange: (element, appearance, preview) => {
+				onRsiAppearanceChange: (
+					element: keyof RsiAppearance,
+					appearance: IndicatorElementAppearance,
+					preview?: boolean
+				) => {
 					if (element === 'line' && !preview) savedTransparency.push(appearance.transparency);
 				},
 				onRsiLengthChange: (length: number) => {
