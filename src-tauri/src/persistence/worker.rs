@@ -316,10 +316,27 @@ mod tests {
         assert_eq!(count, 0);
     }
 
+    // These synthetic v1/v2 fixtures exercise worker migration behavior independently
+    // of the application's current schema version.
+    const TEST_DRAWINGS_SCHEMA: &str = "CREATE TABLE drawings (
+        id TEXT PRIMARY KEY,
+        instrument TEXT NOT NULL,
+        type TEXT NOT NULL,
+        points TEXT NOT NULL,
+        style TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    );";
+
     #[tokio::test]
     async fn subsequent_startup_migrates_existing_database_transactionally_without_data_loss() {
         let dir = tempdir().unwrap();
-        let worker_v1 = DatabaseWorker::open(dir.path()).unwrap();
+        let worker_v1 = DatabaseWorker::open_with_migrations(
+            dir.path().to_path_buf(),
+            Migrations::new(vec![M::up(TEST_DRAWINGS_SCHEMA)]),
+            1,
+        )
+        .unwrap();
         worker_v1
             .transaction(|tx| {
                 tx.execute(
@@ -335,17 +352,7 @@ mod tests {
         drop(worker_v1);
 
         let v2_migrations = Migrations::new(vec![
-            M::up(
-                "CREATE TABLE drawings (
-                    id TEXT PRIMARY KEY,
-                    instrument TEXT NOT NULL,
-                    type TEXT NOT NULL,
-                    points TEXT NOT NULL,
-                    style TEXT NOT NULL,
-                    created_at INTEGER NOT NULL,
-                    updated_at INTEGER NOT NULL
-                );",
-            ),
+            M::up(TEST_DRAWINGS_SCHEMA),
             M::up("ALTER TABLE drawings ADD COLUMN label TEXT NOT NULL DEFAULT '';"),
         ]);
 
@@ -378,7 +385,12 @@ mod tests {
     #[tokio::test]
     async fn failing_migration_rolls_back_and_preserves_existing_schema_and_rows() {
         let dir = tempdir().unwrap();
-        let worker_v1 = DatabaseWorker::open(dir.path()).unwrap();
+        let worker_v1 = DatabaseWorker::open_with_migrations(
+            dir.path().to_path_buf(),
+            Migrations::new(vec![M::up(TEST_DRAWINGS_SCHEMA)]),
+            1,
+        )
+        .unwrap();
         worker_v1
             .transaction(|tx| {
                 tx.execute(
@@ -394,7 +406,7 @@ mod tests {
         drop(worker_v1);
 
         let broken_v2 = Migrations::new(vec![
-            M::up("SELECT 1;"),
+            M::up(TEST_DRAWINGS_SCHEMA),
             M::up("CREATE TABLE partial_upgrade (id TEXT); THIS IS INVALID SQL;"),
         ]);
 
@@ -403,7 +415,12 @@ mod tests {
         assert_eq!(err, PersistenceError::MigrationFailed);
 
         // Reopen with v1 and confirm original data & schema version remain intact
-        let reopened = DatabaseWorker::open(dir.path()).unwrap();
+        let reopened = DatabaseWorker::open_with_migrations(
+            dir.path().to_path_buf(),
+            Migrations::new(vec![M::up(TEST_DRAWINGS_SCHEMA)]),
+            1,
+        )
+        .unwrap();
         let (version, row_count, partial_exists): (usize, i64, i64) = reopened
             .execute(|conn| {
                 let version: usize = conn
@@ -428,7 +445,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(version, SUPPORTED_SCHEMA_VERSION);
+        assert_eq!(version, 1);
         assert_eq!(row_count, 1);
         assert_eq!(partial_exists, 0);
     }
