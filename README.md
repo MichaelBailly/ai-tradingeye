@@ -48,6 +48,12 @@ Build the ordinary unsigned desktop application and native host installers (excl
 npm run build
 ```
 
+Build only the Linux AppImage:
+
+```sh
+npm run build:appimage
+```
+
 Target specific bundle formats (for example `.deb` on Linux):
 
 ```sh

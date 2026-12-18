@@ -15,6 +15,7 @@
 	"scripts": {
 		"dev": "node scripts/run-rust.mjs tauri dev",
 		"build": "node scripts/run-rust.mjs tauri build",
+		"build:appimage": "node scripts/run-rust.mjs tauri build --bundles appimage",
 		"dev:frontend": "node scripts/run-frontend.mjs dev",
 		"build:frontend": "node scripts/run-frontend.mjs build",
 		"build:frontend:e2e": "node scripts/run-frontend.mjs build --e2e",
