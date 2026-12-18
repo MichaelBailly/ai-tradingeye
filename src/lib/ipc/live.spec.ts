@@ -148,6 +148,27 @@ afterEach(() => {
 });
 
 describe('createIpcLiveClient', () => {
+	it('delivers and acknowledges weekly daily contributions through the IPC boundary', async () => {
+		const h = createHarness();
+		h.client.connect('KRAKEN:BTC/USD', '1W');
+		await flushMicrotasks();
+		const sub = h.subscribes[0];
+		const weekly = sampleUpdate({
+			timeframe: '1W',
+			volumeMode: 'daily',
+			openTime: Date.UTC(2026, 11, 17) / 1000
+		});
+		sub.onEvent.onmessage!({
+			subscription: sub.subscription,
+			sequence: 1,
+			records: [{ kind: 'ohlc', update: weekly }]
+		});
+		expect(h.updates).toEqual([[weekly]]);
+		expect(h.acks.at(-1)?.sequence).toBe(1);
+		expect(h.recoveries).toEqual([]);
+		h.client.disconnect();
+	});
+
 	it('handles replay before subscribe_live resolves, enforces order, and sends ACKs', async () => {
 		const h = createHarness({ autoResolveSubscribe: false, autoResolveAck: { state: 'active' } });
 		h.client.connect('KRAKEN:BTC/USD', '1H');

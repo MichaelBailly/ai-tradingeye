@@ -94,6 +94,12 @@ export function getUtcMonthStartSeconds(openTimeSeconds: number): number {
 	return Math.floor(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1) / 1000);
 }
 
+/** Monday 00:00 UTC containing the supplied Unix timestamp. */
+export function getUtcWeekStartSeconds(openTimeSeconds: number): number {
+	// The Unix epoch was Thursday, three days after Monday.
+	return Math.floor((openTimeSeconds + 3 * 86400) / 604800) * 604800 - 3 * 86400;
+}
+
 export interface Instrument {
 	/** Canonical exchange-qualified key: `<EXCHANGE>:<SYMBOL>`, e.g. `KRAKEN:BTC/USD`, `NASDAQ:AAPL` */
 	id: string;

@@ -8,8 +8,9 @@ use rusqlite::params;
 
 use crate::ipc::{IpcError, IpcErrorCode};
 use crate::market::{
-    Candle, CandlesResponse, Timeframe, get_utc_month_start_seconds, now_millis,
-    parse_instrument_id, rollup_daily_candles_to_monthly,
+    Candle, CandlesResponse, Timeframe, get_utc_month_start_seconds, get_utc_week_start_seconds,
+    now_millis, parse_instrument_id, rollup_daily_candles_to_monthly,
+    rollup_daily_candles_to_weekly,
 };
 use crate::persistence::{DatabaseWorker, PersistenceError};
 use crate::provider_settings::{AlpacaRuntimeConfig, ProviderSettingsService};
@@ -359,6 +360,7 @@ impl CandleService {
         let step_seconds = timeframe.step_seconds();
         let current_bucket_start = match timeframe {
             Timeframe::M1 => get_utc_month_start_seconds(now_seconds),
+            Timeframe::W1 => get_utc_week_start_seconds(now_seconds),
             _ => now_seconds.div_euclid(step_seconds) * step_seconds,
         };
 
@@ -488,6 +490,7 @@ impl CandleService {
         let step_seconds = timeframe.step_seconds();
         let current_bucket_start = match timeframe {
             Timeframe::M1 => get_utc_month_start_seconds(now_seconds),
+            Timeframe::W1 => get_utc_week_start_seconds(now_seconds),
             _ => now_seconds.div_euclid(step_seconds) * step_seconds,
         };
 
@@ -706,14 +709,21 @@ impl CandleService {
         })?;
 
         if parsed.exchange == "KRAKEN" {
-            if timeframe == Timeframe::M1 {
+            if matches!(timeframe, Timeframe::W1 | Timeframe::M1) {
                 let daily = self
                     .load_native_kraken_candles(&parsed.id, &parsed.symbol, Timeframe::D1)
                     .await?;
                 return Ok(CandlesResponse {
                     instrument: daily.instrument,
-                    timeframe: Timeframe::M1,
-                    candles: rollup_daily_candles_to_monthly(&daily.candles),
+                    timeframe,
+                    candles: if timeframe == Timeframe::W1 {
+                        rollup_daily_candles_to_weekly(
+                            &daily.candles,
+                            (self.now)().div_euclid(1_000),
+                        )
+                    } else {
+                        rollup_daily_candles_to_monthly(&daily.candles)
+                    },
                     stale: daily.stale,
                     error: daily.error,
                 });
@@ -796,6 +806,7 @@ mod tests {
     struct FakeKraken {
         responses: Mutex<VecDeque<Result<FetchKrakenOhlcResult, KrakenApiError>>>,
         recorded_since: Mutex<Vec<Option<i64>>>,
+        recorded_timeframes: Mutex<Vec<Timeframe>>,
         calls: AtomicUsize,
     }
 
@@ -804,6 +815,7 @@ mod tests {
             Self {
                 responses: Mutex::new(responses.into()),
                 recorded_since: Mutex::new(Vec::new()),
+                recorded_timeframes: Mutex::new(Vec::new()),
                 calls: AtomicUsize::new(0),
             }
         }
@@ -825,11 +837,12 @@ mod tests {
         fn fetch_ohlc(
             &self,
             _pair: String,
-            _timeframe: Timeframe,
+            timeframe: Timeframe,
             since: Option<i64>,
         ) -> BoxFuture<'_, Result<FetchKrakenOhlcResult, KrakenApiError>> {
             self.calls.fetch_add(1, Ordering::SeqCst);
             self.recorded_since.lock().unwrap().push(since);
+            self.recorded_timeframes.lock().unwrap().push(timeframe);
             let next = self
                 .responses
                 .lock()
@@ -838,6 +851,54 @@ mod tests {
                 .unwrap_or_else(|| Err(KrakenApiError::new("no mock response")));
             Box::pin(async move { next })
         }
+    }
+
+    #[tokio::test]
+    async fn kraken_weekly_candles_start_monday_and_aggregate_daily_prices() {
+        let dir = tempdir().unwrap();
+        let db = DatabaseWorker::open(dir.path()).unwrap();
+        let monday = crate::market::days_from_civil(2026, 12, 14) * DAY_SECONDS;
+        let kraken = Arc::new(FakeKraken::new(vec![Ok(FetchKrakenOhlcResult {
+            candles: (0..5)
+                .map(|day| {
+                    candle(
+                        monday + day * DAY_SECONDS,
+                        40_000.0 + day as f64 * 100.0,
+                        day < 4,
+                    )
+                })
+                .collect(),
+            last: monday + 3 * DAY_SECONDS,
+        })]));
+        let service = CandleService::with_options(
+            db,
+            kraken.clone(),
+            Arc::new(move || (monday + 4 * DAY_SECONDS + 3600) * 1000),
+            DEFAULT_CACHE_TTL_MS,
+        );
+        let weekly = service.load_candles("KRAKEN:BTC/USD", "1W").await.unwrap();
+        assert_eq!(weekly.candles.len(), 1);
+        assert_eq!(
+            weekly.candles[0],
+            Candle {
+                open_time: monday,
+                open: 40_000.0,
+                high: 40_900.0,
+                low: 39_700.0,
+                close: 40_600.0,
+                volume: 617.5,
+                is_closed: false,
+            }
+        );
+        assert_eq!(
+            *kraken.recorded_timeframes.lock().unwrap(),
+            vec![Timeframe::D1]
+        );
+        assert_eq!(
+            service.load_candles("KRAKEN:BTC/USD", "1W").await.unwrap(),
+            weekly
+        );
+        assert_eq!(kraken.call_count(), 1);
     }
 
     #[tokio::test]

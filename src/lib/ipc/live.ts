@@ -120,7 +120,9 @@ export function isValidLiveOhlcUpdate(
 	if (typeof value.timeframe !== 'string' || !isTimeframe(value.timeframe)) return false;
 	const validVolumeMode =
 		value.volumeMode === 'total' ||
-		(value.volumeMode === 'daily' && value.timeframe === '1M' && value.partialVolume === undefined);
+		(value.volumeMode === 'daily' &&
+			(value.timeframe === '1M' || value.timeframe === '1W') &&
+			value.partialVolume === undefined);
 	if (!validVolumeMode) return false;
 	if (value.partialVolume !== undefined && typeof value.partialVolume !== 'boolean') {
 		return false;

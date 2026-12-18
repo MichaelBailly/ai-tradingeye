@@ -25,3 +25,5 @@ This supersedes ADR-0002's direct browser WebSocket decision, preserves the Mark
 ## Desktop port amendment
 
 Rust replaces SvelteKit hosting and external connections; typed IPC/Channel replaces HTTP/SSE, headers and EventSource keepalives. Kraken historical caching and frontend monthly synthesis remain. Established upstream reconnect now requires historical repair before fresh-token resume. The [integrated port specification](../specs/tauri-port.md) and its linked resolution comments define the planned desktop requirements; the current web runtime is not changed by this amendment.
+
+Kraken weekly sourcing and its history-depth estimate are superseded by [ADR-0014](0014-monday-utc-kraken-weekly-candles.md): Monday UTC weekly Candles now share the daily upstream channel with monthly Candles.

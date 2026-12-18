@@ -56,14 +56,13 @@ impl Timeframe {
         match self {
             Self::H1 => 60,
             Self::H4 => 240,
-            Self::D1 | Self::M1 => 1440,
-            Self::W1 => 10080,
+            Self::D1 | Self::W1 | Self::M1 => 1440,
         }
     }
 
     pub const fn native_kraken(self) -> Self {
         match self {
-            Self::M1 => Self::D1,
+            Self::W1 | Self::M1 => Self::D1,
             other => other,
         }
     }
@@ -287,6 +286,41 @@ pub fn get_utc_month_start_seconds(open_time_seconds: i64) -> i64 {
     days_from_civil(year, month, 1) * 86_400
 }
 
+/// Monday `00:00:00 UTC` containing the supplied Unix timestamp.
+pub fn get_utc_week_start_seconds(timestamp: i64) -> i64 {
+    (timestamp + 3 * 86_400).div_euclid(604_800) * 604_800 - 3 * 86_400
+}
+
+/// Aggregate daily Candles into Monday UTC weeks. Omit the leading week if
+/// history starts after its Monday opening; never label a partial week's open as Monday's.
+pub fn rollup_daily_candles_to_weekly(daily: &[Candle], now_seconds: i64) -> Vec<Candle> {
+    let mut sorted: Vec<&Candle> = daily.iter().collect();
+    sorted.sort_by_key(|c| c.open_time);
+    let mut weeks = BTreeMap::<i64, Candle>::new();
+    let first_open = sorted.first().map(|c| c.open_time).unwrap_or(0);
+    for candle in sorted {
+        let week = get_utc_week_start_seconds(candle.open_time);
+        if week < first_open {
+            continue;
+        }
+        weeks
+            .entry(week)
+            .and_modify(|existing| {
+                existing.high = existing.high.max(candle.high);
+                existing.low = existing.low.min(candle.low);
+                existing.close = candle.close;
+                existing.volume += candle.volume;
+                existing.is_closed &= candle.is_closed;
+            })
+            .or_insert_with(|| Candle {
+                open_time: week,
+                is_closed: candle.is_closed && week + 604_800 <= now_seconds,
+                ..candle.clone()
+            });
+    }
+    weeks.into_values().collect()
+}
+
 /// Synthesizes `1M` Candles by grouping `1D` Candles into UTC calendar-month buckets
 /// (`YYYY-MM-01T00:00:00Z`): first open, max high, min low, last close, sum volume.
 pub fn rollup_daily_candles_to_monthly(daily_candles: &[Candle]) -> Vec<Candle> {
@@ -502,6 +536,42 @@ pub fn filter_and_rank_instruments(instruments: &[Instrument], query: &str) -> V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn weekly_rollup_omits_leading_partial_week_and_waits_until_monday_to_close() {
+        let monday = days_from_civil(2025, 12, 29) * 86_400;
+        let day = |offset: i64, price: f64| Candle {
+            open_time: monday + offset * 86_400,
+            open: price,
+            high: price + 10.0,
+            low: price - 10.0,
+            close: price + 5.0,
+            volume: 2.0,
+            is_closed: true,
+        };
+        // Unsorted input spanning the year boundary; the current Sunday daily
+        // Candle may already be closed in an offline cache, but the week is forming.
+        let daily = vec![day(6, 106.0), day(-2, 98.0), day(0, 100.0), day(1, 101.0)];
+        let sunday = rollup_daily_candles_to_weekly(&daily, monday + 6 * 86_400 + 3600);
+        assert_eq!(
+            sunday,
+            vec![Candle {
+                open_time: monday,
+                open: 100.0,
+                high: 116.0,
+                low: 90.0,
+                close: 111.0,
+                volume: 6.0,
+                is_closed: false
+            }]
+        );
+        let closed = rollup_daily_candles_to_weekly(&daily, monday + 7 * 86_400);
+        assert!(closed[0].is_closed);
+        assert!(rollup_daily_candles_to_weekly(&[], monday).is_empty());
+        assert_eq!(get_utc_week_start_seconds(0), -3 * 86_400);
+        assert_eq!(get_utc_week_start_seconds(monday - 1), monday - 604_800);
+        assert_eq!(get_utc_week_start_seconds(monday), monday);
+    }
 
     fn crypto(symbol: &str, base: &str, quote: &str) -> Instrument {
         Instrument {
