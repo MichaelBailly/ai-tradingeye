@@ -29,7 +29,7 @@ The exchange symbol identifying a **Stock** (e.g., `AAPL`, `BRK.B`, `SPY`).
 _Avoid_: Pair, code
 
 **Timeframe**:
-The duration represented by each **Candle** (`1H`, `4H`, `1D`, `1W`, or `1M`), aligned to UTC boundaries.
+The duration represented by each **Candle** (`1H`, `4H`, `1D`, `1W`, or `1M`). Kraken **Pair** buckets follow UTC boundaries; their weekly buckets start Monday at 00:00 UTC. **Stock** buckets follow their **Data Provider**’s market calendar.
 _Avoid_: Interval, resolution, granularity, period
 
 **Candle**:
