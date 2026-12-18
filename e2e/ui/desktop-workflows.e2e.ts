@@ -538,13 +538,13 @@ test('adds automatic archive history while the chart remains usable', async ({ p
 	await page.goto('/');
 	const chart = page.getByTestId('desktop-chart-page');
 	await expect(chart).toHaveAttribute('data-loaded-timeframe', '1D');
-	await expect(chart).toHaveAttribute('data-candle-count', '4');
+	await expect(chart).toHaveAttribute('data-candle-count', '24');
 	await page.evaluate(() =>
 		(
 			window as unknown as { __MOCK_TAURI__: { finishHistory(): void } }
 		).__MOCK_TAURI__.finishHistory()
 	);
-	await expect(chart).toHaveAttribute('data-candle-count', '5');
+	await expect(chart).toHaveAttribute('data-candle-count', '25');
 	await page.keyboard.press('1');
 	await expect(chart).toHaveAttribute('data-loaded-timeframe', '1H');
 	await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'live');

@@ -1,7 +1,8 @@
 use super::CandleService;
 use crate::market::{
     Candle, CandlesResponse, Timeframe, get_utc_week_start_seconds, now_millis,
-    parse_instrument_id, rollup_daily_candles_to_monthly, rollup_daily_candles_to_weekly,
+    parse_instrument_id, rollup_daily_candles_to_monthly,
+    rollup_daily_candles_to_weekly_with_coverage,
 };
 pub(super) use crate::persistence::archive::coverage;
 use crate::persistence::archive::{commit_import, read_state, write_state};
@@ -91,19 +92,14 @@ impl CandleService {
             let _flight = self.archive.flight.lock().await;
             let retry_key = format!("retry:{}", parsed.id);
             if let Some((saved, _)) = read_state(&self.db, &retry_key).await?
-                && now_millis() - saved < 300_000
+                && (0..300_000).contains(&(now_millis() - saved))
             {
                 return Err("Archive retry cooldown".into());
             }
             let mut failed = false;
             for attempt in 0..3 {
                 match self
-                    .import_archives(
-                        &parsed.id,
-                        &parsed.symbol,
-                        cancelled_import.clone(),
-                        active.clone(),
-                    )
+                    .import_archives(&parsed.id, cancelled_import.clone(), active.clone())
                     .await
                 {
                     Ok(()) => break,
@@ -151,14 +147,13 @@ impl CandleService {
     async fn import_archives(
         &self,
         instrument: &str,
-        symbol: &str,
         cancelled: watch::Receiver<bool>,
         active: Arc<AtomicBool>,
     ) -> Result<()> {
         let mut reader = ArchiveReader::default();
         let now = now_millis();
         let releases: Vec<Vec<String>> = match read_state(&self.db, "discovery").await? {
-            Some((saved, value)) if now - saved < 86_400_000 => {
+            Some((saved, value)) if (0..86_400_000).contains(&(now - saved)) => {
                 serde_json::from_str(&value).map_err(|e| e.to_string())?
             }
             _ => {
@@ -172,16 +167,11 @@ impl CandleService {
                 releases
             }
         };
-        // Metadata confirms the requested Pair; aliases only change BTC to Kraken's XBT spelling.
-        let pairs = self
+        let names = self
             .kraken
-            .fetch_asset_pairs()
+            .fetch_archive_member_names(instrument)
             .await
             .map_err(|e| e.message)?;
-        if !pairs.iter().any(|pair| pair.id == instrument) {
-            return Err("Unknown archive Pair".into());
-        }
-        let names = crate::providers::kraken_archive::daily_member_names(symbol);
         for urls in releases {
             let key = format!("index:{}", urls.join("|"));
             let cached: Option<ArchiveIndex> = read_state(&self.db, &key)
@@ -321,6 +311,14 @@ mod tests {
         assert_eq!(result.candles[1].volume, 40.);
         assert_eq!(result.candles[2], initial.candles[1]);
         assert_eq!(coverage(&db, "KRAKEN:BTC/USD").await.unwrap().len(), 1);
+        let weekly = service.load_candles("KRAKEN:BTC/USD", "1W").await.unwrap();
+        assert_eq!(weekly.candles[0].open_time, 1_704_067_200);
+        assert_eq!(weekly.candles[0].volume, 3.);
+        let monthly = service.load_candles("KRAKEN:BTC/USD", "1M").await.unwrap();
+        assert_eq!(monthly.candles[0].volume, 43.);
+        assert_eq!(monthly.candles[0].close, 110.);
+        assert!(monthly.candles[0].is_closed);
+        assert!(!monthly.candles[1].is_closed);
         drop(service);
         drop(db);
         let db = DatabaseWorker::open(dir.path()).unwrap();

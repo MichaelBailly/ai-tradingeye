@@ -470,12 +470,28 @@ pub(crate) mod tests {
                     socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
                     continue;
                 }
+                let mut zip = ZIP.to_vec();
+                if mode == "crc" {
+                    zip[55] ^= 0x55;
+                }
+                if mode == "metadata_limit" {
+                    let pos = zip.windows(4).position(|w| w == b"PK\x06\x06").unwrap();
+                    zip[pos + 40..pos + 48]
+                        .copy_from_slice(&((MAX_METADATA as u64) + 1).to_le_bytes());
+                }
+                if mode == "member_limit" {
+                    let pos = zip.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+                    // ZIP64 compressed size is the second value in the entry's ZIP64 extra.
+                    let name_len = number(&zip, pos + 28, 2).unwrap() as usize;
+                    let field = pos + 46 + name_len + 4 + 8;
+                    zip[field..field + 8].copy_from_slice(&((MAX_MEMBER as u64) + 1).to_le_bytes());
+                }
                 let data = if request.lines().next().unwrap().contains("/part0 ")
                     || request.lines().next().unwrap().contains(".part00 ")
                 {
-                    &ZIP[..55]
+                    &zip[..55]
                 } else {
-                    &ZIP[55..]
+                    &zip[55..]
                 };
                 if request.starts_with("head ") {
                     socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n",data.len()).as_bytes()).await.unwrap();
@@ -541,6 +557,28 @@ pub(crate) mod tests {
                     .is_err(),
                 "{mode}"
             );
+            server.abort();
+        }
+    }
+    #[tokio::test]
+    async fn rejects_corruption_and_resource_limit_violations() {
+        for mode in ["crc", "metadata_limit", "member_limit"] {
+            let (url, server) = server(mode).await;
+            let mut reader = ArchiveReader::default();
+            let index = reader
+                .index(vec![format!("{url}/part0"), format!("{url}/part1")], None)
+                .await;
+            if mode == "metadata_limit" {
+                assert!(index.is_err());
+            } else {
+                assert!(
+                    reader
+                        .member(&index.unwrap(), &["XBTUSD_1440.csv".into()])
+                        .await
+                        .is_err(),
+                    "{mode}"
+                );
+            }
             server.abort();
         }
     }

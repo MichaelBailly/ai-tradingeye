@@ -1212,3 +1212,80 @@ describe('automatic archive history', () => {
 		session.dispose();
 	});
 });
+
+it('rejects archive results after switching away and back to the same selection', async () => {
+	const old = deferred<CandlesResponse>();
+	const current = deferred<CandlesResponse>();
+	const backfillHistory = vi
+		.fn()
+		.mockReturnValueOnce(old.promise)
+		.mockReturnValueOnce(current.promise);
+	const session = createMarketDataSession(initial, {
+		transport: {
+			loadCandles: vi
+				.fn()
+				.mockImplementation((selection: import('#lib/market/session.ts').MarketSelection) =>
+					Promise.resolve(candlesPayload(selection.instrument, selection.timeframe))
+				),
+			listInstruments: vi.fn(),
+			backfillHistory
+		},
+		createLiveClient: () => ({
+			connect() {},
+			subscribe() {},
+			disconnect() {},
+			getStatus: () => 'live'
+		})
+	});
+	let count = 0;
+	session.subscribe((value) => {
+		count = value.candles.length;
+	});
+	session.start();
+	const firstSignal = backfillHistory.mock.calls[0][1] as AbortSignal;
+	await session.select({ instrument: initial.instrument, timeframe: '1H' });
+	await session.select({ instrument: initial.instrument, timeframe: '1D' });
+	old.resolve({
+		instrument: initial.instrument,
+		timeframe: '1D',
+		candles: [candles[0], { ...candles[0], openTime: 1 }],
+		stale: false
+	});
+	await Promise.resolve();
+	expect(firstSignal.aborted).toBe(true);
+	expect(count).toBe(1);
+	expect(backfillHistory).toHaveBeenCalledTimes(2);
+	session.dispose();
+	expect((backfillHistory.mock.calls[1][1] as AbortSignal).aborted).toBe(true);
+});
+
+it('retries silent archive failure after cooldown and cancels its retry timer on dispose', async () => {
+	vi.useFakeTimers();
+	try {
+		const backfillHistory = vi.fn().mockRejectedValue(new Error('offline'));
+		const session = createMarketDataSession(initial, {
+			transport: { loadCandles: vi.fn(), listInstruments: vi.fn(), backfillHistory },
+			createLiveClient: () => ({
+				connect() {},
+				subscribe() {},
+				disconnect() {},
+				getStatus: () => 'live'
+			})
+		});
+		let error: string | null = null;
+		session.subscribe((value) => {
+			error = value.error;
+		});
+		session.start();
+		await vi.advanceTimersByTimeAsync(299_999);
+		expect(backfillHistory).toHaveBeenCalledOnce();
+		expect(error).toBeNull();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(backfillHistory).toHaveBeenCalledTimes(2);
+		session.dispose();
+		await vi.advanceTimersByTimeAsync(600_000);
+		expect(backfillHistory).toHaveBeenCalledTimes(2);
+	} finally {
+		vi.useRealTimers();
+	}
+});

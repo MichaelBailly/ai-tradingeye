@@ -220,17 +220,15 @@ export class ViewportModel {
 		}
 		const oldLastIndex = this._candles.length - 1;
 		const addedSlots = candles.length - this._candles.length;
-		const previousFirstTime = this._candles[0].openTime;
-		const prependedSlots = candles.findIndex((candle) => candle.openTime === previousFirstTime);
+		const anchorIndex = Math.max(0, Math.min(oldLastIndex, Math.floor(this._viewport.rightIndex)));
+		const anchorTime = this._candles[anchorIndex].openTime;
 		const isViewingRightEdge = this._viewport.rightIndex >= oldLastIndex - 1;
-
 		this._candles = candles;
-		if (prependedSlots > 0 || (addedSlots > 0 && isViewingRightEdge)) {
-			this._viewport = {
-				...this._viewport,
-				rightIndex: this._viewport.rightIndex + (isViewingRightEdge ? addedSlots : prependedSlots)
-			};
-		}
+		const shift =
+			isViewingRightEdge && addedSlots > 0
+				? addedSlots
+				: findAnchorIndexForTimestamp(candles, anchorTime) - anchorIndex;
+		this._viewport = { ...this._viewport, rightIndex: this._viewport.rightIndex + shift };
 
 		this.updateAutoPriceScale();
 		this.markDirty();
