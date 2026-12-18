@@ -4,6 +4,14 @@ A single-chart market price viewer displaying OHLCV candlesticks across cryptocu
 
 ## Language
 
+**Settings**:
+Configurable values that control the application's behavior and presentation, including market-data connections, the chart, **Indicators**, and **Drawings**.
+_Avoid_: Options, configuration
+
+**Settings Dialog**:
+A dialog for viewing and changing **Settings** for the application, the chart, an **Indicator**, or a **Drawing**.
+_Avoid_: Settings modal, settings popup
+
 **Exchange**:
 The trading venue for a cryptocurrency **Pair** (e.g., `KRAKEN`) or the primary listing venue for a US **Stock** (e.g., `NASDAQ`, `NYSE`, `ARCA`).
 _Avoid_: Data Provider, broker, feed
