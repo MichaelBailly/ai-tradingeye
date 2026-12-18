@@ -1,6 +1,6 @@
 import '../../routes/layout.css';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { ChartController } from '#lib/chart/controller.ts';
 import {
@@ -265,6 +265,7 @@ describe('Chart settings panels normalization', () => {
 	});
 
 	it('organizes RSI settings into Inputs and Style tabs, preserves invalid drafts across tab switches, and resets defaults', async () => {
+		const savedTransparency: number[] = [];
 		let indicatorSettings: AppliedIndicatorSettings = {
 			...DEFAULT_APPLIED_INDICATOR_SETTINGS,
 			rsi: {
@@ -289,6 +290,9 @@ describe('Chart settings panels normalization', () => {
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				indicatorSettings,
+				onRsiAppearanceChange: (element, appearance, preview) => {
+					if (element === 'line' && !preview) savedTransparency.push(appearance.transparency);
+				},
 				onRsiLengthChange: (length: number) => {
 					indicatorSettings = {
 						...indicatorSettings,
@@ -329,6 +333,17 @@ describe('Chart settings panels normalization', () => {
 		)!;
 		expect(lineSlider.getAttribute('aria-valuetext')).toBe('60%');
 		expect(Number(lineSlider.value)).toBeCloseTo(77.46);
+
+		const editOpacity = page.getByRole('button', {
+			name: 'Edit Normal RSI line opacity percentage'
+		});
+		await editOpacity.click();
+		await userEvent.keyboard('7{Escape}');
+		await expect.element(editOpacity).toHaveTextContent('60%');
+		expect(savedTransparency).toEqual([]);
+		await editOpacity.click();
+		await userEvent.keyboard('2,5{Enter}');
+		expect(savedTransparency).toEqual([97.5]);
 
 		await page.getByRole('tab', { name: 'Inputs', exact: true }).click();
 		await expect.element(lengthInput).toHaveValue('0');

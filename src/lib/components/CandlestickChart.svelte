@@ -752,7 +752,7 @@
 			geometry={selectedGeometry}
 			plotWidth={plotBounds.width}
 			plotHeight={plotBounds.height}
-			onPreviewStyle={(style: RectangleStyle, deferSave) => {
+			onPreviewStyle={(style: RectangleStyle, deferSave?: boolean) => {
 				if (selectedRectangle) {
 					editing.previewStyle(selectedRectangle.id, style, deferSave);
 				}
@@ -847,7 +847,7 @@
 			onApplyTemplate={(template: DrawingTemplate<'ray'>) => {
 				if (settingsRay) void editing.applyTemplate(settingsRay.id, template);
 			}}
-			onPreviewStyle={(style: RayStyle, deferSave) => {
+			onPreviewStyle={(style: RayStyle, deferSave?: boolean) => {
 				if (settingsRay) editing.previewStyle(settingsRay.id, style, deferSave);
 			}}
 			onCommitStyle={(style: RayStyle) => {
@@ -870,7 +870,7 @@
 			identityReplacement={$editing.identityReplacement}
 			{timezone}
 			{priceDecimals}
-			onPreviewStyle={(style: FibonacciRetracementStyle, deferSave) => {
+			onPreviewStyle={(style: FibonacciRetracementStyle, deferSave?: boolean) => {
 				if (settingsFibonacci) editing.previewStyle(settingsFibonacci.id, style, deferSave);
 			}}
 			onCommitStyle={(style: FibonacciRetracementStyle) => {
@@ -893,7 +893,7 @@
 			identityReplacement={$editing.identityReplacement}
 			{timezone}
 			{priceDecimals}
-			onPreviewStyle={(style: RectangleStyle, deferSave) => {
+			onPreviewStyle={(style: RectangleStyle, deferSave?: boolean) => {
 				if (settingsRectangle) {
 					editing.previewStyle(settingsRectangle.id, style, deferSave);
 				}

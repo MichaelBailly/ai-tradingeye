@@ -70,7 +70,7 @@
 
 <div class="flex min-w-0 items-center {compact ? 'gap-1 text-[10px]' : 'flex-1 gap-2 text-[11px]'}">
 	<input
-		{@attach (node) => {
+		{@attach (node: HTMLInputElement) => {
 			slider = node;
 		}}
 		{id}
@@ -97,7 +97,7 @@
 			aria-label="{label} percentage"
 			class="w-10 rounded bg-[#131722] text-right font-mono text-[#d1d4dc] outline-1 outline-[#2962ff]"
 			bind:value={draft}
-			{@attach (node) => {
+			{@attach (node: HTMLInputElement) => {
 				node.focus();
 				node.select();
 			}}

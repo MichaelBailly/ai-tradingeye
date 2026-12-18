@@ -165,7 +165,7 @@
 					sliderLabel="Vertical grid line opacity"
 					sliderTestId="chart-grid-vertical-opacity"
 					valueTestId="chart-grid-vertical-opacity-value"
-					onValueInput={(value) => actions.setVerticalGridOpacity(value, true)}
+					onValueInput={(value: number) => actions.setVerticalGridOpacity(value, true)}
 					onValueChange={actions.setVerticalGridOpacity}
 					disabled={!verticalGridEnabled}
 				/>
@@ -181,7 +181,7 @@
 					sliderLabel="Horizontal grid line opacity"
 					sliderTestId="chart-grid-horizontal-opacity"
 					valueTestId="chart-grid-horizontal-opacity-value"
-					onValueInput={(value) => actions.setHorizontalGridOpacity(value, true)}
+					onValueInput={(value: number) => actions.setHorizontalGridOpacity(value, true)}
 					onValueChange={actions.setHorizontalGridOpacity}
 					disabled={!horizontalGridEnabled}
 				/>
