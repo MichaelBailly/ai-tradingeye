@@ -192,6 +192,10 @@ export class ChartController {
 		return this.interaction.getActiveTool();
 	}
 
+	canCopyPaste(): boolean {
+		return this.interaction.isIdle();
+	}
+
 	setDefaultRayStyle(style: RayStyle): void {
 		this.defaultRayStyle = { ...style };
 	}

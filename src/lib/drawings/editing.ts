@@ -16,6 +16,7 @@ import type {
 	RayStyle,
 	UpdateDrawingInput
 } from '#lib/types/drawings.ts';
+import { validateCreateDrawingInput } from '#lib/types/drawings.ts';
 import type { DrawingDefaults } from '#lib/ipc/types.ts';
 import type { StorageLike } from '#lib/chart/preferences.ts';
 import type { DrawingTemplate } from '#lib/types/drawingTemplates.ts';
@@ -26,6 +27,34 @@ export interface DrawingPersistence {
 	create(input: CreateDrawingInput): Promise<Drawing | void>;
 	update(id: string, patch: UpdateDrawingInput): Promise<Drawing | void>;
 	delete(id: string): Promise<void>;
+}
+
+export interface DrawingClipboardSnapshot {
+	instrument: string;
+	drawing: DrawingDraft;
+}
+
+function drawingDraft(value: Drawing | CreateDrawingInput): DrawingDraft {
+	switch (value.type) {
+		case 'rectangle':
+			return {
+				type: 'rectangle',
+				points: structuredClone(value.points),
+				style: structuredClone(value.style)
+			};
+		case 'ray':
+			return {
+				type: 'ray',
+				points: structuredClone(value.points),
+				style: structuredClone(value.style)
+			};
+		case 'fibonacci_retracement':
+			return {
+				type: 'fibonacci_retracement',
+				points: structuredClone(value.points),
+				style: structuredClone(value.style)
+			};
+	}
 }
 
 type DrawingIntent =
@@ -226,6 +255,8 @@ export function createDrawingEditing(options: {
 	let drainError: string | null = null;
 	let drainingCount = 0;
 	let activeWrites = 0;
+	let clipboard: DrawingClipboardSnapshot | null = null;
+	let nextPasteOffset = 20;
 	const idleWaiters = new Set<() => void>();
 	function notifyIfIdle() {
 		if (activeWrites === 0 && idleWaiters.size > 0) {
@@ -292,6 +323,57 @@ export function createDrawingEditing(options: {
 		flush();
 		state.settingsDrawingId = null;
 		publish();
+	}
+	function copySelected(): boolean {
+		const selected = state.selectedDrawingId
+			? state.drawings.find((drawing) => drawing.id === state.selectedDrawingId)
+			: undefined;
+		if (!selected) return false;
+		clipboard = {
+			instrument: state.instrument,
+			drawing: drawingDraft(visible(selected))
+		};
+		nextPasteOffset = 20;
+		return true;
+	}
+	function canPaste(): boolean {
+		return clipboard !== null && clipboard.instrument === state.instrument;
+	}
+	async function paste(
+		translate: (snapshot: DrawingDraft, offset: number) => DrawingDraft | null
+	): Promise<string | null> {
+		const copied = clipboard;
+		if (!copied || copied.instrument !== state.instrument) return null;
+		const offset = nextPasteOffset;
+		let translated: DrawingDraft | null;
+		try {
+			translated = translate(structuredClone(copied.drawing), offset);
+		} catch {
+			translated = null;
+		}
+		if (translated === null) {
+			reportError(
+				'creationError',
+				'Unable to paste Drawing because the translated anchors are invalid.'
+			);
+			return null;
+		}
+		const validated = validateCreateDrawingInput({
+			...translated,
+			instrument: copied.instrument
+		});
+		if (!validated.ok) {
+			reportError(
+				'creationError',
+				'Unable to paste Drawing because the translated anchors are invalid.'
+			);
+			return null;
+		}
+		const result = await create(drawingDraft(validated.value));
+		if (!result.ok) return null;
+		select(result.id);
+		nextPasteOffset += 20;
+		return result.id;
 	}
 	function rememberStyle(id: string, style: Drawing['style']) {
 		const drawing = state.drawings.find((d) => d.id === id);
@@ -530,7 +612,7 @@ export function createDrawingEditing(options: {
 			const saved = await options.persistence.create({ ...draft, instrument });
 			// Callback-only hosts supply their own list. Without a saved identity,
 			// keep intent local rather than passing a temporary ID to update transport.
-			if (!saved) return;
+			if (!saved) return { ok: true as const, id };
 			saving.confirmed = saved;
 			saving.creating = false;
 			updates.delete(id);
@@ -552,6 +634,7 @@ export function createDrawingEditing(options: {
 			else if (saving.operations.length) void saveNext(saved.id, saving);
 			else updates.delete(saved.id);
 			deferredLoads.get(instrument)?.();
+			return { ok: true as const, id: saved.id };
 		} catch {
 			updates.delete(id);
 			for (const operation of saving.operations) operation.finish();
@@ -574,6 +657,7 @@ export function createDrawingEditing(options: {
 			reportError('creationError', 'Unable to create Drawing.');
 			recordDrainFailure('Unable to create Drawing.');
 			publish();
+			return { ok: false as const };
 		} finally {
 			endWrite();
 		}
@@ -625,6 +709,9 @@ export function createDrawingEditing(options: {
 		commitStyle,
 		applyTemplate,
 		commitPoints,
+		copySelected,
+		canPaste,
+		paste,
 		delete: remove,
 		flush,
 		drainPendingWrites,

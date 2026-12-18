@@ -14,6 +14,8 @@ export interface ChartInteractionOptions {
 	onUpdateDrawingPoints?: (drawingId: string, points: Drawing['points']) => void;
 	onDeleteDrawing?: (drawingId: string) => void;
 	onOpenSettings?: (drawingId: string) => void;
+	onCopyDrawing?: () => boolean;
+	onPasteDrawing?: () => boolean;
 }
 
 /** Browser event translation and effects only; all gesture state belongs to ChartController. */
@@ -114,14 +116,17 @@ export function attachChartInteractions(
 		);
 	const onKeyDown = (event: Event) => {
 		if (!(event instanceof KeyboardEvent)) return;
-		if (
-			event.defaultPrevented ||
-			event.metaKey ||
-			event.ctrlKey ||
-			event.altKey ||
-			shouldSuppressChartShortcuts(event.target)
-		)
+		if (event.defaultPrevented || shouldSuppressChartShortcuts(event.target)) return;
+		if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+			const key = event.key.toLowerCase();
+			const handled =
+				controller.canCopyPaste() &&
+				((key === 'c' && options.onCopyDrawing?.() === true) ||
+					(key === 'v' && options.onPasteDrawing?.() === true));
+			if (handled) event.preventDefault();
 			return;
+		}
+		if (event.metaKey || event.ctrlKey || event.altKey) return;
 		dispatch({ type: 'keydown', key: event.key }, event);
 	};
 
