@@ -50,6 +50,7 @@ export interface MarketDataSnapshot {
 }
 
 export interface MarketDataTransport {
+	backfillHistory?(selection: MarketSelection, signal: AbortSignal): Promise<CandlesResponse>;
 	loadCandles(selection: MarketSelection, signal: AbortSignal): Promise<CandlesResponse>;
 	listInstruments(signal: AbortSignal, query?: string): Promise<InstrumentsResponse>;
 }
@@ -86,6 +87,49 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 	let formingCandleMerge = createFormingCandleMerge(initial);
 	let catalogRequest: AbortController | null = null;
 	let candleRequest: AbortController | null = null;
+	let archiveRequest: AbortController | null = null;
+	function cancelArchive() {
+		archiveRequest?.abort();
+		archiveRequest = null;
+	}
+	function startArchive() {
+		cancelArchive();
+		if (
+			!adapters.transport.backfillHistory ||
+			disposed ||
+			!liveClient ||
+			state.error ||
+			!state.candles.length ||
+			!state.loadedInstrument.startsWith('KRAKEN:') ||
+			!['1D', '1W', '1M'].includes(state.loadedTimeframe)
+		)
+			return;
+		const selection = { instrument: state.loadedInstrument, timeframe: state.loadedTimeframe };
+		const controller = new AbortController();
+		archiveRequest = controller;
+		void adapters.transport
+			.backfillHistory(selection, controller.signal)
+			.then((payload) => {
+				if (
+					disposed ||
+					archiveRequest !== controller ||
+					controller.signal.aborted ||
+					payload.instrument !== state.loadedInstrument ||
+					payload.timeframe !== state.loadedTimeframe
+				)
+					return;
+				const merged = new Map(payload.candles.map((candle) => [candle.openTime, candle]));
+				for (const candle of state.candles) merged.set(candle.openTime, candle);
+				publishHistory({
+					loadedInstrument: state.loadedInstrument,
+					loadedTimeframe: state.loadedTimeframe,
+					candles: [...merged.values()].sort((a, b) => a.openTime - b.openTime)
+				});
+			})
+			.catch(() => {
+				/* Background failures never replace foreground status. */
+			});
+	}
 	let disposed = false;
 	let liveClient: LiveClient | null = null;
 	let livePaused = false;
@@ -303,10 +347,12 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				}
 			});
 			liveClient.connect(state.loadedInstrument, state.loadedTimeframe);
+			startArchive();
 		},
 		dispose() {
 			if (disposed) return;
 			disposed = true;
+			cancelArchive();
 			cancelRecovery();
 			candleRequest?.abort();
 			catalogRequest?.abort();
@@ -331,6 +377,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			)
 				return;
 			cancelRecovery();
+			cancelArchive();
 			const previous = candleRequest;
 			const controller = new AbortController();
 			candleRequest = controller;
@@ -399,6 +446,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				if (ownsRequest()) {
 					candleRequest = null;
 					publish({ loadingInstrument: false, loadingTimeframe: null });
+					startArchive();
 				}
 			}
 		},
@@ -432,6 +480,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		disconnectProvider(message: string, errorCode: string | null = 'provider_unavailable') {
 			if (disposed) return;
 			cancelRecovery();
+			cancelArchive();
 			const previous = candleRequest;
 			candleRequest = null;
 			previous?.abort();

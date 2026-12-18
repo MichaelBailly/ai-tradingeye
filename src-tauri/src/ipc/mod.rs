@@ -303,6 +303,9 @@ pub async fn prepare_shutdown(
     startup: State<'_, Arc<AppStartup>>,
     shutdown: State<'_, Arc<ShutdownCoordinator>>,
 ) -> Result<PrepareShutdownResult, IpcError> {
+    if let Ok(service) = startup.require_candles() {
+        service.cancel_all_archives();
+    }
     let db_barrier = startup.require_db().ok();
     let shutdown = Arc::clone(&shutdown);
     Ok(shutdown
@@ -435,4 +438,30 @@ mod tests {
             assert_eq!(json["message"], "readable message");
         }
     }
+}
+
+#[tauri::command]
+pub async fn backfill_history(
+    startup: State<'_, Arc<AppStartup>>,
+    window: tauri::WebviewWindow,
+    job_id: String,
+    instrument: String,
+    timeframe: String,
+) -> Result<CandlesResponse, IpcError> {
+    let service = startup.require_candles()?;
+    service
+        .backfill_archive(window.label(), &job_id, &instrument, &timeframe)
+        .await
+        .map_err(IpcError::internal)
+}
+#[tauri::command]
+pub fn cancel_history(
+    startup: State<'_, Arc<AppStartup>>,
+    window: tauri::WebviewWindow,
+    job_id: String,
+) -> Result<(), IpcError> {
+    startup
+        .require_candles()?
+        .cancel_archive(window.label(), Some(&job_id));
+    Ok(())
 }

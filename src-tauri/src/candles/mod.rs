@@ -1,3 +1,4 @@
+mod archive;
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::pin::Pin;
@@ -9,8 +10,7 @@ use rusqlite::params;
 use crate::ipc::{IpcError, IpcErrorCode};
 use crate::market::{
     Candle, CandlesResponse, Timeframe, get_utc_month_start_seconds, get_utc_week_start_seconds,
-    now_millis, parse_instrument_id, rollup_daily_candles_to_monthly,
-    rollup_daily_candles_to_weekly,
+    now_millis, parse_instrument_id,
 };
 use crate::persistence::{DatabaseWorker, PersistenceError};
 use crate::provider_settings::{AlpacaRuntimeConfig, ProviderSettingsService};
@@ -33,6 +33,7 @@ pub type LiveChannelInvalidationHook =
 
 #[derive(Clone)]
 pub struct CandleService {
+    archive: Arc<archive::ArchiveJobs>,
     db: DatabaseWorker,
     kraken: Arc<dyn KrakenMarketClient>,
     alpaca: Option<Arc<dyn AlpacaMarketClient>>,
@@ -64,6 +65,7 @@ impl CandleService {
         cache_ttl_ms: i64,
     ) -> Self {
         Self {
+            archive: Arc::new(archive::ArchiveJobs::default()),
             db,
             kraken,
             alpaca: None,
@@ -101,6 +103,7 @@ impl CandleService {
         cache_ttl_ms: i64,
     ) -> Self {
         Self {
+            archive: Arc::new(archive::ArchiveJobs::default()),
             db,
             kraken,
             alpaca: Some(alpaca),
@@ -716,14 +719,13 @@ impl CandleService {
                 return Ok(CandlesResponse {
                     instrument: daily.instrument,
                     timeframe,
-                    candles: if timeframe == Timeframe::W1 {
-                        rollup_daily_candles_to_weekly(
-                            &daily.candles,
-                            (self.now)().div_euclid(1_000),
-                        )
-                    } else {
-                        rollup_daily_candles_to_monthly(&daily.candles)
-                    },
+                    candles: archive::aggregate(
+                        &daily.candles,
+                        &archive::coverage(&self.db, &parsed.id)
+                            .await
+                            .map_err(IpcError::internal)?,
+                        timeframe,
+                    ),
                     stale: daily.stale,
                     error: daily.error,
                 });

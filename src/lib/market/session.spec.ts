@@ -1172,3 +1172,43 @@ describe('Market Data Session', () => {
 		});
 	});
 });
+
+describe('automatic archive history', () => {
+	it('publishes older history while preserving live Candles and cancels on selection changes', async () => {
+		const result = deferred<CandlesResponse>();
+		const backfillHistory = vi.fn().mockReturnValue(result.promise);
+		const session = createMarketDataSession(initial, {
+			transport: {
+				loadCandles: vi.fn().mockResolvedValue(candlesPayload()),
+				listInstruments: vi.fn(),
+				backfillHistory
+			},
+			createLiveClient: () => ({
+				connect() {},
+				subscribe() {},
+				disconnect() {},
+				getStatus: () => 'live'
+			})
+		});
+		let snapshot = initial.candles;
+		session.subscribe((value) => {
+			snapshot = value.candles;
+		});
+		session.start();
+		expect(backfillHistory).toHaveBeenCalledOnce();
+		const older = { ...candles[0], openTime: 1609459200, isClosed: true };
+		result.resolve({
+			instrument: initial.instrument,
+			timeframe: '1D',
+			candles: [older, { ...candles[0], close: 1 }],
+			stale: false
+		});
+		await vi.waitFor(() => expect(snapshot).toHaveLength(2));
+		expect(snapshot[1].close).toBe(105);
+		const signal = backfillHistory.mock.calls[0][1] as AbortSignal;
+		await session.select({ instrument: 'KRAKEN:ETH/USD', timeframe: '4H' });
+		expect(signal.aborted).toBe(true);
+		expect(backfillHistory).toHaveBeenCalledOnce();
+		session.dispose();
+	});
+});

@@ -2,7 +2,7 @@ use rusqlite_migration::{M, Migrations};
 
 /// Current supported SQLite schema version (`PRAGMA user_version`).
 /// Must always equal the number of migrations in `desktop_migrations()`.
-pub const SUPPORTED_SCHEMA_VERSION: usize = 2;
+pub const SUPPORTED_SCHEMA_VERSION: usize = 3;
 
 const INITIAL_SCHEMA_SQL: &str = r#"
 CREATE TABLE candles (
@@ -76,6 +76,9 @@ pub fn desktop_migrations() -> Migrations<'static> {
         M::up(INITIAL_SCHEMA_SQL),
         // Native Kraken weeks start Thursday. Monday weeks must be rebuilt from daily data.
         M::up("DELETE FROM candles WHERE instrument LIKE 'KRAKEN:%' AND timeframe = '1W';"),
+        M::up(
+            "CREATE TABLE archive_state (key TEXT PRIMARY KEY, updated_at INTEGER NOT NULL, value TEXT NOT NULL); CREATE TABLE archive_coverage (instrument TEXT NOT NULL, source TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, PRIMARY KEY(instrument,source));",
+        ),
     ])
 }
 

@@ -73,6 +73,25 @@ export async function loadCandlesIpc(
 /** Typed Tauri IPC transport for Market Data Session. */
 export function createIpcMarketData(invokeFn: TauriInvoke = tauriInvoke): MarketDataTransport {
 	return {
+		async backfillHistory(selection, signal) {
+			const jobId = crypto.randomUUID();
+			const cancel = () => {
+				void invokeDesktopCommand('cancel_history', { jobId }, invokeFn).catch(() => {});
+			};
+			if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+			signal.addEventListener('abort', cancel, { once: true });
+			try {
+				const raw = await invokeDesktopCommand<unknown>(
+					'backfill_history',
+					{ ...selection, jobId },
+					invokeFn
+				);
+				if (!isCandlesResponse(raw)) throw new Error('Invalid archive history response');
+				return raw;
+			} finally {
+				signal.removeEventListener('abort', cancel);
+			}
+		},
 		loadCandles(selection) {
 			return loadCandlesIpc(selection, invokeFn);
 		},

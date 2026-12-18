@@ -21,6 +21,8 @@ dependencies = [
 name = "ai-tradingeye"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
+ "flate2",
  "futures-util",
  "reqwest 0.12.28",
  "rusqlite",
