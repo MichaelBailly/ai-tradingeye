@@ -433,6 +433,56 @@ pub fn parse_daily(bytes: &[u8], now: i64) -> Result<Vec<Candle>> {
     Ok(candles.into_values().collect())
 }
 
+pub fn manifest_coverage(bytes: &[u8]) -> Result<(i64, i64)> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    if value["product"] != "ohlcvt" || value["schema_version"] != 1 || value["has_header"] != false
+    {
+        return Err("Unsupported manifest".into());
+    }
+    let date = |key: &str| -> Result<i64> {
+        let text = value["coverage"][key]
+            .as_str()
+            .ok_or("Missing coverage date")?;
+        let parts = text
+            .split('-')
+            .map(str::parse::<i64>)
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        if parts.len() != 3
+            || !(1..=12).contains(&parts[1])
+            || !(1..=31).contains(&parts[2])
+            || !(2000..=2100).contains(&parts[0])
+        {
+            return Err("Invalid coverage date".into());
+        }
+        let days = crate::market::days_from_civil(parts[0], parts[1] as u32, parts[2] as u32);
+        if crate::market::civil_from_days(days) != (parts[0], parts[1] as u32, parts[2] as u32) {
+            return Err("Invalid coverage date".into());
+        }
+        Ok(days * 86400)
+    };
+    let start = date("start")?;
+    let end = date("end")? + 86400;
+    if end <= start {
+        return Err("Invalid coverage order".into());
+    }
+    Ok((start, end))
+}
+
+pub fn daily_member_names(symbol: &str) -> Vec<String> {
+    let mut names = vec![format!("{}_1440.csv", symbol.replace('/', ""))];
+    if symbol.split('/').any(|asset| asset == "BTC") {
+        names.push(format!(
+            "{}_1440.csv",
+            symbol
+                .split('/')
+                .map(|asset| if asset == "BTC" { "XBT" } else { asset })
+                .collect::<String>()
+        ));
+    }
+    names
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -594,54 +644,4 @@ pub(crate) mod tests {
             assert!(parse_daily(csv.as_bytes(), 1_800_000_000).is_err());
         }
     }
-}
-
-pub fn manifest_coverage(bytes: &[u8]) -> Result<(i64, i64)> {
-    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    if value["product"] != "ohlcvt" || value["schema_version"] != 1 || value["has_header"] != false
-    {
-        return Err("Unsupported manifest".into());
-    }
-    let date = |key: &str| -> Result<i64> {
-        let text = value["coverage"][key]
-            .as_str()
-            .ok_or("Missing coverage date")?;
-        let parts = text
-            .split('-')
-            .map(str::parse::<i64>)
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?;
-        if parts.len() != 3
-            || !(1..=12).contains(&parts[1])
-            || !(1..=31).contains(&parts[2])
-            || !(2000..=2100).contains(&parts[0])
-        {
-            return Err("Invalid coverage date".into());
-        }
-        let days = crate::market::days_from_civil(parts[0], parts[1] as u32, parts[2] as u32);
-        if crate::market::civil_from_days(days) != (parts[0], parts[1] as u32, parts[2] as u32) {
-            return Err("Invalid coverage date".into());
-        }
-        Ok(days * 86400)
-    };
-    let start = date("start")?;
-    let end = date("end")? + 86400;
-    if end <= start {
-        return Err("Invalid coverage order".into());
-    }
-    Ok((start, end))
-}
-
-pub fn daily_member_names(symbol: &str) -> Vec<String> {
-    let mut names = vec![format!("{}_1440.csv", symbol.replace('/', ""))];
-    if symbol.split('/').any(|asset| asset == "BTC") {
-        names.push(format!(
-            "{}_1440.csv",
-            symbol
-                .split('/')
-                .map(|asset| if asset == "BTC" { "XBT" } else { asset })
-                .collect::<String>()
-        ));
-    }
-    names
 }
