@@ -510,3 +510,15 @@ describe('Chart Appearance settings', () => {
 		expect(getLastPriceBadgeInk('#26a69a').secondary).toBe('rgba(255, 255, 255, 0.9)');
 	});
 });
+
+it('previews fractional grid opacity without saving until release', () => {
+	const storage = memoryStorage();
+	const settings = createChartAppearanceSettings(storage);
+	settings.setVerticalGridOpacity(3.2, true);
+	expect(get(settings).grid.vertical.opacity).toBe(3.2);
+	expect(storage.getItem(CHART_APPEARANCE_STORAGE_KEY)).toBeNull();
+	settings.setVerticalGridOpacity(3.2);
+	expect(JSON.parse(storage.getItem(CHART_APPEARANCE_STORAGE_KEY)!)).toMatchObject({
+		grid: { vertical: { opacity: 3.2 } }
+	});
+});

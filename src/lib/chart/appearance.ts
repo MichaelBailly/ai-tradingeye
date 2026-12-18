@@ -30,9 +30,9 @@ export interface ChartAppearanceActions {
 	readonly setGradientBottomColor: (color: string) => void;
 	readonly setGridMode: (mode: GridVisibilityMode) => void;
 	readonly setVerticalGridColor: (color: string) => void;
-	readonly setVerticalGridOpacity: (opacity: number) => void;
+	readonly setVerticalGridOpacity: (opacity: number, preview?: boolean) => void;
 	readonly setHorizontalGridColor: (color: string) => void;
-	readonly setHorizontalGridOpacity: (opacity: number) => void;
+	readonly setHorizontalGridOpacity: (opacity: number, preview?: boolean) => void;
 	readonly setCandlePartEnabled: (part: CandlePart, enabled: boolean) => void;
 	readonly setCandlePartColor: (part: CandlePart, side: CandleSide, color: string) => void;
 }
@@ -354,10 +354,16 @@ export function createChartAppearanceSettings(
 
 	function updateGridAxis(
 		axis: 'vertical' | 'horizontal',
-		patch: Partial<GridAxisAppearance>
+		patch: Partial<GridAxisAppearance>,
+		preview = false
 	): void {
 		const previous = get(state);
-		updateGrid({ [axis]: { ...previous.grid[axis], ...patch } });
+		const next = {
+			...previous,
+			grid: { ...previous.grid, [axis]: { ...previous.grid[axis], ...patch } }
+		};
+		if (preview) state.set(next);
+		else commit(next);
 	}
 
 	function updateCandlePart(part: CandlePart, patch: Partial<CandlePartAppearance>): void {
@@ -403,9 +409,9 @@ export function createChartAppearanceSettings(
 			updateGridAxis('vertical', { color: color.toLowerCase() });
 			return true;
 		},
-		setVerticalGridOpacity(this: void, opacity: unknown): boolean {
+		setVerticalGridOpacity(this: void, opacity: unknown, preview = false): boolean {
 			if (!isValidOpacity(opacity)) return false;
-			updateGridAxis('vertical', { opacity });
+			updateGridAxis('vertical', { opacity }, preview);
 			return true;
 		},
 		setHorizontalGridColor(this: void, color: unknown): boolean {
@@ -413,9 +419,9 @@ export function createChartAppearanceSettings(
 			updateGridAxis('horizontal', { color: color.toLowerCase() });
 			return true;
 		},
-		setHorizontalGridOpacity(this: void, opacity: unknown): boolean {
+		setHorizontalGridOpacity(this: void, opacity: unknown, preview = false): boolean {
 			if (!isValidOpacity(opacity)) return false;
-			updateGridAxis('horizontal', { opacity });
+			updateGridAxis('horizontal', { opacity }, preview);
 			return true;
 		},
 		setCandlePartEnabled(this: void, part: unknown, enabled: unknown): boolean {

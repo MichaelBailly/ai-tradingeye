@@ -1,4 +1,5 @@
 <script lang="ts">
+	import OpacitySlider from './OpacitySlider.svelte';
 	interface Props {
 		id?: string;
 		label: string;
@@ -9,13 +10,11 @@
 		onColorInput?: (color: string) => void;
 		onColorChange?: (color: string) => void;
 		value: number;
-		min?: number;
-		max?: number;
 		sliderLabel: string;
 		sliderTestId?: string;
 		valueTestId?: string;
 		onValueInput: (value: number) => void;
-		onValueChange?: (value: number) => void;
+		onValueChange: (value: number) => void;
 		disabled?: boolean;
 	}
 
@@ -29,17 +28,14 @@
 		onColorInput = undefined,
 		onColorChange = undefined,
 		value,
-		min = 0,
-		max = 100,
 		sliderLabel,
 		sliderTestId = undefined,
 		valueTestId = undefined,
 		onValueInput,
-		onValueChange = undefined,
+		onValueChange,
 		disabled = false
 	}: Props = $props();
 
-	const roundedValue = $derived(Math.round(value));
 	const resolvedColorLabel = $derived(colorLabel ?? `${label} color`);
 </script>
 
@@ -69,27 +65,16 @@
 					: 'cursor-pointer'}"
 			/>
 		{/if}
-		<input
-			id={id && !showColor ? id : undefined}
-			type="range"
+		<OpacitySlider
+			id={!showColor ? id : undefined}
+			{color}
+			label={sliderLabel}
 			{disabled}
-			{min}
-			{max}
-			step="1"
-			data-testid={sliderTestId}
-			aria-label={sliderLabel}
-			value={roundedValue}
-			oninput={(event) => onValueInput(Number(event.currentTarget.value))}
-			onchange={(event) => onValueChange?.(Number(event.currentTarget.value))}
-			class="h-1.5 min-w-0 flex-1 accent-[#2962ff] {disabled
-				? 'cursor-not-allowed'
-				: 'cursor-pointer'}"
+			{sliderTestId}
+			{valueTestId}
+			{value}
+			{onValueInput}
+			{onValueChange}
 		/>
-		<span
-			data-testid={valueTestId}
-			class="w-9 shrink-0 text-right font-mono text-[11px] text-[#787b86]"
-		>
-			{roundedValue}%
-		</span>
 	</div>
 </div>

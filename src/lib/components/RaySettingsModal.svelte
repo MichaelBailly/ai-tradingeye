@@ -20,7 +20,7 @@
 		timezone: TimezoneMode;
 		priceDecimals?: number;
 		identityReplacement?: { temporaryId: string; savedId: string } | null;
-		onPreviewStyle: (style: RayStyle) => void;
+		onPreviewStyle: (style: RayStyle, deferSave?: boolean) => void;
 		onCommitStyle: (style: RayStyle) => void;
 		onApplyTemplate: (template: DrawingTemplate<'ray'>) => void;
 		templateCollection?: DrawingTemplateCollection;
@@ -76,9 +76,9 @@
 			colorLabel="Line color"
 			onColorInput={(color: string) => onPreviewStyle({ ...drawing.style, color })}
 			onColorChange={(color: string) => onCommitStyle({ ...drawing.style, color })}
-			value={Math.round(drawing.style.opacity * 100)}
+			value={drawing.style.opacity * 100}
 			sliderLabel="Line opacity"
-			onValueInput={(pct: number) => onPreviewStyle({ ...drawing.style, opacity: pct / 100 })}
+			onValueInput={(pct: number) => onPreviewStyle({ ...drawing.style, opacity: pct / 100 }, true)}
 			onValueChange={(pct: number) => onCommitStyle({ ...drawing.style, opacity: pct / 100 })}
 		/>
 		<div class="flex items-center justify-between gap-3">

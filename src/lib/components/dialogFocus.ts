@@ -30,6 +30,8 @@ export function trapDialogFocus(element: HTMLElement, onClose: () => void): () =
 
 	function handleKeydown(event: KeyboardEvent): void {
 		if (event.key === 'Escape') {
+			if (event.target instanceof HTMLElement && event.target.hasAttribute('data-escape-cancel'))
+				return;
 			event.preventDefault();
 			event.stopImmediatePropagation();
 			onClose();

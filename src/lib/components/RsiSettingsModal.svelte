@@ -7,7 +7,6 @@
 	import {
 		DEFAULT_RSI_APPEARANCE,
 		isValidAppearanceColor,
-		isValidTransparency,
 		type RsiAppearance,
 		type IndicatorElementAppearance
 	} from '#lib/indicators/appearance.ts';
@@ -36,7 +35,8 @@
 		appearance?: RsiAppearance;
 		onAppearanceChange?: (
 			element: keyof RsiAppearance,
-			appearance: IndicatorElementAppearance
+			appearance: IndicatorElementAppearance,
+			preview?: boolean
 		) => void;
 		onLengthChange: (length: number) => void;
 		onReset?: () => void;
@@ -268,7 +268,6 @@
 		hidden={activeTab !== 'style'}
 		class="space-y-2.5"
 	>
-		<p class="text-[11px] text-[#787b86]">Transparency: 0% visible · 100% invisible</p>
 		{#each elements as [key, label] (key)}
 			{@const item = appearance[key]}
 			<ColorSliderRow
@@ -279,15 +278,12 @@
 				onColorInput={(color) => {
 					if (isValidAppearanceColor(color)) onAppearanceChange?.(key, { ...item, color });
 				}}
-				value={item.transparency}
-				min={0}
-				max={100}
-				sliderLabel="{label} transparency"
-				onValueInput={(transparency) => {
-					if (isValidTransparency(transparency)) {
-						onAppearanceChange?.(key, { ...item, transparency });
-					}
-				}}
+				value={100 - item.transparency}
+				sliderLabel="{label} opacity"
+				onValueInput={(opacity) =>
+					onAppearanceChange?.(key, { ...item, transparency: 100 - opacity }, true)}
+				onValueChange={(opacity) =>
+					onAppearanceChange?.(key, { ...item, transparency: 100 - opacity })}
 			/>
 		{/each}
 	</div>

@@ -1,13 +1,17 @@
 import '../../routes/layout.css';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { ChartController } from '#lib/chart/controller.ts';
 import {
 	DEFAULT_APPLIED_INDICATOR_SETTINGS,
 	type AppliedIndicatorSettings
 } from '#lib/indicators/appliedSettings.ts';
-import { DEFAULT_RSI_APPEARANCE } from '#lib/indicators/appearance.ts';
+import {
+	DEFAULT_RSI_APPEARANCE,
+	type IndicatorElementAppearance,
+	type RsiAppearance
+} from '#lib/indicators/appearance.ts';
 import {
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	DEFAULT_RECTANGLE_STYLE,
@@ -265,6 +269,7 @@ describe('Chart settings panels normalization', () => {
 	});
 
 	it('organizes RSI settings into Inputs and Style tabs, preserves invalid drafts across tab switches, and resets defaults', async () => {
+		const savedTransparency: number[] = [];
 		let indicatorSettings: AppliedIndicatorSettings = {
 			...DEFAULT_APPLIED_INDICATOR_SETTINGS,
 			rsi: {
@@ -289,6 +294,13 @@ describe('Chart settings panels normalization', () => {
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				indicatorSettings,
+				onRsiAppearanceChange: (
+					element: keyof RsiAppearance,
+					appearance: IndicatorElementAppearance,
+					preview?: boolean
+				) => {
+					if (element === 'line' && !preview) savedTransparency.push(appearance.transparency);
+				},
 				onRsiLengthChange: (length: number) => {
 					indicatorSettings = {
 						...indicatorSettings,
@@ -325,10 +337,21 @@ describe('Chart settings panels normalization', () => {
 
 		await page.getByRole('tab', { name: 'Style', exact: true }).click();
 		const lineSlider = host.querySelector<HTMLInputElement>(
-			'input[aria-label="Normal RSI line transparency"]'
+			'input[aria-label="Normal RSI line opacity"]'
 		)!;
-		expect(lineSlider.step).toBe('1');
-		expect(lineSlider.value).toBe('40');
+		expect(lineSlider.getAttribute('aria-valuetext')).toBe('60%');
+		expect(Number(lineSlider.value)).toBeCloseTo(77.46);
+
+		const editOpacity = page.getByRole('button', {
+			name: 'Edit Normal RSI line opacity percentage'
+		});
+		await editOpacity.click();
+		await userEvent.keyboard('7{Escape}');
+		await expect.element(editOpacity).toHaveTextContent('60%');
+		expect(savedTransparency).toEqual([]);
+		await editOpacity.click();
+		await userEvent.keyboard('2,5{Enter}');
+		expect(savedTransparency).toEqual([97.5]);
 
 		await page.getByRole('tab', { name: 'Inputs', exact: true }).click();
 		await expect.element(lengthInput).toHaveValue('0');
@@ -360,9 +383,8 @@ describe('Chart settings panels normalization', () => {
 
 		await page.getByRole('tab', { name: 'Style', exact: true }).click();
 		expect(
-			host.querySelector<HTMLInputElement>('input[aria-label="Normal RSI line transparency"]')!
-				.value
-		).toBe('0');
+			host.querySelector<HTMLInputElement>('input[aria-label="Normal RSI line opacity"]')!.value
+		).toBe('100');
 
 		await page.getByRole('button', { name: 'Done', exact: true }).click();
 		await expect.element(gear).toHaveFocus();
