@@ -39,7 +39,8 @@ export default defineConfig({
 		})
 	],
 	test: {
-		maxWorkers: 2,
+		// Shared budget for Node and browser tests; override with --maxWorkers.
+		maxWorkers: 1,
 		expect: { requireAssertions: true },
 		projects: [
 			{
