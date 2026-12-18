@@ -325,10 +325,10 @@ describe('Chart settings panels normalization', () => {
 
 		await page.getByRole('tab', { name: 'Style', exact: true }).click();
 		const lineSlider = host.querySelector<HTMLInputElement>(
-			'input[aria-label="Normal RSI line transparency"]'
+			'input[aria-label="Normal RSI line opacity"]'
 		)!;
-		expect(lineSlider.step).toBe('1');
-		expect(lineSlider.value).toBe('40');
+		expect(lineSlider.getAttribute('aria-valuetext')).toBe('60%');
+		expect(Number(lineSlider.value)).toBeCloseTo(77.46);
 
 		await page.getByRole('tab', { name: 'Inputs', exact: true }).click();
 		await expect.element(lengthInput).toHaveValue('0');
@@ -360,9 +360,8 @@ describe('Chart settings panels normalization', () => {
 
 		await page.getByRole('tab', { name: 'Style', exact: true }).click();
 		expect(
-			host.querySelector<HTMLInputElement>('input[aria-label="Normal RSI line transparency"]')!
-				.value
-		).toBe('0');
+			host.querySelector<HTMLInputElement>('input[aria-label="Normal RSI line opacity"]')!.value
+		).toBe('100');
 
 		await page.getByRole('button', { name: 'Done', exact: true }).click();
 		await expect.element(gear).toHaveFocus();

@@ -22,7 +22,7 @@
 		identityReplacement?: { temporaryId: string; savedId: string } | null;
 		onApplyTemplate: (template: DrawingTemplate<'fibonacci_retracement'>) => void;
 		templateCollection?: DrawingTemplateCollection;
-		onPreviewStyle: (style: FibonacciRetracementStyle) => void;
+		onPreviewStyle: (style: FibonacciRetracementStyle, deferSave?: boolean) => void;
 		onCommitStyle: (style: FibonacciRetracementStyle) => void;
 		onCommitPoints: (points: Drawing['points']) => void;
 		onClose: () => void;
@@ -192,11 +192,14 @@
 					id="fibonacci-bg-opacity"
 					label="Background opacity"
 					showColor={false}
-					value={Math.round(drawing.style.backgroundOpacity * 100)}
-					min={0}
-					max={50}
+					value={drawing.style.backgroundOpacity * 100}
+					color={drawing.style.useSingleColor
+						? drawing.style.singleColor
+						: drawing.style.levels.find((level) => level.enabled)?.color}
 					sliderLabel="Background opacity"
-					onValueInput={(pct) => patch({ backgroundOpacity: pct / 100 })}
+					onValueInput={(pct) =>
+						onPreviewStyle({ ...drawing.style, backgroundOpacity: pct / 100 }, true)}
+					onValueChange={(pct) => onCommitStyle({ ...drawing.style, backgroundOpacity: pct / 100 })}
 				/>
 
 				<div

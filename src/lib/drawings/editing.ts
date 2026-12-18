@@ -309,8 +309,8 @@ export function createDrawingEditing(options: {
 			ray: { ...state.defaultRayStyle }
 		});
 	}
-	function previewStyle(id: string, style: Drawing['style']) {
-		rememberStyle(id, style);
+	function previewStyle(id: string, style: Drawing['style'], deferSave = false) {
+		if (!deferSave) rememberStyle(id, style);
 		if (pending && pending.id !== id) flush();
 		const drawing = state.drawings.find((d) => d.id === id);
 		if (!drawing) return;
@@ -321,7 +321,7 @@ export function createDrawingEditing(options: {
 		);
 		pending = { instrument: state.instrument, id, intent: [...(pending?.intent ?? []), ...intent] };
 		cancelTimer?.();
-		cancelTimer = scheduler.schedule(flush, 150);
+		cancelTimer = deferSave ? null : scheduler.schedule(flush, 150);
 		publish();
 	}
 	function commitStyle(id: string, style: Drawing['style'], replaceAll = false) {

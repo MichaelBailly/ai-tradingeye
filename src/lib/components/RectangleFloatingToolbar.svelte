@@ -1,4 +1,5 @@
 <script lang="ts">
+	import OpacitySlider from './OpacitySlider.svelte';
 	import {
 		createRectangleStyleHandlers,
 		opacityToPercent
@@ -12,7 +13,7 @@
 		geometry: RectangleGeometry;
 		plotWidth: number;
 		plotHeight: number;
-		onPreviewStyle: (style: RectangleStyle) => void;
+		onPreviewStyle: (style: RectangleStyle, deferSave?: boolean) => void;
 		onCommitStyle: (style: RectangleStyle) => void;
 		onDelete: () => void;
 		onOpenSettings?: () => void;
@@ -93,26 +94,16 @@
 		/>
 	</label>
 
-	<label class="flex items-center gap-1" title="Border opacity">
-		<input
-			type="range"
-			min="0"
-			max="100"
-			step="1"
-			data-testid="toolbar-border-opacity"
-			aria-label="Border opacity"
-			value={borderOpacityPct}
-			oninput={styleHandlers.onBorderOpacityInput}
-			onchange={styleHandlers.onBorderOpacityChange}
-			class="h-1.5 w-14 cursor-pointer accent-[#2962ff]"
-		/>
-		<span
-			class="w-7 text-right font-mono text-[10px] text-[#787b86]"
-			data-testid="toolbar-border-opacity-value"
-		>
-			{borderOpacityPct}%
-		</span>
-	</label>
+	<OpacitySlider
+		compact
+		label="Border opacity"
+		color={drawing.style.borderColor}
+		value={borderOpacityPct}
+		sliderTestId="toolbar-border-opacity"
+		valueTestId="toolbar-border-opacity-value"
+		onValueInput={(pct) => onPreviewStyle({ ...drawing.style, borderOpacity: pct / 100 }, true)}
+		onValueChange={(pct) => onCommitStyle({ ...drawing.style, borderOpacity: pct / 100 })}
+	/>
 
 	<span class="h-4 w-px bg-[#2a2e39]" aria-hidden="true"></span>
 
@@ -129,26 +120,16 @@
 		/>
 	</label>
 
-	<label class="flex items-center gap-1" title="Fill opacity">
-		<input
-			type="range"
-			min="0"
-			max="100"
-			step="1"
-			data-testid="toolbar-fill-opacity"
-			aria-label="Fill opacity"
-			value={fillOpacityPct}
-			oninput={styleHandlers.onFillOpacityInput}
-			onchange={styleHandlers.onFillOpacityChange}
-			class="h-1.5 w-14 cursor-pointer accent-[#2962ff]"
-		/>
-		<span
-			class="w-7 text-right font-mono text-[10px] text-[#787b86]"
-			data-testid="toolbar-fill-opacity-value"
-		>
-			{fillOpacityPct}%
-		</span>
-	</label>
+	<OpacitySlider
+		compact
+		label="Fill opacity"
+		color={drawing.style.fillColor}
+		value={fillOpacityPct}
+		sliderTestId="toolbar-fill-opacity"
+		valueTestId="toolbar-fill-opacity-value"
+		onValueInput={(pct) => onPreviewStyle({ ...drawing.style, fillOpacity: pct / 100 }, true)}
+		onValueChange={(pct) => onCommitStyle({ ...drawing.style, fillOpacity: pct / 100 })}
+	/>
 
 	<span class="h-4 w-px bg-[#2a2e39]" aria-hidden="true"></span>
 
@@ -196,10 +177,6 @@
 		align-items: center;
 		gap: 0.5rem;
 		white-space: nowrap;
-	}
-
-	.rectangle-floating-toolbar input[type='range'] {
-		width: 3.5rem;
 	}
 
 	.rectangle-floating-toolbar input[type='color'] {

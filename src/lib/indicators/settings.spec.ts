@@ -332,3 +332,16 @@ describe('Bollinger settings commands and restoration', () => {
 		}
 	);
 });
+
+it('keeps RSI opacity previews out of stored transparency until release', () => {
+	const storage = memoryStorage();
+	const settings = createIndicatorSettings(storage);
+	const shade = { color: '#123456', transparency: 97.4 };
+	settings.setRsiAppearance('shade', shade, true);
+	expect(get(settings).rsi.appearance?.shade).toEqual(shade);
+	expect(storage.getItem(RSI_STORAGE_KEY)).toBeNull();
+	settings.setRsiAppearance('shade', shade);
+	expect(JSON.parse(storage.getItem(RSI_STORAGE_KEY)!)).toMatchObject({
+		appearance: { shade }
+	});
+});

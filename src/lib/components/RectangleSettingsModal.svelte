@@ -20,7 +20,7 @@
 		timezone: TimezoneMode;
 		priceDecimals?: number;
 		identityReplacement?: { temporaryId: string; savedId: string } | null;
-		onPreviewStyle: (style: RectangleStyle) => void;
+		onPreviewStyle: (style: RectangleStyle, deferSave?: boolean) => void;
 		onCommitStyle: (style: RectangleStyle) => void;
 		onApplyTemplate: (template: DrawingTemplate<'rectangle'>) => void;
 		templateCollection?: DrawingTemplateCollection;
@@ -50,10 +50,6 @@
 
 	const borderOpacityPct = $derived(opacityToPercent(drawing.style.borderOpacity));
 	const fillOpacityPct = $derived(opacityToPercent(drawing.style.fillOpacity));
-
-	function normalizeOpacity(percent: number): number {
-		return Math.round(Math.min(100, Math.max(0, percent))) / 100;
-	}
 
 	function handleReset(): void {
 		onCommitStyle({ ...DEFAULT_RECTANGLE_STYLE });
@@ -102,9 +98,9 @@
 					sliderTestId="settings-border-opacity"
 					valueTestId="settings-border-opacity-value"
 					onValueInput={(pct: number) =>
-						onPreviewStyle({ ...drawing.style, borderOpacity: normalizeOpacity(pct) })}
+						onPreviewStyle({ ...drawing.style, borderOpacity: pct / 100 }, true)}
 					onValueChange={(pct: number) =>
-						onCommitStyle({ ...drawing.style, borderOpacity: normalizeOpacity(pct) })}
+						onCommitStyle({ ...drawing.style, borderOpacity: pct / 100 })}
 				/>
 
 				<div
@@ -132,9 +128,9 @@
 					sliderTestId="settings-fill-opacity"
 					valueTestId="settings-fill-opacity-value"
 					onValueInput={(pct: number) =>
-						onPreviewStyle({ ...drawing.style, fillOpacity: normalizeOpacity(pct) })}
+						onPreviewStyle({ ...drawing.style, fillOpacity: pct / 100 }, true)}
 					onValueChange={(pct: number) =>
-						onCommitStyle({ ...drawing.style, fillOpacity: normalizeOpacity(pct) })}
+						onCommitStyle({ ...drawing.style, fillOpacity: pct / 100 })}
 				/>
 			</div>
 		</section>

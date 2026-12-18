@@ -87,7 +87,8 @@
 		onRsiLengthChange?: (length: number) => void;
 		onRsiAppearanceChange?: (
 			element: keyof RsiAppearance,
-			appearance: IndicatorElementAppearance
+			appearance: IndicatorElementAppearance,
+			preview?: boolean
 		) => void;
 		onRsiReset?: () => void;
 		rsiPaneHeight?: number;
@@ -228,9 +229,6 @@
 		controller.markDirty();
 	});
 
-	function handlePreviewDrawingStyle(id: string, style: Drawing['style']): void {
-		editing.previewStyle(id, style);
-	}
 	function handleCommitDrawingStyle(id: string, style: Drawing['style']): void {
 		void editing.commitStyle(id, style);
 	}
@@ -754,9 +752,9 @@
 			geometry={selectedGeometry}
 			plotWidth={plotBounds.width}
 			plotHeight={plotBounds.height}
-			onPreviewStyle={(style: RectangleStyle) => {
+			onPreviewStyle={(style: RectangleStyle, deferSave) => {
 				if (selectedRectangle) {
-					handlePreviewDrawingStyle(selectedRectangle.id, style);
+					editing.previewStyle(selectedRectangle.id, style, deferSave);
 				}
 			}}
 			onCommitStyle={(style: RectangleStyle) => {
@@ -849,8 +847,8 @@
 			onApplyTemplate={(template: DrawingTemplate<'ray'>) => {
 				if (settingsRay) void editing.applyTemplate(settingsRay.id, template);
 			}}
-			onPreviewStyle={(style: RayStyle) => {
-				if (settingsRay) handlePreviewDrawingStyle(settingsRay.id, style);
+			onPreviewStyle={(style: RayStyle, deferSave) => {
+				if (settingsRay) editing.previewStyle(settingsRay.id, style, deferSave);
 			}}
 			onCommitStyle={(style: RayStyle) => {
 				if (settingsRay) handleCommitDrawingStyle(settingsRay.id, style);
@@ -872,8 +870,8 @@
 			identityReplacement={$editing.identityReplacement}
 			{timezone}
 			{priceDecimals}
-			onPreviewStyle={(style: FibonacciRetracementStyle) => {
-				if (settingsFibonacci) handlePreviewDrawingStyle(settingsFibonacci.id, style);
+			onPreviewStyle={(style: FibonacciRetracementStyle, deferSave) => {
+				if (settingsFibonacci) editing.previewStyle(settingsFibonacci.id, style, deferSave);
 			}}
 			onCommitStyle={(style: FibonacciRetracementStyle) => {
 				if (settingsFibonacci) handleCommitDrawingStyle(settingsFibonacci.id, style);
@@ -895,9 +893,9 @@
 			identityReplacement={$editing.identityReplacement}
 			{timezone}
 			{priceDecimals}
-			onPreviewStyle={(style: RectangleStyle) => {
+			onPreviewStyle={(style: RectangleStyle, deferSave) => {
 				if (settingsRectangle) {
-					handlePreviewDrawingStyle(settingsRectangle.id, style);
+					editing.previewStyle(settingsRectangle.id, style, deferSave);
 				}
 			}}
 			onCommitStyle={(style: RectangleStyle) => {

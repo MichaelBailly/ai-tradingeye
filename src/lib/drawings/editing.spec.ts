@@ -1274,3 +1274,26 @@ it('dispose cancels pending debounce and error timers idempotently', async () =>
 		vi.useRealTimers();
 	}
 });
+
+it('holds opacity previews through pauses until release, including drawing defaults', async () => {
+	const update = vi.fn(async () => {});
+	const defaults = vi.fn();
+	const schedule = vi.fn(() => () => {});
+	const editing = createDrawingEditing({
+		instrument: rectangle.instrument,
+		drawings: [rectangle],
+		storage: null,
+		onDrawingDefaultsChange: defaults,
+		scheduler: { schedule },
+		persistence: { create: async () => {}, delete: async () => {}, update }
+	});
+	const style = { ...rectangle.style, fillOpacity: 0.027 };
+	editing.previewStyle(rectangle.id, style, true);
+	expect(get(editing).drawings[0].style).toEqual(style);
+	expect(schedule).not.toHaveBeenCalled();
+	expect(defaults).not.toHaveBeenCalled();
+	expect(update).not.toHaveBeenCalled();
+	await editing.commitStyle(rectangle.id, style);
+	expect(defaults).toHaveBeenCalledOnce();
+	expect(update).toHaveBeenCalledExactlyOnceWith(rectangle.id, { style });
+});

@@ -126,7 +126,12 @@ export function createIndicatorSettings(
 				)
 			});
 		},
-		setRsiAppearance(this: void, element: keyof RsiAppearance, value: unknown): boolean {
+		setRsiAppearance(
+			this: void,
+			element: keyof RsiAppearance,
+			value: unknown,
+			preview = false
+		): boolean {
 			if (!RSI_APPEARANCE_ELEMENTS.includes(element) || !isValidElementAppearance(value))
 				return false;
 			const previous = get(state).rsi;
@@ -134,7 +139,8 @@ export function createIndicatorSettings(
 				...normalizeRsiAppearance(previous.appearance),
 				[element]: { color: value.color.toLowerCase(), transparency: value.transparency }
 			};
-			commitRsi({ ...previous, appearance });
+			if (preview) state.set({ ...get(state), rsi: { ...previous, appearance } });
+			else commitRsi({ ...previous, appearance });
 			return true;
 		},
 		resetRsi(this: void): void {

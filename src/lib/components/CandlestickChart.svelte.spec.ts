@@ -1969,7 +1969,7 @@ describe('CandlestickChart.svelte', () => {
 			// 2. Live preview on input (before change): fill color -> bright red (#ff0000), fill opacity -> 80%
 			fillColorInput.value = '#ff0000';
 			fillColorInput.dispatchEvent(new Event('input', { bubbles: true }));
-			fillOpacityInput.value = '80';
+			fillOpacityInput.value = String(Math.sqrt(80 * 100));
 			fillOpacityInput.dispatchEvent(new Event('input', { bubbles: true }));
 			await nextPaint();
 
@@ -1986,7 +1986,7 @@ describe('CandlestickChart.svelte', () => {
 			borderColorInput.dispatchEvent(new Event('input', { bubbles: true }));
 			borderColorInput.dispatchEvent(new Event('change', { bubbles: true }));
 
-			borderOpacityInput.value = '50';
+			borderOpacityInput.value = String(Math.sqrt(50 * 100));
 			borderOpacityInput.dispatchEvent(new Event('input', { bubbles: true }));
 			borderOpacityInput.dispatchEvent(new Event('change', { bubbles: true }));
 			await nextPaint();
@@ -2084,7 +2084,7 @@ describe('CandlestickChart.svelte', () => {
 			borderColorInput.dispatchEvent(new Event('input', { bubbles: true }));
 			borderColorInput.dispatchEvent(new Event('change', { bubbles: true }));
 
-			borderOpacityInput.value = '75';
+			borderOpacityInput.value = String(Math.sqrt(75 * 100));
 			borderOpacityInput.dispatchEvent(new Event('input', { bubbles: true }));
 			borderOpacityInput.dispatchEvent(new Event('change', { bubbles: true }));
 
@@ -2092,7 +2092,7 @@ describe('CandlestickChart.svelte', () => {
 			fillColorInput.dispatchEvent(new Event('input', { bubbles: true }));
 			fillColorInput.dispatchEvent(new Event('change', { bubbles: true }));
 
-			fillOpacityInput.value = '45';
+			fillOpacityInput.value = String(Math.sqrt(45 * 100));
 			fillOpacityInput.dispatchEvent(new Event('input', { bubbles: true }));
 			fillOpacityInput.dispatchEvent(new Event('change', { bubbles: true }));
 
@@ -2373,7 +2373,7 @@ describe('CandlestickChart.svelte', () => {
 			// Live preview fill color & opacity before commit
 			fillColor.value = '#00e676';
 			fillColor.dispatchEvent(new Event('input', { bubbles: true }));
-			fillOpacity.value = '80';
+			fillOpacity.value = String(Math.sqrt(80 * 100));
 			fillOpacity.dispatchEvent(new Event('input', { bubbles: true }));
 			await nextPaint();
 
@@ -2395,7 +2395,7 @@ describe('CandlestickChart.svelte', () => {
 			borderColor.dispatchEvent(new Event('input', { bubbles: true }));
 			borderColor.dispatchEvent(new Event('change', { bubbles: true }));
 
-			borderOpacity.value = '70';
+			borderOpacity.value = String(Math.sqrt(70 * 100));
 			borderOpacity.dispatchEvent(new Event('input', { bubbles: true }));
 			borderOpacity.dispatchEvent(new Event('change', { bubbles: true }));
 
