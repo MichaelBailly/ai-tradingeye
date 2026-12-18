@@ -111,6 +111,45 @@ PLAYWRIGHT_PORT=4180 npm run test:e2e:ui
 npm run test:e2e:desktop
 ```
 
+### Build and test resource limits
+
+Local commands and CI use conservative concurrency defaults to keep the machine
+responsive:
+
+| Workload                                                          | Default per invocation         | Configuration                                    |
+| ----------------------------------------------------------------- | ------------------------------ | ------------------------------------------------ |
+| Rust compilation (development, build, Clippy, tests, desktop E2E) | 2 Cargo jobs                   | [`.cargo/config.toml`](./.cargo/config.toml)     |
+| Rust test execution                                               | 2 test threads per test binary | [`.cargo/config.toml`](./.cargo/config.toml)     |
+| Vitest Node and Chromium component tests                          | 1 worker                       | [`vite.config.ts`](./vite.config.ts)             |
+| Playwright UI E2E                                                 | 1 worker                       | [`playwright.config.ts`](./playwright.config.ts) |
+| Embedded desktop E2E                                              | 1 instance                     | [`wdio.conf.mjs`](./wdio.conf.mjs)               |
+
+The Cargo configuration is discovered when commands run from the project root,
+`src-tauri`, or their descendants, including direct Cargo commands. When invoking
+Cargo from elsewhere, `--manifest-path` alone does not load this configuration;
+change into the project first.
+
+For a faster run, explicitly override the defaults. These shell examples use POSIX
+environment syntax; in PowerShell, set `$env:CARGO_BUILD_JOBS = '4'` or
+`$env:RUST_TEST_THREADS = '4'` before running the command, and remove those variables
+afterward to restore the defaults.
+
+```sh
+CARGO_BUILD_JOBS=4 npm run build
+RUST_TEST_THREADS=4 npm run test:rust
+cargo test --manifest-path src-tauri/Cargo.toml --locked --jobs 4 -- --test-threads=4
+npm run test:unit -- --run --maxWorkers=2
+npm run test:e2e:ui -- --workers=2
+```
+
+`CARGO_BUILD_JOBS` and `RUST_TEST_THREADS` also work with `npm run verify` and
+`npm run test:e2e`. Overrides can reduce the defaults further, such as using `1`
+for both Cargo jobs and Rust test threads.
+
+These are concurrency limits, not hard CPU, memory, or temperature limits. A
+compiler, linker, or browser worker can still create multiple threads or processes.
+Each worktree and invocation runs independently, so simultaneous runs add together.
+
 Format code:
 
 ```sh
