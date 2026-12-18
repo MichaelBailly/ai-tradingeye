@@ -89,7 +89,7 @@
 	role="presentation"
 	data-testid={backdropTestId}
 	data-suppress-chart-shortcuts="true"
-	class="absolute inset-0 z-30 flex items-center justify-center bg-black/50 p-4"
+	class="absolute inset-0 z-30 flex items-center justify-center p-4"
 	onpointerdown={handleBackdropPointerDown}
 	onpointerup={stopPropagation}
 	onmousedown={stopPropagation}

@@ -391,3 +391,144 @@ test('configures Alpaca provider without leaking secrets, clears credentials whi
 		)
 		.toBe(true);
 });
+
+test('all seven Settings Dialogs leave the chart undimmed while retaining modal controls', async ({
+	page
+}) => {
+	await installMockTauriIpc(page);
+	await page.goto('/');
+	const chartPage = page.getByTestId('desktop-chart-page');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+	async function checkDialog() {
+		const dialog = page.getByRole('dialog');
+		await expect(dialog).toBeVisible();
+		const overlay = dialog.locator('..');
+		await expect(overlay).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await expect(overlay).toHaveCSS('background-image', 'none');
+		await expect(overlay).toHaveCSS('backdrop-filter', 'none');
+		await expect(overlay).toHaveCSS('filter', 'none');
+		await expect(dialog).toHaveAttribute('aria-modal', 'true');
+		const done = dialog.getByRole('button', { name: 'Done', exact: true });
+		await done.focus();
+		await page.keyboard.press('Tab');
+		expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+		await page.keyboard.press('Shift+Tab');
+		await expect(done).toBeFocused();
+		await page.keyboard.press('1');
+		await expect(chartPage).toHaveAttribute('data-loaded-timeframe', '1D');
+	}
+
+	for (const openerId of ['chart-settings-btn', 'provider-settings-btn']) {
+		const opener = page.getByTestId(openerId);
+		await opener.click();
+		await checkDialog();
+		if (openerId === 'provider-settings-btn') {
+			await page.getByTestId('alpaca-key-id-input').fill('UNSAVED');
+		} else {
+			await page.getByTestId('chart-bg-mode-solid').click();
+			await page.getByLabel('Background color', { exact: true }).fill('#123456');
+			await expect(page.getByLabel('Background color', { exact: true })).toHaveValue('#123456');
+		}
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		await expect(opener).toBeFocused();
+	}
+
+	await page.getByTestId('provider-settings-btn').click();
+	await expect(page.getByTestId('alpaca-key-id-input')).toHaveValue('');
+	await page.getByRole('dialog').getByRole('button', { name: /close/i }).click();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Indicators', exact: true }).click();
+	await page.getByRole('checkbox', { name: 'RSI', exact: true }).click();
+	await page.getByRole('checkbox', { name: 'Bollinger Bands', exact: true }).click();
+	await page.getByRole('button', { name: 'Indicators', exact: true }).click();
+	for (const name of ['RSI Settings', 'Bollinger Bands settings']) {
+		await page.getByRole('button', { name, exact: true }).click();
+		await checkDialog();
+		if (name === 'RSI Settings') {
+			await page.getByLabel('RSI length', { exact: true }).fill('21');
+			await expect(page.getByTestId('rsi-readout')).toContainText('21');
+		}
+		await page.getByRole('button', { name: 'Done', exact: true }).click();
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+	}
+
+	for (const tool of ['rectangle', 'fibonacci-retracement', 'ray']) {
+		await page.getByTestId(`tool-${tool}`).click();
+		await drawOnCanvas(page, 0.25, 0.3, 0.55, 0.55);
+		const box = await page.getByTestId('candlestick-canvas').boundingBox();
+		if (!box) throw new Error('Missing canvas');
+		await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.55);
+		await page
+			.getByRole('toolbar')
+			.getByRole('button', { name: /settings/i })
+			.click();
+		await checkDialog();
+		await expect(
+			page.getByTestId(`${tool === 'fibonacci-retracement' ? 'fibonacci' : tool}-settings-modal`)
+		).toBeVisible();
+		if (tool === 'rectangle') {
+			await page.getByRole('dialog').getByLabel('Border color', { exact: true }).fill('#ff0000');
+		}
+		const count = await chartPage.getAttribute('data-drawing-count');
+		const canvas = await page.getByTestId('candlestick-canvas').boundingBox();
+		if (!canvas) throw new Error('Missing canvas');
+		await page.mouse.click(canvas.x + 5, canvas.y + 5);
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		await expect(chartPage).toHaveAttribute('data-drawing-count', count!);
+		// The dismissing click must leave the selected Drawing and its edits intact.
+		await expect(
+			page.getByRole('toolbar').getByRole('button', { name: /settings/i })
+		).toBeVisible();
+		if (tool === 'rectangle') {
+			await page.reload();
+			await expect(chartPage).toHaveAttribute('data-drawing-count', count!);
+			const restored = await page.getByTestId('candlestick-canvas').boundingBox();
+			if (!restored) throw new Error('Missing canvas');
+			await page.mouse.click(restored.x + restored.width * 0.4, restored.y + restored.height * 0.3);
+			await page
+				.getByRole('toolbar')
+				.getByRole('button', { name: /settings/i })
+				.click();
+			await expect(
+				page.getByRole('dialog').getByLabel('Border color', { exact: true })
+			).toHaveValue('#ff0000');
+			await page.getByRole('button', { name: 'Done', exact: true }).click();
+		}
+	}
+	await page.keyboard.press('1');
+	await expect(chartPage).toHaveAttribute('data-loaded-timeframe', '1H');
+});
+
+test('transparent Settings barrier blocks chart zoom and dialog drags until dismissal', async ({
+	page
+}) => {
+	await installMockTauriIpc(page);
+	await page.goto('/');
+	await expect(page.getByTestId('desktop-chart-page')).toHaveAttribute(
+		'data-loaded-timeframe',
+		'1D'
+	);
+	await page.getByTestId('chart-settings-btn').click();
+	const dialog = page.getByRole('dialog');
+	const canvas = await page.getByTestId('candlestick-canvas').boundingBox();
+	if (!canvas) throw new Error('Missing canvas');
+	const clip = { x: canvas.x + 20, y: canvas.y + 80, width: 100, height: 200 };
+	const before = await page.screenshot({ clip });
+	await page.mouse.move(clip.x + 10, clip.y + 10);
+	await page.mouse.wheel(0, -400);
+	await expect(dialog).toBeVisible();
+	const heading = await dialog.getByRole('heading').boundingBox();
+	if (!heading) throw new Error('Missing heading');
+	await page.mouse.move(heading.x + 10, heading.y + 5);
+	await page.mouse.down();
+	await page.mouse.move(heading.x + 80, heading.y + 5, { steps: 5 });
+	await page.mouse.up();
+	await expect.poll(async () => (await page.screenshot({ clip })).equals(before)).toBe(true);
+	await page.mouse.click(clip.x + 10, clip.y + 10);
+	await expect(dialog).toHaveCount(0);
+	await page.mouse.wheel(0, -400);
+	await page.mouse.move(0, 0);
+	await expect.poll(async () => (await page.screenshot({ clip })).equals(before)).toBe(false);
+});
