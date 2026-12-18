@@ -60,6 +60,10 @@ _Avoid_: Chart theme, color scheme, skin
 A user-created geometric annotation anchored to an **Instrument** by UTC timestamp and price, visible across all **Timeframes** of that **Instrument**.
 _Avoid_: Annotation, overlay, shape, object
 
+**Drawing Copy**:
+An independent **Drawing** initially reproducing another **Drawing**'s geometry and complete settings, with no ongoing link to its source.
+_Avoid_: Drawing Template, linked Drawing, clone
+
 **Drawing Template**:
 A named, reusable, complete set of settings for one **Drawing** type, excluding timestamp and price anchors and shared across all **Instruments** and **Timeframes**. Applying it gives an existing **Drawing** an independent copy of those settings.
 _Avoid_: Drawing preset, Drawing copy
