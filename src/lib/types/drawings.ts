@@ -332,8 +332,8 @@ export function validateFibonacciRetracementStyle(
 		return { ok: false, error: 'singleColor must be a 6-digit hex color.' };
 	if (!isFiniteInRange(style.lineWidth, 1, 4) || !Number.isInteger(style.lineWidth))
 		return { ok: false, error: 'lineWidth must be an integer from 1 to 4.' };
-	if (!isFiniteInRange(style.backgroundOpacity, 0, 0.5))
-		return { ok: false, error: 'backgroundOpacity must be between 0 and 0.5.' };
+	if (!isFiniteInRange(style.backgroundOpacity, 0, 1))
+		return { ok: false, error: 'backgroundOpacity must be between 0 and 1.' };
 	if (style.labelFormat !== 'values' && style.labelFormat !== 'percent')
 		return { ok: false, error: 'Invalid labelFormat.' };
 	if (style.labelAlign !== 'left' && style.labelAlign !== 'right')

@@ -901,7 +901,7 @@ fn normalize_fibonacci_style(
             .unwrap_or(fallback.use_single_color),
         single_color: normalize_hex_color(obj.get("singleColor")).unwrap_or(fallback.single_color),
         line_width: int_in_range(obj.get("lineWidth"), 1, 4).unwrap_or(fallback.line_width),
-        background_opacity: finite_in_range(obj.get("backgroundOpacity"), 0.0, 0.5)
+        background_opacity: finite_in_range(obj.get("backgroundOpacity"), 0.0, 1.0)
             .unwrap_or(fallback.background_opacity),
         show_trendline: obj
             .get("showTrendline")
@@ -1173,7 +1173,7 @@ pub fn validate_submitted_preferences(
     require_range(
         fib.background_opacity,
         0.0,
-        0.5,
+        1.0,
         "drawingDefaults.fibonacciRetracement.backgroundOpacity",
     )?;
 

@@ -488,7 +488,7 @@ pub fn validate_fibonacci_retracement_style(
     };
     let background_opacity = match obj.get("backgroundOpacity") {
         Some(v) => {
-            validate_finite_in_range(v, 0.0, 0.5, "backgroundOpacity must be between 0 and 0.5.")?
+            validate_finite_in_range(v, 0.0, 1.0, "backgroundOpacity must be between 0 and 1.0.")?
         }
         None => fallback.background_opacity,
     };
@@ -843,9 +843,14 @@ mod tests {
         .unwrap_err();
         assert_eq!(err.code, IpcErrorCode::InvalidInput);
 
-        // backgroundOpacity > 0.5 rejected
+        validate_update_drawing_input(
+            &json!({ "style": { "backgroundOpacity": 1.0 } }),
+            &created,
+            200,
+        )
+        .unwrap();
         let err_opacity = validate_update_drawing_input(
-            &json!({ "style": { "backgroundOpacity": 0.51 } }),
+            &json!({ "style": { "backgroundOpacity": 1.01 } }),
             &created,
             200,
         )
