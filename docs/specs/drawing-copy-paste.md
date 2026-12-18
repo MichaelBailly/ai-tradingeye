@@ -2,6 +2,8 @@
 
 Status: agreed design; implementation is separate.
 
+Implementation issue: [#145](https://github.com/MichaelBailly/ai-tradingeye/issues/145).
+
 ## Scope
 
 Copy one selected Rectangle, Ray, or Fibonacci Retracement at a time. A Drawing Copy is independent of its source and reproduces its geometry and complete type-specific settings. It has its own identity and creation/update timestamps.
