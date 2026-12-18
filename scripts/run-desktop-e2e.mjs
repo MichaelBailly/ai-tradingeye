@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import process from 'node:process';
+import { resolveRustBuildEnv } from './run-rust.mjs';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const binExt = process.platform === 'win32' ? '.cmd' : '';
@@ -35,15 +36,20 @@ const skipBuild = process.argv.includes('--skip-build');
 
 if (!skipBuild) {
 	console.log('[e2e:desktop] Building dedicated E2E desktop binary (feature: e2e)...');
-	runOrExit(tauriBin, [
-		'build',
-		'--debug',
-		'--no-bundle',
-		'--features',
-		'e2e',
-		'--config',
-		'src-tauri/tauri.e2e.conf.json'
-	]);
+	const { env: rustEnv } = resolveRustBuildEnv(process.env);
+	runOrExit(
+		tauriBin,
+		[
+			'build',
+			'--debug',
+			'--no-bundle',
+			'--features',
+			'e2e',
+			'--config',
+			'src-tauri/tauri.e2e.conf.json'
+		],
+		rustEnv
+	);
 }
 
 const needsXvfb = process.platform === 'linux' && !process.env.DISPLAY;
