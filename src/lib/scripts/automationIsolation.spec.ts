@@ -124,8 +124,8 @@ describe('desktop-only runtime cutover audit', () => {
 
 		expect(pkg.scripts).not.toHaveProperty('build:web');
 		expect(pkg.scripts).not.toHaveProperty('preview');
-		expect(pkg.scripts?.dev).toBe('tauri dev');
-		expect(pkg.scripts?.build).toBe('tauri build');
+		expect(pkg.scripts?.dev).toBe('node scripts/run-rust.mjs tauri dev');
+		expect(pkg.scripts?.build).toBe('node scripts/run-rust.mjs tauri build');
 		expect(pkg.scripts?.['dev:frontend']).toBe('node scripts/run-frontend.mjs dev');
 		expect(pkg.scripts?.['build:frontend']).toBe('node scripts/run-frontend.mjs build');
 	});

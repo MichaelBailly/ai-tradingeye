@@ -150,6 +150,16 @@ These are concurrency limits, not hard CPU, memory, or temperature limits. A
 compiler, linker, or browser worker can still create multiple threads or processes.
 Each worktree and invocation runs independently, so simultaneous runs add together.
 
+### Rust build cache (`sccache`, optional)
+
+The Rust/Tauri npm scripts (`dev`, `build`, `lint:rust`, `test:rust`, and `test:e2e:desktop`) run through [`scripts/run-rust.mjs`](./scripts/run-rust.mjs), which automatically enables [`sccache`](https://github.com/mozilla/sccache) (`RUSTC_WRAPPER=sccache` and `CARGO_INCREMENTAL=0`) when `sccache` is installed on `PATH`. This shares compiled Rust crates across git worktrees and branches.
+
+When `sccache` is not installed, all commands fall back to normal `rustc` builds with no extra setup. To opt out on a machine that has `sccache` installed, pass an empty `RUSTC_WRAPPER`:
+
+```sh
+RUSTC_WRAPPER="" npm run test:rust
+```
+
 Format code:
 
 ```sh
