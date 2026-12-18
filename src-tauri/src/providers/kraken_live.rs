@@ -722,7 +722,7 @@ fn to_live_ohlc_update(
     LiveOhlcUpdate {
         instrument: instrument.to_string(),
         timeframe,
-        volume_mode: if timeframe == Timeframe::M1 {
+        volume_mode: if matches!(timeframe, Timeframe::W1 | Timeframe::M1) {
             LiveVolumeMode::Daily
         } else {
             LiveVolumeMode::Total
@@ -1137,7 +1137,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn shares_channel_across_1d_and_1m_with_correct_volume_modes_and_replays_latest() {
+    async fn shares_channel_across_1d_1w_and_1m_with_correct_volume_modes_and_replays_latest() {
         let connector = FakeWsConnector::new();
         let hub = KrakenLiveHub::with_connector(
             None,
@@ -1154,6 +1154,15 @@ mod tests {
         let socket = connector.sockets()[0].clone();
         socket.open();
         flush_tasks().await;
+
+        // Weekly and monthly rollups share the daily upstream subscription.
+        let rec_1w = RecordingSink::new();
+        let _gw = hub
+            .attach("KRAKEN:BTC/USD", Timeframe::W1, rec_1w.as_sink())
+            .await
+            .unwrap();
+        flush_tasks().await;
+        rec_1w.drain();
 
         // 1M shares the same (BTC/USD, 1440) upstream subscription.
         let rec_1m = RecordingSink::new();
@@ -1202,6 +1211,16 @@ mod tests {
             .await;
         flush_tasks().await;
 
+        let weekly_records = rec_1w.drain();
+        assert_eq!(weekly_records.len(), 3);
+        match &weekly_records[1] {
+            LiveRecord::Ohlc { update } => {
+                assert_eq!(update.timeframe, Timeframe::W1);
+                assert_eq!(update.volume_mode, LiveVolumeMode::Daily);
+                assert_eq!(update.open_time, 1_704_153_600);
+            }
+            other => panic!("expected weekly daily contribution, got {other:?}"),
+        }
         let d1_records = rec_1d.drain();
         let m1_records = rec_1m.drain();
         assert_eq!(d1_records.len(), 3);

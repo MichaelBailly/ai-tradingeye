@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Candle } from '#lib/types/market.ts';
+import { formatCrosshairTime } from '#lib/chart/timezone.ts';
+import { getCandleCloseTimeSeconds } from '#lib/chart/lastPrice.ts';
 import { createFormingCandleMerge, type LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 
 const jan1 = Date.UTC(2025, 0, 1) / 1000;
@@ -34,6 +36,67 @@ function update(overrides: Partial<LiveOhlcUpdate> = {}): LiveOhlcUpdate {
 }
 
 describe('Forming Candle merge', () => {
+	it('keeps Kraken weekly daily updates in the Monday UTC bucket through Sunday', () => {
+		const monday = Date.UTC(2026, 11, 14) / 1000;
+		const day = 86400;
+		const merge = createFormingCandleMerge({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1W',
+			candles: [candle({ openTime: monday })]
+		});
+		const daily = update({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1W',
+			volumeMode: 'daily',
+			openTime: monday + 3 * day,
+			volume: 100
+		});
+		expect(merge.apply([daily])).toEqual([candle({ openTime: monday, close: 106 })]);
+		const thursday = merge.apply([{ ...daily, high: 120, volume: 125 }]);
+		expect(thursday[0]).toMatchObject({ openTime: monday, high: 120, volume: 1025 });
+		expect(formatCrosshairTime(thursday[0].openTime, 'utc', '1W')).toBe('14 Dec 2026 00:00 UTC');
+		expect(getCandleCloseTimeSeconds('1W', thursday[0].openTime)).toBe(
+			Date.UTC(2026, 11, 21) / 1000
+		);
+		expect(
+			merge.apply([
+				{ ...daily, volume: 125 },
+				{ ...daily, openTime: monday + 2 * day }
+			])
+		).toEqual(thursday);
+		const sunday = merge.apply([{ ...daily, openTime: monday + 6 * day, volume: 50 }]);
+		expect(sunday).toHaveLength(1);
+		expect(sunday[0]).toMatchObject({ openTime: monday, volume: 1075 });
+		const next = { ...daily, openTime: monday + 7 * day, volume: 10 };
+		const rolled = merge.apply([next]);
+		expect(rolled).toHaveLength(2);
+		expect(rolled[0].isClosed).toBe(true);
+		expect(rolled[1]).toMatchObject({ openTime: monday + 7 * day, volume: 10, isClosed: false });
+		expect(merge.apply([{ ...next, volume: 12 }])[1].volume).toBe(12);
+	});
+
+	it('starts empty Kraken weekly history at Monday UTC from a daily update', () => {
+		const merge = createFormingCandleMerge({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1W',
+			candles: []
+		});
+		expect(
+			merge.apply([
+				update({
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1W',
+					volumeMode: 'daily',
+					openTime: Date.UTC(2026, 11, 17) / 1000,
+					volume: 50
+				})
+			])[0]
+		).toMatchObject({
+			openTime: Date.UTC(2026, 11, 14) / 1000,
+			volume: 50
+		});
+	});
+
 	it('accepts a downward correction to a complete Alpaca monthly total', () => {
 		const initial = [candle({ openTime: feb1 + 5 * 3600, volume: 120 })];
 		const merge = createFormingCandleMerge({

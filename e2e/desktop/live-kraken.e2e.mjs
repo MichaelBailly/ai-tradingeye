@@ -24,7 +24,7 @@ async function disconnectWs(controlBaseUrl) {
 }
 
 describe('Desktop Kraken live Forming Candles via Rust single-owner hub', () => {
-	it('delivers live Forming Candles, handles 1M daily contributions, recovers across WS drops, and unsubscribes on teardown', async () => {
+	it('delivers live Forming Candles, handles 1W/1M daily contributions, recovers across WS drops, and unsubscribes on teardown', async () => {
 		const controlBaseUrl = process.env.TRADINGEYE_E2E_CONTROL_URL;
 		assert.ok(controlBaseUrl, 'Expected TRADINGEYE_E2E_CONTROL_URL to be set');
 
@@ -86,6 +86,52 @@ describe('Desktop Kraken live Forming Candles via Rust single-owner hub', () => 
 				timeoutMsg: 'Expected live 1D Forming Candle close (46123.4) to render on chart'
 			}
 		);
+
+		// Weekly history and daily live contributions share Monday UTC boundaries.
+		await (await $('button=1W')).click();
+		await browser.waitUntil(
+			async () =>
+				(await chartPage.getAttribute('data-loaded-timeframe')) === '1W' &&
+				Number(await chartPage.getAttribute('data-candle-count')) === 2,
+			{ timeout: 15_000, timeoutMsg: 'Expected two Monday UTC weekly rollups' }
+		);
+		const weekly = await browser.execute(async () =>
+			window.__TAURI__.core.invoke('load_candles', {
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1W'
+			})
+		);
+		assert.deepEqual(
+			weekly.candles.map((candle) => candle.openTime),
+			[Date.UTC(2024, 0, 1) / 1000, Date.UTC(2024, 0, 29) / 1000]
+		);
+		await pushWsFrame(controlBaseUrl, {
+			channel: 'ohlc',
+			type: 'update',
+			data: [
+				{
+					symbol: 'BTC/USD',
+					interval: 1440,
+					interval_begin: '2024-02-02T00:00:00Z',
+					open: 44520.0,
+					high: 46800.0,
+					low: 43629.6,
+					close: 46444.1,
+					volume: 210.5
+				}
+			]
+		});
+		await browser.waitUntil(
+			async () =>
+				Number(await chartPage.getAttribute('data-latest-close')) === 46444.1 &&
+				Number(await chartPage.getAttribute('data-candle-count')) === 2,
+			{
+				timeout: 15_000,
+				timeoutMsg: 'Expected Friday live update to remain in Monday weekly candle'
+			}
+		);
+		const weeklyWsState = await getWsState(controlBaseUrl);
+		assert.ok(weeklyWsState.subscriptions.every((sub) => sub.interval !== 10080));
 
 		// Switch to 1M and verify daily-to-monthly live contribution updates the monthly Forming Candle.
 		const tf1mBtn = await $('button=1M');

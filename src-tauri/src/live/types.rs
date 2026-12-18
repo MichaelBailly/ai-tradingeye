@@ -101,7 +101,8 @@ impl LiveOhlcUpdate {
         match self.volume_mode {
             LiveVolumeMode::Total => true,
             LiveVolumeMode::Daily => {
-                self.timeframe == Timeframe::M1 && self.partial_volume.is_none()
+                matches!(self.timeframe, Timeframe::M1 | Timeframe::W1)
+                    && self.partial_volume.is_none()
             }
         }
     }
@@ -342,7 +343,13 @@ mod tests {
         assert!(base.is_valid_for("KRAKEN:BTC/USD", Timeframe::M1));
         assert!(!base.is_valid_for("KRAKEN:ETH/USD", Timeframe::M1));
 
-        // Daily mode is invalid with partialVolume or non-monthly timeframe
+        let weekly = LiveOhlcUpdate {
+            timeframe: Timeframe::W1,
+            ..base.clone()
+        };
+        assert!(weekly.is_valid_for("KRAKEN:BTC/USD", Timeframe::W1));
+
+        // Daily mode is invalid with partialVolume or a timeframe without daily rollup
         let daily_with_partial = LiveOhlcUpdate {
             partial_volume: Some(true),
             ..base.clone()

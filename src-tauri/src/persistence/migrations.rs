@@ -2,7 +2,7 @@ use rusqlite_migration::{M, Migrations};
 
 /// Current supported SQLite schema version (`PRAGMA user_version`).
 /// Must always equal the number of migrations in `desktop_migrations()`.
-pub const SUPPORTED_SCHEMA_VERSION: usize = 1;
+pub const SUPPORTED_SCHEMA_VERSION: usize = 2;
 
 const INITIAL_SCHEMA_SQL: &str = r#"
 CREATE TABLE candles (
@@ -72,7 +72,11 @@ CREATE TABLE provider_settings (
 
 /// Ordered desktop SQLite migrations — sole schema authority for the desktop app.
 pub fn desktop_migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(INITIAL_SCHEMA_SQL)])
+    Migrations::new(vec![
+        M::up(INITIAL_SCHEMA_SQL),
+        // Native Kraken weeks start Thursday. Monday weeks must be rebuilt from daily data.
+        M::up("DELETE FROM candles WHERE instrument LIKE 'KRAKEN:%' AND timeframe = '1W';"),
+    ])
 }
 
 #[cfg(test)]
@@ -85,6 +89,35 @@ mod tests {
         desktop_migrations()
             .validate()
             .expect("desktop migrations should validate cleanly");
+    }
+
+    #[test]
+    fn upgrading_discards_only_legacy_kraken_weekly_candles() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        desktop_migrations().to_version(&mut conn, 1).unwrap();
+        for (instrument, timeframe) in [
+            ("KRAKEN:BTC/USD", "1W"),
+            ("KRAKEN:ETH/USD", "1W"),
+            ("KRAKEN:BTC/USD", "1D"),
+            ("NASDAQ:AAPL", "1W"),
+        ] {
+            conn.execute("INSERT INTO candles (instrument, timeframe, open_time, open, high, low, close, volume) VALUES (?1, ?2, 0, 1, 2, 1, 2, 10)", params![instrument, timeframe]).unwrap();
+        }
+        desktop_migrations().to_latest(&mut conn).unwrap();
+        let rows: Vec<(String, String)> = conn
+            .prepare("SELECT instrument, timeframe FROM candles ORDER BY instrument")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                ("KRAKEN:BTC/USD".into(), "1D".into()),
+                ("NASDAQ:AAPL".into(), "1W".into())
+            ]
+        );
     }
 
     #[test]

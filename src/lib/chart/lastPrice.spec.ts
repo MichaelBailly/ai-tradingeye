@@ -33,9 +33,9 @@ describe('lastPrice & candle close countdown', () => {
 		// 10h 00m 00s remaining on 1D
 		expect(formatCandleCountdown('1D', Date.UTC(2024, 0, 1, 14, 0, 0), open1D)).toBe('10:00:00');
 
-		const open1W = Date.UTC(2024, 0, 4, 0, 0, 0) / 1000;
-		// 3d 04h 15m remaining on 1W
-		expect(formatCandleCountdown('1W', Date.UTC(2024, 0, 7, 19, 45, 0), open1W)).toBe('3d 04:15');
+		const open1W = Date.UTC(2024, 0, 1, 0, 0, 0) / 1000;
+		// Monday UTC week: 4h 15m remaining on Sunday
+		expect(formatCandleCountdown('1W', Date.UTC(2024, 0, 7, 19, 45, 0), open1W)).toBe('04:15:00');
 
 		const open1M = Date.UTC(2024, 1, 1, 0, 0, 0) / 1000;
 		// Leap Feb: 28d 12h 30m remaining

@@ -1,9 +1,14 @@
-import { getUtcMonthStartSeconds, type Candle, type Timeframe } from '#lib/types/market.ts';
+import {
+	getUtcMonthStartSeconds,
+	getUtcWeekStartSeconds,
+	type Candle,
+	type Timeframe
+} from '#lib/types/market.ts';
 
 export interface LiveOhlcUpdate {
 	instrument: string;
 	timeframe: Timeframe;
-	/** Selected-Timeframe total, or a daily contribution to a monthly Candle. */
+	/** Selected-Timeframe total, or a daily contribution to a weekly or monthly Candle. */
 	volumeMode: 'total' | 'daily';
 	/** UTC bucket open time in Unix seconds */
 	openTime: number;
@@ -19,15 +24,15 @@ export interface LiveOhlcUpdate {
 	partialVolume?: boolean;
 }
 
-interface MonthlyRollupTracker {
-	monthOpenTime: number;
+interface DailyRollupTracker {
+	bucketOpenTime: number;
 	dailyOpenTime: number;
 	lastDailyVolume: number;
 }
 
 interface MergeLiveCandleResult {
 	candles: Candle[];
-	monthlyTracker: MonthlyRollupTracker | null;
+	rollupTracker: DailyRollupTracker | null;
 }
 
 /** One displayed Candle history. Recreate when historical Candles are replaced. */
@@ -37,17 +42,22 @@ export function createFormingCandleMerge(seed: {
 	candles: Candle[];
 }) {
 	let candles = seed.candles;
-	let monthlyTracker: MonthlyRollupTracker | null = null;
+	let rollupTracker: DailyRollupTracker | null = null;
 	return {
 		apply(updates: readonly LiveOhlcUpdate[]): Candle[] {
 			for (const update of updates) {
 				if (update.instrument !== seed.instrument || update.timeframe !== seed.timeframe) continue;
 				const merged =
-					seed.timeframe === '1M' && update.volumeMode === 'daily'
-						? mergeMonthlyRollupUpdate(candles, update, monthlyTracker)
+					(seed.timeframe === '1M' || seed.timeframe === '1W') && update.volumeMode === 'daily'
+						? mergeDailyRollupUpdate(
+								candles,
+								update,
+								rollupTracker,
+								seed.timeframe === '1W' ? getUtcWeekStartSeconds : getUtcMonthStartSeconds
+							)
 						: mergeTotalCandleUpdate(candles, update, seed.timeframe === '1M');
 				candles = merged.candles;
-				monthlyTracker = merged.monthlyTracker;
+				rollupTracker = merged.rollupTracker;
 			}
 			return candles;
 		}
@@ -72,7 +82,7 @@ function mergeTotalCandleUpdate(
 					isClosed: false
 				}
 			],
-			monthlyTracker: null
+			rollupTracker: null
 		};
 	}
 
@@ -85,7 +95,7 @@ function mergeTotalCandleUpdate(
 	if (updateTime < lastTime) {
 		return {
 			candles,
-			monthlyTracker: null
+			rollupTracker: null
 		};
 	}
 
@@ -103,7 +113,7 @@ function mergeTotalCandleUpdate(
 		next[lastIndex] = updated;
 		return {
 			candles: next,
-			monthlyTracker: null
+			rollupTracker: null
 		};
 	}
 
@@ -122,22 +132,23 @@ function mergeTotalCandleUpdate(
 
 	return {
 		candles: next,
-		monthlyTracker: null
+		rollupTracker: null
 	};
 }
 
-function mergeMonthlyRollupUpdate(
+function mergeDailyRollupUpdate(
 	candles: Candle[],
 	update: LiveOhlcUpdate,
-	tracker: MonthlyRollupTracker | null
+	tracker: DailyRollupTracker | null,
+	getBucketStart: (time: number) => number
 ): MergeLiveCandleResult {
-	const monthOpenTime = getUtcMonthStartSeconds(update.openTime);
+	const bucketOpenTime = getBucketStart(update.openTime);
 
 	if (candles.length === 0) {
 		return {
 			candles: [
 				{
-					openTime: monthOpenTime,
+					openTime: bucketOpenTime,
 					open: update.open,
 					high: update.high,
 					low: update.low,
@@ -146,8 +157,8 @@ function mergeMonthlyRollupUpdate(
 					isClosed: false
 				}
 			],
-			monthlyTracker: {
-				monthOpenTime,
+			rollupTracker: {
+				bucketOpenTime,
 				dailyOpenTime: update.openTime,
 				lastDailyVolume: update.volume
 			}
@@ -156,20 +167,20 @@ function mergeMonthlyRollupUpdate(
 
 	const lastIndex = candles.length - 1;
 	const last = candles[lastIndex];
-	const lastMonthOpenTime = getUtcMonthStartSeconds(last.openTime);
+	const lastBucketOpenTime = getBucketStart(last.openTime);
 
-	if (monthOpenTime < lastMonthOpenTime) {
+	if (bucketOpenTime < lastBucketOpenTime) {
 		return {
 			candles,
-			monthlyTracker: tracker
+			rollupTracker: tracker
 		};
 	}
 
-	if (monthOpenTime > lastMonthOpenTime) {
+	if (bucketOpenTime > lastBucketOpenTime) {
 		const next = candles.slice();
 		next[lastIndex] = { ...last, isClosed: true };
 		next.push({
-			openTime: monthOpenTime,
+			openTime: bucketOpenTime,
 			open: update.open,
 			high: update.high,
 			low: update.low,
@@ -179,46 +190,46 @@ function mergeMonthlyRollupUpdate(
 		});
 		return {
 			candles: next,
-			monthlyTracker: {
-				monthOpenTime,
+			rollupTracker: {
+				bucketOpenTime,
 				dailyOpenTime: update.openTime,
 				lastDailyVolume: update.volume
 			}
 		};
 	}
 
-	// Same UTC calendar month: compute idempotent volume delta from tracked 1D candle
+	// Same UTC bucket: compute idempotent volume delta from tracked 1D candle
 	let nextVolume: number;
-	let nextTracker: MonthlyRollupTracker;
+	let nextTracker: DailyRollupTracker;
 
-	if (!tracker || tracker.monthOpenTime !== monthOpenTime) {
-		// First WS 1D tick for this month establishes the baseline so we don't double-count
-		// today's volume that was already rolled up into the initial REST 1M candle.
+	if (!tracker || tracker.bucketOpenTime !== bucketOpenTime) {
+		// First WS 1D tick for this bucket establishes the baseline so we don't double-count
+		// today's volume that was already rolled up into the initial REST rollup candle.
 		nextVolume = Math.max(last.volume, update.volume);
 		nextTracker = {
-			monthOpenTime,
+			bucketOpenTime,
 			dailyOpenTime: update.openTime,
 			lastDailyVolume: update.volume
 		};
 	} else if (update.openTime < tracker.dailyOpenTime) {
-		// Out-of-order older daily tick within the same month
+		// Out-of-order older daily tick within the same bucket
 		return {
 			candles,
-			monthlyTracker: tracker
+			rollupTracker: tracker
 		};
 	} else if (update.openTime === tracker.dailyOpenTime) {
 		const delta = Math.max(0, update.volume - tracker.lastDailyVolume);
 		nextVolume = last.volume + delta;
 		nextTracker = {
-			monthOpenTime,
+			bucketOpenTime,
 			dailyOpenTime: update.openTime,
 			lastDailyVolume: Math.max(tracker.lastDailyVolume, update.volume)
 		};
 	} else {
-		// New UTC day within the same UTC calendar month
+		// New UTC day within the same UTC bucket
 		nextVolume = last.volume + update.volume;
 		nextTracker = {
-			monthOpenTime,
+			bucketOpenTime,
 			dailyOpenTime: update.openTime,
 			lastDailyVolume: update.volume
 		};
@@ -237,6 +248,6 @@ function mergeMonthlyRollupUpdate(
 
 	return {
 		candles: next,
-		monthlyTracker: nextTracker
+		rollupTracker: nextTracker
 	};
 }
