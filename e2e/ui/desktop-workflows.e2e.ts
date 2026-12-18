@@ -391,3 +391,69 @@ test('configures Alpaca provider without leaking secrets, clears credentials whi
 		)
 		.toBe(true);
 });
+
+test('all seven Settings Dialogs leave the chart undimmed while retaining modal controls', async ({
+	page
+}) => {
+	await installMockTauriIpc(page);
+	await page.goto('/');
+	const chartPage = page.getByTestId('desktop-chart-page');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+	async function checkDialog() {
+		const dialog = page.getByRole('dialog');
+		await expect(dialog).toBeVisible();
+		const overlay = dialog.locator('..');
+		await expect(overlay).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await expect(overlay).toHaveCSS('background-image', 'none');
+		await expect(overlay).toHaveCSS('backdrop-filter', 'none');
+		await expect(overlay).toHaveCSS('filter', 'none');
+		await expect(dialog).toHaveAttribute('aria-modal', 'true');
+		const done = dialog.getByRole('button', { name: 'Done', exact: true });
+		await done.focus();
+		await page.keyboard.press('Tab');
+		expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+		await page.keyboard.press('Shift+Tab');
+		await expect(done).toBeFocused();
+		await page.keyboard.press('1');
+		await expect(chartPage).toHaveAttribute('data-loaded-timeframe', '1D');
+	}
+
+	for (const openerId of ['chart-settings-btn', 'provider-settings-btn']) {
+		const opener = page.getByTestId(openerId);
+		await opener.click();
+		await checkDialog();
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		await expect(opener).toBeFocused();
+	}
+
+	await page.getByRole('button', { name: 'Indicators', exact: true }).click();
+	await page.getByRole('checkbox', { name: 'RSI', exact: true }).click();
+	await page.getByRole('checkbox', { name: 'Bollinger Bands', exact: true }).click();
+	await page.getByRole('button', { name: 'Indicators', exact: true }).click();
+	for (const name of ['RSI Settings', 'Bollinger Bands settings']) {
+		await page.getByRole('button', { name, exact: true }).click();
+		await checkDialog();
+		await page.getByRole('button', { name: 'Done', exact: true }).click();
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+	}
+
+	for (const tool of ['rectangle', 'fibonacci-retracement', 'ray']) {
+		await page.getByTestId(`tool-${tool}`).click();
+		await drawOnCanvas(page, 0.25, 0.3, 0.55, 0.55);
+		const box = await page.getByTestId('candlestick-canvas').boundingBox();
+		if (!box) throw new Error('Missing canvas');
+		await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.55);
+		await page.getByRole('toolbar').getByRole('button', { name: /Settings/ }).click();
+		await checkDialog();
+		const count = await chartPage.getAttribute('data-drawing-count');
+		const canvas = await page.getByTestId('candlestick-canvas').boundingBox();
+		if (!canvas) throw new Error('Missing canvas');
+		await page.mouse.click(canvas.x + 5, canvas.y + 5);
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		await expect(chartPage).toHaveAttribute('data-drawing-count', count!);
+	}
+	await page.keyboard.press('1');
+	await expect(chartPage).toHaveAttribute('data-loaded-timeframe', '1H');
+});
