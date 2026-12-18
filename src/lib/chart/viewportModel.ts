@@ -220,8 +220,8 @@ export class ViewportModel {
 		}
 		const oldLastIndex = this._candles.length - 1;
 		const addedSlots = candles.length - this._candles.length;
-        const previousFirstTime = this._candles[0].openTime;
-        const prependedSlots = candles.findIndex(candle => candle.openTime === previousFirstTime);
+		const previousFirstTime = this._candles[0].openTime;
+		const prependedSlots = candles.findIndex((candle) => candle.openTime === previousFirstTime);
 		const isViewingRightEdge = this._viewport.rightIndex >= oldLastIndex - 1;
 
 		this._candles = candles;

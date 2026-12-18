@@ -88,7 +88,10 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 	let catalogRequest: AbortController | null = null;
 	let candleRequest: AbortController | null = null;
 	let archiveRequest: AbortController | null = null;
+	let archiveTimer: ReturnType<typeof setTimeout> | null = null;
 	function cancelArchive() {
+		if (archiveTimer !== null) clearTimeout(archiveTimer);
+		archiveTimer = null;
 		archiveRequest?.abort();
 		archiveRequest = null;
 	}
@@ -106,6 +109,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			return;
 		const selection = { instrument: state.loadedInstrument, timeframe: state.loadedTimeframe };
 		const controller = new AbortController();
+		const baseline = new Map(state.candles.map((c) => [c.openTime, c]));
 		archiveRequest = controller;
 		void adapters.transport
 			.backfillHistory(selection, controller.signal)
@@ -119,15 +123,21 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				)
 					return;
 				const merged = new Map(payload.candles.map((candle) => [candle.openTime, candle]));
-				for (const candle of state.candles) merged.set(candle.openTime, candle);
+				for (const candle of state.candles) {
+					if (!candle.isClosed || candle !== baseline.get(candle.openTime))
+						merged.set(candle.openTime, candle);
+				}
 				publishHistory({
 					loadedInstrument: state.loadedInstrument,
 					loadedTimeframe: state.loadedTimeframe,
 					candles: [...merged.values()].sort((a, b) => a.openTime - b.openTime)
 				});
+				if (archiveRequest === controller)
+					archiveTimer = setTimeout(startArchive, payload.stale ? 300_000 : 86_400_000);
 			})
 			.catch(() => {
-				/* Background failures never replace foreground status. */
+				if (archiveRequest === controller && !disposed)
+					archiveTimer = setTimeout(startArchive, 300_000);
 			});
 	}
 	let disposed = false;
@@ -214,6 +224,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			clearTimeout(recoveryRetryTimer);
 			recoveryRetryTimer = null;
 		}
+		cancelArchive();
 		const myGeneration = expectedGeneration ?? ++recoveryGeneration;
 		if (expectedGeneration === undefined) {
 			recoveryAttempts = 0;
@@ -291,6 +302,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				if (!identityChanged) {
 					liveClient?.subscribe(state.loadedInstrument, state.loadedTimeframe);
 				}
+				startArchive();
 			} catch (error) {
 				if (!ownsRecovery()) return;
 				const message = error instanceof Error ? error.message : 'Unable to load market data';

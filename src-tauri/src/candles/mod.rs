@@ -33,6 +33,7 @@ pub type LiveChannelInvalidationHook =
 
 #[derive(Clone)]
 pub struct CandleService {
+    archive_source_url: String,
     archive: Arc<archive::ArchiveJobs>,
     db: DatabaseWorker,
     kraken: Arc<dyn KrakenMarketClient>,
@@ -54,6 +55,11 @@ impl std::fmt::Debug for CandleService {
 }
 
 impl CandleService {
+    #[cfg(any(test, feature = "e2e"))]
+    pub fn with_archive_source(mut self, url: String) -> Self {
+        self.archive_source_url = url;
+        self
+    }
     pub fn new(db: DatabaseWorker, kraken: Arc<dyn KrakenMarketClient>) -> Self {
         Self::with_options(db, kraken, Arc::new(now_millis), DEFAULT_CACHE_TTL_MS)
     }
@@ -65,6 +71,7 @@ impl CandleService {
         cache_ttl_ms: i64,
     ) -> Self {
         Self {
+            archive_source_url: crate::providers::kraken_archive::DISCOVERY_URL.into(),
             archive: Arc::new(archive::ArchiveJobs::default()),
             db,
             kraken,
@@ -103,6 +110,7 @@ impl CandleService {
         cache_ttl_ms: i64,
     ) -> Self {
         Self {
+            archive_source_url: crate::providers::kraken_archive::DISCOVERY_URL.into(),
             archive: Arc::new(archive::ArchiveJobs::default()),
             db,
             kraken,
@@ -725,6 +733,7 @@ impl CandleService {
                             .await
                             .map_err(IpcError::internal)?,
                         timeframe,
+                        (self.now)() / 1000,
                     ),
                     stale: daily.stale,
                     error: daily.error,

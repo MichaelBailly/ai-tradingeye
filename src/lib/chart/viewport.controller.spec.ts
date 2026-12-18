@@ -123,3 +123,15 @@ describe('Viewport transitions through the Chart Controller', () => {
 		}
 	);
 });
+
+it('keeps a panned Viewport anchored when older Candles are prepended', () => {
+	const chart = new ChartController();
+	chart.resize(900, 500);
+	const original = candles(Array.from({ length: 200 }, (_, i) => i + 100));
+	chart.setCandles(original);
+	chart.panBySlots(-60);
+	const before = chart.indexToX(100);
+	const older = { ...original[0], openTime: original[0].openTime - 86400 };
+	chart.updateCandlesLive([older, ...original]);
+	expect(chart.indexToX(101)).toBeCloseTo(before, 8);
+});

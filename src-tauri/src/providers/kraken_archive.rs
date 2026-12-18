@@ -41,6 +41,7 @@ impl ArchiveIndex {
 pub struct ArchiveReader {
     client: Client,
     requests: usize,
+    bytes: usize,
 }
 impl Default for ArchiveReader {
     fn default() -> Self {
@@ -51,6 +52,7 @@ impl Default for ArchiveReader {
                 .build()
                 .expect("HTTP client"),
             requests: 0,
+            bytes: 0,
         }
     }
 }
@@ -85,7 +87,12 @@ impl ArchiveReader {
         let body = String::from_utf8(Self::body(response, MAX_METADATA).await?)
             .map_err(|e| e.to_string())?;
         let mut groups: BTreeMap<String, BTreeMap<usize, String>> = BTreeMap::new();
-        for fragment in body.split("https://assets.kraken.com/").skip(1) {
+        let prefix = if url.starts_with("http://127.0.0.1:") {
+            format!("{}/", url.trim_end_matches("/discovery"))
+        } else {
+            "https://assets.kraken.com/".into()
+        };
+        for fragment in body.split(&prefix).skip(1) {
             let end = fragment
                 .find(['"', '\'', '<', '>', ' ', '\\'])
                 .unwrap_or(fragment.len());
@@ -106,7 +113,7 @@ impl ArchiveReader {
             groups
                 .entry(base)
                 .or_default()
-                .insert(part, format!("https://assets.kraken.com/{path}"));
+                .insert(part, format!("{prefix}{path}"));
         }
         if groups.is_empty() || groups.len() > 32 {
             return Err("Unsupported archive publication".into());
@@ -155,6 +162,13 @@ impl ArchiveReader {
         })
     }
     async fn range(&mut self, objects: &[Object], start: u64, length: usize) -> Result<Vec<u8>> {
+        self.bytes = self
+            .bytes
+            .checked_add(length)
+            .ok_or("Archive transfer overflow")?;
+        if self.bytes > 32 * 1024 * 1024 {
+            return Err("Archive total transfer limit".into());
+        }
         if length > MAX_METADATA {
             return Err("Archive range limit".into());
         }
@@ -417,4 +431,179 @@ pub fn parse_daily(bytes: &[u8], now: i64) -> Result<Vec<Candle>> {
         return Err("Empty archive member".into());
     }
     Ok(candles.into_values().collect())
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+    const ZIP: &[u8] = include_bytes!("../../tests/fixtures/daily-zip64.zip");
+    pub(crate) async fn server(mode: &'static str) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server_url = url.clone();
+        let handle = tokio::spawn(async move {
+            let url = server_url;
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = vec![0; 8192];
+                let count = socket.read(&mut request).await.unwrap();
+                let request = String::from_utf8_lossy(&request[..count]).to_ascii_lowercase();
+                if request.contains("/0/public/assetpairs") || request.contains("/0/public/ohlc?") {
+                    let body = if request.contains("assetpairs") {
+                        r#"{"error":[],"result":{"XXBTZUSD":{"wsname":"XBT/USD","status":"online"}}}"#
+                    } else {
+                        r#"{"error":[],"result":{"XXBTZUSD":[[1706659200,"100","120","90","110","100","40",3],[1706745600,"110","130","100","120","110","5",1]],"last":1706659200}}"#
+                    };
+                    socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+                    continue;
+                }
+                if mode == "slow" {
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                }
+                // The first member's compressed payload straddles the part boundary at byte 55.
+                if request.lines().next().unwrap().contains("/discovery ") {
+                    let body = format!(
+                        "{url}/Kraken_OHLCVT_Full.zip.part00\" {url}/Kraken_OHLCVT_Full.zip.part01\""
+                    );
+                    socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+                    continue;
+                }
+                let data = if request.lines().next().unwrap().contains("/part0 ")
+                    || request.lines().next().unwrap().contains(".part00 ")
+                {
+                    &ZIP[..55]
+                } else {
+                    &ZIP[55..]
+                };
+                if request.starts_with("head ") {
+                    socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n",data.len()).as_bytes()).await.unwrap();
+                    continue;
+                }
+                let range = request
+                    .lines()
+                    .find_map(|line| line.strip_prefix("range: bytes="))
+                    .unwrap();
+                let (a, b) = range.split_once('-').unwrap();
+                let a: usize = a.parse().unwrap();
+                let b: usize = b.parse().unwrap();
+                if mode == "whole" {
+                    socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 999999999\r\nConnection: close\r\n\r\n").await.unwrap();
+                    continue;
+                }
+                let validator = if mode == "changed" { "v2" } else { "v1" };
+                let payload = if mode == "truncated" {
+                    &data[a..b]
+                } else {
+                    &data[a..=b]
+                };
+                socket.write_all(format!("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {a}-{b}/{}\r\nContent-Length: {}\r\nETag: \"{validator}\"\r\nConnection: close\r\n\r\n",data.len(),b-a+1).as_bytes()).await.unwrap();
+                let _ = socket.write_all(payload).await;
+            }
+        });
+        (url, handle)
+    }
+    #[tokio::test]
+    async fn selectively_extracts_zip64_daily_member_across_objects() {
+        let (url, server) = server("ok").await;
+        let mut reader = ArchiveReader::default();
+        let index = reader
+            .index(vec![format!("{url}/part0"), format!("{url}/part1")], None)
+            .await
+            .unwrap();
+        let bytes = reader
+            .member(&index, &["XBTUSD_1440.csv".into()])
+            .await
+            .unwrap();
+        let candles = parse_daily(&bytes, 1_800_000_000).unwrap();
+        assert_eq!(candles.len(), 2);
+        assert_eq!(candles[0].volume, 3.);
+        assert_eq!(candles[1].close, 14.);
+        assert!(
+            reader
+                .member(&index, &["UNKNOWN_1440.csv".into()])
+                .await
+                .is_err()
+        );
+        assert!(reader.requests < 15);
+        server.abort();
+    }
+    #[tokio::test]
+    async fn rejects_whole_download_changed_validator_and_truncated_body() {
+        for mode in ["whole", "changed", "truncated"] {
+            let (url, server) = server(mode).await;
+            let mut reader = ArchiveReader::default();
+            assert!(
+                reader
+                    .index(vec![format!("{url}/part0"), format!("{url}/part1")], None)
+                    .await
+                    .is_err(),
+                "{mode}"
+            );
+            server.abort();
+        }
+    }
+    #[test]
+    fn rejects_invalid_archive_candles() {
+        for csv in [
+            "1704067200,10,9,8,12,1,1",
+            "1704067200,NaN,15,9,12,1,1",
+            "1704067201,10,15,9,12,1,1",
+            "1704067200,10,15,9,12,-1,1",
+            "",
+        ] {
+            assert!(parse_daily(csv.as_bytes(), 1_800_000_000).is_err());
+        }
+    }
+}
+
+pub fn manifest_coverage(bytes: &[u8]) -> Result<(i64, i64)> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    if value["product"] != "ohlcvt" || value["schema_version"] != 1 || value["has_header"] != false
+    {
+        return Err("Unsupported manifest".into());
+    }
+    let date = |key: &str| -> Result<i64> {
+        let text = value["coverage"][key]
+            .as_str()
+            .ok_or("Missing coverage date")?;
+        let parts = text
+            .split('-')
+            .map(str::parse::<i64>)
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        if parts.len() != 3
+            || !(1..=12).contains(&parts[1])
+            || !(1..=31).contains(&parts[2])
+            || !(2000..=2100).contains(&parts[0])
+        {
+            return Err("Invalid coverage date".into());
+        }
+        let days = crate::market::days_from_civil(parts[0], parts[1] as u32, parts[2] as u32);
+        if crate::market::civil_from_days(days) != (parts[0], parts[1] as u32, parts[2] as u32) {
+            return Err("Invalid coverage date".into());
+        }
+        Ok(days * 86400)
+    };
+    let start = date("start")?;
+    let end = date("end")? + 86400;
+    if end <= start {
+        return Err("Invalid coverage order".into());
+    }
+    Ok((start, end))
+}
+
+pub fn daily_member_names(symbol: &str) -> Vec<String> {
+    let mut names = vec![format!("{}_1440.csv", symbol.replace('/', ""))];
+    if symbol.split('/').any(|asset| asset == "BTC") {
+        names.push(format!(
+            "{}_1440.csv",
+            symbol
+                .split('/')
+                .map(|asset| if asset == "BTC" { "XBT" } else { asset })
+                .collect::<String>()
+        ));
+    }
+    names
 }

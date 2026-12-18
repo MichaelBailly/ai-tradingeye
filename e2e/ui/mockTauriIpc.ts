@@ -209,6 +209,7 @@ export async function installMockTauriIpc(
 			let startupCalls = 0;
 			let startupRetried = false;
 			let loadCandlesCalls = 0;
+			let finishHistory: (() => void) | null = null;
 			let nextCandlesCloseOverride: number | undefined = undefined;
 			let nextCandlesStale = false;
 			let prepareShutdownCalls = 0;
@@ -334,6 +335,24 @@ export async function installMockTauriIpc(
 					});
 				}
 
+				if (cmd === 'backfill_history') {
+					return new Promise((resolve) => {
+						finishHistory = () => {
+							const series = makeSeries(asString(args.instrument), asString(args.timeframe));
+							const older = { ...series[0], openTime: series[0].openTime - 86400, isClosed: true };
+							resolve({
+								instrument: args.instrument,
+								timeframe: args.timeframe,
+								candles: [older, ...series],
+								stale: false
+							});
+						};
+					});
+				}
+				if (cmd === 'cancel_history') {
+					finishHistory = null;
+					return Promise.resolve();
+				}
 				if (cmd === 'load_candles') {
 					loadCandlesCalls += 1;
 					const instrument = asString(args.instrument, 'KRAKEN:BTC/USD');
@@ -661,6 +680,10 @@ export async function installMockTauriIpc(
 				}
 			};
 			w.__MOCK_TAURI__ = {
+				finishHistory() {
+					if (!finishHistory) throw new Error('No archive job');
+					finishHistory();
+				},
 				pushLiveFrame(sequence: number, records: unknown[]) {
 					const active = liveSubscriptions.at(-1);
 					if (!active) throw new Error('No active live subscription');

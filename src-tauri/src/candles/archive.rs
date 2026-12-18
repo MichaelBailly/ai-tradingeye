@@ -1,14 +1,16 @@
 use super::CandleService;
 use crate::market::{
-    Candle, CandlesResponse, Timeframe, get_utc_month_start_seconds, get_utc_week_start_seconds,
-    now_millis, parse_instrument_id, rollup_daily_candles_to_monthly,
-    rollup_daily_candles_to_weekly,
+    Candle, CandlesResponse, Timeframe, get_utc_week_start_seconds, now_millis,
+    parse_instrument_id, rollup_daily_candles_to_monthly, rollup_daily_candles_to_weekly,
 };
-use crate::persistence::{DatabaseWorker, PersistenceError};
-use crate::providers::kraken_archive::{ArchiveIndex, ArchiveReader, DISCOVERY_URL, parse_daily};
-use rusqlite::{OptionalExtension, params};
+pub(super) use crate::persistence::archive::coverage;
+use crate::persistence::archive::{commit_import, read_state, write_state};
+use crate::providers::kraken_archive::manifest_coverage;
+use crate::providers::kraken_archive::{ArchiveIndex, ArchiveReader, parse_daily};
+
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 
 type Result<T> = std::result::Result<T, String>;
@@ -20,6 +22,7 @@ pub struct ArchiveJobs {
 }
 impl ArchiveJobs {
     pub fn cancel(&self, owner: &str, id: Option<&str>) {
+        let mut jobs = self.jobs.lock().unwrap();
         if let Some(id) = id {
             let mut cancelled = self.cancelled.lock().unwrap();
             if cancelled.len() >= 256 {
@@ -27,7 +30,7 @@ impl ArchiveJobs {
             }
             cancelled.insert(format!("{owner}:{id}"));
         }
-        let mut jobs = self.jobs.lock().unwrap();
+
         if jobs
             .get(owner)
             .is_some_and(|(active, _)| id.is_none_or(|id| id == active))
@@ -64,22 +67,26 @@ impl CandleService {
         {
             return Err("Ineligible archive job".into());
         }
-        if self
-            .archive
-            .cancelled
-            .lock()
-            .unwrap()
-            .remove(&format!("{owner}:{id}"))
-        {
-            return Err("Cancelled archive job".into());
-        }
-        self.archive.cancel(owner, None);
-        let (sender, mut cancelled) = watch::channel(false);
-        self.archive
-            .jobs
-            .lock()
-            .unwrap()
-            .insert(owner.into(), (id.into(), sender));
+        let mut cancelled = {
+            let mut jobs = self.archive.jobs.lock().unwrap();
+            if self
+                .archive
+                .cancelled
+                .lock()
+                .unwrap()
+                .remove(&format!("{owner}:{id}"))
+            {
+                return Err("Cancelled archive job".into());
+            }
+            if let Some((_, sender)) = jobs.remove(owner) {
+                let _ = sender.send(true);
+            }
+            let (sender, receiver) = watch::channel(false);
+            jobs.insert(owner.into(), (id.into(), sender));
+            receiver
+        };
+        let active = Arc::new(AtomicBool::new(true));
+        let cancelled_import = cancelled.clone();
         let task = async {
             let _flight = self.archive.flight.lock().await;
             let retry_key = format!("retry:{}", parsed.id);
@@ -88,14 +95,24 @@ impl CandleService {
             {
                 return Err("Archive retry cooldown".into());
             }
+            let mut failed = false;
             for attempt in 0..3 {
-                match self.import_archives(&parsed.id, &parsed.symbol).await {
+                match self
+                    .import_archives(
+                        &parsed.id,
+                        &parsed.symbol,
+                        cancelled_import.clone(),
+                        active.clone(),
+                    )
+                    .await
+                {
                     Ok(()) => break,
                     Err(error) => {
                         eprintln!("Kraken archive attempt failed: {error}");
                         if attempt == 2 {
                             write_state(&self.db, &retry_key, error.clone()).await?;
-                            return Err(error);
+                            failed = true;
+                            break;
                         }
                         tokio::time::sleep(std::time::Duration::from_secs(if attempt == 0 {
                             5
@@ -111,12 +128,12 @@ impl CandleService {
                 .await
                 .map_err(|e| e.message)?;
             let coverage = coverage(&self.db, &parsed.id).await?;
-            let candles = aggregate(&daily.candles, &coverage, tf);
+            let candles = aggregate(&daily.candles, &coverage, tf, (self.now)() / 1000);
             Ok(CandlesResponse {
                 instrument: parsed.id.clone(),
                 timeframe: tf,
                 candles,
-                stale: false,
+                stale: failed,
                 error: None,
             })
         };
@@ -124,13 +141,20 @@ impl CandleService {
             _ = cancelled.changed() => Err("Cancelled archive job".into()),
             result = tokio::time::timeout(std::time::Duration::from_secs(180), task) => result.map_err(|_| "Archive job deadline".to_string()).and_then(|v| v)
         };
+        active.store(false, Ordering::Release);
         let mut jobs = self.archive.jobs.lock().unwrap();
         if jobs.get(owner).is_some_and(|(active, _)| active == id) {
             jobs.remove(owner);
         }
         result
     }
-    async fn import_archives(&self, instrument: &str, symbol: &str) -> Result<()> {
+    async fn import_archives(
+        &self,
+        instrument: &str,
+        symbol: &str,
+        cancelled: watch::Receiver<bool>,
+        active: Arc<AtomicBool>,
+    ) -> Result<()> {
         let mut reader = ArchiveReader::default();
         let now = now_millis();
         let releases: Vec<Vec<String>> = match read_state(&self.db, "discovery").await? {
@@ -138,7 +162,7 @@ impl CandleService {
                 serde_json::from_str(&value).map_err(|e| e.to_string())?
             }
             _ => {
-                let releases = reader.discover(DISCOVERY_URL).await?;
+                let releases = reader.discover(&self.archive_source_url).await?;
                 write_state(
                     &self.db,
                     "discovery",
@@ -157,16 +181,7 @@ impl CandleService {
         if !pairs.iter().any(|pair| pair.id == instrument) {
             return Err("Unknown archive Pair".into());
         }
-        let mut names = vec![format!("{}_1440.csv", symbol.replace('/', ""))];
-        if symbol.split('/').any(|asset| asset == "BTC") {
-            names.push(format!(
-                "{}_1440.csv",
-                symbol
-                    .split('/')
-                    .map(|asset| if asset == "BTC" { "XBT" } else { asset })
-                    .collect::<String>()
-            ));
-        }
+        let names = crate::providers::kraken_archive::daily_member_names(symbol);
         for urls in releases {
             let key = format!("index:{}", urls.join("|"));
             let cached: Option<ArchiveIndex> = read_state(&self.db, &key)
@@ -186,6 +201,9 @@ impl CandleService {
             }
             let manifest = reader.member(&index, &["MANIFEST.json".into()]).await?;
             let (start, end) = manifest_coverage(&manifest)?;
+            if end > now / 1000 {
+                return Err("Unclosed archive coverage".into());
+            }
             if existing.iter().any(|(_, a, b)| *a <= start && *b >= end) {
                 continue;
             }
@@ -198,108 +216,36 @@ impl CandleService {
                 return Err("Member outside manifest coverage".into());
             }
             let instrument = instrument.to_string();
-            self.db.transaction(move |tx| {
-                for c in candles {
-                    tx.execute("INSERT OR IGNORE INTO candles (instrument,timeframe,open_time,open,high,low,close,volume,is_closed) VALUES (?1,'1D',?2,?3,?4,?5,?6,?7,1)", params![instrument,c.open_time,c.open,c.high,c.low,c.close,c.volume]).map_err(|_| PersistenceError::QueryFailed)?;
-                }
-                tx.execute("INSERT INTO archive_coverage (instrument,source,start,end) VALUES (?1,?2,?3,?4)", params![instrument,identity,start,end]).map_err(|_| PersistenceError::QueryFailed)?;
-                Ok(())
-            }).await.map_err(|e| format!("{e:?}"))?;
-        }
-        Ok(())
-    }
-}
-async fn read_state(db: &DatabaseWorker, key: &str) -> Result<Option<(i64, String)>> {
-    let key = key.to_string();
-    db.execute(move |conn| {
-        conn.query_row(
-            "SELECT updated_at,value FROM archive_state WHERE key=?1",
-            [key],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()
-        .map_err(|_| PersistenceError::QueryFailed)
-    })
-    .await
-    .map_err(|e| format!("{e:?}"))
-}
-async fn write_state(db: &DatabaseWorker, key: &str, value: String) -> Result<()> {
-    let key = key.to_string();
-    db.execute(move |conn| {
-        conn.execute(
-            "INSERT OR REPLACE INTO archive_state (key,updated_at,value) VALUES (?1,?2,?3)",
-            params![key, now_millis(), value],
-        )
-        .map_err(|_| PersistenceError::QueryFailed)?;
-        Ok(())
-    })
-    .await
-    .map_err(|e| format!("{e:?}"))
-}
-pub(super) async fn coverage(
-    db: &DatabaseWorker,
-    instrument: &str,
-) -> Result<Vec<(String, i64, i64)>> {
-    let instrument = instrument.to_string();
-    db.execute(move |conn| {
-        let mut stmt = conn
-            .prepare(
-                "SELECT source,start,end FROM archive_coverage WHERE instrument=?1 ORDER BY start",
+            commit_import(
+                &self.db,
+                instrument,
+                identity,
+                start,
+                end,
+                candles,
+                cancelled.clone(),
+                active.clone(),
             )
-            .map_err(|_| PersistenceError::QueryFailed)?;
-        stmt.query_map([instrument], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .map_err(|_| PersistenceError::QueryFailed)?
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|_| PersistenceError::QueryFailed)
-    })
-    .await
-    .map_err(|e| format!("{e:?}"))
-}
-fn manifest_coverage(bytes: &[u8]) -> Result<(i64, i64)> {
-    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    if value["product"] != "ohlcvt" || value["schema_version"] != 1 || value["has_header"] != false
-    {
-        return Err("Unsupported manifest".into());
-    }
-    let date = |key: &str| -> Result<i64> {
-        let text = value["coverage"][key]
-            .as_str()
-            .ok_or("Missing coverage date")?;
-        let parts = text
-            .split('-')
-            .map(str::parse::<i64>)
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?;
-        if parts.len() != 3
-            || !(1..=12).contains(&parts[1])
-            || !(1..=31).contains(&parts[2])
-            || !(2000..=2100).contains(&parts[0])
-        {
-            return Err("Invalid coverage date".into());
+            .await?;
         }
-        let days = crate::market::days_from_civil(parts[0], parts[1] as u32, parts[2] as u32);
-        if crate::market::civil_from_days(days) != (parts[0], parts[1] as u32, parts[2] as u32) {
-            return Err("Invalid coverage date".into());
-        }
-        Ok(days * 86400)
-    };
-    let start = date("start")?;
-    let end = date("end")? + 86400;
-    if end <= start {
-        return Err("Invalid coverage order".into());
+        Ok(())
     }
-    Ok((start, end))
 }
 pub(super) fn aggregate(
     daily: &[Candle],
     coverage: &[(String, i64, i64)],
     tf: Timeframe,
+    now: i64,
 ) -> Vec<Candle> {
     if tf == Timeframe::D1 {
         return daily.to_vec();
     }
     let buckets = if tf == Timeframe::W1 {
-        rollup_daily_candles_to_weekly(daily, now_millis() / 1000)
+        rollup_daily_candles_to_weekly_with_coverage(
+            daily,
+            now,
+            coverage.iter().map(|(_, start, _)| *start).min(),
+        )
     } else {
         rollup_daily_candles_to_monthly(daily)
     };
@@ -331,9 +277,94 @@ pub(super) fn aggregate(
             let end = if tf == Timeframe::W1 {
                 get_utc_week_start_seconds(c.open_time) + 604800
             } else {
-                get_utc_month_start_seconds(c.open_time + 32 * 86400)
+                {
+                    let (year, month, _) = crate::market::civil_from_days(c.open_time / 86400);
+                    crate::market::days_from_civil(
+                        year + i64::from(month == 12),
+                        if month == 12 { 1 } else { month + 1 },
+                        1,
+                    ) * 86400
+                }
             };
             merged.iter().any(|(a, b)| *a <= c.open_time && *b >= end)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::persistence::DatabaseWorker;
+    use crate::providers::kraken::KrakenRestClient;
+    use crate::providers::kraken_archive::tests::server;
+    use std::sync::Arc;
+    #[tokio::test]
+    async fn imports_alias_history_preserves_rest_and_reuses_durable_completion() {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, server) = server("ok").await;
+        let db = DatabaseWorker::open(dir.path()).unwrap();
+        let service = CandleService::with_options(
+            db.clone(),
+            Arc::new(KrakenRestClient::new(Some(url.clone()))),
+            Arc::new(|| 1_706_745_600_000),
+            30_000,
+        )
+        .with_archive_source(format!("{url}/discovery"));
+        let initial = service.load_candles("KRAKEN:BTC/USD", "1D").await.unwrap();
+        assert_eq!(initial.candles.len(), 2);
+        let result = service
+            .backfill_archive("test", "job1", "KRAKEN:BTC/USD", "1D")
+            .await
+            .unwrap();
+        assert_eq!(result.candles.len(), 3);
+        assert_eq!(result.candles[0].open, 10.);
+        assert_eq!(result.candles[1].volume, 40.);
+        assert_eq!(result.candles[2], initial.candles[1]);
+        assert_eq!(coverage(&db, "KRAKEN:BTC/USD").await.unwrap().len(), 1);
+        drop(service);
+        drop(db);
+        let db = DatabaseWorker::open(dir.path()).unwrap();
+        let service = CandleService::with_options(
+            db.clone(),
+            Arc::new(KrakenRestClient::new(Some(url.clone()))),
+            Arc::new(|| 1_706_745_600_000),
+            30_000,
+        )
+        .with_archive_source(format!("{url}/discovery"));
+        let repeated = service
+            .backfill_archive("test", "job2", "KRAKEN:BTC/USD", "1D")
+            .await
+            .unwrap();
+        assert_eq!(repeated.candles, result.candles);
+        assert_eq!(coverage(&db, "KRAKEN:BTC/USD").await.unwrap().len(), 1);
+        server.abort();
+    }
+    #[tokio::test]
+    async fn cancelling_the_owner_stops_a_pending_transfer_without_completion() {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, server) = server("slow").await;
+        let db = DatabaseWorker::open(dir.path()).unwrap();
+        let service = CandleService::new(
+            db.clone(),
+            Arc::new(KrakenRestClient::new(Some(url.clone()))),
+        )
+        .with_archive_source(format!("{url}/discovery"));
+        let job_service = service.clone();
+        let task = tokio::spawn(async move {
+            job_service
+                .backfill_archive("test", "job", "KRAKEN:BTC/USD", "1D")
+                .await
+        });
+        tokio::task::yield_now().await;
+        service.cancel_archive("test", Some("job"));
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_secs(1), task)
+                .await
+                .unwrap()
+                .unwrap()
+                .is_err()
+        );
+        assert!(coverage(&db, "KRAKEN:BTC/USD").await.unwrap().is_empty());
+        server.abort();
+    }
 }

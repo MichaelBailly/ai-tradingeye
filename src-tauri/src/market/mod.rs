@@ -294,13 +294,20 @@ pub fn get_utc_week_start_seconds(timestamp: i64) -> i64 {
 /// Aggregate daily Candles into Monday UTC weeks. Omit the leading week if
 /// history starts after its Monday opening; never label a partial week's open as Monday's.
 pub fn rollup_daily_candles_to_weekly(daily: &[Candle], now_seconds: i64) -> Vec<Candle> {
+    rollup_daily_candles_to_weekly_with_coverage(daily, now_seconds, None)
+}
+pub(crate) fn rollup_daily_candles_to_weekly_with_coverage(
+    daily: &[Candle],
+    now_seconds: i64,
+    coverage_start: Option<i64>,
+) -> Vec<Candle> {
     let mut sorted: Vec<&Candle> = daily.iter().collect();
     sorted.sort_by_key(|c| c.open_time);
     let mut weeks = BTreeMap::<i64, Candle>::new();
     let first_open = sorted.first().map(|c| c.open_time).unwrap_or(0);
     for candle in sorted {
         let week = get_utc_week_start_seconds(candle.open_time);
-        if week < first_open {
+        if week < first_open && !coverage_start.is_some_and(|start| start <= week) {
             continue;
         }
         weeks
