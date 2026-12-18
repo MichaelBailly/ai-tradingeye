@@ -25,7 +25,7 @@
 		clampRsiPaneHeight
 	} from '#lib/chart/rsiPaneHeight.ts';
 	import { ChartController } from '#lib/chart/controller.ts';
-	import type { DrawingGeometry } from '#lib/chart/drawings.ts';
+	import { indexToTimestamp, timestampToIndex, type DrawingGeometry } from '#lib/chart/drawings.ts';
 	import type { DrawingTemplate } from '#lib/types/drawingTemplates.ts';
 	import { attachChartInteractions } from '#lib/chart/interactions.ts';
 	import { formatCandleCountdown } from '#lib/chart/lastPrice.ts';
@@ -188,7 +188,31 @@
 				instrument: '',
 				persistence: {
 					create: (input) => {
-						onCreateDrawing?.(input);
+						let draft: DrawingDraft;
+						switch (input.type) {
+							case 'rectangle':
+								draft = {
+									type: 'rectangle',
+									points: input.points,
+									style: input.style
+								};
+								break;
+							case 'ray':
+								draft = {
+									type: 'ray',
+									points: input.points,
+									style: input.style
+								};
+								break;
+							case 'fibonacci_retracement':
+								draft = {
+									type: 'fibonacci_retracement',
+									points: input.points,
+									style: input.style
+								};
+								break;
+						}
+						onCreateDrawing?.(draft);
 						return Promise.resolve();
 					},
 					update: (id, patch) => {
@@ -247,6 +271,52 @@
 	function handleDeleteDrawing(id: string): void {
 		void editing.delete(id);
 		onSelectedDrawingChange?.(null);
+	}
+	function translateCopiedDrawing(snapshot: DrawingDraft, offset: number): DrawingDraft | null {
+		const state = controller.getRenderState();
+		const points = snapshot.points.map((point) => {
+			const slot = timestampToIndex(point.time, state.candles, state.timeframe);
+			if (slot === null) return null;
+			const time = indexToTimestamp(
+				controller.xToIndex(controller.indexToX(slot) + offset),
+				state.candles,
+				state.timeframe
+			);
+			const price = controller.yToPrice(controller.priceToY(point.price) + offset);
+			return time === null || !Number.isFinite(time) || !Number.isFinite(price)
+				? null
+				: { time, price };
+		});
+		const firstPoint = points[0];
+		const secondPoint = points[1];
+		if (
+			firstPoint === null ||
+			firstPoint === undefined ||
+			secondPoint === null ||
+			secondPoint === undefined
+		)
+			return null;
+		const translatedPoints: Drawing['points'] = [firstPoint, secondPoint];
+		switch (snapshot.type) {
+			case 'rectangle':
+				return {
+					type: 'rectangle',
+					points: translatedPoints,
+					style: { ...snapshot.style }
+				};
+			case 'ray':
+				return {
+					type: 'ray',
+					points: translatedPoints,
+					style: { ...snapshot.style }
+				};
+			case 'fibonacci_retracement':
+				return {
+					type: 'fibonacci_retracement',
+					points: translatedPoints,
+					style: structuredClone(snapshot.style)
+				};
+		}
 	}
 
 	const effectiveAssetClass = $derived.by((): AssetClass | undefined => {
@@ -511,7 +581,15 @@
 				void editing.commitPoints(id, points);
 			},
 			onDeleteDrawing: (id) => handleDeleteDrawing(id),
-			onOpenSettings: (id) => handleOpenSettings(id)
+			onOpenSettings: (id) => handleOpenSettings(id),
+			onCopyDrawing: () => editing.copySelected(),
+			onPasteDrawing: () => {
+				if (!editing.canPaste()) return false;
+				void editing.paste(translateCopiedDrawing).then((id) => {
+					if (id !== null) onSelectedDrawingChange?.(id);
+				});
+				return true;
+			}
 		});
 
 		const observer = new ResizeObserver((entries) => {

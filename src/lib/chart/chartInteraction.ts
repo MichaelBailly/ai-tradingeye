@@ -106,6 +106,18 @@ export class ChartInteraction {
 		return this.draft;
 	}
 
+	isIdle(): boolean {
+		return (
+			this.activeTool === 'pointer' &&
+			this.pointers.size === 0 &&
+			this.primaryPointerId === null &&
+			this.dragZone === null &&
+			this.lastPinch === null &&
+			this.activeDrawingDrag === null &&
+			this.draft === null
+		);
+	}
+
 	cancelPlacement(): boolean {
 		if (!this.draft) return false;
 		this.draft = null;

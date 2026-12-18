@@ -5,6 +5,7 @@ import {
 	DEFAULT_RECTANGLE_STYLE,
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	type Drawing,
+	type DrawingDraft,
 	type UpdateDrawingInput
 } from '#lib/types/drawings.ts';
 import { loadDefaultRectangleStyle, loadDefaultFibonacciStyle } from '#lib/chart/preferences.ts';
@@ -1296,4 +1297,84 @@ it('holds opacity previews through pauses until release, including drawing defau
 	await editing.commitStyle(rectangle.id, style);
 	expect(defaults).toHaveBeenCalledOnce();
 	expect(update).toHaveBeenCalledExactlyOnceWith(rectangle.id, { style });
+});
+
+it('retains an independent Drawing clipboard and advances only successful paste offsets', async () => {
+	let createCount = 0;
+	const create = vi.fn((input: Parameters<DrawingPersistence['create']>[0]) => {
+		createCount += 1;
+		return Promise.resolve({
+			...rectangle,
+			...input,
+			id: `copy-${createCount}`,
+			createdAt: createCount,
+			updatedAt: createCount
+		});
+	});
+	const editing = createDrawingEditing({
+		instrument: rectangle.instrument,
+		drawings: [rectangle],
+		storage: null,
+		persistence: { create, delete: async () => {}, update: async () => {} }
+	});
+	editing.select(rectangle.id);
+	expect(editing.copySelected()).toBe(true);
+	const copiedStyle = { ...rectangle.style, borderColor: '#ff0000' };
+	editing.previewStyle(rectangle.id, copiedStyle);
+
+	const offsets: number[] = [];
+	const translate = (snapshot: DrawingDraft, offset: number) => {
+		offsets.push(offset);
+		return snapshot;
+	};
+	await editing.paste(translate);
+	await editing.paste(translate);
+
+	expect(offsets).toEqual([20, 40]);
+	expect(create).toHaveBeenNthCalledWith(
+		1,
+		expect.objectContaining({
+			instrument: rectangle.instrument,
+			style: rectangle.style
+		})
+	);
+	expect(get(editing).selectedDrawingId).toBe('copy-2');
+
+	expect(editing.copySelected()).toBe(true);
+	await editing.paste(translate);
+	expect(offsets).toEqual([20, 40, 20]);
+});
+
+it('preserves a Drawing clipboard and previous selection when paste fails or changes Instrument', async () => {
+	const create = vi
+		.fn<DrawingPersistence['create']>()
+		.mockRejectedValueOnce(new Error('save failed'))
+		.mockResolvedValue({
+			...rectangle,
+			id: 'copy-1',
+			createdAt: 2,
+			updatedAt: 2
+		});
+	const editing = createDrawingEditing({
+		instrument: rectangle.instrument,
+		drawings: [rectangle],
+		storage: null,
+		persistence: { create, delete: async () => {}, update: async () => {} }
+	});
+	editing.select(rectangle.id);
+	editing.copySelected();
+	const offsets: number[] = [];
+	const translate = (snapshot: DrawingDraft, offset: number) => {
+		offsets.push(offset);
+		return snapshot;
+	};
+
+	editing.replace('KRAKEN:ETH/USD', []);
+	expect(editing.canPaste()).toBe(false);
+	editing.replace(rectangle.instrument, [rectangle]);
+	editing.select(rectangle.id);
+	expect(await editing.paste(translate)).toBeNull();
+	expect(get(editing).selectedDrawingId).toBe(rectangle.id);
+	expect(await editing.paste(translate)).toBe('copy-1');
+	expect(offsets).toEqual([20, 20]);
 });

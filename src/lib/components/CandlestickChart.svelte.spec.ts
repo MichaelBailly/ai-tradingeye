@@ -2,6 +2,7 @@ import { page } from 'vitest/browser';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { ChartController, DEFAULT_RIGHT_OFFSET_SLOTS } from '#lib/chart/controller.ts';
+import { indexToTimestamp } from '#lib/chart/drawings.ts';
 import { PRICE_SCALE_STORAGE_KEY, RECTANGLE_STYLE_STORAGE_KEY } from '#lib/chart/preferences.ts';
 import type {
 	Drawing,
@@ -50,6 +51,85 @@ describe('CandlestickChart.svelte', () => {
 		window.localStorage.removeItem(PRICE_SCALE_STORAGE_KEY);
 		window.localStorage.removeItem(RECTANGLE_STYLE_STORAGE_KEY);
 	});
+	it('copies and pastes a selected Drawing with a 20-pixel screen offset', async () => {
+		const host = document.createElement('div');
+		host.style.width = '900px';
+		host.style.height = '500px';
+		document.body.appendChild(host);
+
+		try {
+			const candles = makeSampleCandles();
+			const controller = new ChartController();
+			const source: RectangleDrawing = {
+				id: 'rectangle-copy-source',
+				instrument: 'KRAKEN:BTC/USD',
+				type: 'rectangle',
+				points: [
+					{ time: candles[22].openTime, price: candles[30].high },
+					{ time: candles[32].openTime, price: candles[30].low }
+				],
+				style: {
+					borderColor: '#2962ff',
+					borderOpacity: 0.8,
+					borderWidth: 3,
+					fillColor: '#26a69a',
+					fillOpacity: 0.4
+				},
+				createdAt: 1,
+				updatedAt: 1
+			};
+			const created: DrawingDraft[] = [];
+
+			await render(CandlestickChart, {
+				target: host,
+				props: {
+					instrument: source.instrument,
+					timeframe: '1D',
+					candles,
+					drawings: [source],
+					controller,
+					onCreateDrawing: (draft: DrawingDraft) => created.push(draft)
+				}
+			});
+			await nextPaint();
+			controller.setSelectedDrawingId(source.id);
+
+			const expectedPoints = source.points.map((point) => ({
+				time: indexToTimestamp(
+					controller.xToIndex(
+						controller.indexToX(
+							Math.round(
+								(point.time - candles[0].openTime) / (candles[1].openTime - candles[0].openTime)
+							)
+						) + 20
+					),
+					candles,
+					'1D'
+				),
+				price: controller.yToPrice(controller.priceToY(point.price) + 20)
+			}));
+
+			window.dispatchEvent(
+				new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true, cancelable: true })
+			);
+			window.dispatchEvent(
+				new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, bubbles: true, cancelable: true })
+			);
+			await nextPaint();
+
+			expect(created).toEqual([
+				{
+					type: 'rectangle',
+					points: expectedPoints,
+					style: source.style
+				}
+			]);
+			expect(controller.getSelectedDrawingId()).not.toBe(source.id);
+		} finally {
+			host.remove();
+		}
+	});
+
 	it('renders BTC/USD 1D bullish and bearish Candles onto the Canvas 2D surface', async () => {
 		const host = document.createElement('div');
 		host.style.width = '900px';
