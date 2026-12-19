@@ -12,7 +12,7 @@
 		"#lib/*": "./src/lib/*"
 	},
 	"scripts": {
-		"dev": "bun run build:main && node scripts/dev.mjs",
+		"dev": "node scripts/dev.mjs",
 		"build": "bun run build:desktop && electron-builder --dir",
 		"build:appimage": "bun run build:desktop && electron-builder --linux AppImage",
 		"dev:frontend": "vite dev",
@@ -32,7 +32,7 @@
 		"verify": "bun run lint && bun run check && bun run test:unit --run",
 		"worktree:setup": "node scripts/worktree-setup.mjs",
 		"worktree:prune": "bash scripts/worktree-prune.sh",
-		"build:main": "bun build desktop/main.ts --target=node --format=cjs --external electron --outfile dist/main.cjs && bun build desktop/preload.ts --target=node --format=cjs --external electron --outfile dist/preload.cjs",
+		"build:main": "bun build desktop/main.ts desktop/preload.ts --target=node --format=cjs --external electron --outdir dist --entry-naming '[name].cjs'",
 		"build:desktop": "bun run build:main && bun run build:frontend",
 		"build:test": "bun build e2e/desktop/main.mjs --target=node --format=cjs --external electron --outfile build-desktop-test/main.cjs && bun build desktop/preload.ts --target=node --format=cjs --external electron --outfile build-desktop-test/preload.cjs"
 	},

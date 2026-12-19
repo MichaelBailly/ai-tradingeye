@@ -4,7 +4,11 @@ Use Bun 1.5.0 and the Node version from `.nvmrc`. Run `bun run worktree:setup` t
 
 ## Development loop
 
-Run `bun run dev` for the Electron window with Vite on loopback port 1420. Run `bun run build:main` to rebuild only the main and preload bundles. Run `bun run test:unit --run --project unit desktop` for backend tests. The Vitest runner uses Node. The desktop tests launch Electron through Playwright with isolated directories, local HTTP and WebSocket fixtures, and a separate test entry point.
+Start `bun run dev` once. Vite serves the renderer on loopback port 1420 and hot-reloads renderer-only edits.
+
+The dev script watches the files Bun reports as inputs to the main and preload bundles. It groups saves within 100 ms and asks Electron to close normally after a successful rebuild. Pending writes go through the usual close guard. The next process starts after the old one exits and uses the same Vite server. A build error leaves the current window running. Fix the error and save to retry. Closing the window manually ends the dev session.
+
+Run `bun run build:main` to rebuild only the main and preload bundles. Run `bun run test:unit --run --project unit desktop` for backend tests. The Vitest runner uses Node. The desktop tests launch Electron through Playwright with isolated directories, local HTTP and WebSocket fixtures, and a separate test entry point.
 
 ## Data
 

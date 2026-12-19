@@ -12,7 +12,7 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-Bun bundles the TypeScript main process and preload. Vite updates the Svelte renderer during development. Restart the dev command after main or preload changes. Electron provides Node and SQLite at runtime.
+Vite hot-reloads renderer edits. When you edit the main process, preload, or a shared dependency in either bundle, Bun rebuilds both bundles and Electron restarts automatically. Vite stays running. Electron provides Node and SQLite at runtime.
 
 ## Configure Alpaca for US stocks (optional)
 
