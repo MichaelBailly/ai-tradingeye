@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { MagnetMode } from '#lib/chart/magnet.ts';
 	import { onMount } from 'svelte';
 	import { createChartAppearanceSettings } from '#lib/chart/appearance.ts';
 	import type { PriceScalePreferences } from '#lib/chart/preferences.ts';
@@ -538,6 +539,9 @@
 			</div>
 		{/if}
 		<DrawingToolbar
+			magnetMode={$preferencesManager.preferences.magnetMode}
+			onMagnetModeChange={(magnetMode: MagnetMode) =>
+				preferencesManager.update((current) => ({ ...current, magnetMode }))}
 			{activeTool}
 			onSelect={(tool: DrawingTool) => {
 				activeTool = tool;
@@ -634,6 +638,7 @@
 					onRsiReset={settings.resetRsi}
 					rsiPaneHeight={restored.rsiPaneHeight}
 					onRsiPaneHeightChange={handleRsiPaneHeightChange}
+					magnetMode={$preferencesManager.preferences.magnetMode}
 					priceScalePreferences={restored.priceScale}
 					onPriceScaleChange={handlePriceScaleChange}
 					instrument={$market.loadedInstrument}

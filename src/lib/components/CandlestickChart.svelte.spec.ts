@@ -87,6 +87,7 @@ describe('CandlestickChart.svelte', () => {
 					timeframe: '1D',
 					candles,
 					drawings: [source],
+					magnetMode: { enabled: true, strength: 'strong' },
 					controller,
 					onCreateDrawing: (draft: DrawingDraft) => created.push(draft)
 				}
@@ -3027,6 +3028,82 @@ describe('CandlestickChart.svelte', () => {
 			await expect.element(page.getByTestId('legend-open')).toHaveTextContent('0.4512');
 			await expect.element(page.getByTestId('legend-close')).toHaveTextContent('0.4678');
 			await expect.element(page.getByTestId('legend-volume')).toHaveTextContent('850');
+		} finally {
+			host.remove();
+		}
+	});
+});
+
+describe('Magnet Mode visible feedback', () => {
+	it('renders a blue dot at the snapped crosshair before pressing and commits the same coordinates', async () => {
+		const host = document.createElement('div');
+		host.style.cssText = 'width:900px;height:500px';
+		document.body.append(host);
+		const controller = new ChartController();
+		const candles = makeSampleCandles();
+		const created: DrawingDraft[] = [];
+		try {
+			const view = await render(CandlestickChart, {
+				target: host,
+				props: {
+					candles,
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1D',
+					controller,
+					activeTool: 'ray',
+					magnetMode: { enabled: true, strength: 'strong' },
+					onCreateDrawing: (draft: DrawingDraft) => created.push(draft)
+				}
+			});
+			await nextPaint();
+			const canvas = host.querySelector('canvas')!;
+			const rect = canvas.getBoundingClientRect();
+			const x = controller.indexToX(30),
+				y = controller.priceToY(candles[30].high) - 15;
+			const pointer = (type: string, px = x, py = y) =>
+				canvas.dispatchEvent(
+					new PointerEvent(type, {
+						pointerId: 1,
+						pointerType: 'mouse',
+						button: 0,
+						clientX: rect.left + px,
+						clientY: rect.top + py
+					})
+				);
+			pointer('pointermove');
+			await nextPaint();
+			const target = controller.getRenderState().magnetTarget!;
+			expect(target.price).toBe(candles[30].high);
+			expect(controller.getRenderState().crosshair).toMatchObject({
+				x: target.x,
+				y: target.y,
+				price: target.price
+			});
+			const dpr = canvas.width / rect.width;
+			expect(
+				Array.from(
+					canvas
+						.getContext('2d')!
+						.getImageData(Math.round(target.x * dpr), Math.round(target.y * dpr), 1, 1).data
+				)
+			).toEqual([41, 98, 255, 255]);
+			pointer('pointerdown');
+			pointer('pointermove', controller.indexToX(32), controller.priceToY(candles[32].low) + 15);
+			expect(controller.getRenderState().draftDrawing?.points[0]).toEqual({
+				time: candles[30].openTime,
+				price: candles[30].high
+			});
+			expect(controller.getRenderState().draftDrawing?.points[1]).toEqual({
+				time: candles[32].openTime,
+				price: candles[32].low
+			});
+			pointer('pointerup', controller.indexToX(32), controller.priceToY(candles[32].low) + 15);
+			expect(created[0].points).toEqual([
+				{ time: candles[30].openTime, price: candles[30].high },
+				{ time: candles[32].openTime, price: candles[32].low }
+			]);
+			expect(controller.getRenderState().magnetTarget).toBeNull();
+			await view.unmount();
 		} finally {
 			host.remove();
 		}

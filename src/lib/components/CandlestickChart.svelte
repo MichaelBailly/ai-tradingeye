@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { DEFAULT_MAGNET_MODE, type MagnetMode } from '#lib/chart/magnet.ts';
 	import RaySettingsModal from './RaySettingsModal.svelte';
 	import RayFloatingToolbar from './RayFloatingToolbar.svelte';
 	import type { RayStyle } from '#lib/types/drawings.ts';
@@ -98,6 +99,7 @@
 		timezone?: TimezoneMode;
 		drawings?: Drawing[];
 		selectedDrawingId?: string | null;
+		magnetMode?: MagnetMode;
 		activeTool?: DrawingTool;
 		defaultRectangleStyle?: RectangleStyle;
 		onActiveToolChange?: (tool: DrawingTool) => void;
@@ -141,6 +143,7 @@
 		timezone = 'local',
 		drawings = [],
 		selectedDrawingId = undefined,
+		magnetMode = DEFAULT_MAGNET_MODE,
 		activeTool = 'pointer',
 		defaultRectangleStyle = undefined,
 		onActiveToolChange = undefined,
@@ -443,6 +446,7 @@
 		})
 	);
 
+	$effect(() => controller.setMagnetMode(magnetMode));
 	$effect(syncActiveTool);
 	function syncActiveTool() {
 		controller.setActiveTool(activeTool);

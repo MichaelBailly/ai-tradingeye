@@ -1,3 +1,5 @@
+import type { MagnetMode } from '#lib/chart/magnet.ts';
+import { formatPrice } from '#lib/chart/priceScale.ts';
 import { DEFAULT_RAY_STYLE, type RayStyle } from '#lib/types/drawings.ts';
 import {
 	ChartInteraction,
@@ -123,6 +125,8 @@ export class ChartController {
 	updateCandlesLive(candles: Candle[]): void {
 		this.studies.setCandles(candles);
 		this.model.updateCandlesLive(candles);
+		this.interaction.refreshDrawingPreview();
+		this.markDirty();
 	}
 
 	setNowMs(nowMs: number): void {
@@ -155,6 +159,10 @@ export class ChartController {
 
 	clearCrosshair(): void {
 		return this.model.clearCrosshair();
+	}
+
+	setMagnetMode(mode: MagnetMode): void {
+		this.interaction.setMagnetMode(mode);
 	}
 
 	setDrawings(
@@ -308,7 +316,7 @@ export class ChartController {
 	}
 
 	getRenderState(): ChartRenderState {
-		return this.model.getRenderState({
+		const state = this.model.getRenderState({
 			bollinger: this.studies.bollinger,
 			rsi: this.studies.rsi,
 			drawings: this.interaction.drawings,
@@ -316,5 +324,18 @@ export class ChartController {
 			selectedDrawingId: this.interaction.getSelectedDrawingId(),
 			activeTool: this.interaction.getActiveTool()
 		});
+		const magnetTarget = this.interaction.getMagnetTarget(state);
+		return {
+			...state,
+			magnetTarget,
+			crosshair:
+				magnetTarget && state.crosshair
+					? {
+							...state.crosshair,
+							...magnetTarget,
+							priceLabel: formatPrice(magnetTarget.price, state.priceDecimals, state.assetClass)
+						}
+					: state.crosshair
+		};
 	}
 }

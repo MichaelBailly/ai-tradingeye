@@ -114,9 +114,18 @@ export function attachChartInteractions(
 			},
 			event
 		);
+	const onKeyUp = (event: Event) => {
+		if (event instanceof KeyboardEvent && event.key === 'Control')
+			dispatch({ type: 'magnet-override', active: false });
+	};
+	const onBlur = () => dispatch({ type: 'magnet-override', active: false });
 	const onKeyDown = (event: Event) => {
 		if (!(event instanceof KeyboardEvent)) return;
 		if (event.defaultPrevented || shouldSuppressChartShortcuts(event.target)) return;
+		if (event.key === 'Control') {
+			dispatch({ type: 'magnet-override', active: true });
+			return;
+		}
 		if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
 			const key = event.key.toLowerCase();
 			const handled =
@@ -138,6 +147,8 @@ export function attachChartInteractions(
 	canvas.addEventListener('pointerleave', onPointerLeave);
 	canvas.addEventListener('dblclick', onDoubleClick);
 	keyboardTarget?.addEventListener('keydown', onKeyDown);
+	keyboardTarget?.addEventListener('keyup', onKeyUp);
+	keyboardTarget?.addEventListener('blur', onBlur);
 
 	return () => {
 		canvas.removeEventListener('wheel', onWheel);
@@ -148,6 +159,8 @@ export function attachChartInteractions(
 		canvas.removeEventListener('pointerleave', onPointerLeave);
 		canvas.removeEventListener('dblclick', onDoubleClick);
 		keyboardTarget?.removeEventListener('keydown', onKeyDown);
+		keyboardTarget?.removeEventListener('keyup', onKeyUp);
+		keyboardTarget?.removeEventListener('blur', onBlur);
 		dispatch({ type: 'detach' });
 	};
 }

@@ -450,9 +450,26 @@ pub struct DrawingDefaults {
     pub ray: RayStyle,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MagnetStrength {
+    #[default]
+    Weak,
+    Strong,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MagnetMode {
+    pub enabled: bool,
+    pub strength: MagnetStrength,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopPreferences {
+    #[serde(default)]
+    pub magnet_mode: MagnetMode,
     pub instrument: String,
     pub timeframe: Timeframe,
     pub chart_appearance: ChartAppearance,
@@ -466,6 +483,7 @@ pub struct DesktopPreferences {
 impl Default for DesktopPreferences {
     fn default() -> Self {
         Self {
+            magnet_mode: MagnetMode::default(),
             instrument: DEFAULT_INSTRUMENT.to_string(),
             timeframe: Timeframe::D1,
             chart_appearance: ChartAppearance::default(),
@@ -627,7 +645,23 @@ pub fn normalize_preferences_from_object(obj: &Map<String, Value>) -> DesktopPre
 
     let drawing_defaults = normalize_drawing_defaults(obj.get("drawingDefaults"));
 
+    let magnet = obj.get("magnetMode").and_then(Value::as_object);
+    let magnet_mode = MagnetMode {
+        enabled: magnet
+            .and_then(|m| m.get("enabled"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        strength: match magnet
+            .and_then(|m| m.get("strength"))
+            .and_then(Value::as_str)
+        {
+            Some("strong") => MagnetStrength::Strong,
+            _ => MagnetStrength::Weak,
+        },
+    };
+
     DesktopPreferences {
+        magnet_mode,
         instrument,
         timeframe,
         chart_appearance,

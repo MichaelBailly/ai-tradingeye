@@ -5,6 +5,7 @@ import { indexToTimestamp } from '#lib/chart/drawings.ts';
 import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
 import {
 	DEFAULT_RECTANGLE_STYLE,
+	DEFAULT_RAY_STYLE,
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	type Drawing,
 	type RectangleDrawing
@@ -827,3 +828,399 @@ describe.each(['rectangle', 'fibonacci_retracement'] as const)(
 		);
 	}
 );
+
+describe('Magnet Mode Drawing placement', () => {
+	it.each(['high', 'low', 'open', 'close'] as const)(
+		'previews and captures the exact Candle %s',
+		(field) => {
+			const controller = chart();
+			controller.setMagnetMode({ enabled: true, strength: 'weak' });
+			controller.setActiveTool('ray');
+			const candle = controller.getRenderState().candles[190];
+			const x = controller.indexToX(190);
+			const y = controller.priceToY(candle[field]) + 3;
+			controller.interact({ type: 'pointermove', pointerId: 1, pointerType: 'mouse', x, y });
+			expect(controller.getRenderState().magnetTarget).toMatchObject({
+				price: candle[field],
+				time: candle.openTime
+			});
+			expect(controller.getRenderState().crosshair?.price).toBe(candle[field]);
+			controller.interact({
+				type: 'pointerdown',
+				pointerId: 1,
+				pointerType: 'mouse',
+				button: 0,
+				x,
+				y
+			});
+			const result = controller.interact({
+				type: 'pointerup',
+				pointerId: 1,
+				x: controller.indexToX(191),
+				y
+			});
+			expect(result.effects.find((effect) => effect.type === 'create-drawing')).toMatchObject({
+				draft: { points: [{ time: candle.openTime, price: candle[field] }, expect.anything()] }
+			});
+			expect(controller.getRenderState().magnetTarget).toBeNull();
+		}
+	);
+});
+
+function magnetHover(controller: ChartController, x: number, y: number) {
+	controller.interact({ type: 'pointermove', pointerId: 1, pointerType: 'mouse', x, y });
+}
+function magnetPress(controller: ChartController, x: number, y: number) {
+	controller.interact({ type: 'pointerdown', pointerId: 1, pointerType: 'mouse', button: 0, x, y });
+}
+function magnetChart(strength: 'weak' | 'strong' = 'strong') {
+	const controller = chart();
+	controller.setActiveTool('ray');
+	controller.setMagnetMode({ enabled: true, strength });
+	return controller;
+}
+
+describe('Magnet Mode target eligibility', () => {
+	it.each([10, 10.01])('uses the inclusive Weak boundary at %s screen pixels', (distance) => {
+		const controller = magnetChart('weak');
+		const x = controller.indexToX(190),
+			y = controller.priceToY(300) - distance;
+		magnetHover(controller, x, y);
+		expect(controller.getRenderState().magnetTarget?.price ?? null).toBe(
+			distance === 10 ? 300 : null
+		);
+		magnetPress(controller, x, y);
+		expect(controller.getRenderState().draftDrawing?.points[0].price).toBe(
+			distance === 10 ? 300 : controller.yToPrice(y)
+		);
+	});
+
+	it.each(['linear', 'log'] as const)(
+		'ranks targets in %s screen space rather than price distance',
+		(mode) => {
+			const controller = new ChartController();
+			controller.resize(1000, 600);
+			controller.setCandles([
+				{
+					openTime: 1704067200,
+					open: 100,
+					low: 100,
+					high: 400,
+					close: 400,
+					volume: 1,
+					isClosed: true
+				}
+			]);
+			controller.setPriceScaleMode(mode);
+			controller.setActiveTool('ray');
+			controller.setMagnetMode({ enabled: true, strength: 'strong' });
+			magnetHover(controller, controller.indexToX(0), controller.priceToY(220));
+			expect(controller.getRenderState().magnetTarget?.price).toBe(mode === 'linear' ? 100 : 400);
+		}
+	);
+
+	it.each([
+		{
+			candle: { high: 400, low: 100, open: 100, close: 400 },
+			first: 400,
+			second: 100,
+			expected: 400
+		},
+		{
+			candle: { high: 400, low: 100, open: 200, close: 400 },
+			first: 100,
+			second: 200,
+			expected: 100
+		},
+		{
+			candle: { high: 400, low: 100, open: 200, close: 300 },
+			first: 200,
+			second: 300,
+			expected: 200
+		}
+	])(
+		'breaks equal screen distances in high, low, open, close order ($expected)',
+		({ candle, first, second, expected }) => {
+			const controller = new ChartController();
+			controller.resize(1000, 600);
+			controller.setCandles([{ ...candle, openTime: 1704067200, volume: 1, isClosed: true }]);
+			controller.setActiveTool('ray');
+			controller.setMagnetMode({ enabled: true, strength: 'strong' });
+			magnetHover(
+				controller,
+				controller.indexToX(0),
+				(controller.priceToY(first) + controller.priceToY(second)) / 2
+			);
+			expect(controller.getRenderState().magnetTarget?.price).toBe(expected);
+		}
+	);
+
+	it('considers only the rounded slot even when a neighboring wick is closer', () => {
+		const controller = magnetChart();
+		magnetHover(controller, controller.indexToX(190.49), controller.priceToY(301));
+		expect(controller.getRenderState().magnetTarget).toMatchObject({
+			price: 300,
+			time: 1704067200 + 190 * 86400
+		});
+		magnetHover(controller, controller.indexToX(191), controller.priceToY(301));
+		expect(controller.getRenderState().magnetTarget?.price).toBe(301);
+	});
+
+	it('keeps projected future slots free instead of borrowing the Forming Candle', () => {
+		const controller = magnetChart();
+		const x = controller.indexToX(201),
+			y = controller.priceToY(309) - 25;
+		magnetHover(controller, x, y);
+		expect(controller.getRenderState().magnetTarget).toBeNull();
+		magnetPress(controller, x, y);
+		expect(controller.getRenderState().draftDrawing?.points[0]).toEqual(pointAt(controller, x, y));
+	});
+
+	it('filters clipped OHLC targets and falls back to free placement when all are clipped', () => {
+		const controller = magnetChart();
+		controller.setAutoFit(false);
+		controller.panPriceByPixels(-10 - controller.priceToY(300));
+		const x = controller.indexToX(190);
+		magnetHover(controller, x, 1);
+		expect(controller.getRenderState().magnetTarget?.price).toBe(295);
+		controller.panPriceByPixels(10000);
+		magnetHover(controller, x, 100);
+		expect(controller.getRenderState().magnetTarget).toBeNull();
+		magnetPress(controller, x, 100);
+		expect(controller.getRenderState().draftDrawing?.points[0]).toEqual(
+			pointAt(controller, x, 100)
+		);
+	});
+
+	it('refreshes only the uncommitted anchor with a Forming Candle and preserves captured anchors across Timeframes', () => {
+		const controller = magnetChart();
+		const candles = [...controller.getRenderState().candles];
+		magnetPress(controller, controller.indexToX(198), controller.priceToY(308) - 2);
+		magnetHover(controller, controller.indexToX(199), controller.priceToY(309) - 2);
+		const captured = { time: candles[198].openTime, price: 308 };
+		candles[198] = { ...candles[198], high: 312 };
+		candles[199] = { ...candles[199], high: 311 };
+		controller.updateCandlesLive(candles);
+		expect(controller.getRenderState().magnetTarget?.price).toBe(311);
+		expect(controller.getRenderState().crosshair?.price).toBe(311);
+		expect(controller.getRenderState().draftDrawing?.points).toEqual([
+			captured,
+			{ time: candles[199].openTime, price: 311 }
+		]);
+		const result = controller.interact({
+			type: 'pointerup',
+			pointerId: 1,
+			x: controller.indexToX(199),
+			y: controller.priceToY(311) - 2
+		});
+		const effect = result.effects.find((effect) => effect.type === 'create-drawing');
+		if (effect?.type !== 'create-drawing') throw new Error('Expected captured Drawing');
+		const saved: Drawing = {
+			...effect.draft,
+			id: 'captured',
+			instrument: 'KRAKEN:BTC/USD',
+			createdAt: 1,
+			updatedAt: 1
+		};
+		controller.setDrawings([saved]);
+		controller.switchCandlesForTimeframe(
+			candles.filter((_, i) => i % 4 === 0),
+			'1W'
+		);
+		expect(controller.getRenderState().drawings[0].points).toEqual([
+			captured,
+			{ time: candles[199].openTime, price: 311 }
+		]);
+	});
+
+	it.each(['rectangle', 'ray', 'fibonacci_retracement'] as const)(
+		'snaps both %s anchors and uses the release target',
+		(tool) => {
+			const controller = magnetChart();
+			controller.setActiveTool(tool);
+			magnetPress(controller, controller.indexToX(190), controller.priceToY(280) + 2);
+			magnetHover(controller, controller.indexToX(191), controller.priceToY(301) + 2);
+			const result = controller.interact({
+				type: 'pointerup',
+				pointerId: 1,
+				x: controller.indexToX(192),
+				y: controller.priceToY(297) + 2
+			});
+			expect(result.effects.find((effect) => effect.type === 'create-drawing')).toMatchObject({
+				draft: {
+					points: [
+						{ time: 1704067200 + 190 * 86400, price: 280 },
+						{ time: 1704067200 + 192 * 86400, price: 297 }
+					]
+				}
+			});
+		}
+	);
+
+	it('discards a Ray whose two snapped anchors coincide', () => {
+		const controller = magnetChart();
+		const x = controller.indexToX(190),
+			y = controller.priceToY(300);
+		magnetPress(controller, x, y - 10);
+		const result = controller.interact({ type: 'pointerup', pointerId: 1, x, y: y + 5 });
+		expect(result.effects.some((effect) => effect.type === 'create-drawing')).toBe(false);
+		expect(controller.getRenderState().magnetTarget).toBeNull();
+	});
+});
+
+function editableMagnetDrawing(type: Drawing['type']) {
+	const controller = chart();
+	const drawing = {
+		id: 'adjusted',
+		instrument: 'KRAKEN:BTC/USD',
+		type,
+		points: [
+			{ time: 1704067200 + 185 * 86400, price: 300 },
+			{ time: 1704067200 + 195 * 86400, price: 280 }
+		],
+		style:
+			type === 'ray'
+				? DEFAULT_RAY_STYLE
+				: type === 'rectangle'
+					? DEFAULT_RECTANGLE_STYLE
+					: structuredClone(DEFAULT_FIBONACCI_RETRACEMENT_STYLE),
+		createdAt: 1,
+		updatedAt: 1
+	} as Drawing;
+	controller.setDrawings([drawing]);
+	controller.setSelectedDrawingId(drawing.id);
+	controller.setMagnetMode({ enabled: true, strength: 'strong' });
+	return { controller, drawing };
+}
+
+describe('Magnet Mode Drawing adjustments', () => {
+	it.each(['ray', 'fibonacci_retracement'] as const)(
+		'adjusts either %s anchor to the target, preserving the other anchor',
+		(type) => {
+			for (const anchor of [0, 1]) {
+				const { controller, drawing } = editableMagnetDrawing(type);
+				magnetPress(
+					controller,
+					controller.indexToX(anchor === 0 ? 185 : 195),
+					controller.priceToY(drawing.points[anchor].price)
+				);
+				magnetHover(controller, controller.indexToX(192), controller.priceToY(297) + 3);
+				expect(controller.getRenderState().magnetTarget?.price).toBe(297);
+				const expected = [...drawing.points];
+				expected[anchor] = { time: 1704067200 + 192 * 86400, price: 297 };
+				expect(controller.getRenderState().drawings[0].points).toEqual(expected);
+				const result = controller.interact({
+					type: 'pointerup',
+					pointerId: 1,
+					x: controller.indexToX(192),
+					y: controller.priceToY(297) + 3
+				});
+				expect(result.effects.find((effect) => effect.type === 'update-drawing')).toMatchObject({
+					points: expected
+				});
+				expect(controller.getRenderState().magnetTarget).toBeNull();
+			}
+		}
+	);
+
+	it.each(['nw', 'ne', 'se', 'sw', 'n', 's', 'e', 'w'] as const)(
+		'respects the %s Rectangle handle axes',
+		(handle) => {
+			const { controller } = editableMagnetDrawing('rectangle');
+			const x = controller.indexToX(handle.includes('w') ? 185 : handle.includes('e') ? 195 : 190);
+			const y = controller.priceToY(handle.includes('n') ? 300 : handle.includes('s') ? 280 : 290);
+			magnetPress(controller, x, y);
+			magnetHover(controller, controller.indexToX(192), controller.priceToY(297) + 3);
+			const priceChanging = handle !== 'e' && handle !== 'w';
+			expect(controller.getRenderState().magnetTarget?.price ?? null).toBe(
+				priceChanging ? 297 : null
+			);
+			expect(controller.getRenderState().drawings[0].points).toEqual([
+				{
+					time: 1704067200 + (handle.includes('w') ? 192 : 185) * 86400,
+					price: handle.includes('n') ? 297 : 300
+				},
+				{
+					time: 1704067200 + (handle.includes('e') ? 192 : 195) * 86400,
+					price: handle.includes('s') ? 297 : 280
+				}
+			]);
+		}
+	);
+
+	it.each(['rectangle', 'ray', 'fibonacci_retracement'] as const)(
+		'keeps whole-%s moves and typed coordinates free',
+		(type) => {
+			const results = [false, true].map((enabled) => {
+				const { controller } = editableMagnetDrawing(type);
+				controller.setMagnetMode({ enabled, strength: 'strong' });
+				magnetHover(controller, controller.indexToX(180), controller.priceToY(295) + 2);
+				expect(controller.getRenderState().magnetTarget).toBeNull();
+				magnetPress(controller, controller.indexToX(190), controller.priceToY(290));
+				magnetHover(controller, controller.indexToX(192), controller.priceToY(293.25));
+				expect(controller.getRenderState().magnetTarget).toBeNull();
+				const moved = controller.getRenderState().drawings[0].points;
+				controller.interact({
+					type: 'pointerup',
+					pointerId: 1,
+					x: controller.indexToX(192),
+					y: controller.priceToY(293.25)
+				});
+				const typed = [
+					{ time: 1704067200, price: 291.2345 },
+					{ time: 1704153600, price: 292.3456 }
+				] as Drawing['points'];
+				controller.updateDrawingPoints('adjusted', typed);
+				expect(controller.getRenderState().drawings[0].points).toEqual(typed);
+				return moved;
+			});
+			expect(results[1]).toEqual(results[0]);
+		}
+	);
+
+	it('restores a Ray when snapping a handle onto its other anchor', () => {
+		const { controller, drawing } = editableMagnetDrawing('ray');
+		const points: Drawing['points'] = [
+			drawing.points[0],
+			{ time: 1704067200 + 190 * 86400, price: 280 }
+		];
+		controller.updateDrawingPoints(drawing.id, points);
+		magnetPress(controller, controller.indexToX(185), controller.priceToY(300));
+		magnetHover(controller, controller.indexToX(190), controller.priceToY(280) + 3);
+		const result = controller.interact({
+			type: 'pointerup',
+			pointerId: 1,
+			x: controller.indexToX(190),
+			y: controller.priceToY(280) + 3
+		});
+		expect(result.effects.some((effect) => effect.type === 'update-drawing')).toBe(false);
+		expect(controller.getRenderState().drawings[0].points).toEqual(points);
+	});
+});
+
+describe('Magnet Mode Ray collision handling', () => {
+	it('preserves the snapped OHLC when the raw pointer overlaps a free-priced opposite anchor', () => {
+		const { controller, drawing } = editableMagnetDrawing('ray');
+		const points: Drawing['points'] = [
+			drawing.points[0],
+			{ time: 1704067200 + 190 * 86400, price: 292 }
+		];
+		controller.updateDrawingPoints(drawing.id, points);
+		magnetPress(controller, controller.indexToX(185), controller.priceToY(300));
+		magnetHover(controller, controller.indexToX(190), controller.priceToY(292));
+		expect(controller.getRenderState().magnetTarget?.price).toBe(290);
+		expect(controller.getRenderState().drawings[0].points[0]).toEqual({
+			time: points[1].time,
+			price: 290
+		});
+		const result = controller.interact({
+			type: 'pointerup',
+			pointerId: 1,
+			x: controller.indexToX(190),
+			y: controller.priceToY(292)
+		});
+		expect(result.effects.find((effect) => effect.type === 'update-drawing')).toMatchObject({
+			points: [{ time: points[1].time, price: 290 }, points[1]]
+		});
+	});
+});

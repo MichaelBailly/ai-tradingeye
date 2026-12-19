@@ -1,3 +1,4 @@
+import type { MagnetMode } from '#lib/chart/magnet.ts';
 import type { ChartAppearance } from '#lib/chart/appearance.ts';
 import type {
 	BollingerPreferences,
@@ -44,6 +45,7 @@ export interface DrawingDefaults {
 }
 
 export interface DesktopPreferences {
+	magnetMode: MagnetMode;
 	instrument: string;
 	timeframe: Timeframe;
 	chartAppearance: ChartAppearance;
