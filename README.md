@@ -30,7 +30,10 @@ Credentials and provider configuration are stored locally in the desktop SQLite 
 - `bun run build` creates an unpacked application under `release/`.
 - `bun run build:appimage` creates a Linux AppImage.
 - `bun run test:e2e:install chromium` installs the browser for UI tests.
-- `bun run verify` runs formatting checks, lint, type checks, and Vitest.
+- `bun run test:unit` runs the Bun suite. Append a path such as `./desktop` to focus the run.
+- `bun run test:client` runs Svelte component tests in Chromium through Vitest.
+- `bun fmt`, `bun run lint`, and `bun run check` format code, lint, and check types respectively.
+- `bun run verify` checks formatting, lint, types, unit tests, and component tests.
 - `bun run test:e2e` exercises both the static SPA with mocked IPC and Electron with SQLite and local provider fixtures.
 
 ## Ticket publishing

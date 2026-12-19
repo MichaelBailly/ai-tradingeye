@@ -6,8 +6,10 @@ Electron hosts a static SvelteKit SPA with Svelte 5, TypeScript, Tailwind CSS v4
 
 ## Verification Commands
 
-- `bun run verify` runs lint, type checking and Vitest.
-- `bun run test:unit --run --project unit <path>` runs Node tests. Use `--project client` for component tests.
+- `bun run verify` checks formatting, typed lint, TypeScript, Svelte diagnostics, unit tests, and browser tests.
+- `bun run test:unit ./desktop` runs backend tests with Bun. Supply another directory or file to focus the run, or omit the path for all unit tests.
+- `bun run test:client <path>` runs Svelte component tests in Chromium through Vitest. Name these files `*.svelte.spec.ts` or `*.svelte.test.ts` to keep them out of Bun's unit suite.
+- `bun run check` uses Bun's type checker with the Svelte content mapper, then checks Svelte and CSS diagnostics. `bun run lint` uses Bun with the existing ESLint configuration.
 - `bun run test:e2e:install chromium` installs Chromium.
 - `bun run test:e2e` runs both `test:e2e:ui` and `test:e2e:desktop`. Set PLAYWRIGHT_PORT for parallel worktrees.
 - `bun run build` creates an unpacked application.
@@ -27,7 +29,7 @@ Single canonical workflow for all implementation, spec, and documentation runs:
 
 - **Use `#lib/*` subpath imports**: Import internal modules via `#lib/*` (configured in `package.json#imports`, with explicit `.ts`/`.svelte` extensions) instead of `$lib/*`.
 - **Forced Svelte 5 runes mode**: `vite.config.ts` forces `runes: true` for all project files outside `node_modules`. Write all components with Svelte 5 runes (`$state`, `$derived`, `$props`, `$effect`, `{@attach}`).
-- **Strict Vitest assertions**: `vite.config.ts` sets `test.expect.requireAssertions: true`. Every `it`/`test` block must execute at least one `expect(...)` assertion.
+- Every test must execute at least one assertion. The Bun preload in `scripts/test-assertions.mjs` and Vitest's `requireAssertions` enforce this. Both runners support the existing `vitest` imports.
 - Use Electron's built-in `node:sqlite`. Keep ordered migrations in `desktop/database.ts`.
 - Keep the renderer sandboxed and context-isolated. Only the dedicated `e2e/desktop/main.mjs` entry may install test hooks. Exclude test bundles from packaging.
 - **Svelte 5 writable `$derived` draft reset**: Overridden writable `$derived` form drafts (e.g., `let input = $derived(String(prop))`) only recompute when their tracked prop changes. If a user enters an invalid draft while the prop is already at its default value, calling `onReset()` leaves the prop unchanged—explicitly reassign draft and error state in the reset handler (see `src/lib/components/BollingerSettingsModal.svelte`).

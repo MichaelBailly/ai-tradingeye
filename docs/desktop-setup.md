@@ -8,7 +8,23 @@ Start `bun run dev` once. Vite serves the renderer on loopback port 1420 and hot
 
 The dev script watches the files Bun reports as inputs to the main and preload bundles. It groups saves within 100 ms and asks Electron to close normally after a successful rebuild. Pending writes go through the usual close guard. The next process starts after the old one exits and uses the same Vite server. A build error leaves the current window running. Fix the error and save to retry. Closing the window manually ends the dev session.
 
-Run `bun run build:main` to rebuild only the main and preload bundles. Run `bun run test:unit --run --project unit desktop` for backend tests. The Vitest runner uses Node. The desktop tests launch Electron through Playwright with isolated directories, local HTTP and WebSocket fixtures, and a separate test entry point.
+Run `bun run build:main` to rebuild only the main and preload bundles.
+
+## Verification
+
+| Command                       | Scope                                                                                                      |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `bun fmt --check`             | Check formatting, including Svelte markup and Tailwind class order. Run `bun fmt` to apply fixes.          |
+| `bun run lint`                | Run Bun's type-aware linter against the ESLint config, including the Svelte plugin.                        |
+| `bun run check`               | Sync SvelteKit, type-check TypeScript and Svelte with Bun, then check Svelte compiler and CSS diagnostics. |
+| `bun run test:unit ./desktop` | Run the backend suite in Bun. Omit the path to include all non-browser tests.                              |
+| `bun run test:client`         | Run Svelte component tests through Vitest and Chromium.                                                    |
+| `bun run verify`              | Run all of the above without modifying source files.                                                       |
+| `bun run test:e2e`            | Exercise both the mocked SPA and Electron with isolated storage and local provider fixtures.               |
+
+Bun runs the existing unit tests through its Vitest compatibility API. The browser suite still needs Svelte's Vite plugin. Keep the desktop E2E suite in the release checks because Electron uses Node's SQLite implementation at runtime.
+
+The type check enables external code for the Svelte content mapper registered in `tsconfig.json`. The mapper uses TypeScript 7.1 under the `@typescript/native` alias. TypeScript 6 remains installed for the ESLint and Svelte tooling. The watch command uses `svelte-check` for continuous diagnostics.
 
 ## Data
 
