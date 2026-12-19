@@ -3052,7 +3052,7 @@ describe('Magnet Mode visible feedback', () => {
 					controller,
 					activeTool: 'ray',
 					magnetMode: { enabled: true, strength: 'strong' },
-					onCreateDrawing: (draft) => created.push(draft)
+					onCreateDrawing: (draft: DrawingDraft) => created.push(draft)
 				}
 			});
 			await nextPaint();

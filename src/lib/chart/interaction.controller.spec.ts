@@ -1197,3 +1197,30 @@ describe('Magnet Mode Drawing adjustments', () => {
 		expect(controller.getRenderState().drawings[0].points).toEqual(points);
 	});
 });
+
+describe('Magnet Mode Ray collision handling', () => {
+	it('preserves the snapped OHLC when the raw pointer overlaps a free-priced opposite anchor', () => {
+		const { controller, drawing } = editableMagnetDrawing('ray');
+		const points: Drawing['points'] = [
+			drawing.points[0],
+			{ time: 1704067200 + 190 * 86400, price: 292 }
+		];
+		controller.updateDrawingPoints(drawing.id, points);
+		magnetPress(controller, controller.indexToX(185), controller.priceToY(300));
+		magnetHover(controller, controller.indexToX(190), controller.priceToY(292));
+		expect(controller.getRenderState().magnetTarget?.price).toBe(290);
+		expect(controller.getRenderState().drawings[0].points[0]).toEqual({
+			time: points[1].time,
+			price: 290
+		});
+		const result = controller.interact({
+			type: 'pointerup',
+			pointerId: 1,
+			x: controller.indexToX(190),
+			y: controller.priceToY(292)
+		});
+		expect(result.effects.find((effect) => effect.type === 'update-drawing')).toMatchObject({
+			points: [{ time: points[1].time, price: 290 }, points[1]]
+		});
+	});
+});

@@ -60,7 +60,7 @@
 </script>
 
 <svelte:window
-	onkeydown={(event) => {
+	onkeydown={(event: KeyboardEvent) => {
 		closeStrength(event);
 		handleKeyDown(event);
 	}}
@@ -178,13 +178,7 @@
 		</svg>
 	</button>
 	<div class="my-1 h-px w-7 bg-[#2a2e39]"></div>
-	<div
-		class="relative"
-		role="group"
-		aria-label="Magnet Mode settings"
-		{@attach attachMagnet}
-		data-suppress-chart-shortcuts="true"
-	>
+	<div class="relative" role="group" aria-label="Magnet Mode settings" {@attach attachMagnet}>
 		<button
 			type="button"
 			aria-label="Magnet Mode"
@@ -230,6 +224,7 @@
 		{#if strengthOpen}
 			<div
 				id={strengthMenuId}
+				data-suppress-chart-shortcuts="true"
 				role="menu"
 				aria-label="Magnet strength"
 				class="absolute top-0 left-full z-50 ml-2 w-36 rounded border border-[#363a45] bg-[#1e222d] p-1 shadow-xl"

@@ -369,7 +369,11 @@ export class ChartInteraction {
 			if (drag.initialDrawing.type === 'ray') {
 				const other = drag.initialDrawing.points[drag.handle === 'p1' ? 1 : 0];
 				// Preserve an exact collision despite price/pixel round-trip rounding.
-				if (point.time === other.time && Math.abs(this.controller.priceToY(other.price) - y) < 1e-6)
+				if (
+					!this.getMagnetTarget(this.controller.getRenderState(), { x, y }) &&
+					point.time === other.time &&
+					Math.abs(this.controller.priceToY(other.price) - y) < 1e-6
+				)
 					point.price = other.price;
 			}
 			nextPoints = resizeDrawingPoints(drag.initialDrawing, drag.handle, point);

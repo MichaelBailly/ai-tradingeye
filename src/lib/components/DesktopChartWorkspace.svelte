@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { MagnetMode } from '#lib/chart/magnet.ts';
 	import { onMount } from 'svelte';
 	import { createChartAppearanceSettings } from '#lib/chart/appearance.ts';
 	import type { PriceScalePreferences } from '#lib/chart/preferences.ts';
@@ -539,7 +540,7 @@
 		{/if}
 		<DrawingToolbar
 			magnetMode={$preferencesManager.preferences.magnetMode}
-			onMagnetModeChange={(magnetMode) =>
+			onMagnetModeChange={(magnetMode: MagnetMode) =>
 				preferencesManager.update((current) => ({ ...current, magnetMode }))}
 			{activeTool}
 			onSelect={(tool: DrawingTool) => {

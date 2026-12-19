@@ -1,3 +1,7 @@
+import type { MagnetMode } from '#lib/chart/magnet.ts';
+import { page, userEvent } from 'vitest/browser';
+import { render } from 'vitest-browser-svelte';
+import DrawingToolbar from '#lib/components/DrawingToolbar.svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { ChartController } from '#lib/chart/controller.ts';
 import { attachChartInteractions } from '#lib/chart/interactions.ts';
@@ -241,6 +245,51 @@ describe('Magnet Mode keyboard preview', () => {
 			pointer('pointercancel');
 			expect(controller.getRenderState().magnetTarget).toBeNull();
 		} finally {
+			detach();
+			canvas.remove();
+		}
+	});
+});
+
+describe('Magnet Mode toolbar focus', () => {
+	it('responds to stationary Ctrl after clicking the Magnet Mode button and hovering the chart', async () => {
+		const canvas = document.createElement('canvas');
+		document.body.append(canvas);
+		const controller = new ChartController();
+		controller.resize(1000, 600);
+		controller.setCandles([
+			{ openTime: 1704067200, open: 100, high: 120, low: 80, close: 110, volume: 1, isClosed: true }
+		]);
+		controller.setActiveTool('ray');
+		const detach = attachChartInteractions(canvas, controller);
+		const view = await render(DrawingToolbar, {
+			props: {
+				activeTool: 'ray',
+				onSelect: () => {},
+				magnetMode: { enabled: false, strength: 'strong' },
+				onMagnetModeChange: (mode: MagnetMode) => controller.setMagnetMode(mode)
+			}
+		});
+		try {
+			await page.getByRole('button', { name: 'Magnet Mode', exact: true }).click();
+			expect(document.activeElement?.getAttribute('aria-label')).toBe('Magnet Mode');
+			const rect = canvas.getBoundingClientRect();
+			canvas.dispatchEvent(
+				new PointerEvent('pointermove', {
+					pointerId: 1,
+					pointerType: 'mouse',
+					clientX: rect.left + controller.indexToX(0),
+					clientY: rect.top + controller.priceToY(120) + 10
+				})
+			);
+			expect(controller.getRenderState().magnetTarget?.price).toBe(120);
+			await userEvent.keyboard('{Control>}');
+			expect(controller.getRenderState().magnetTarget).toBeNull();
+			await userEvent.keyboard('{/Control}');
+			expect(controller.getRenderState().magnetTarget?.price).toBe(120);
+		} finally {
+			await userEvent.keyboard('{/Control}');
+			await view.unmount();
 			detach();
 			canvas.remove();
 		}
