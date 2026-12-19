@@ -209,6 +209,20 @@ describe('Magnet Mode keyboard preview', () => {
 			);
 		try {
 			pointer('pointermove');
+			const input = document.createElement('input');
+			document.body.append(input);
+			input.dispatchEvent(
+				new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true })
+			);
+			expect(controller.getRenderState().magnetTarget).toBeNull();
+			input.remove();
+			const dialog = document.createElement('div');
+			dialog.setAttribute('role', 'dialog');
+			dialog.dataset.suppressChartShortcuts = 'true';
+			document.body.append(dialog);
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true }));
+			expect(controller.getRenderState().magnetTarget).toBeNull();
+			dialog.remove();
 			expect(controller.getRenderState().magnetTarget).toBeNull();
 			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true }));
 			expect(controller.getRenderState().magnetTarget?.price).toBe(120);

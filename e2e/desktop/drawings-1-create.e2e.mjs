@@ -70,6 +70,11 @@ describe('Desktop Drawings persistence via Rust IPC and SQLite', () => {
 			}
 		);
 
+		// Magnet Mode keeps the selected strength across Instrument and Timeframe changes.
+		await $('[aria-label="Magnet strength"]').click();
+		await $('button=Strong').click();
+		assert.equal(await $('[aria-label="Magnet Mode"]').getAttribute('aria-pressed'), 'true');
+
 		// 4. Switch Timeframe to 4H: all 3 BTC/USD drawings remain visible
 		await $('button=4H').click();
 		await browser.waitUntil(
@@ -88,6 +93,10 @@ describe('Desktop Drawings persistence via Rust IPC and SQLite', () => {
 			{ timeout: 15_000, timeoutMsg: 'Expected instrument switch to ETH/USD' }
 		);
 		assert.equal(Number(await chartPage.getAttribute('data-drawing-count')), 0);
+
+		assert.equal(await $('[aria-label="Magnet Mode"]').getAttribute('aria-pressed'), 'true');
+		await $('[aria-label="Magnet Mode"]').click();
+		assert.equal(await $('[aria-label="Magnet Mode"]').getAttribute('aria-pressed'), 'false');
 
 		// 6. Switch back to BTC/USD 1D and wait for preferences.json to persist it before reload/restart
 		await $('[data-testid="instrument-switcher-trigger"]').click();
@@ -119,7 +128,9 @@ describe('Desktop Drawings persistence via Rust IPC and SQLite', () => {
 					return (
 						raw.version === 1 &&
 						raw.preferences?.instrument === 'KRAKEN:BTC/USD' &&
-						raw.preferences?.timeframe === '1D'
+						raw.preferences?.timeframe === '1D' &&
+						raw.preferences?.magnetMode?.enabled === false &&
+						raw.preferences?.magnetMode?.strength === 'strong'
 					);
 				} catch {
 					return false;
