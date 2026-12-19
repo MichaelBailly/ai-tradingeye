@@ -549,3 +549,36 @@ test('adds automatic archive history while the chart remains usable', async ({ p
 	await expect(chart).toHaveAttribute('data-loaded-timeframe', '1H');
 	await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'live');
 });
+
+test('remembers Magnet Mode independently from the active Drawing tool and leaves M unbound', async ({
+	page
+}) => {
+	await installMockTauriIpc(page);
+	await page.goto('/');
+	const magnet = page.getByRole('button', { name: 'Magnet Mode', exact: true });
+	await expect(magnet).toHaveAttribute('aria-pressed', 'false');
+	await page.getByTestId('tool-ray').click();
+	await page.getByRole('button', { name: 'Magnet strength' }).click();
+	await page.getByRole('menuitemradio', { name: 'Strong' }).click();
+	await expect(magnet).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByTestId('tool-ray')).toHaveAttribute('aria-pressed', 'true');
+	await page.keyboard.press('m');
+	await expect(magnet).toHaveAttribute('aria-pressed', 'true');
+	await magnet.click();
+	await expect(magnet).toHaveAttribute('aria-pressed', 'false');
+	await page.getByRole('button', { name: 'Magnet strength' }).click();
+	await expect(page.getByRole('menuitemradio', { name: 'Strong' })).toHaveAttribute(
+		'aria-checked',
+		'true'
+	);
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('menu')).toHaveCount(0);
+	await magnet.click();
+	await expect(magnet).toHaveAttribute('aria-pressed', 'true');
+	await page.getByRole('button', { name: 'Magnet strength' }).click();
+	await page.getByRole('menuitemradio', { name: 'Weak' }).click();
+	await expect(magnet).toHaveAttribute('aria-pressed', 'true');
+	await page.getByRole('button', { name: 'Magnet strength' }).click();
+	await page.getByTestId('tool-pointer').click();
+	await expect(page.getByRole('menu')).toHaveCount(0);
+});

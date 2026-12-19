@@ -174,3 +174,61 @@ describe('chart browser interaction adapter', () => {
 		}
 	});
 });
+
+describe('Magnet Mode keyboard preview', () => {
+	it('inverts snapping with stationary Ctrl, including during a drag, without changing preferences', () => {
+		const canvas = document.createElement('canvas');
+		document.body.append(canvas);
+		const controller = new ChartController();
+		controller.resize(1000, 600);
+		controller.setCandles([
+			{
+				openTime: 1704067200,
+				open: 100,
+				high: 120,
+				low: 80,
+				close: 110,
+				volume: 1,
+				isClosed: false
+			}
+		]);
+		controller.setActiveTool('ray');
+		controller.setMagnetMode({ enabled: false, strength: 'strong' });
+		const detach = attachChartInteractions(canvas, controller);
+		const x = controller.indexToX(0),
+			y = controller.priceToY(120) + 30;
+		const pointer = (type: string, px = x, py = y) =>
+			canvas.dispatchEvent(
+				new PointerEvent(type, {
+					pointerId: 1,
+					pointerType: 'mouse',
+					button: 0,
+					clientX: px,
+					clientY: py
+				})
+			);
+		try {
+			pointer('pointermove');
+			expect(controller.getRenderState().magnetTarget).toBeNull();
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true }));
+			expect(controller.getRenderState().magnetTarget?.price).toBe(120);
+			pointer('pointerdown');
+			pointer('pointermove', x, controller.priceToY(80) - 25);
+			expect(controller.getRenderState().draftDrawing?.points[1].price).toBe(80);
+			window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control' }));
+			expect(controller.getRenderState().magnetTarget).toBeNull();
+			expect(controller.getRenderState().draftDrawing?.points[1].price).not.toBe(80);
+			controller.setMagnetMode({ enabled: true, strength: 'strong' });
+			expect(controller.getRenderState().magnetTarget?.price).toBe(80);
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true }));
+			expect(controller.getRenderState().magnetTarget).toBeNull();
+			window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control' }));
+			expect(controller.getRenderState().magnetTarget?.price).toBe(80);
+			pointer('pointercancel');
+			expect(controller.getRenderState().magnetTarget).toBeNull();
+		} finally {
+			detach();
+			canvas.remove();
+		}
+	});
+});

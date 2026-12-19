@@ -1,3 +1,4 @@
+import type { MagnetTarget } from '#lib/chart/magnet.ts';
 import type { RsiDivergence, RsiFailureSwing } from './rsiPatterns';
 import type { RsiThresholds } from './rsi';
 import type { RsiAppearance } from '#lib/indicators/appearance.ts';
@@ -82,6 +83,7 @@ export interface RsiState {
 }
 
 export interface ChartRenderState {
+	magnetTarget?: MagnetTarget | null;
 	bollinger?: (BollingerSettings & { values: readonly (BollingerValue | null)[] }) | null;
 	rsi?: RsiState | null;
 	priceDecimals?: number;

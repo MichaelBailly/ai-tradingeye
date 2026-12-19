@@ -1,3 +1,4 @@
+import { DEFAULT_MAGNET_MODE } from '#lib/chart/magnet.ts';
 import { writable, type Readable } from 'svelte/store';
 import { DEFAULT_CHART_APPEARANCE } from '#lib/chart/appearance.ts';
 import { DEFAULT_RSI_THRESHOLDS } from '#lib/chart/rsi.ts';
@@ -23,6 +24,7 @@ import { DEFAULT_INSTRUMENT, DEFAULT_TIMEFRAME } from '#lib/types/market.ts';
 export const DEFAULT_PREFERENCES_SAVE_DEBOUNCE_MS = 150;
 
 export const DEFAULT_DESKTOP_PREFERENCES: DesktopPreferences = {
+	magnetMode: { ...DEFAULT_MAGNET_MODE },
 	instrument: DEFAULT_INSTRUMENT,
 	timeframe: DEFAULT_TIMEFRAME,
 	chartAppearance: structuredClone(DEFAULT_CHART_APPEARANCE),

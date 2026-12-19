@@ -827,3 +827,41 @@ describe.each(['rectangle', 'fibonacci_retracement'] as const)(
 		);
 	}
 );
+
+describe('Magnet Mode Drawing placement', () => {
+	it.each(['high', 'low', 'open', 'close'] as const)(
+		'previews and captures the exact Candle %s',
+		(field) => {
+			const controller = chart();
+			controller.setMagnetMode({ enabled: true, strength: 'weak' });
+			controller.setActiveTool('ray');
+			const candle = controller.getRenderState().candles[190];
+			const x = controller.indexToX(190);
+			const y = controller.priceToY(candle[field]) + 3;
+			controller.interact({ type: 'pointermove', pointerId: 1, pointerType: 'mouse', x, y });
+			expect(controller.getRenderState().magnetTarget).toMatchObject({
+				price: candle[field],
+				time: candle.openTime
+			});
+			expect(controller.getRenderState().crosshair?.price).toBe(candle[field]);
+			controller.interact({
+				type: 'pointerdown',
+				pointerId: 1,
+				pointerType: 'mouse',
+				button: 0,
+				x,
+				y
+			});
+			const result = controller.interact({
+				type: 'pointerup',
+				pointerId: 1,
+				x: controller.indexToX(191),
+				y
+			});
+			expect(result.effects.find((effect) => effect.type === 'create-drawing')).toMatchObject({
+				draft: { points: [{ time: candle.openTime, price: candle[field] }, expect.anything()] }
+			});
+			expect(controller.getRenderState().magnetTarget).toBeNull();
+		}
+	);
+});

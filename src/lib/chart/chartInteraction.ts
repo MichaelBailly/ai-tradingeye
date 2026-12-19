@@ -1,3 +1,9 @@
+import {
+	DEFAULT_MAGNET_MODE,
+	resolveMagnetTarget,
+	type MagnetMode,
+	type MagnetTarget
+} from '#lib/chart/magnet.ts';
 import { validateRayPoints } from '#lib/types/drawings.ts';
 import {
 	applyDrawingUpdate,
@@ -26,7 +32,7 @@ import {
 } from '#lib/chart/drawings.ts';
 
 import type { ChartController } from '#lib/chart/controller.ts';
-import type { ChartLayout } from '#lib/chart/types.ts';
+import type { ChartRenderState, ChartLayout } from '#lib/chart/types.ts';
 
 export type ChartHitZone = 'plot' | 'rsi' | 'price-scale' | 'time-scale' | 'corner';
 
@@ -52,6 +58,7 @@ export type InteractionCommand =
 	| { type: 'pointerleave' }
 	| { type: 'detach' }
 	| { type: 'keydown'; key: string }
+	| { type: 'magnet-override'; active: boolean }
 	| (Point & { type: 'dblclick' })
 	| (Point & {
 			type: 'wheel';
@@ -101,6 +108,59 @@ export class ChartInteraction {
 	private activeDrawingDrag: DrawingDragState | null = null;
 	private activeTool: DrawingTool = 'pointer';
 	private draft: DrawingDraft | null = null;
+	private magnetMode: MagnetMode = { ...DEFAULT_MAGNET_MODE };
+	private magnetOverride = false;
+	private magnetPointer: Point | null = null;
+
+	setMagnetMode(mode: MagnetMode): void {
+		if (mode.enabled === this.magnetMode.enabled && mode.strength === this.magnetMode.strength)
+			return;
+		this.magnetMode = { ...mode };
+		this.refreshDrawingPreview();
+		this.controller.markDirty();
+	}
+
+	private priceChangingHandle(handle: DrawingHandleId): boolean {
+		return handle !== 'e' && handle !== 'w';
+	}
+
+	getMagnetTarget(state: ChartRenderState, pointer = this.magnetPointer): MagnetTarget | null {
+		if (
+			!pointer ||
+			this.magnetMode.enabled === this.magnetOverride ||
+			this.pointers.size > 1 ||
+			this.dragZone
+		)
+			return null;
+		const drag = this.activeDrawingDrag;
+		if (
+			drag
+				? drag.kind !== 'resize' || !this.priceChangingHandle(drag.handle)
+				: this.activeTool === 'pointer'
+		) {
+			if (drag || this.pointers.size > 0) return null;
+			const hit = hitTestDrawings(
+				pointer.x,
+				pointer.y,
+				this.drawings,
+				this.selectedDrawingId,
+				state
+			);
+			if (hit?.kind !== 'handle' || !this.priceChangingHandle(hit.handle)) return null;
+		}
+		return resolveMagnetTarget(pointer, state, this.magnetMode.strength);
+	}
+
+	refreshDrawingPreview(): void {
+		const pointer = this.magnetPointer;
+		if (!pointer) return;
+		if (this.draft) {
+			const point = this.pixelToDrawingPoint(pointer.x, pointer.y);
+			if (point) this.draft = updateDrawingDraft(this.draft, point);
+		} else if (this.activeDrawingDrag?.kind === 'resize') {
+			this.updateDrawingDrag(pointer.x, pointer.y);
+		}
+	}
 
 	get draftDrawing(): DrawingDraft | null {
 		return this.draft;
@@ -380,7 +440,8 @@ export class ChartInteraction {
 
 		const rawPrice = this.controller.yToPrice(y);
 		if (!Number.isFinite(rawPrice)) return null;
-		const price = Math.max(MIN_DRAWING_PRICE, rawPrice);
+		const target = this.getMagnetTarget(this.controller.getRenderState(), { x, y });
+		const price = target?.price ?? Math.max(MIN_DRAWING_PRICE, rawPrice);
 		return { time, price };
 	}
 
@@ -501,7 +562,15 @@ export class ChartInteraction {
 	}
 
 	handle(command: InteractionCommand): InteractionResult {
+		if (command.type === 'magnet-override') {
+			this.magnetOverride = command.active;
+			this.refreshDrawingPreview();
+			this.controller.markDirty();
+			return { effects: [] };
+		}
 		if (command.type === 'detach') {
+			this.magnetOverride = false;
+			this.magnetPointer = null;
 			const effects: InteractionEffect[] = [...this.pointers.keys()].map((pointerId) => ({
 				type: 'release-pointer',
 				pointerId
@@ -516,10 +585,15 @@ export class ChartInteraction {
 			return { effects };
 		}
 		if (command.type === 'pointerleave') {
+			this.magnetPointer = null;
 			this.controller.clearCrosshair();
 			return { effects: [] };
 		}
 		if (command.type === 'keydown') {
+			if (command.key === 'Escape' || command.key === 'Delete' || command.key === 'Backspace') {
+				this.magnetPointer = null;
+				this.controller.markDirty();
+			}
 			const pointer =
 				this.primaryPointerId === null ? undefined : this.pointers.get(this.primaryPointerId);
 			const effects: InteractionEffect[] = [];
@@ -602,6 +676,8 @@ export class ChartInteraction {
 				return { effects: [{ type: 'prevent-default' }] };
 			}
 			case 'pointerdown': {
+				this.magnetPointer = command;
+				this.controller.setCrosshairPointer(command.x, command.y);
 				if (command.pointerType === 'mouse' && command.button !== 0) return { effects: [] };
 				this.pointers.set(command.pointerId, command);
 				const effects: InteractionEffect[] = [
@@ -642,6 +718,7 @@ export class ChartInteraction {
 					: { cursor: 'crosshair', effects };
 			}
 			case 'pointermove': {
+				this.magnetPointer = command;
 				this.controller.setCrosshairPointer(command.x, command.y);
 				if (this.pointers.size === 2 && this.pointers.has(command.pointerId)) {
 					this.pointers.set(command.pointerId, command);
@@ -707,11 +784,21 @@ export class ChartInteraction {
 							);
 						}
 					}
+					if (
+						command.type === 'pointerup' &&
+						this.magnetMode.enabled !== this.magnetOverride &&
+						this.activeDrawingDrag?.kind === 'resize'
+					)
+						this.updateDrawingDrag(command.x, command.y);
+					this.magnetPointer = null;
+					this.controller.markDirty();
 					this.pointerEnd(command.type === 'pointercancel', effects);
 					this.primaryPointerId = null;
 					this.dragZone = null;
 					return { cursor: this.cursor(zone, command), effects };
 				}
+				this.magnetPointer = null;
+				this.controller.markDirty();
 				return { effects };
 			}
 		}

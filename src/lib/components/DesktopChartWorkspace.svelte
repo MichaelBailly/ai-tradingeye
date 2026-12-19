@@ -538,6 +538,9 @@
 			</div>
 		{/if}
 		<DrawingToolbar
+			magnetMode={restored.magnetMode}
+			onMagnetModeChange={(magnetMode) =>
+				preferencesManager.update((current) => ({ ...current, magnetMode }))}
 			{activeTool}
 			onSelect={(tool: DrawingTool) => {
 				activeTool = tool;
@@ -634,6 +637,7 @@
 					onRsiReset={settings.resetRsi}
 					rsiPaneHeight={restored.rsiPaneHeight}
 					onRsiPaneHeightChange={handleRsiPaneHeightChange}
+					magnetMode={restored.magnetMode}
 					priceScalePreferences={restored.priceScale}
 					onPriceScaleChange={handlePriceScaleChange}
 					instrument={$market.loadedInstrument}

@@ -35,6 +35,7 @@ function samplePreferences(): DesktopPreferences {
 		rsiPaneHeight: DEFAULT_RSI_PANE_HEIGHT,
 		priceScale: { autoFit: true, mode: 'linear' },
 		timezone: 'local',
+		magnetMode: { enabled: false, strength: 'weak' },
 		drawingDefaults: {
 			rectangle: DEFAULT_RECTANGLE_STYLE,
 			fibonacciRetracement: DEFAULT_FIBONACCI_RETRACEMENT_STYLE,

@@ -220,6 +220,14 @@ export function renderChart(
 
 	// 7. Crosshair axis pills (Price Scale & Time Scale)
 	drawCrosshairAxisPills(ctx, crosshair, layout, theme);
+	if (state.magnetTarget) {
+		ctx.save();
+		ctx.fillStyle = '#2962ff';
+		ctx.beginPath();
+		ctx.arc(state.magnetTarget.x, state.magnetTarget.y, 4, 0, Math.PI * 2);
+		ctx.fill();
+		ctx.restore();
+	}
 }
 
 function drawRsiPane(
