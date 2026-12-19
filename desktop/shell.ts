@@ -156,17 +156,23 @@ export function start(options: Options = {}) {
 		web.on('will-navigate', (event) => event.preventDefault());
 		web.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
 		let service: ReturnType<typeof backend> | undefined;
-		web.on('did-start-navigation', (details) => {
-			if (details.isMainFrame && !details.isSameDocument) service?.reset();
-		});
 		let ready = false;
+		web.on('did-start-navigation', (details) => {
+			if (details.isMainFrame && !details.isSameDocument) {
+				ready = false;
+				service?.reset();
+			}
+		});
+		ipcMain.on('close-listener', (event, enabled: boolean) => {
+			if (event.senderFrame === web.mainFrame) ready = enabled;
+		});
 		ipcMain.handle('command', async (event, cmd: string, args: Record<string, unknown> = {}) => {
 			if (event.senderFrame !== web.mainFrame || web.getURL().split(/[?#]/)[0] !== url)
 				throw new Error('Untrusted page');
 			try {
 				service ??= backend(win, options);
 				const value = await service.command(cmd, args);
-				if (cmd === 'get_startup_state' || cmd === 'retry_startup') ready = true;
+
 				return { value };
 			} catch (error) {
 				if (isIpcError(error)) return { error: { code: error.code, message: error.message } };

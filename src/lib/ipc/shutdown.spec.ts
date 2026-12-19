@@ -3,7 +3,7 @@ import { prepareShutdown } from './shutdown.ts';
 import { DesktopIpcError } from './startup.ts';
 
 describe('prepareShutdown IPC adapter', () => {
-	it('returns ready when Rust reports shutdown preparation is ready', async () => {
+	it('returns ready when Electron reports shutdown preparation is ready', async () => {
 		const invoke = vi.fn().mockResolvedValue({ state: 'ready' });
 		const result = await prepareShutdown(invoke);
 

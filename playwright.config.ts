@@ -7,7 +7,7 @@ export default defineConfig({
 	workers: 1,
 	use: { baseURL: `http://127.0.0.1:${port}`, browserName: 'chromium' },
 	webServer: {
-		command: `bun run build:frontend && node scripts/serve-desktop-spa.mjs --port ${port}`,
+		command: `node scripts/serve-desktop-spa.mjs --port ${port}`,
 		url: `http://127.0.0.1:${port}`,
 		timeout: 120_000
 	},

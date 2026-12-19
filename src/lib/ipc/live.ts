@@ -223,7 +223,7 @@ export async function unsubscribeLiveIpc(
 }
 
 /**
- * Frontend live IPC client implementing ordered, token-scoped acknowledged Desktop Channel delivery.
+ * Frontend live IPC client implementing ordered, token-scoped delivery with acknowledgements.
  */
 export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClient {
 	const invokeFn = options.invoke ?? electronInvoke;

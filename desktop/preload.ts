@@ -17,8 +17,10 @@ contextBridge.exposeInMainWorld('desktop', {
 	onClose(callback: () => void) {
 		const listener = () => callback();
 		ipcRenderer.on('closing', listener);
+		ipcRenderer.send('close-listener', true);
 		return () => {
 			ipcRenderer.off('closing', listener);
+			ipcRenderer.send('close-listener', ipcRenderer.listenerCount('closing') > 0);
 		};
 	},
 	destroy() {

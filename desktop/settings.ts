@@ -9,6 +9,15 @@ import {
 } from '#lib/ipc/types.ts';
 import { DesktopIpcError, isRecord } from '#lib/ipc/invoke.ts';
 import { isTimeframe, isValidInstrumentId } from '#lib/types/market.ts';
+import { normalizeChartAppearance } from '#lib/chart/appearance.ts';
+import { isValidAppliedRsiSettings } from '#lib/indicators/appliedSettings.ts';
+import { isValidBollingerLength, isValidBollingerMultiplier } from '#lib/chart/bollinger.ts';
+import { isValidRsiPaneHeight } from '#lib/chart/rsiPaneHeight.ts';
+import {
+	validateFibonacciRetracementStyle,
+	validateRectangleStyle,
+	validateRayStyle
+} from '#lib/types/drawings.ts';
 import { transaction } from './database.ts';
 
 function preferences(raw: unknown) {
@@ -31,7 +40,33 @@ function preferences(raw: unknown) {
 		if (Array.isArray(base)) return Array.isArray(value) ? value : base;
 		return typeof value === typeof base ? value : base;
 	}
-	return merge(defaults, raw) as DesktopPreferences;
+	const prefs = merge(defaults, raw) as DesktopPreferences;
+	const { rsi, bollinger } = prefs.indicatorPreferences;
+	const rectangle = validateRectangleStyle(prefs.drawingDefaults.rectangle);
+	const ray = validateRayStyle(prefs.drawingDefaults.ray);
+	const fibonacci = validateFibonacciRetracementStyle(prefs.drawingDefaults.fibonacciRetracement);
+	if (
+		!rectangle.ok ||
+		!ray.ok ||
+		!fibonacci.ok ||
+		!isValidAppliedRsiSettings(rsi) ||
+		!isValidBollingerLength(bollinger.length) ||
+		!isValidBollingerMultiplier(bollinger.multiplier) ||
+		!isValidRsiPaneHeight(prefs.rsiPaneHeight) ||
+		!['local', 'utc'].includes(prefs.timezone) ||
+		!['linear', 'log'].includes(prefs.priceScale.mode) ||
+		!['weak', 'strong'].includes(prefs.magnetMode.strength)
+	)
+		throw new DesktopIpcError('invalid_input', 'Invalid chart settings.');
+	return {
+		...prefs,
+		chartAppearance: normalizeChartAppearance(prefs.chartAppearance),
+		drawingDefaults: {
+			rectangle: rectangle.value,
+			ray: ray.value,
+			fibonacciRetracement: fibonacci.value
+		}
+	};
 }
 export function loadPreferences(file: string) {
 	if (existsSync(file)) {

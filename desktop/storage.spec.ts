@@ -1,3 +1,5 @@
+import { loadPreferences, savePreferences } from './settings.ts';
+import { DEFAULT_DESKTOP_PREFERENCES } from '#lib/preferences/desktop.ts';
 import { it, expect } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -91,3 +93,20 @@ it.each(['ok', 'changed', 'whole', 'corrupt'])(
 		db.close();
 	}
 );
+
+it('restores versioned preferences, excludes secrets and preserves the previous file on invalid writes', () => {
+	const directory = mkdtempSync(join(tmpdir(), 'preferences-'));
+	const file = join(directory, 'preferences.json');
+	try {
+		const prefs = structuredClone(DEFAULT_DESKTOP_PREFERENCES);
+		prefs.timezone = 'utc';
+		savePreferences(file, { ...prefs, secretKey: 'private' });
+		expect(readFileSync(file, 'utf8')).not.toContain('private');
+		expect(() => savePreferences(file, { ...prefs, rsiPaneHeight: 100 })).toThrow(
+			'Invalid chart settings'
+		);
+		expect(loadPreferences(file)).toEqual({ preferences: prefs, warning: null });
+	} finally {
+		rmSync(directory, { recursive: true });
+	}
+});

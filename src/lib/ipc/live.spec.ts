@@ -178,7 +178,7 @@ describe('createIpcLiveClient', () => {
 		expect(sub.subscription).toEqual({ id: 'token-1', generation: 1 });
 		expect(sub.onEvent.onmessage).toBeTypeOf('function');
 
-		// Rust replays frame 1 BEFORE subscribe_live resolves
+		// Electron replays frame 1 BEFORE subscribe_live resolves
 		const update = sampleUpdate();
 		sub.onEvent.onmessage!({
 			subscription: sub.subscription,

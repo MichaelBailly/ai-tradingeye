@@ -179,9 +179,9 @@ export async function importHistory(
 				.join('')
 		].map((name) => name.replace('/', '') + '_1440.csv')
 	);
-	const catalog: unknown = await (
-		await request('https://api.kraken.com/0/public/AssetPairs')
-	).json();
+	const catalog: unknown = JSON.parse(
+		(await body(await request('https://api.kraken.com/0/public/AssetPairs'), 8 * MB)).toString()
+	);
 	check(isRecord(catalog) && isRecord(catalog.result));
 	let matches = 0;
 	for (const [key, pair] of Object.entries(catalog.result)) {
@@ -189,7 +189,10 @@ export async function importHistory(
 			!isRecord(pair) ||
 			typeof pair.wsname !== 'string' ||
 			(pair.status && pair.status !== 'online') ||
-			pair.wsname.replaceAll('XBT', 'BTC').replaceAll('XDG', 'DOGE') !== symbol
+			pair.wsname
+				.split('/')
+				.map((asset) => (asset === 'XBT' ? 'BTC' : asset))
+				.join('/') !== symbol
 		)
 			continue;
 		matches++;
