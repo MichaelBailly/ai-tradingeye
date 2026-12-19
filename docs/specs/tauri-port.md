@@ -1,5 +1,7 @@
 # Desktop Tauri port specification
 
+> Historical Tauri migration record. Commands, source paths, test counts, platform prerequisites, and release evidence below describe the retired implementation. For the current application, use [desktop setup](../desktop-setup.md), [Electron architecture](../desktop-architecture.md), [Electron IPC](electron-ipc-contract.md), and [Electron release verification](electron-release-verification.md). This record does not establish Electron release acceptance.
+
 Status: agreed planning specification; the port is not implemented. Final synthesis: [Decide final Tauri port specification, integration stages, and cutover gates](https://github.com/MichaelBailly/ai-tradingeye/issues/118). Parent: [Port ai-tradingeye to a Tauri v2 desktop application](https://github.com/MichaelBailly/ai-tradingeye/issues/105).
 
 ## Destination and authority

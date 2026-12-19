@@ -1,5 +1,7 @@
 # Desktop Feature-Parity Assertion Map
 
+> Historical Tauri migration record. Commands, source paths, test counts, platform prerequisites, and release evidence below describe the retired implementation. For the current application, use [desktop setup](../desktop-setup.md), [Electron architecture](../desktop-architecture.md), [Electron IPC](electron-ipc-contract.md), and [Electron release verification](electron-release-verification.md). This record does not establish Electron release acceptance.
+
 Status: completed acceptance audit for [#136](https://github.com/MichaelBailly/ai-tradingeye/issues/136) (parent [#120](https://github.com/MichaelBailly/ai-tradingeye/issues/120)), gating the Node/web runtime retirement in [#137](https://github.com/MichaelBailly/ai-tradingeye/issues/137).
 
 Per [tauri-port.md](tauri-port.md#coverage-and-acceptance-matrix), every behavioral assertion in the legacy HTTP/SSE/web/server test suites must map to a retained frontend test or a replacement Rust/IPC/native desktop test before retiring its old transport suite. Only obsolete transport-specific assertions (HTTP status codes, SSE headers/keepalives, `EventSource`, URL query parameters, `localStorage` preference keys, and `.env` Alpaca variables) may retire with transport removal.

@@ -1,5 +1,7 @@
 # Desktop Release & Installation Verification Log
 
+> Historical Tauri migration record. Commands, source paths, test counts, platform prerequisites, and release evidence below describe the retired implementation. For the current application, use [desktop setup](../desktop-setup.md), [Electron architecture](../desktop-architecture.md), [Electron IPC](electron-ipc-contract.md), and [Electron release verification](electron-release-verification.md). This record does not establish Electron release acceptance.
+
 Tracking manual and automated build, automation-exclusion, and install/launch verification for [#137](https://github.com/MichaelBailly/ai-tradingeye/issues/137) (parent [#120](https://github.com/MichaelBailly/ai-tradingeye/issues/120)).
 
 > **Compatibility note**: Hosted GitHub Actions runners (`ubuntu-22.04`, `windows-2022`, `macos-15`) validate native bundling and embedded-WDIO smoke scenarios, but hosted CI alone does **not** prove compatibility on older or different OS baselines (e.g., `macos-15` does not prove macOS 14; `windows-2022` does not prove Windows 11). Every required target baseline below must be manually installed and launched on a matching host before claiming release sign-off.

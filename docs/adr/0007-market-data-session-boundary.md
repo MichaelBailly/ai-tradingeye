@@ -1,5 +1,7 @@
 # Separate Market Data Session from Route Coordination
 
+> Electron amendment: The domain behavior below remains relevant; historical hosting and transport descriptions are superseded. See [ADR-0016](0016-electron-bun.md) and the [current architecture](../desktop-architecture.md).
+
 Market-data orchestration currently lives in `+page.svelte`, coupling request races, live subscriptions, and monthly aggregation state to route rendering. We will extract a framework-independent Market Data Session owning selected and loaded Pair/Timeframe, Candles, precision, Pair catalog loading, and market loading/error/stale state behind a readable snapshot and commands, with injected HTTP and live-client adapters. This boundary makes asynchronous transitions directly testable without mounting a page; it retains the Kraken-only sourcing and monthly synthesis established in ADR-0002.
 
 The route retains URL replacement and coordination with Drawing Editing, including resetting the active Drawing tool on Pair changes. Candle and Drawing loads start together but finish independently, so a slow Drawing request no longer delays available Candles; Drawing Editing remains responsible for its own loading, errors, and Pair isolation. URL replacement follows the requested selection immediately, while live subscriptions follow the loaded Pair/Timeframe.

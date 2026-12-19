@@ -1,5 +1,7 @@
 # Shared Alpaca Feed Subscriptions with Confirmed Readiness
 
+> Electron amendment: The domain behavior below remains relevant; historical hosting and transport descriptions are superseded. See [ADR-0016](0016-electron-bun.md) and the [current architecture](../desktop-architecture.md).
+
 Alpaca subscription state belongs to a Ticker and upstream feed, while each Instrument/Timeframe channel retains its own Candle aggregation and replay. A dedicated Alpaca subscription module owns shared channel membership, acknowledgement, rejection, and request deadlines so every dependent chart, including later subscribers, observes the same feed state. This extends ADR-0009 without changing Kraken or the browser/SSE interfaces.
 
 [Alpaca returns the full subscription state](https://docs.alpaca.markets/us/docs/streaming-market-data#subscription) without request identifiers. We serialize subscribe and unsubscribe operations per Ticker/feed across the socket, accepting intraday readiness only when both `bars` and `updatedBars` are confirmed, and daily readiness when `dailyBars` is confirmed. Queued and pending feeds report Reconnecting, acknowledged feeds report Live or Delayed, and rejected feeds report Stale without disrupting other acknowledged feeds.

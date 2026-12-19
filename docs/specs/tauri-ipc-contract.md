@@ -1,5 +1,7 @@
 # Tauri IPC Contract
 
+> Historical Tauri migration record. Commands, source paths, test counts, platform prerequisites, and release evidence below describe the retired implementation. For the current application, use [desktop setup](../desktop-setup.md), [Electron architecture](../desktop-architecture.md), [Electron IPC](electron-ipc-contract.md), and [Electron release verification](electron-release-verification.md). This record does not establish Electron release acceptance.
+
 Status: agreed planning specification for the desktop-only port, not implemented. Decision: [Decide Tauri IPC command contract and live Forming Candle streaming boundary](https://github.com/MichaelBailly/ai-tradingeye/issues/110). Rationale: [ADR-0013](../adr/0013-tauri-ipc-and-live-delivery.md). This specifies frontend/Rust communication; the integrated [desktop port specification](tauri-port.md) supplies credential UX, SPA startup, lifecycle and provider-hub requirements.
 
 ## Ownership and serialization

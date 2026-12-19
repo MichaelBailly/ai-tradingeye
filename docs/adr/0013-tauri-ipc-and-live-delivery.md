@@ -1,5 +1,7 @@
 # Typed Tauri Commands and Acknowledged Live Delivery
 
+> Electron amendment: Superseded: Rust modules, worker ownership, Tauri commands, and Channels below describe the retired desktop implementation. See [ADR-0016](0016-electron-bun.md) and the [current architecture](../desktop-architecture.md).
+
 For the planned desktop port, replace HTTP request/response transport with explicit typed Tauri commands and SSE with one ordered, subscription-scoped `Channel` per chart window. Keep Market Data Session and Drawing Editing in the frontend, with Rust owning Data Provider networking, repositories, and shared live hubs, as established in [ADR-0012](0012-tauri-rust-backend-and-persistence.md). This is a planning decision agreed in [Decide Tauri IPC command contract and live Forming Candle streaming boundary](https://github.com/MichaelBailly/ai-tradingeye/issues/110); the port is not implemented.
 
 Use application-level acknowledgements to bound both queued records and outstanding Channel delivery. An overflow or delivery timeout invalidates the subscription and requires historical refresh before replacement; silently coalescing updates could corrupt monthly volume or lose Candle transitions. Subscription tokens, generation checks, explicit teardown, page-load cleanup, and a lease protect against asynchronous cancellation races and abandoned renderers. The implementation contract is [Tauri IPC Contract](../specs/tauri-ipc-contract.md).
