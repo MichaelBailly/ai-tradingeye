@@ -1,0 +1,161 @@
+import type { DatabaseSync } from 'node:sqlite';
+import { transaction } from '../../database.ts';
+import type { FetchFn } from '../providers/transport.ts';
+import { createDefaultProviderRegistry } from '../providers/registry.ts';
+import type { ProviderRegistry } from '../providers/types.ts';
+import { rankInstruments } from '#lib/instruments/ranking.ts';
+import {
+	ALPACA_UNCONFIGURED_HINT,
+	DATA_PROVIDERS,
+	type DataProvider,
+	type Instrument,
+	type InstrumentsResponse,
+	type ProviderCatalogMetadata
+} from '#lib/types/market.ts';
+
+export const INSTRUMENT_CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
+
+export interface InstrumentServiceDeps {
+	db: DatabaseSync;
+	signal?: AbortSignal;
+	registry?: ProviderRegistry;
+	fetch?: FetchFn;
+	now?: () => number;
+}
+
+export interface InstrumentService {
+	getInstruments(): Promise<InstrumentsResponse>;
+}
+
+const PROVIDER_UNAVAILABLE_REASONS: Record<DataProvider, string> = {
+	kraken: 'Kraken provider is not configured',
+	alpaca: ALPACA_UNCONFIGURED_HINT
+};
+
+export function createInstrumentService(deps: InstrumentServiceDeps): InstrumentService {
+	const {
+		db,
+		registry = createDefaultProviderRegistry({ fetch: deps.fetch }),
+		now = Date.now
+	} = deps;
+
+	function readCachedByProvider(provider: DataProvider): {
+		instruments: Instrument[];
+		syncedAt: number | null;
+	} {
+		const rows = db
+			.prepare(
+				`SELECT id,provider,asset_class AS assetClass,exchange,symbol,
+ display_name AS displayName,base,quote,wire_symbol AS wireSymbol,price_decimals AS priceDecimals,
+ volume_decimals AS volumeDecimals,updated_at AS updatedAt FROM instruments WHERE provider=?`
+			)
+			.all(provider) as unknown as (Instrument & { updatedAt: number })[];
+		let syncedAt: number | null = null;
+		const instruments = rows.map(({ updatedAt, ...instrument }) => {
+			syncedAt = Math.max(syncedAt ?? 0, updatedAt);
+			return instrument;
+		});
+		return { instruments, syncedAt };
+	}
+
+	function replaceCachedForProvider(provider: DataProvider, fresh: Instrument[], syncedAt: number) {
+		deps.signal?.throwIfAborted();
+		transaction(db, () => {
+			db.prepare('DELETE FROM instruments WHERE provider=?').run(provider);
+			const insert = db.prepare(
+				`INSERT INTO instruments (id,provider,asset_class,exchange,symbol,display_name,base,quote,wire_symbol,price_decimals,volume_decimals,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
+			);
+			for (const i of fresh)
+				insert.run(
+					i.id,
+					i.provider,
+					i.assetClass,
+					i.exchange,
+					i.symbol,
+					i.displayName,
+					i.base,
+					i.quote,
+					i.wireSymbol,
+					i.priceDecimals,
+					i.volumeDecimals,
+					syncedAt
+				);
+		});
+	}
+
+	return {
+		async getInstruments(): Promise<InstrumentsResponse> {
+			const providers = registry.listProviders();
+			const allInstruments: Instrument[] = [];
+			let anyStale = false;
+			let latestSyncedAt: number | null = null;
+			const errors: string[] = [];
+
+			for (const provider of providers) {
+				const cached = readCachedByProvider(provider.provider);
+				const currentTime = now();
+
+				if (
+					cached.instruments.length > 0 &&
+					cached.syncedAt !== null &&
+					currentTime - cached.syncedAt < INSTRUMENT_CATALOG_TTL_MS
+				) {
+					allInstruments.push(...cached.instruments);
+					if (latestSyncedAt === null || cached.syncedAt > latestSyncedAt) {
+						latestSyncedAt = cached.syncedAt;
+					}
+					continue;
+				}
+
+				try {
+					const fresh = await provider.fetchCatalog();
+					const syncedAt = now();
+					replaceCachedForProvider(provider.provider, fresh, syncedAt);
+					allInstruments.push(...fresh);
+					if (latestSyncedAt === null || syncedAt > latestSyncedAt) {
+						latestSyncedAt = syncedAt;
+					}
+				} catch (err) {
+					deps.signal?.throwIfAborted();
+					if (cached.instruments.length > 0) {
+						anyStale = true;
+						const message = err instanceof Error ? err.message : 'Unknown upstream error';
+						errors.push(message);
+						allInstruments.push(...cached.instruments);
+						if (
+							cached.syncedAt !== null &&
+							(latestSyncedAt === null || cached.syncedAt > latestSyncedAt)
+						) {
+							latestSyncedAt = cached.syncedAt;
+						}
+					} else if (providers.length === 1) {
+						throw err;
+					} else {
+						anyStale = true;
+						const message = err instanceof Error ? err.message : 'Unknown upstream error';
+						errors.push(message);
+					}
+				}
+			}
+
+			if (allInstruments.length === 0 && errors.length > 0) {
+				throw new Error(errors.join('; '));
+			}
+
+			const providerMeta: ProviderCatalogMetadata = {};
+			for (const name of DATA_PROVIDERS) {
+				providerMeta[name] = registry.getProvider(name)
+					? { available: true }
+					: { available: false, reason: PROVIDER_UNAVAILABLE_REASONS[name] };
+			}
+
+			return {
+				instruments: rankInstruments(allInstruments),
+				stale: anyStale,
+				syncedAt: latestSyncedAt,
+				providers: providerMeta,
+				...(errors.length > 0 ? { error: errors.join('; ') } : {})
+			};
+		}
+	};
+}

@@ -1,4 +1,4 @@
-import { invoke as tauriInvoke } from '@tauri-apps/api/core';
+import { invoke as electronInvoke } from './bridge.ts';
 import {
 	DesktopIpcError,
 	invokeDesktopCommand,
@@ -6,7 +6,7 @@ import {
 	isRecord,
 	normalizeIpcError
 } from './invoke.ts';
-import type { StartupState, TauriInvoke } from './types.ts';
+import type { StartupState, DesktopInvoke } from './types.ts';
 
 export { DesktopIpcError, isIpcError, normalizeIpcError };
 
@@ -17,7 +17,7 @@ function isStartupState(value: unknown): value is StartupState {
 
 async function invokeStartupCommand(
 	command: 'get_startup_state' | 'retry_startup',
-	invokeFn: TauriInvoke
+	invokeFn: DesktopInvoke
 ): Promise<StartupState> {
 	const raw = await invokeDesktopCommand<unknown>(command, undefined, invokeFn);
 
@@ -31,10 +31,14 @@ async function invokeStartupCommand(
 	return raw;
 }
 
-export async function getStartupState(invokeFn: TauriInvoke = tauriInvoke): Promise<StartupState> {
+export async function getStartupState(
+	invokeFn: DesktopInvoke = electronInvoke
+): Promise<StartupState> {
 	return invokeStartupCommand('get_startup_state', invokeFn);
 }
 
-export async function retryStartup(invokeFn: TauriInvoke = tauriInvoke): Promise<StartupState> {
+export async function retryStartup(
+	invokeFn: DesktopInvoke = electronInvoke
+): Promise<StartupState> {
 	return invokeStartupCommand('retry_startup', invokeFn);
 }

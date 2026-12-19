@@ -1,0 +1,231 @@
+import type { DatabaseSync } from 'node:sqlite';
+import { transaction } from '../../database.ts';
+import type { FetchFn } from '../providers/transport.ts';
+import { createDefaultProviderRegistry } from '../providers/registry.ts';
+import type { MarketDataProvider, ProviderRegistry } from '../providers/types.ts';
+import {
+	getUtcMonthStartSeconds,
+	parseInstrumentId,
+	TIMEFRAME_SECONDS,
+	type Candle,
+	type CandlesResponse,
+	type Timeframe
+} from '#lib/types/market.ts';
+import { aggregateDaily } from './rollup.ts';
+
+export interface CandleServiceDeps {
+	db: DatabaseSync;
+	signal?: AbortSignal;
+	registry?: ProviderRegistry;
+	fetch?: FetchFn;
+	now?: () => number;
+	cacheTtlMs?: number;
+}
+
+export interface GetCandlesParams {
+	instrument: string;
+	timeframe: Timeframe;
+}
+
+export interface CandleService {
+	getCandles(params: GetCandlesParams): Promise<CandlesResponse>;
+}
+
+interface SyncMetadata {
+	syncedAtMs: number;
+	formingCandles: Candle[];
+}
+
+const DEFAULT_CACHE_TTL_MS = 30_000;
+
+export function createCandleService(deps: CandleServiceDeps): CandleService {
+	const {
+		db,
+		registry = createDefaultProviderRegistry({ fetch: deps.fetch, now: deps.now }),
+		now = () => Date.now(),
+		cacheTtlMs = DEFAULT_CACHE_TTL_MS
+	} = deps;
+	const syncByKey = new Map<string, SyncMetadata>();
+
+	function isSplitMismatch(cachedClose: number, fetchedClose: number): boolean {
+		const tolerance = Math.max(1e-6, Math.abs(cachedClose) * 1e-6);
+		return Math.abs(fetchedClose - cachedClose) > tolerance;
+	}
+
+	function readCachedCandles(instrument: string, timeframe: string): Candle[] {
+		const rows = db
+			.prepare(
+				`SELECT open_time AS openTime,open,high,low,close,volume FROM candles WHERE instrument=? AND timeframe=? AND is_closed=1 ORDER BY open_time`
+			)
+			.all(instrument, timeframe);
+		return rows.map((row) => ({ ...row, isClosed: true }) as Candle);
+	}
+	function persistClosedCandles(
+		instrument: string,
+		timeframe: string,
+		candles: Candle[],
+		replace: boolean
+	) {
+		deps.signal?.throwIfAborted();
+		transaction(db, () => {
+			if (replace)
+				db.prepare('DELETE FROM candles WHERE instrument=? AND timeframe=?').run(
+					instrument,
+					timeframe
+				);
+			const insert = db.prepare(
+				`INSERT OR REPLACE INTO candles(instrument,timeframe,open_time,open,high,low,close,volume,is_closed) VALUES(?,?,?,?,?,?,?,?,1)`
+			);
+			for (const c of candles)
+				insert.run(instrument, timeframe, c.openTime, c.open, c.high, c.low, c.close, c.volume);
+		});
+	}
+	async function getNativeCandles(
+		provider: MarketDataProvider,
+		instrument: string,
+		symbol: string,
+		timeframe: Timeframe
+	): Promise<CandlesResponse> {
+		const cached = readCachedCandles(instrument, timeframe);
+		const latestCached = cached.length > 0 ? cached[cached.length - 1] : undefined;
+		const latestCachedOpenTime = latestCached?.openTime;
+
+		const nowMs = now();
+		const nowSeconds = Math.floor(nowMs / 1000);
+		const currentBucketStart =
+			timeframe === '1M'
+				? getUtcMonthStartSeconds(nowSeconds)
+				: Math.floor(nowSeconds / TIMEFRAME_SECONDS[timeframe]) * TIMEFRAME_SECONDS[timeframe];
+		const stepSeconds =
+			timeframe === '1M' ? TIMEFRAME_SECONDS['1D'] * 31 : TIMEFRAME_SECONDS[timeframe];
+		const cacheKey = `${instrument}:${timeframe}`;
+		const lastSync = syncByKey.get(cacheKey);
+		const hasUpToDateClosedHistory =
+			latestCachedOpenTime !== undefined &&
+			latestCachedOpenTime + stepSeconds >= currentBucketStart;
+		const isWithinTtl = lastSync !== undefined && nowMs - lastSync.syncedAtMs < cacheTtlMs;
+
+		if (hasUpToDateClosedHistory && isWithinTtl) {
+			const mergedByTime = new Map<number, Candle>();
+			for (const c of cached) {
+				mergedByTime.set(c.openTime, c);
+			}
+			for (const c of lastSync.formingCandles) {
+				if (c.openTime >= currentBucketStart) {
+					mergedByTime.set(c.openTime, c);
+				}
+			}
+			const merged = Array.from(mergedByTime.values()).sort((a, b) => a.openTime - b.openTime);
+			return {
+				instrument,
+				timeframe,
+				candles: merged,
+				stale: false
+			};
+		}
+
+		try {
+			const { candles: fetched } = await provider.fetchCandles({
+				instrument,
+				symbol,
+				timeframe,
+				since: latestCachedOpenTime
+			});
+
+			let replace = false;
+			let activeFetched = fetched;
+
+			if (provider.detectsSplitInvalidation && latestCached) {
+				const overlapped = fetched.find((c) => c.openTime === latestCached.openTime);
+				if (overlapped && isSplitMismatch(latestCached.close, overlapped.close)) {
+					const fullResult = await provider.fetchCandles({
+						instrument,
+						symbol,
+						timeframe
+					});
+					replace = true;
+					syncByKey.delete(cacheKey);
+
+					activeFetched = fullResult.candles;
+				}
+			}
+
+			const closedFetched = activeFetched.filter((c) => c.isClosed);
+			const formingCandles = activeFetched.filter((c) => !c.isClosed);
+
+			persistClosedCandles(instrument, timeframe, closedFetched, replace);
+			if (replace) provider.liveHub.invalidate?.(instrument, timeframe);
+			syncByKey.set(cacheKey, {
+				syncedAtMs: now(),
+				formingCandles
+			});
+
+			const mergedByTime = new Map<number, Candle>();
+			for (const c of replace ? [] : cached) {
+				mergedByTime.set(c.openTime, c);
+			}
+			for (const c of closedFetched) {
+				mergedByTime.set(c.openTime, c);
+			}
+			for (const c of formingCandles) {
+				mergedByTime.set(c.openTime, c);
+			}
+
+			const merged = Array.from(mergedByTime.values()).sort((a, b) => a.openTime - b.openTime);
+
+			return {
+				instrument,
+				timeframe,
+				candles: merged,
+				stale: false
+			};
+		} catch (err) {
+			deps.signal?.throwIfAborted();
+			if (cached.length > 0) {
+				const message = err instanceof Error ? err.message : 'Unknown upstream error';
+				return {
+					instrument,
+					timeframe,
+					candles: cached,
+					stale: true,
+					error: message
+				};
+			}
+			throw err;
+		}
+	}
+
+	return {
+		async getCandles({
+			instrument: rawInstrument,
+			timeframe
+		}: GetCandlesParams): Promise<CandlesResponse> {
+			const parsed = parseInstrumentId(rawInstrument);
+			if (!parsed) {
+				throw new Error(`Invalid instrument "${rawInstrument}".`);
+			}
+			const provider = registry.resolveInstrument(parsed.id);
+			if (!provider) {
+				throw new Error(`No data provider registered for instrument "${parsed.id}".`);
+			}
+
+			if ((timeframe === '1W' || timeframe === '1M') && provider.synthesizesMonthlyFromDaily) {
+				const daily = await getNativeCandles(provider, parsed.id, parsed.symbol, '1D');
+				return {
+					...daily,
+					timeframe,
+					candles: aggregateDaily(
+						daily.candles,
+						timeframe,
+						now() / 1000,
+						db
+							.prepare('SELECT start,end FROM archive_coverage WHERE instrument=?')
+							.all(parsed.id) as { start: number; end: number }[]
+					)
+				};
+			}
+
+			return getNativeCandles(provider, parsed.id, parsed.symbol, timeframe);
+		}
+	};
+}

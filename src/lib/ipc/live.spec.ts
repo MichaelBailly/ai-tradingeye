@@ -10,7 +10,7 @@ import type {
 	LiveFrame,
 	LiveHealth,
 	LiveToken,
-	TauriInvoke
+	DesktopInvoke
 } from '#lib/ipc/types.ts';
 import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 import { createMarketDataSession } from '#lib/market/session.ts';
@@ -63,7 +63,7 @@ function createHarness(overrides?: {
 	const autoSub = overrides?.autoResolveSubscribe ?? true;
 	const autoAck: LiveHealth | false = overrides?.autoResolveAck ?? { state: 'active' };
 
-	const invoke: TauriInvoke = async <T>(cmd: string, args?: Record<string, unknown>) => {
+	const invoke: DesktopInvoke = async <T>(cmd: string, args?: Record<string, unknown>) => {
 		if (cmd === 'subscribe_live') {
 			const call: SubscribeCall = {
 				subscription: args!.subscription as LiveToken,
@@ -178,7 +178,7 @@ describe('createIpcLiveClient', () => {
 		expect(sub.subscription).toEqual({ id: 'token-1', generation: 1 });
 		expect(sub.onEvent.onmessage).toBeTypeOf('function');
 
-		// Rust replays frame 1 BEFORE subscribe_live resolves
+		// Electron replays frame 1 BEFORE subscribe_live resolves
 		const update = sampleUpdate();
 		sub.onEvent.onmessage!({
 			subscription: sub.subscription,

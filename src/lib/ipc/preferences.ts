@@ -1,6 +1,6 @@
-import { invoke as tauriInvoke } from '@tauri-apps/api/core';
+import { invoke as electronInvoke } from './bridge.ts';
 import { DesktopIpcError, invokeDesktopCommand, isRecord } from './invoke.ts';
-import type { DesktopPreferences, LoadPreferencesResult, TauriInvoke } from './types.ts';
+import type { DesktopPreferences, LoadPreferencesResult, DesktopInvoke } from './types.ts';
 
 function isLoadPreferencesResult(value: unknown): value is LoadPreferencesResult {
 	if (!isRecord(value)) return false;
@@ -11,7 +11,7 @@ function isLoadPreferencesResult(value: unknown): value is LoadPreferencesResult
 }
 
 export async function loadPreferences(
-	invokeFn: TauriInvoke = tauriInvoke
+	invokeFn: DesktopInvoke = electronInvoke
 ): Promise<LoadPreferencesResult> {
 	const raw = await invokeDesktopCommand<unknown>('load_preferences', undefined, invokeFn);
 
@@ -27,7 +27,7 @@ export async function loadPreferences(
 
 export async function savePreferences(
 	preferences: DesktopPreferences,
-	invokeFn: TauriInvoke = tauriInvoke
+	invokeFn: DesktopInvoke = electronInvoke
 ): Promise<void> {
 	await invokeDesktopCommand<null>('save_preferences', { preferences }, invokeFn);
 }

@@ -1,4 +1,4 @@
-import { invoke as tauriInvoke } from '@tauri-apps/api/core';
+import { invoke as electronInvoke } from './bridge.ts';
 import type { DrawingPersistence } from '#lib/drawings/editing.ts';
 import {
 	DRAWING_TYPES,
@@ -8,7 +8,7 @@ import {
 	type UpdateDrawingInput
 } from '#lib/types/drawings.ts';
 import { DesktopIpcError, invokeDesktopCommand, isRecord } from './invoke.ts';
-import type { TauriInvoke } from './types.ts';
+import type { DesktopInvoke } from './types.ts';
 
 function isDrawingPoint(value: unknown): boolean {
 	if (!isRecord(value)) return false;
@@ -53,7 +53,7 @@ function isDrawingsResponse(value: unknown): value is DrawingsResponse {
 
 export async function listDrawingsIpc(
 	instrument: string,
-	invokeFn: TauriInvoke = tauriInvoke
+	invokeFn: DesktopInvoke = electronInvoke
 ): Promise<DrawingsResponse> {
 	const raw = await invokeDesktopCommand<unknown>('list_drawings', { instrument }, invokeFn);
 	if (!isDrawingsResponse(raw)) {
@@ -67,7 +67,7 @@ export async function listDrawingsIpc(
 
 export async function createDrawingIpc(
 	input: CreateDrawingInput,
-	invokeFn: TauriInvoke = tauriInvoke
+	invokeFn: DesktopInvoke = electronInvoke
 ): Promise<Drawing> {
 	const raw = await invokeDesktopCommand<unknown>('create_drawing', { input }, invokeFn);
 	if (!isDrawing(raw)) {
@@ -79,7 +79,7 @@ export async function createDrawingIpc(
 export async function updateDrawingIpc(
 	id: string,
 	input: UpdateDrawingInput,
-	invokeFn: TauriInvoke = tauriInvoke
+	invokeFn: DesktopInvoke = electronInvoke
 ): Promise<Drawing> {
 	const raw = await invokeDesktopCommand<unknown>('update_drawing', { id, input }, invokeFn);
 	if (!isDrawing(raw)) {
@@ -90,7 +90,7 @@ export async function updateDrawingIpc(
 
 export async function deleteDrawingIpc(
 	id: string,
-	invokeFn: TauriInvoke = tauriInvoke
+	invokeFn: DesktopInvoke = electronInvoke
 ): Promise<void> {
 	const raw = await invokeDesktopCommand<unknown>('delete_drawing', { id }, invokeFn);
 	if (raw !== null && raw !== undefined) {
@@ -102,11 +102,11 @@ export async function deleteDrawingIpc(
 }
 
 /**
- * Typed Tauri IPC persistence adapter for Drawing Editing.
+ * Typed Desktop IPC persistence adapter for Drawing Editing.
  * Never retries uncertain create/update/delete outcomes automatically.
  */
 export function createIpcDrawingPersistence(
-	invokeFn: TauriInvoke = tauriInvoke
+	invokeFn: DesktopInvoke = electronInvoke
 ): DrawingPersistence & {
 	load(instrument: string, signal?: AbortSignal): Promise<Drawing[]>;
 } {

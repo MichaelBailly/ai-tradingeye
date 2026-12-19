@@ -1,11 +1,11 @@
-import { invoke as tauriInvoke } from '@tauri-apps/api/core';
+import { invoke as electronInvoke } from './bridge.ts';
 import { DesktopIpcError, invokeDesktopCommand, isRecord } from './invoke.ts';
 import {
 	ALPACA_DATA_FEEDS,
 	type AlpacaDataFeed,
 	type ProviderConfiguration,
 	type ProviderConfigurationInput,
-	type TauriInvoke,
+	type DesktopInvoke,
 	type TestProviderConfigurationResult
 } from './types.ts';
 
@@ -40,7 +40,7 @@ function isTestProviderConfigurationResult(
 }
 
 export async function getProviderConfiguration(
-	invokeFn: TauriInvoke = tauriInvoke
+	invokeFn: DesktopInvoke = electronInvoke
 ): Promise<ProviderConfiguration> {
 	const raw = await invokeDesktopCommand<unknown>(
 		'get_provider_configuration',
@@ -60,7 +60,7 @@ export async function getProviderConfiguration(
 
 export async function testProviderConfiguration(
 	input: ProviderConfigurationInput,
-	invokeFn: TauriInvoke = tauriInvoke
+	invokeFn: DesktopInvoke = electronInvoke
 ): Promise<TestProviderConfigurationResult> {
 	const raw = await invokeDesktopCommand<unknown>(
 		'test_provider_configuration',
@@ -80,7 +80,7 @@ export async function testProviderConfiguration(
 
 export async function applyProviderConfiguration(
 	input: ProviderConfigurationInput,
-	invokeFn: TauriInvoke = tauriInvoke
+	invokeFn: DesktopInvoke = electronInvoke
 ): Promise<ProviderConfiguration> {
 	const raw = await invokeDesktopCommand<unknown>(
 		'apply_provider_configuration',
@@ -99,7 +99,7 @@ export async function applyProviderConfiguration(
 }
 
 export async function clearProviderCredentials(
-	invokeFn: TauriInvoke = tauriInvoke
+	invokeFn: DesktopInvoke = electronInvoke
 ): Promise<ProviderConfiguration> {
 	const raw = await invokeDesktopCommand<unknown>(
 		'clear_provider_credentials',
@@ -118,7 +118,7 @@ export async function clearProviderCredentials(
 }
 
 export function createIpcProviderSettings(
-	invokeFn: TauriInvoke = tauriInvoke
+	invokeFn: DesktopInvoke = electronInvoke
 ): ProviderSettingsClient {
 	return {
 		getConfiguration: () => getProviderConfiguration(invokeFn),

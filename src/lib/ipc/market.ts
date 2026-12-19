@@ -1,8 +1,8 @@
-import { invoke as tauriInvoke } from '@tauri-apps/api/core';
+import { invoke as electronInvoke } from './bridge.ts';
 import type { MarketDataTransport, MarketSelection } from '#lib/market/session.ts';
 import type { CandlesResponse, InstrumentsResponse } from '#lib/types/market.ts';
 import { DesktopIpcError, invokeDesktopCommand, isRecord } from './invoke.ts';
-import type { TauriInvoke } from './types.ts';
+import type { DesktopInvoke } from './types.ts';
 
 function isCandlesResponse(value: unknown): value is CandlesResponse {
 	if (!isRecord(value)) return false;
@@ -28,7 +28,7 @@ function isInstrumentsResponse(value: unknown): value is InstrumentsResponse {
 
 export async function listInstrumentsIpc(
 	query?: string,
-	invokeFn: TauriInvoke = tauriInvoke
+	invokeFn: DesktopInvoke = electronInvoke
 ): Promise<InstrumentsResponse> {
 	const args: Record<string, unknown> = {};
 	if (query !== undefined && query.trim().length > 0) {
@@ -49,7 +49,7 @@ export async function listInstrumentsIpc(
 
 export async function loadCandlesIpc(
 	selection: Pick<MarketSelection, 'instrument' | 'timeframe'>,
-	invokeFn: TauriInvoke = tauriInvoke
+	invokeFn: DesktopInvoke = electronInvoke
 ): Promise<CandlesResponse> {
 	const raw = await invokeDesktopCommand<unknown>(
 		'load_candles',
@@ -70,8 +70,8 @@ export async function loadCandlesIpc(
 	return raw;
 }
 
-/** Typed Tauri IPC transport for Market Data Session. */
-export function createIpcMarketData(invokeFn: TauriInvoke = tauriInvoke): MarketDataTransport {
+/** Typed Desktop IPC transport for Market Data Session. */
+export function createIpcMarketData(invokeFn: DesktopInvoke = electronInvoke): MarketDataTransport {
 	return {
 		async backfillHistory(selection, signal) {
 			const jobId = crypto.randomUUID();

@@ -126,7 +126,7 @@ function createDefaultPrefsMocks() {
 	return { loadPreferences, savePreferences };
 }
 
-describe('DesktopChartPage (mocked Rust IPC)', () => {
+describe('DesktopChartPage (mocked Electron IPC)', () => {
 	it('loads initial BTC/USD 1D candles via IPC, switches timeframe and instrument, and persists selections', async () => {
 		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
 			if (cmd === 'load_candles') {

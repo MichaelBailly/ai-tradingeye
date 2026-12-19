@@ -1,9 +1,0 @@
-# Keep local and CI compilation comfortable on smaller machines.
-# Override with CARGO_BUILD_JOBS or cargo's --jobs option.
-[build]
-jobs = 2
-
-# Cargo passes this default to test binaries without replacing an explicit
-# RUST_TEST_THREADS value. The test harness also accepts --test-threads.
-[env]
-RUST_TEST_THREADS = "2"

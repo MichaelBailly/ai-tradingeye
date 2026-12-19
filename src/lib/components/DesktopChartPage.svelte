@@ -23,7 +23,7 @@
 	} from '#lib/ipc/types.ts';
 	import { DEFAULT_SHUTDOWN_DEADLINE_MS } from '#lib/lifecycle/shutdown.ts';
 	import {
-		createTauriWindowCloseBridge,
+		createDesktopWindowCloseBridge,
 		type WindowCloseBridge
 	} from '#lib/lifecycle/windowClose.ts';
 	import type { MarketDataAdapters, MarketDataTransport } from '#lib/market/session.ts';
@@ -57,7 +57,7 @@
 		savePreferences = defaultSavePreferences,
 		saveDebounceMs = DEFAULT_PREFERENCES_SAVE_DEBOUNCE_MS,
 		prepareShutdown = defaultPrepareShutdown,
-		windowCloseBridge = createTauriWindowCloseBridge(),
+		windowCloseBridge = createDesktopWindowCloseBridge(),
 		shutdownDeadlineMs = DEFAULT_SHUTDOWN_DEADLINE_MS,
 		onOpenProviderSettings = undefined
 	}: Props = $props();

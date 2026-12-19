@@ -29,7 +29,7 @@
 		trackProviderSettingsWrites
 	} from '#lib/lifecycle/shutdown.ts';
 	import {
-		createTauriWindowCloseBridge,
+		createDesktopWindowCloseBridge,
 		type WindowCloseBridge
 	} from '#lib/lifecycle/windowClose.ts';
 	import {
@@ -64,7 +64,7 @@
 		providerSettings,
 		createLiveClient,
 		prepareShutdown = defaultPrepareShutdown,
-		windowCloseBridge = createTauriWindowCloseBridge(),
+		windowCloseBridge = createDesktopWindowCloseBridge(),
 		shutdownDeadlineMs = DEFAULT_SHUTDOWN_DEADLINE_MS,
 		onOpenProviderSettings
 	}: Props = $props();

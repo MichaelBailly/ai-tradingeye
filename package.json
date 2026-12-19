@@ -3,73 +3,66 @@
 	"version": "0.0.1",
 	"private": true,
 	"type": "module",
-	"packageManager": "npm@11.21.3",
+	"packageManager": "bun@1.5.0",
 	"engines": {
-		"node": "26.15.0",
-		"npm": "11.21.3"
+		"bun": "1.5.0"
 	},
 	"imports": {
 		"#lib": "./src/lib/index.js",
 		"#lib/*": "./src/lib/*"
 	},
 	"scripts": {
-		"dev": "node scripts/run-rust.mjs tauri dev",
-		"build": "node scripts/run-rust.mjs tauri build",
-		"build:appimage": "node scripts/run-rust.mjs tauri build --bundles appimage",
-		"dev:frontend": "node scripts/run-frontend.mjs dev",
-		"build:frontend": "node scripts/run-frontend.mjs build",
-		"build:frontend:e2e": "node scripts/run-frontend.mjs build --e2e",
+		"dev": "node scripts/dev.mjs",
+		"build": "bun run build:desktop && electron-builder --dir",
+		"build:appimage": "bun run build:desktop && electron-builder --linux AppImage",
+		"dev:frontend": "vite dev",
+		"build:frontend": "vite build",
 		"sync": "svelte-kit sync",
-		"prepare": "svelte-kit sync || echo ''",
-		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"prepare": "svelte-kit sync",
+		"check": "svelte-kit sync && bun check --no-script --runExternalCode && svelte-check --workspace src --no-tsconfig --diagnostic-sources svelte,css",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-		"lint": "prettier --check . && eslint --cache .",
-		"lint:rust": "cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check && node scripts/run-rust.mjs cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings",
-		"format": "prettier --write .",
-		"test:unit": "vitest",
-		"test:rust": "node scripts/run-rust.mjs cargo test --manifest-path src-tauri/Cargo.toml --locked",
-		"test": "npm run test:unit -- --run && npm run test:rust && npm run test:e2e",
-		"test:e2e": "node scripts/run-all-e2e.mjs",
-		"test:e2e:ui": "playwright test",
-		"test:e2e:desktop": "node scripts/run-desktop-e2e.mjs",
+		"lint": "bun lint --no-script --type-aware",
+		"format": "bun fmt",
+		"test:unit": "bun test --isolate",
+		"test": "bun run test:unit && bun run test:client && bun run test:e2e",
+		"test:e2e": "bun run build:frontend && playwright test && bun run build:test && node scripts/run-desktop-e2e.mjs",
+		"test:e2e:ui": "bun run build:frontend && playwright test",
+		"test:e2e:desktop": "bun run build:frontend && bun run build:test && node scripts/run-desktop-e2e.mjs",
 		"test:e2e:install": "playwright install",
-		"verify": "npm run lint && npm run check && npm run test:unit -- --run && npm run lint:rust && npm run test:rust",
-		"check:prerequisites": "node scripts/check-prerequisites.mjs",
+		"verify": "bun fmt --check && bun run lint && bun run check && bun run test:unit --dots && bun run test:client",
 		"worktree:setup": "node scripts/worktree-setup.mjs",
-		"worktree:prune": "bash scripts/worktree-prune.sh"
+		"worktree:prune": "bash scripts/worktree-prune.sh",
+		"build:main": "bun build desktop/main.ts desktop/preload.ts --target=node --format=cjs --external electron --outdir dist --entry-naming '[name].cjs'",
+		"build:desktop": "bun run build:main && bun run build:frontend",
+		"build:test": "bun build e2e/desktop/main.mjs --target=node --format=cjs --external electron --outfile build-desktop-test/main.cjs && bun build desktop/preload.ts --target=node --format=cjs --external electron --outfile build-desktop-test/preload.cjs",
+		"test:client": "vitest run --project client"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
 		"@playwright/test": "^1.65.1",
 		"@sveltejs/adapter-static": "4.0.1",
 		"@sveltejs/kit": "^3.2.0",
+		"@sveltejs/ts-content-mapper": "^0.2.1",
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
 		"@tailwindcss/forms": "^0.5.11",
 		"@tailwindcss/typography": "^0.5.20",
 		"@tailwindcss/vite": "^4.3.5",
-		"@tauri-apps/api": "2.12.5",
-		"@tauri-apps/cli": "2.12.6",
 		"@types/node": "^26",
+		"@types/yauzl": "3.4.0",
+		"@typescript/native": "npm:typescript@7.1.2",
 		"@vitejs/devtools": "^0.8.3",
 		"@vitejs/devtools-rolldown": "^0.8.3",
 		"@vitejs/devtools-vite": "^0.8.3",
 		"@vitejs/devtools-vitest": "^0.8.3",
 		"@vitest/browser-playwright": "^5.1.0",
-		"@wdio/cli": "9.33.1",
-		"@wdio/local-runner": "9.33.1",
-		"@wdio/mocha-framework": "9.33.1",
-		"@wdio/spec-reporter": "9.33.1",
-		"@wdio/tauri-plugin": "1.5.1",
-		"@wdio/tauri-service": "1.5.1",
+		"electron": "45.8.2",
+		"electron-builder": "26.18.0",
 		"eslint": "^10.15.0",
 		"eslint-config-prettier": "^10.1.8",
 		"eslint-plugin-svelte": "^3.24.1",
 		"globals": "^17.14.0",
 		"playwright": "^1.65.1",
-		"prettier": "^3.10.1",
-		"prettier-plugin-svelte": "^4.1.1",
-		"prettier-plugin-tailwindcss": "^0.8.1",
-		"svelte": "^5.57.3",
+		"svelte": "5.60.2",
 		"svelte-check": "^4.7.8",
 		"tailwindcss": "^4.3.5",
 		"typescript": "^6.0.3",
@@ -77,7 +70,35 @@
 		"vite": "^8.3.8",
 		"vitest": "^5.1.0",
 		"vitest-browser-svelte": "^3.1.0",
-		"webdriverio": "9.33.1",
-		"yaml": "^2.9.1"
-	}
+		"yaml": "^2.9.1",
+		"yauzl": "3.4.0"
+	},
+	"main": "dist/main.cjs",
+	"trustedDependencies": [
+		"electron",
+		"esbuild"
+	],
+	"build": {
+		"appId": "com.aitradingeye.desktop",
+		"directories": {
+			"output": "release"
+		},
+		"files": [
+			"build-desktop/**",
+			"dist/**",
+			"desktop/icon.png"
+		],
+		"linux": {
+			"icon": "desktop/icon.png",
+			"category": "Finance"
+		},
+		"mac": {
+			"icon": "desktop/icon.icns"
+		},
+		"win": {
+			"icon": "desktop/icon.ico"
+		},
+		"npmRebuild": false
+	},
+	"description": "Desktop cryptocurrency and US stocks chart viewer"
 }

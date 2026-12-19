@@ -1,15 +1,9 @@
 <script lang="ts">
 	import './layout.css';
-	import { onMount } from 'svelte';
+
 	import type { Snippet } from 'svelte';
 
 	let { children }: { children: Snippet } = $props();
-
-	if (import.meta.env.VITE_TAURI_E2E === '1') {
-		onMount(() => {
-			void import('@wdio/tauri-plugin');
-		});
-	}
 </script>
 
 <svelte:head>

@@ -1,4 +1,4 @@
-import { Channel, invoke as tauriInvoke } from '@tauri-apps/api/core';
+import { invoke as electronInvoke } from './bridge.ts';
 import type { LiveClient, LiveClientCallbacks } from '#lib/live/client.ts';
 import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 import {
@@ -23,7 +23,7 @@ import type {
 	LiveResyncReason,
 	LiveToken,
 	SubscribeLiveResponse,
-	TauriInvoke
+	DesktopInvoke
 } from './types.ts';
 
 export const LIVE_IPC_BUDGETS = {
@@ -68,7 +68,7 @@ export interface LiveRecoveryEvent {
 }
 
 export interface IpcLiveClientOptions extends LiveClientCallbacks {
-	invoke?: TauriInvoke;
+	invoke?: DesktopInvoke;
 	createChannel?: LiveChannelFactory;
 	createTokenId?: () => string;
 	idleAckIntervalMs?: number;
@@ -172,7 +172,7 @@ function defaultCreateTokenId(): string {
 }
 
 function defaultCreateChannel(): LiveChannelLike<LiveFrame> {
-	return new Channel<LiveFrame>();
+	return { onmessage: null };
 }
 
 export function subscribeLiveIpc(
@@ -182,7 +182,7 @@ export function subscribeLiveIpc(
 		timeframe: Timeframe;
 		onEvent: LiveChannelLike<LiveFrame>;
 	},
-	invokeFn: TauriInvoke = tauriInvoke
+	invokeFn: DesktopInvoke = electronInvoke
 ): Promise<SubscribeLiveResponse> {
 	return invokeValidatedDesktopCommand(
 		'subscribe_live',
@@ -201,7 +201,7 @@ export function subscribeLiveIpc(
 export function ackLiveIpc(
 	subscription: LiveToken,
 	sequence: number,
-	invokeFn: TauriInvoke = tauriInvoke
+	invokeFn: DesktopInvoke = electronInvoke
 ): Promise<LiveHealth> {
 	return invokeValidatedDesktopCommand(
 		'ack_live',
@@ -217,16 +217,16 @@ export function ackLiveIpc(
 
 export async function unsubscribeLiveIpc(
 	subscription: LiveToken,
-	invokeFn: TauriInvoke = tauriInvoke
+	invokeFn: DesktopInvoke = electronInvoke
 ): Promise<void> {
 	await invokeDesktopCommand<null>('unsubscribe_live', { subscription }, invokeFn);
 }
 
 /**
- * Frontend live IPC client implementing ordered, token-scoped acknowledged Tauri Channel delivery.
+ * Frontend live IPC client implementing ordered, token-scoped delivery with acknowledgements.
  */
 export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClient {
-	const invokeFn = options.invoke ?? tauriInvoke;
+	const invokeFn = options.invoke ?? electronInvoke;
 	const createChannel = options.createChannel ?? defaultCreateChannel;
 	const createTokenId = options.createTokenId ?? defaultCreateTokenId;
 	const idleAckIntervalMs = options.idleAckIntervalMs ?? LIVE_IPC_BUDGETS.idleAckIntervalMs;
@@ -580,7 +580,7 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 		const channel = createChannel();
 		activeChannel = channel;
 		// Install onmessage and record token BEFORE invoking subscribe_live
-		// so synchronous/immediate Rust replay before resolve is handled.
+		// so synchronous/immediate Electron replay before resolve is handled.
 		channel.onmessage = (frame) => {
 			handleFrame(token, frame);
 		};
