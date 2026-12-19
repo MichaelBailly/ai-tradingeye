@@ -95,7 +95,7 @@ export type ShutdownBlockReason = 'timeout' | 'write_failure';
 export type PrepareShutdownResult =
 	{ state: 'ready' } | { state: 'blocked'; reason: ShutdownBlockReason; message: string };
 
-export type TauriInvoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+export type DesktopInvoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 
 export interface LiveToken {
 	id: string;

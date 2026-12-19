@@ -1,30 +1,15 @@
-import { isTauri } from '@tauri-apps/api/core';
-import { getCurrentWindow } from '@tauri-apps/api/window';
-
 export interface WindowCloseBridge {
 	listenCloseRequested(handler: () => void): Promise<() => void>;
 	destroyWindow(): Promise<void>;
 }
-
-export function createTauriWindowCloseBridge(): WindowCloseBridge {
+export function createDesktopWindowCloseBridge(): WindowCloseBridge {
 	return {
-		async listenCloseRequested(handler: () => void): Promise<() => void> {
-			if (!isTauri()) {
-				return () => {};
-			}
-			const currentWindow = getCurrentWindow();
-			return currentWindow.onCloseRequested((event) => {
-				event.preventDefault();
-				handler();
-			});
+		listenCloseRequested(handler) {
+			return Promise.resolve(window.desktop?.onClose(handler) ?? (() => {}));
 		},
-
-		async destroyWindow(): Promise<void> {
-			if (!isTauri()) {
-				return;
-			}
-			const currentWindow = getCurrentWindow();
-			await currentWindow.destroy();
+		destroyWindow() {
+			window.desktop?.destroy();
+			return Promise.resolve();
 		}
 	};
 }

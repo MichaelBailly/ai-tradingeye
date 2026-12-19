@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { installMockTauriIpc } from './mockTauriIpc.ts';
+import { installMockDesktopIpc } from './mockDesktopIpc.ts';
 
 async function drawOnCanvas(
 	page: Page,
@@ -20,7 +20,7 @@ async function drawOnCanvas(
 test('gates chart behind desktop startup readiness and recovers from storage_failure on Retry', async ({
 	page
 }) => {
-	await installMockTauriIpc(page, { startupMode: 'storage_failure_then_ready' });
+	await installMockDesktopIpc(page, { startupMode: 'storage_failure_then_ready' });
 	await page.goto('/');
 
 	const shell = page.getByTestId('desktop-startup-shell');
@@ -48,7 +48,7 @@ test('browses multi-asset instruments, streams acknowledged IPC live Forming Can
 	page.on('request', (req) => recordDirect(req.url()));
 	page.on('websocket', (ws) => recordDirect(ws.url()));
 
-	await installMockTauriIpc(page, { alpacaConfigured: true, alpacaFeed: 'delayed_sip' });
+	await installMockDesktopIpc(page, { alpacaConfigured: true, alpacaFeed: 'delayed_sip' });
 	await page.goto('/');
 
 	const chartPage = page.getByTestId('desktop-chart-page');
@@ -65,7 +65,7 @@ test('browses multi-asset instruments, streams acknowledged IPC live Forming Can
 	const ts = await page.evaluate(() =>
 		(
 			window as unknown as {
-				__MOCK_TAURI__: {
+				__MOCK_DESKTOP__: {
 					getTimestamps: () => {
 						currentHourOpenSec: number;
 						currentDayOpenSec: number;
@@ -73,15 +73,15 @@ test('browses multi-asset instruments, streams acknowledged IPC live Forming Can
 					};
 				};
 			}
-		).__MOCK_TAURI__.getTimestamps()
+		).__MOCK_DESKTOP__.getTimestamps()
 	);
 
 	await page.evaluate((openTime) => {
 		(
 			window as unknown as {
-				__MOCK_TAURI__: { pushLiveFrame: (seq: number, records: unknown[]) => void };
+				__MOCK_DESKTOP__: { pushLiveFrame: (seq: number, records: unknown[]) => void };
 			}
-		).__MOCK_TAURI__.pushLiveFrame(2, [
+		).__MOCK_DESKTOP__.pushLiveFrame(2, [
 			{
 				kind: 'ohlc',
 				update: {
@@ -109,9 +109,9 @@ test('browses multi-asset instruments, streams acknowledged IPC live Forming Can
 	await page.evaluate((openTime) => {
 		(
 			window as unknown as {
-				__MOCK_TAURI__: { pushLiveFrame: (seq: number, records: unknown[]) => void };
+				__MOCK_DESKTOP__: { pushLiveFrame: (seq: number, records: unknown[]) => void };
 			}
-		).__MOCK_TAURI__.pushLiveFrame(2, [
+		).__MOCK_DESKTOP__.pushLiveFrame(2, [
 			{
 				kind: 'ohlc',
 				update: {
@@ -135,11 +135,11 @@ test('browses multi-asset instruments, streams acknowledged IPC live Forming Can
 	const liveState = await page.evaluate(() =>
 		(
 			window as unknown as {
-				__MOCK_TAURI__: {
+				__MOCK_DESKTOP__: {
 					getLiveState: () => { subscriptions: Array<{ ackedSequences: number[] }> };
 				};
 			}
-		).__MOCK_TAURI__.getLiveState()
+		).__MOCK_DESKTOP__.getLiveState()
 	);
 	expect(liveState.subscriptions.at(-1)?.ackedSequences).toContain(2);
 
@@ -164,9 +164,9 @@ test('browses multi-asset instruments, streams acknowledged IPC live Forming Can
 	await page.evaluate(() => {
 		(
 			window as unknown as {
-				__MOCK_TAURI__: { pushLiveFrame: (seq: number, records: unknown[]) => void };
+				__MOCK_DESKTOP__: { pushLiveFrame: (seq: number, records: unknown[]) => void };
 			}
-		).__MOCK_TAURI__.pushLiveFrame(2, [{ kind: 'status', status: 'market_closed' }]);
+		).__MOCK_DESKTOP__.pushLiveFrame(2, [{ kind: 'status', status: 'market_closed' }]);
 	});
 	await expect(statusBadge).toHaveAttribute('data-status', 'market_closed');
 	await expect(chartContainer).toHaveAttribute('data-countdown', '');
@@ -177,7 +177,7 @@ test('browses multi-asset instruments, streams acknowledged IPC live Forming Can
 test('repairs history on online recovery without refreshing on visibilitychange alone and recovers from stale fallback on Retry', async ({
 	page
 }) => {
-	await installMockTauriIpc(page);
+	await installMockDesktopIpc(page);
 	await page.goto('/');
 
 	const chartPage = page.getByTestId('desktop-chart-page');
@@ -188,11 +188,11 @@ test('repairs history on online recovery without refreshing on visibilitychange 
 	const beforeVis = await page.evaluate(() =>
 		(
 			window as unknown as {
-				__MOCK_TAURI__: {
+				__MOCK_DESKTOP__: {
 					getLiveState: () => { loadCandlesCalls: number; subscriptions: unknown[] };
 				};
 			}
-		).__MOCK_TAURI__.getLiveState()
+		).__MOCK_DESKTOP__.getLiveState()
 	);
 
 	// visibilitychange alone must NOT trigger a history refresh
@@ -203,11 +203,11 @@ test('repairs history on online recovery without refreshing on visibilitychange 
 	const afterVis = await page.evaluate(() =>
 		(
 			window as unknown as {
-				__MOCK_TAURI__: {
+				__MOCK_DESKTOP__: {
 					getLiveState: () => { loadCandlesCalls: number; subscriptions: unknown[] };
 				};
 			}
-		).__MOCK_TAURI__.getLiveState()
+		).__MOCK_DESKTOP__.getLiveState()
 	);
 	expect(afterVis.loadCandlesCalls).toBe(beforeVis.loadCandlesCalls);
 
@@ -215,11 +215,11 @@ test('repairs history on online recovery without refreshing on visibilitychange 
 	await page.evaluate(() => {
 		(
 			window as unknown as {
-				__MOCK_TAURI__: {
+				__MOCK_DESKTOP__: {
 					setNextCandlesResult: (p: { closeOverride?: number; stale?: boolean }) => void;
 				};
 			}
-		).__MOCK_TAURI__.setNextCandlesResult({ closeOverride: 49123.5, stale: false });
+		).__MOCK_DESKTOP__.setNextCandlesResult({ closeOverride: 49123.5, stale: false });
 		window.dispatchEvent(new Event('online'));
 	});
 	await expect(chartPage).toHaveAttribute('data-latest-close', '49123.5');
@@ -229,11 +229,11 @@ test('repairs history on online recovery without refreshing on visibilitychange 
 	await page.evaluate(() => {
 		(
 			window as unknown as {
-				__MOCK_TAURI__: {
+				__MOCK_DESKTOP__: {
 					setNextCandlesResult: (p: { closeOverride?: number; stale?: boolean }) => void;
 				};
 			}
-		).__MOCK_TAURI__.setNextCandlesResult({ closeOverride: 49123.5, stale: true });
+		).__MOCK_DESKTOP__.setNextCandlesResult({ closeOverride: 49123.5, stale: true });
 		document.dispatchEvent(new Event('resume'));
 	});
 	await expect(page.getByTestId('market-stale-retry')).toBeVisible();
@@ -241,11 +241,11 @@ test('repairs history on online recovery without refreshing on visibilitychange 
 	await page.evaluate(() => {
 		(
 			window as unknown as {
-				__MOCK_TAURI__: {
+				__MOCK_DESKTOP__: {
 					setNextCandlesResult: (p: { closeOverride?: number; stale?: boolean }) => void;
 				};
 			}
-		).__MOCK_TAURI__.setNextCandlesResult({ closeOverride: 49500, stale: false });
+		).__MOCK_DESKTOP__.setNextCandlesResult({ closeOverride: 49500, stale: false });
 	});
 	await page.getByTestId('market-stale-retry').click();
 	await expect(page.getByTestId('market-stale-retry')).toHaveCount(0);
@@ -255,7 +255,7 @@ test('repairs history on online recovery without refreshing on visibilitychange 
 test('persists preferences, Indicators, Drawings, and Drawing Templates across reload with Instrument isolation', async ({
 	page
 }) => {
-	await installMockTauriIpc(page);
+	await installMockDesktopIpc(page);
 	await page.goto('/');
 
 	const chartPage = page.getByTestId('desktop-chart-page');
@@ -312,7 +312,7 @@ test('persists preferences, Indicators, Drawings, and Drawing Templates across r
 test('configures Alpaca provider without leaking secrets, clears credentials while retaining cached Candles, and handles guarded close', async ({
 	page
 }) => {
-	await installMockTauriIpc(page, {
+	await installMockDesktopIpc(page, {
 		alpacaConfigured: false,
 		initialPrepareShutdownMode: 'timeout_then_ready'
 	});
@@ -359,8 +359,8 @@ test('configures Alpaca provider without leaking secrets, clears credentials whi
 	// Trigger OS window close -> blocked by timeout showing Retry / Cancel Close / Quit Anyway
 	await page.evaluate(() => {
 		(
-			window as unknown as { __MOCK_TAURI__: { triggerWindowClose: () => void } }
-		).__MOCK_TAURI__.triggerWindowClose();
+			window as unknown as { __MOCK_DESKTOP__: { triggerWindowClose: () => void } }
+		).__MOCK_DESKTOP__.triggerWindowClose();
 	});
 
 	const closeDialog = page.getByTestId('close-guard-dialog');
@@ -378,15 +378,15 @@ test('configures Alpaca provider without leaking secrets, clears credentials whi
 	// Trigger close again -> prepare_shutdown returns ready -> window destroys cleanly
 	await page.evaluate(() => {
 		(
-			window as unknown as { __MOCK_TAURI__: { triggerWindowClose: () => void } }
-		).__MOCK_TAURI__.triggerWindowClose();
+			window as unknown as { __MOCK_DESKTOP__: { triggerWindowClose: () => void } }
+		).__MOCK_DESKTOP__.triggerWindowClose();
 	});
 	await expect
 		.poll(async () =>
 			page.evaluate(() =>
 				(
-					window as unknown as { __MOCK_TAURI__: { isWindowDestroyed: () => boolean } }
-				).__MOCK_TAURI__.isWindowDestroyed()
+					window as unknown as { __MOCK_DESKTOP__: { isWindowDestroyed: () => boolean } }
+				).__MOCK_DESKTOP__.isWindowDestroyed()
 			)
 		)
 		.toBe(true);
@@ -395,7 +395,7 @@ test('configures Alpaca provider without leaking secrets, clears credentials whi
 test('all seven Settings Dialogs leave the chart undimmed while retaining modal controls', async ({
 	page
 }) => {
-	await installMockTauriIpc(page);
+	await installMockDesktopIpc(page);
 	await page.goto('/');
 	const chartPage = page.getByTestId('desktop-chart-page');
 	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
@@ -504,7 +504,7 @@ test('all seven Settings Dialogs leave the chart undimmed while retaining modal 
 test('transparent Settings barrier blocks chart zoom and dialog drags until dismissal', async ({
 	page
 }) => {
-	await installMockTauriIpc(page);
+	await installMockDesktopIpc(page);
 	await page.goto('/');
 	await expect(page.getByTestId('desktop-chart-page')).toHaveAttribute(
 		'data-loaded-timeframe',
@@ -534,15 +534,15 @@ test('transparent Settings barrier blocks chart zoom and dialog drags until dism
 });
 
 test('adds automatic archive history while the chart remains usable', async ({ page }) => {
-	await installMockTauriIpc(page);
+	await installMockDesktopIpc(page);
 	await page.goto('/');
 	const chart = page.getByTestId('desktop-chart-page');
 	await expect(chart).toHaveAttribute('data-loaded-timeframe', '1D');
 	await expect(chart).toHaveAttribute('data-candle-count', '24');
 	await page.evaluate(() =>
 		(
-			window as unknown as { __MOCK_TAURI__: { finishHistory(): void } }
-		).__MOCK_TAURI__.finishHistory()
+			window as unknown as { __MOCK_DESKTOP__: { finishHistory(): void } }
+		).__MOCK_DESKTOP__.finishHistory()
 	);
 	await expect(chart).toHaveAttribute('data-candle-count', '25');
 	await page.keyboard.press('1');
@@ -553,7 +553,7 @@ test('adds automatic archive history while the chart remains usable', async ({ p
 test('remembers Magnet Mode independently from the active Drawing tool and leaves M unbound', async ({
 	page
 }) => {
-	await installMockTauriIpc(page);
+	await installMockDesktopIpc(page);
 	await page.goto('/');
 	const magnet = page.getByRole('button', { name: 'Magnet Mode', exact: true });
 	await expect(magnet).toHaveAttribute('aria-pressed', 'false');

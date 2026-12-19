@@ -14,7 +14,7 @@ const rootDir = path.resolve(process.cwd(), 'build-desktop');
 
 if (!fs.existsSync(path.join(rootDir, 'index.html'))) {
 	console.error(
-		`[serve-desktop-spa] Missing ${path.join(rootDir, 'index.html')}. Run "npm run build:frontend" first.`
+		`[serve-desktop-spa] Missing ${path.join(rootDir, 'index.html')}. Run "bun run build:frontend" first.`
 	);
 	process.exit(1);
 }

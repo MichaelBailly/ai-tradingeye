@@ -2,7 +2,7 @@
 
 `publish-tickets.mjs` creates tickets as sub-issues of an existing parent and links their native GitHub `blocked_by` dependencies. It uses authenticated `gh api` calls, including database IDs for [sub-issue links](https://docs.github.com/en/rest/issues/sub-issues) and [dependency links](https://docs.github.com/en/rest/issues/issue-dependencies).
 
-Use the Node version from `.nvmrc`, install development dependencies with `npm ci`, and authenticate `gh` with Issues read/write access to the target repository. The repository must support native sub-issues and dependencies; unsupported APIs fail with GitHub's error rather than falling back to body text.
+Use the Node version from `.nvmrc`, install development dependencies with `bun install --frozen-lockfile`, and authenticate `gh` with Issues read/write access to the target repository. The repository must support native sub-issues and dependencies; unsupported APIs fail with GitHub's error rather than falling back to body text.
 
 ## Manifest
 

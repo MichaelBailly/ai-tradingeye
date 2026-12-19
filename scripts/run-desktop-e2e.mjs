@@ -1,69 +1,57 @@
-import { execFileSync, spawnSync } from 'node:child_process';
-import path from 'node:path';
-import process from 'node:process';
-import { resolveRustBuildEnv } from './run-rust.mjs';
-
-const repoRoot = path.resolve(import.meta.dirname, '..');
-const binExt = process.platform === 'win32' ? '.cmd' : '';
-const tauriBin = path.join(repoRoot, 'node_modules', '.bin', `tauri${binExt}`);
-const wdioBin = path.join(repoRoot, 'node_modules', '.bin', `wdio${binExt}`);
-
-function runOrExit(cmd, args, env = process.env) {
-	const result = spawnSync(cmd, args, {
-		cwd: repoRoot,
-		stdio: 'inherit',
-		env,
-		shell: process.platform === 'win32'
-	});
-	if (result.error) {
-		throw result.error;
-	}
-	if (result.status !== 0) {
-		process.exit(result.status ?? 1);
-	}
-}
-
-function hasXvfb() {
-	try {
-		execFileSync('which', ['xvfb-run'], { stdio: 'ignore' });
-		return true;
-	} catch {
-		return false;
-	}
-}
-
-const skipBuild = process.argv.includes('--skip-build');
-
-if (!skipBuild) {
-	console.log('[e2e:desktop] Building dedicated E2E desktop binary (feature: e2e)...');
-	const { env: rustEnv } = resolveRustBuildEnv(process.env);
-	runOrExit(
-		tauriBin,
-		[
-			'build',
-			'--debug',
-			'--no-bundle',
-			'--features',
-			'e2e',
-			'--config',
-			'src-tauri/tauri.e2e.conf.json'
-		],
-		rustEnv
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { _electron } from 'playwright';
+import { startFakeProviderServer } from '../e2e/desktop/fakeProviderServer.mjs';
+import { setPage } from '../e2e/desktop/driver.mjs';
+if (process.platform === 'linux' && !process.env.DISPLAY) {
+	process.exit(
+		spawnSync('xvfb-run', ['-a', process.execPath, ...process.argv.slice(1)], { stdio: 'inherit' })
+			.status ?? 1
 	);
 }
-
-const needsXvfb = process.platform === 'linux' && !process.env.DISPLAY;
-
-if (needsXvfb) {
-	if (!hasXvfb()) {
-		console.error(
-			'[e2e:desktop] DISPLAY is unset and xvfb-run is missing. Install xvfb and xauth (e.g. sudo apt-get install -y xvfb xauth).'
-		);
-		process.exit(1);
+const root = mkdtempSync(join(tmpdir(), 'tradingeye-'));
+const fakeServer = await startFakeProviderServer();
+Object.assign(process.env, {
+	TRADINGEYE_E2E_DATA_DIR: join(root, 'data'),
+	TRADINGEYE_E2E_CONFIG_DIR: join(root, 'config'),
+	TRADINGEYE_E2E_KRAKEN_URL: fakeServer.krakenBaseUrl,
+	TRADINGEYE_E2E_KRAKEN_WS_URL: fakeServer.krakenWsUrl,
+	TRADINGEYE_E2E_ALPACA_URL: fakeServer.alpacaBaseUrl,
+	TRADINGEYE_E2E_ALPACA_WS_URL: fakeServer.alpacaWsUrl,
+	TRADINGEYE_E2E_CONTROL_URL: fakeServer.controlBaseUrl
+});
+try {
+	for (const file of readdirSync('e2e/desktop')
+		.sort()
+		.filter((f) => f.endsWith('.e2e.mjs') && f.includes(process.argv[2] ?? ''))) {
+		console.log(file);
+		const app = await _electron.launch({
+			args: [resolve('build-desktop-test/main.cjs'), '--user-data-dir=' + join(root, 'profile')]
+		});
+		try {
+			const page = await app.firstWindow();
+			page.on('pageerror', console.error);
+			page.on('console', (message) => {
+				if (message.type() === 'error') console.error(message.text());
+			});
+			setPage(page);
+			await import('../e2e/desktop/' + file);
+			await Promise.all([
+				page.waitForEvent('close', { timeout: 10000 }),
+				app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+			]);
+		} catch (error) {
+			console.error(error);
+			process.exitCode = 1;
+			break;
+		} finally {
+			await app.evaluate(({ app }) => app.exit()).catch(() => {});
+			await app.close().catch(() => {});
+		}
 	}
-	console.log('[e2e:desktop] Running embedded WDIO suite under xvfb-run...');
-	runOrExit('xvfb-run', ['-a', wdioBin, 'run', 'wdio.conf.mjs']);
-} else {
-	console.log('[e2e:desktop] Running embedded WDIO suite...');
-	runOrExit(wdioBin, ['run', 'wdio.conf.mjs']);
+} finally {
+	await fakeServer.close();
+	rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 }

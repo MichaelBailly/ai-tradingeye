@@ -9,9 +9,6 @@ node_modules
 /.svelte-kit
 /build
 /build-desktop
-/src-tauri/target
-/src-tauri/gen/schemas
-/wdio-logs
 
 # OS
 .DS_Store
@@ -39,3 +36,6 @@ test-results
 *.published.json
 *.published.json.tmp
 *.published.json.lock
+/release
+/dist
+/build-desktop-test

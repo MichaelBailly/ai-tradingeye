@@ -1,0 +1,201 @@
+import type { DatabaseSync } from 'node:sqlite';
+import { filterAndRankInstruments } from '#lib/instruments/ranking.ts';
+import { isTimeframe, parseInstrumentId } from '#lib/types/market.ts';
+import type { AlpacaDataFeed, IpcErrorCode, LiveFrame, LiveToken } from '#lib/ipc/types.ts';
+import { createKrakenLiveHub, type KrakenLiveHub } from './kraken/liveHub.ts';
+import { createAlpacaConfig } from './alpaca/config.ts';
+import { AlpacaApiError } from './alpaca/client.ts';
+import { createDefaultProviderRegistry } from './providers/registry.ts';
+import type { WebSocketFactory } from './providers/transport.ts';
+import { createCandleService } from './candles/service.ts';
+import { createInstrumentService } from './instruments/service.ts';
+import { createDelivery } from './delivery.ts';
+
+interface Settings {
+	keyId: string;
+	secretKey: string;
+	feed: AlpacaDataFeed;
+	paper: boolean;
+}
+
+interface Transport {
+	fetch?: typeof fetch;
+	krakenWebSocketFactory?: WebSocketFactory;
+	alpacaWebSocketFactory?: WebSocketFactory;
+}
+
+function fail(code: IpcErrorCode, message: string): never {
+	throw Object.assign(new Error(message), { code });
+}
+
+function readToken(value: unknown): LiveToken {
+	if (
+		value &&
+		typeof value === 'object' &&
+		'id' in value &&
+		typeof value.id === 'string' &&
+		value.id &&
+		!/\s/.test(value.id) &&
+		value.id.length <= 128 &&
+		'generation' in value &&
+		typeof value.generation === 'number' &&
+		Number.isSafeInteger(value.generation) &&
+		value.generation > 0
+	) {
+		return { id: value.id, generation: value.generation };
+	}
+	fail('invalid_input', 'Invalid subscription token.');
+}
+
+function createServices(
+	db: DatabaseSync,
+	settings: Settings | null,
+	transport: Transport,
+	krakenLiveHub: KrakenLiveHub
+) {
+	const controller = new AbortController();
+	const signal = controller.signal;
+	const registry = createDefaultProviderRegistry({
+		fetch: (input, init) =>
+			(transport.fetch ?? fetch)(input, {
+				...init,
+				signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal
+			}),
+		krakenLiveHub,
+		alpacaWebSocketFactory: transport.alpacaWebSocketFactory,
+		alpacaConfig: settings
+			? createAlpacaConfig({
+					apiKeyId: settings.keyId,
+					apiSecretKey: settings.secretKey,
+					dataFeed: settings.feed,
+					paper: settings.paper
+				})
+			: null
+	});
+	return {
+		registry,
+		candles: createCandleService({ db, registry, signal }),
+		instruments: createInstrumentService({ db, registry, signal }),
+		dispose() {
+			controller.abort();
+			registry.getProvider('alpaca')?.liveHub.dispose?.();
+		}
+	};
+}
+
+export function createMarket(
+	db: DatabaseSync,
+	settings: () => Settings | null,
+	send: (frame: LiveFrame) => void,
+	transport: Transport = {}
+) {
+	let services: ReturnType<typeof createServices> | undefined;
+	let active: ReturnType<typeof createDelivery> | undefined;
+	let generation = 0;
+	let kraken: KrakenLiveHub | undefined;
+	let activeIsAlpaca = false;
+	function reconfigure() {
+		if (activeIsAlpaca) {
+			active?.stop();
+			active = undefined;
+		}
+		services?.dispose();
+		services = undefined;
+	}
+	function reset() {
+		active?.stop();
+		active = undefined;
+		generation = 0;
+		reconfigure();
+		kraken?.dispose?.();
+		kraken = undefined;
+	}
+	async function invoke(command: string, args: Record<string, unknown> = {}) {
+		if (command === 'ack_live' || command === 'unsubscribe_live') {
+			const token = readToken(args.subscription);
+			if (
+				!active ||
+				active.subscription.id !== token.id ||
+				active.subscription.generation !== token.generation
+			)
+				return command === 'ack_live' ? { state: 'expired' } : null;
+			if (command === 'ack_live')
+				return active.ack(typeof args.sequence === 'number' ? args.sequence : NaN);
+			active.stop();
+			active = undefined;
+			return null;
+		}
+		kraken ??= createKrakenLiveHub({ webSocketFactory: transport.krakenWebSocketFactory });
+		services ??= createServices(db, settings(), transport, kraken);
+		if (command === 'list_instruments') {
+			const data = await services.instruments.getInstruments();
+			return typeof args.query === 'string' && args.query.trim()
+				? { ...data, instruments: filterAndRankInstruments(data.instruments, args.query) }
+				: data;
+		}
+		if (command !== 'subscribe_live' && command !== 'load_candles')
+			fail('invalid_input', 'Unknown market command.');
+		const parsed = typeof args.instrument === 'string' ? parseInstrumentId(args.instrument) : null;
+		const timeframe = args.timeframe;
+		if (
+			!parsed ||
+			typeof timeframe !== 'string' ||
+			!isTimeframe(timeframe) ||
+			(parsed.exchange === 'KRAKEN' && !parsed.symbol.includes('/'))
+		)
+			fail('invalid_input', 'Invalid instrument or timeframe.');
+		const provider = services.registry.resolveInstrument(parsed.id);
+		if (!provider && command === 'load_candles') {
+			const candles = db
+				.prepare(
+					'SELECT open_time AS openTime,open,high,low,close,volume FROM candles WHERE instrument=? AND timeframe=? AND is_closed=1 ORDER BY open_time'
+				)
+				.all(parsed.id, timeframe);
+			if (candles.length)
+				return {
+					instrument: parsed.id,
+					timeframe,
+					candles: candles.map((row) => ({ ...row, isClosed: true })),
+					stale: true,
+					error: 'Configure Alpaca to continue.'
+				};
+		}
+		if (!provider) fail('provider_unavailable', 'No provider available for this instrument.');
+		if (command === 'load_candles')
+			return services.candles.getCandles({ instrument: parsed.id, timeframe });
+		const subscription = readToken(args.subscription);
+		if (subscription.generation <= generation)
+			fail('subscription_superseded', 'Subscription has been superseded.');
+		generation = subscription.generation;
+		active?.stop();
+		activeIsAlpaca = provider.provider === 'alpaca';
+		active = createDelivery(subscription, send);
+		active.start(provider.liveHub, parsed.id, timeframe);
+		return { subscription };
+	}
+	return {
+		reconfigure,
+		reset,
+		dispose: reset,
+		async invoke(command: string, args?: Record<string, unknown>) {
+			try {
+				return await invoke(command, args);
+			} catch (error) {
+				if (
+					error instanceof Error &&
+					'code' in error &&
+					typeof error.code === 'string' &&
+					['invalid_input', 'provider_unavailable', 'subscription_superseded'].includes(error.code)
+				)
+					throw error;
+				if (error instanceof AlpacaApiError) {
+					if (error.status === 401)
+						fail('provider_authentication_failed', 'Alpaca authentication failed.');
+					if (error.status === 403)
+						fail('provider_feed_access_denied', 'Alpaca feed access denied.');
+				}
+				fail('provider_failure', 'Could not load market data.');
+			}
+		}
+	};
+}

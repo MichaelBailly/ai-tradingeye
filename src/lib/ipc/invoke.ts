@@ -1,5 +1,5 @@
-import { invoke as tauriInvoke } from '@tauri-apps/api/core';
-import { IPC_ERROR_CODES, type IpcError, type IpcErrorCode, type TauriInvoke } from './types.ts';
+import { invoke as electronInvoke } from './bridge.ts';
+import { IPC_ERROR_CODES, type IpcError, type IpcErrorCode, type DesktopInvoke } from './types.ts';
 
 const IPC_ERROR_CODE_SET = new Set<string>(IPC_ERROR_CODES);
 
@@ -62,7 +62,7 @@ function toDesktopIpcError(error: unknown): DesktopIpcError {
 export async function invokeDesktopCommand<T = unknown>(
 	cmd: string,
 	args?: Record<string, unknown>,
-	invokeFn: TauriInvoke = tauriInvoke
+	invokeFn: DesktopInvoke = electronInvoke
 ): Promise<T> {
 	try {
 		return args === undefined ? await invokeFn<T>(cmd) : await invokeFn<T>(cmd, args);
@@ -76,7 +76,7 @@ export async function invokeValidatedDesktopCommand<T>(
 	args: Record<string, unknown> | undefined,
 	guard: (value: unknown) => value is T,
 	invalidMessage: string,
-	invokeFn: TauriInvoke = tauriInvoke
+	invokeFn: DesktopInvoke = electronInvoke
 ): Promise<T> {
 	let raw: unknown;
 	try {

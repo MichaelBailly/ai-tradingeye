@@ -1,0 +1,93 @@
+import { it, expect } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { openDatabase, transaction } from './database.ts';
+import { drawings } from './drawings.ts';
+import { DEFAULT_RECTANGLE_STYLE } from '#lib/types/drawings.ts';
+import { importHistory, dailyRows } from './zip.ts';
+it('rolls back writes, upgrades legacy weeks and refuses newer schemas', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'migration-'));
+	const file = join(dir, 'test.db');
+	try {
+		const db = openDatabase(file);
+		expect(() =>
+			transaction(db, () => {
+				db.exec('DROP TABLE candles');
+				throw new Error('rollback');
+			})
+		).toThrow('rollback');
+		db.exec(
+			"INSERT INTO candles VALUES('KRAKEN:BTC/USD','1W',0,1,1,1,1,0,1),('NASDAQ:AAPL','1W',0,1,1,1,1,0,1);DROP TABLE archive_state;DROP TABLE archive_coverage;PRAGMA user_version=1"
+		);
+		db.close();
+		const upgraded = openDatabase(file);
+		expect(upgraded.prepare('SELECT instrument FROM candles').all()).toEqual([
+			{ instrument: 'NASDAQ:AAPL' }
+		]);
+		upgraded.exec('PRAGMA user_version=100');
+		upgraded.close();
+		expect(() => openDatabase(file)).toThrow('newer');
+	} finally {
+		rmSync(dir, { recursive: true });
+	}
+});
+it('enforces normalized names and revision predicates', () => {
+	const db = openDatabase(':memory:');
+	const input = { type: 'rectangle', name: ' Zone ', style: DEFAULT_RECTANGLE_STYLE };
+	const { id } = drawings(db, 'create_drawing_template', { input }) as { id: string };
+	expect(() =>
+		drawings(db, 'create_drawing_template', { input: { ...input, name: 'zone' } })
+	).toThrow(/already exists/);
+	expect(drawings(db, 'rename_drawing_template', { id, name: 'Demand' })).toMatchObject({
+		revision: 2
+	});
+	for (const command of ['overwrite_drawing_template', 'delete_drawing_template'])
+		expect(() => drawings(db, command, { id, revision: 1, style: input.style })).toThrow(/changed/);
+	expect(drawings(db, 'delete_drawing_template', { id, revision: 2 })).toBeNull();
+	db.close();
+});
+it('rejects invalid archive data', () => {
+	for (const line of [
+		'0,1,1,1,1,-1,1',
+		'1,1,1,1,1,1,1',
+		'0,1,1,2,1,0,1',
+		'0,1,1,1,1,0,1\n0,1,1,1,1,0,1'
+	])
+		expect(() => dailyRows(line, 0, 86400)).toThrow();
+});
+it.each(['ok', 'changed', 'whole', 'corrupt'])(
+	'selects ZIP64 daily members across multipart ranges (%s)',
+	async (mode) => {
+		const db = openDatabase(':memory:');
+		const zip = readFileSync('desktop/fixtures/daily-zip64.zip');
+		if (mode === 'corrupt') zip[50] ^= 32;
+		const parts = [zip.subarray(0, 55), zip.subarray(55)];
+		const fetcher: typeof fetch = (url, init) => {
+			const path = String(url);
+			if (path.includes('support.'))
+				return Promise.resolve(
+					new Response(
+						parts
+							.map((_, i) => 'https://assets.kraken.com/Kraken_OHLCVT_Full.zip.part' + i)
+							.join(' ')
+					)
+				);
+			if (path.includes('AssetPairs'))
+				return Promise.resolve(Response.json({ result: { XXBTZUSD: { wsname: 'XBT/USD' } } }));
+			const part = parts[Number(path.at(-1))];
+			const headers = new Headers({ etag: '"v1"', 'content-length': String(part.length) });
+			if (init?.method === 'HEAD') return Promise.resolve(new Response(null, { headers }));
+			const range = new Headers(init?.headers).get('range') ?? '';
+			headers.set('content-range', range.replace('=', ' ') + '/' + part.length);
+			if (mode === 'changed') headers.set('etag', '"v2"');
+			return Promise.resolve(new Response(part, { headers, status: mode === 'whole' ? 200 : 206 }));
+		};
+		const task = importHistory(db, fetcher, new AbortController().signal, 'KRAKEN:BTC/USD');
+		if (mode === 'ok') await task;
+		else await expect(task).rejects.toThrow();
+		expect(db.prepare('SELECT * FROM candles').all()).toHaveLength(mode === 'ok' ? 2 : 0);
+		expect(db.prepare('SELECT * FROM archive_coverage').all()).toHaveLength(mode === 'ok' ? 1 : 0);
+		db.close();
+	}
+);

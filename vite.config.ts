@@ -4,25 +4,8 @@ import { playwright } from '@vitest/browser-playwright';
 import adapterStatic from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 
-const tauriDevHost = process.env.TAURI_DEV_HOST;
-
 export default defineConfig({
-	clearScreen: false,
-	server: {
-		port: 1420,
-		strictPort: true,
-		host: tauriDevHost || false,
-		hmr: tauriDevHost
-			? {
-					protocol: 'ws',
-					host: tauriDevHost,
-					port: 1421
-				}
-			: undefined,
-		watch: {
-			ignored: ['**/src-tauri/**']
-		}
-	},
+	server: { host: '127.0.0.1', port: 1420, strictPort: true },
 	plugins: [
 		tailwindcss(),
 		sveltekit({
@@ -62,7 +45,7 @@ export default defineConfig({
 				test: {
 					name: 'unit',
 					environment: 'node',
-					include: ['src/**/*.{test,spec}.{js,ts}'],
+					include: ['desktop/**/*.spec.ts', 'src/**/*.{test,spec}.{js,ts}'],
 					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
 				}
 			}
