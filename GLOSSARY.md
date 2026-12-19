@@ -68,6 +68,10 @@ _Avoid_: Chart theme, color scheme, skin
 A user-created geometric annotation anchored to an **Instrument** by UTC timestamp and price, visible across all **Timeframes** of that **Instrument**.
 _Avoid_: Annotation, overlay, shape, object
 
+**Magnet Mode**:
+A **Drawing** aid that captures the nearest visible open, high, low, or close of the **Candle** under the pointer when an anchor is placed or adjusted. Weak snaps only within a proximity threshold, while Strong snaps at any distance.
+_Avoid_: Price lock, Candle lock
+
 **Drawing Copy**:
 An independent **Drawing** initially reproducing another **Drawing**'s geometry and complete settings, with no ongoing link to its source.
 _Avoid_: Drawing Template, linked Drawing, clone
