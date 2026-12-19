@@ -13,7 +13,7 @@ describe('Magnet Mode enabled preference after native restart', () => {
 		assert.equal(await $('button=Strong').getAttribute('aria-checked'), 'true');
 		await browser.keys('Escape');
 		await $('[data-testid="tool-ray"]').click();
-		await browser.action('key').down('\uE009').perform();
+		await browser.action('key').down('\uE009').perform(true);
 		try {
 			assert.equal(await magnet.getAttribute('aria-pressed'), 'true');
 			// A separate preference write while Ctrl is held must still persist enabled Strong.
