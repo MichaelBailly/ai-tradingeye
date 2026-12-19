@@ -64,7 +64,7 @@ it.each(['ok', 'changed', 'whole', 'corrupt'])(
 		if (mode === 'corrupt') zip[50] ^= 32;
 		const parts = [zip.subarray(0, 55), zip.subarray(55)];
 		const fetcher: typeof fetch = (url, init) => {
-			const path = String(url);
+			const path = url instanceof Request ? url.url : url.toString();
 			if (path.includes('support.'))
 				return Promise.resolve(
 					new Response(

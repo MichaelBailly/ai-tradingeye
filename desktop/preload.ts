@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('desktop', {
 			error?: IpcError;
 			value?: unknown;
 		};
+		// Electron drops custom Error properties across contextBridge. Preserve the IPC code.
+		// eslint-disable-next-line @typescript-eslint/only-throw-error
 		if (result.error) throw result.error;
 		return result.value;
 	},

@@ -36,7 +36,7 @@ try {
 			page.on('console', (message) => {
 				if (message.type() === 'error') console.error(message.text());
 			});
-			setPage(page);
+			setPage(page, app);
 			await import('../e2e/desktop/' + file);
 			await Promise.all([
 				page.waitForEvent('close', { timeout: 10000 }),

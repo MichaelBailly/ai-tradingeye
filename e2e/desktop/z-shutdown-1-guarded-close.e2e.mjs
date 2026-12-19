@@ -70,9 +70,7 @@ console.log(
 		);
 
 		// Request sole-window close -> intercepted by onCloseRequested, hits 5s deadline, keeps window open
-		await browser.execute(() => {
-			void window.close();
-		});
+		await browser.requestClose();
 
 		const dialog = await $('[data-testid="close-guard-dialog"]');
 		await dialog.waitForDisplayed({ timeout: 10_000 });

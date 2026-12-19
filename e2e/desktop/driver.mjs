@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
-let page;
-export function setPage(value) {
+let page, application;
+export function setPage(value, app) {
+	application = app;
 	page = value;
 	page.setDefaultTimeout(10000);
 }
@@ -28,6 +29,8 @@ export function $(selector, root = page) {
 	};
 }
 export const browser = {
+	requestClose: () =>
+		application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close()),
 	async waitUntil(check, { timeout, timeoutMsg }) {
 		const until = Date.now() + timeout;
 		while (!(await check())) {
