@@ -1,5 +1,7 @@
 # Tauri Rust Backend and Local SQLite Persistence
 
+> Electron amendment: Superseded: Rust modules, worker ownership, Tauri commands, and Channels below describe the retired desktop implementation. See [ADR-0016](0016-electron-bun.md) and the [current architecture](../desktop-architecture.md).
+
 For the planned desktop-only Tauri v2 port, use one Rust crate under `src-tauri/` with focused modules and Rust-owned persistence. This is a planning decision, not an implemented port: the current SvelteKit application remains unchanged until implementation. The decision was agreed in [Decide Rust backend module boundaries, SQLite layer, and data directory layout](https://github.com/MichaelBailly/ai-tradingeye/issues/109), within [Port ai-tradingeye to a Tauri v2 desktop application](https://github.com/MichaelBailly/ai-tradingeye/issues/105).
 
 ## Module Responsibilities

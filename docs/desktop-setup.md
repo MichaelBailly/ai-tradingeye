@@ -10,6 +10,17 @@ The dev script watches the files Bun reports as inputs to the main and preload b
 
 Run `bun run build:main` to rebuild only the main and preload bundles.
 
+## Launch without packaging
+
+`bun run dev` launches the real desktop application with SQLite and provider connections. To test optimized production assets with the installed Electron runtime:
+
+```sh
+bun run build:desktop
+env -u ELECTRON_RUN_AS_NODE bun run electron .
+```
+
+The `env` command above is for POSIX shells; on Windows, clear `ELECTRON_RUN_AS_NODE` in your shell before launching Electron. This builds `dist/` and `build-desktop/` without creating a distributable. `bun run dev` clears that variable for its Electron child automatically.
+
 ## Verification
 
 | Command                       | Scope                                                                                                      |
@@ -41,3 +52,7 @@ Append `com.aitradingeye.desktop` to each base directory. The schema version sta
 ## Packaging
 
 Run `bun run build` for an unpacked application, or `bun run build:appimage` on Linux. For platform installers run `bun run build:desktop` followed by `bun run electron-builder --publish never` on the target OS. Distribution signing requires separate platform credentials.
+
+## Further reading
+
+See [architecture and module ownership](desktop-architecture.md), the [IPC reference](specs/electron-ipc-contract.md), and [release verification](specs/electron-release-verification.md). Older Tauri specifications and release logs remain historical records.

@@ -1,5 +1,7 @@
 # Independent, Database-Backed Drawing Templates
 
+> Electron amendment: The domain behavior below remains relevant; historical hosting and transport descriptions are superseded. See [ADR-0016](0016-electron-bun.md) and the [current architecture](../desktop-architecture.md).
+
 **Drawing Templates** are saved in the application database so browsers accessing the same installation share the collection, rather than tying deliberately saved settings to one browser as last-used Drawing defaults are today. Applying a template copies its complete type-specific settings into a **Drawing**, preserving its anchors and retaining no ongoing link, so overwriting or deleting the template cannot change previously styled Drawings.
 
 ## Considered Options

@@ -1,5 +1,7 @@
 # Multi-Provider Instruments and Server-Proxied Alpaca US Stocks
 
+> Electron amendment: The domain behavior below remains relevant; historical hosting and transport descriptions are superseded. See [ADR-0016](0016-electron-bun.md) and the [current architecture](../desktop-architecture.md).
+
 We are expanding the chart viewer from Kraken-only cryptocurrencies to a multi-asset viewer supporting Kraken crypto **Pairs** and Alpaca US **Stocks** (and future crypto **Exchanges**). Every chartable asset is modeled as an **Instrument** keyed as `<EXCHANGE>:<SYMBOL>` (e.g., `KRAKEN:BTC/USD`, `NASDAQ:AAPL`, `NYSE:BRK.B`, `ARCA:SPY`), separating the trading or listing **Exchange** from the upstream **Data Provider** (`Kraken`, `Alpaca`). All Alpaca REST and WebSocket traffic stays server-side behind a provider-agnostic server transport boundary, extending [ADR-0008](0008-server-proxied-kraken-market-data.md) and superseding the Kraken-only scope of [ADR-0002](0002-kraken-only-data-and-monthly-rollup.md).
 
 ## Considered Options

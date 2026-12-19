@@ -43,6 +43,9 @@ Use [`scripts/publish-tickets.mjs`](./scripts/README.md) to publish JSON/YAML ti
 ## Documentation
 
 - Desktop setup & toolchain pins: [`docs/desktop-setup.md`](./docs/desktop-setup.md)
+- Desktop architecture & module ownership: [`docs/desktop-architecture.md`](./docs/desktop-architecture.md)
+- IPC reference: [`docs/specs/electron-ipc-contract.md`](./docs/specs/electron-ipc-contract.md)
+- Release verification: [`docs/specs/electron-release-verification.md`](./docs/specs/electron-release-verification.md)
 - Domain vocabulary: [`GLOSSARY.md`](./GLOSSARY.md)
 - Architecture decisions: [`docs/adr/`](./docs/adr/)
 - Agent instructions and repo conventions: [`AGENTS.md`](./AGENTS.md)
