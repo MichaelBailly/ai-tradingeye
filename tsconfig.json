@@ -1,5 +1,8 @@
 {
 	"extends": "$app/tsconfig",
+	"contentMappers": [
+		{ "package": "@sveltejs/ts-content-mapper", "include": ["src/**/*"], "extensions": [".svelte"] }
+	],
 	"compilerOptions": {
 		"strict": true,
 		"rootDirs": [".", "./.svelte-kit/types"],
@@ -10,7 +13,6 @@
 		"desktop",
 		"e2e/ui/**/*.ts",
 		"vite.config.ts",
-		"prettier.config.js",
 		"eslint.config.js",
 		"playwright.config.ts"
 	]

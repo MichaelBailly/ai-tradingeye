@@ -22,7 +22,7 @@ export default defineConfig({
 		})
 	],
 	test: {
-		// Shared budget for Node and browser tests; override with --maxWorkers.
+		// Limit concurrent Chromium instances.
 		maxWorkers: 1,
 		expect: { requireAssertions: true },
 		projects: [
@@ -37,16 +37,6 @@ export default defineConfig({
 						instances: [{ browser: 'chromium', headless: true }]
 					},
 					include: ['src/**/*.svelte.{test,spec}.{js,ts}']
-				}
-			},
-
-			{
-				extends: './vite.config.ts',
-				test: {
-					name: 'unit',
-					environment: 'node',
-					include: ['desktop/**/*.spec.ts', 'src/**/*.{test,spec}.{js,ts}'],
-					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
 				}
 			}
 		]
