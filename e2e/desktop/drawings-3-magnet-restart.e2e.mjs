@@ -20,7 +20,9 @@ console.log('restores enabled Strong and keeps Ctrl inversion transient');
 		// A separate preference write while Ctrl is held must still persist enabled Strong.
 		const utc = await $('[data-testid="tz-utc"]');
 		const before = await utc.getAttribute('aria-pressed');
-		await (before === 'true' ? $('[data-testid="tz-local"]') : utc).click();
+		const target = before === 'true' ? await $('[data-testid="tz-local"]') : utc;
+		// Use DOM click so macOS does not reinterpret Ctrl+click as a context menu.
+		await browser.execute((el) => el.click(), target);
 		const prefsPath = path.join(process.env.TRADINGEYE_E2E_CONFIG_DIR, 'preferences.json');
 		await browser.waitUntil(
 			async () => {
