@@ -57,14 +57,14 @@
 			data-shutdown-phase={phase}
 			data-shutdown-reason={reason ?? ''}
 			data-suppress-chart-shortcuts="true"
-			class="flex w-full max-w-[420px] flex-col overflow-hidden rounded-lg border border-[#363a45] bg-[#1e222d] text-xs text-[#d1d4dc] shadow-2xl"
+			class="flex w-full max-w-[420px] flex-col overflow-hidden rounded-lg border border-[var(--ui-border,#363a45)] bg-[var(--ui-surface,#1e222d)] text-xs text-[var(--ui-text,#d1d4dc)] shadow-2xl"
 			onpointerdown={stopPropagation}
 			onpointerup={stopPropagation}
 			onmousedown={stopPropagation}
 			ondblclick={stopPropagation}
 			onwheel={stopPropagation}
 		>
-			<header class="border-b border-[#2a2e39] px-4 py-3">
+			<header class="border-b border-[var(--ui-divider,#2a2e39)] px-4 py-3">
 				<h2 id="close-guard-title" class="text-sm font-semibold text-white">
 					{title}
 				</h2>
@@ -72,15 +72,15 @@
 
 			<div class="space-y-2.5 p-4">
 				{#if phase === 'draining'}
-					<p class="text-[#d1d4dc]" data-testid="close-guard-status">
+					<p class="text-[var(--ui-text,#d1d4dc)]" data-testid="close-guard-status">
 						Waiting for pending Drawing, Template, and configuration writes to finish before
 						closing…
 					</p>
 				{:else}
-					<p class="text-[#d1d4dc]" data-testid="close-guard-message">
+					<p class="text-[var(--ui-text,#d1d4dc)]" data-testid="close-guard-message">
 						{message ?? 'Pending changes could not be confirmed before closing.'}
 					</p>
-					<p class="text-[#787b86]">
+					<p class="text-[var(--ui-muted,#787b86)]">
 						Retry observes pending writes without replaying uncertain changes. Choosing Quit Anyway
 						closes immediately and may lose unsaved changes.
 					</p>
@@ -88,12 +88,14 @@
 			</div>
 
 			{#if phase === 'blocked'}
-				<footer class="flex items-center justify-end gap-2 border-t border-[#2a2e39] px-4 py-3">
+				<footer
+					class="flex items-center justify-end gap-2 border-t border-[var(--ui-divider,#2a2e39)] px-4 py-3"
+				>
 					<button
 						type="button"
 						data-testid="close-guard-cancel"
 						onclick={onCancelClose}
-						class="rounded border border-[#363a45] bg-[#131722] px-3 py-1.5 text-xs font-medium text-[#d1d4dc] transition-colors hover:border-[#4b5162] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5b9cf6]"
+						class="rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-3 py-1.5 text-xs font-medium text-[var(--ui-text,#d1d4dc)] transition-colors hover:border-[var(--ui-border-hover,#4b5162)] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-focus,#5b9cf6)]"
 					>
 						Cancel Close
 					</button>
@@ -101,7 +103,7 @@
 						type="button"
 						data-testid="close-guard-retry"
 						onclick={onRetry}
-						class="rounded bg-[#2962ff] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#1e53e5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5b9cf6]"
+						class="rounded bg-[var(--ui-accent,#2962ff)] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[var(--ui-accent-hover,#1e53e5)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-focus,#5b9cf6)]"
 					>
 						Retry
 					</button>

@@ -73,7 +73,7 @@
 />
 
 <div
-	class="flex w-11 shrink-0 flex-col items-center gap-1 border-r border-[#2a2e39] bg-[#131722] py-2"
+	class="flex w-11 shrink-0 flex-col items-center gap-1 border-r border-[var(--ui-divider,#2a2e39)] bg-[var(--ui-canvas,#131722)] py-2"
 	role="toolbar"
 	aria-orientation="vertical"
 	aria-label="Drawing tools"
@@ -88,8 +88,8 @@
 		onclick={() => onSelect('pointer')}
 		class="flex h-8 w-8 items-center justify-center rounded transition-colors {activeTool ===
 		'pointer'
-			? 'bg-[#2962ff]/25 text-[#5b9cf6]'
-			: 'text-[#787b86] hover:bg-[#1e222d] hover:text-[#d1d4dc]'}"
+			? 'bg-[var(--ui-accent,#2962ff)]/25 text-[var(--ui-focus,#5b9cf6)]'
+			: 'text-[var(--ui-muted,#787b86)] hover:bg-[var(--ui-surface,#1e222d)] hover:text-[var(--ui-text,#d1d4dc)]'}"
 	>
 		<svg
 			width="16"
@@ -115,8 +115,8 @@
 		onclick={() => onSelect('rectangle')}
 		class="flex h-8 w-8 items-center justify-center rounded transition-colors {activeTool ===
 		'rectangle'
-			? 'bg-[#2962ff]/25 text-[#5b9cf6]'
-			: 'text-[#787b86] hover:bg-[#1e222d] hover:text-[#d1d4dc]'}"
+			? 'bg-[var(--ui-accent,#2962ff)]/25 text-[var(--ui-focus,#5b9cf6)]'
+			: 'text-[var(--ui-muted,#787b86)] hover:bg-[var(--ui-surface,#1e222d)] hover:text-[var(--ui-text,#d1d4dc)]'}"
 	>
 		<svg
 			width="16"
@@ -142,8 +142,8 @@
 		onclick={() => onSelect('fibonacci_retracement')}
 		class="flex h-8 w-8 items-center justify-center rounded transition-colors {activeTool ===
 		'fibonacci_retracement'
-			? 'bg-[#2962ff]/25 text-[#5b9cf6]'
-			: 'text-[#787b86] hover:bg-[#1e222d] hover:text-[#d1d4dc]'}"
+			? 'bg-[var(--ui-accent,#2962ff)]/25 text-[var(--ui-focus,#5b9cf6)]'
+			: 'text-[var(--ui-muted,#787b86)] hover:bg-[var(--ui-surface,#1e222d)] hover:text-[var(--ui-text,#d1d4dc)]'}"
 	>
 		<svg
 			width="16"
@@ -166,8 +166,8 @@
 		title="Ray"
 		onclick={() => onSelect('ray')}
 		class="flex h-8 w-8 items-center justify-center rounded transition-colors {activeTool === 'ray'
-			? 'bg-[#2962ff]/25 text-[#5b9cf6]'
-			: 'text-[#787b86] hover:bg-[#1e222d] hover:text-[#d1d4dc]'}"
+			? 'bg-[var(--ui-accent,#2962ff)]/25 text-[var(--ui-focus,#5b9cf6)]'
+			: 'text-[var(--ui-muted,#787b86)] hover:bg-[var(--ui-surface,#1e222d)] hover:text-[var(--ui-text,#d1d4dc)]'}"
 	>
 		<svg
 			width="16"
@@ -182,7 +182,7 @@
 			<path d="M4 12 14 2" />
 		</svg>
 	</button>
-	<div class="my-1 h-px w-7 bg-[#2a2e39]"></div>
+	<div class="my-1 h-px w-7 bg-[var(--ui-divider,#2a2e39)]"></div>
 	<div class="relative" role="group" aria-label="Magnet Mode settings" {@attach attachMagnet}>
 		<button
 			type="button"
@@ -191,8 +191,8 @@
 			title={`Magnet Mode: ${magnetMode.enabled ? 'On' : 'Off'} (${magnetMode.strength}). Hold Ctrl to invert.`}
 			onclick={() => onMagnetModeChange?.({ ...magnetMode, enabled: !magnetMode.enabled })}
 			class="flex h-8 w-8 items-center justify-center rounded {magnetMode.enabled
-				? 'bg-[#2962ff]/25 text-[#5b9cf6]'
-				: 'text-[#787b86] hover:bg-[#1e222d] hover:text-[#d1d4dc]'}"
+				? 'bg-[var(--ui-accent,#2962ff)]/25 text-[var(--ui-focus,#5b9cf6)]'
+				: 'text-[var(--ui-muted,#787b86)] hover:bg-[var(--ui-surface,#1e222d)] hover:text-[var(--ui-text,#d1d4dc)]'}"
 		>
 			<svg
 				aria-hidden="true"
@@ -213,7 +213,7 @@
 			aria-expanded={strengthOpen}
 			aria-controls={strengthMenuId}
 			onclick={() => (strengthOpen = !strengthOpen)}
-			class="flex h-4 w-8 items-center justify-center rounded text-[#787b86] hover:bg-[#1e222d] hover:text-[#d1d4dc]"
+			class="flex h-4 w-8 items-center justify-center rounded text-[var(--ui-muted,#787b86)] hover:bg-[var(--ui-surface,#1e222d)] hover:text-[var(--ui-text,#d1d4dc)]"
 		>
 			<svg
 				aria-hidden="true"
@@ -232,7 +232,7 @@
 				data-suppress-chart-shortcuts="true"
 				role="menu"
 				aria-label="Magnet strength"
-				class="absolute top-0 left-full z-50 ml-2 w-36 rounded border border-[#363a45] bg-[#1e222d] p-1 shadow-xl"
+				class="absolute top-0 left-full z-50 ml-2 w-36 rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-surface,#1e222d)] p-1 shadow-xl"
 			>
 				{#each ['weak', 'strong'] as strength (strength)}
 					<button
@@ -243,10 +243,10 @@
 							onMagnetModeChange?.({ enabled: true, strength: strength as MagnetMode['strength'] });
 							strengthOpen = false;
 						}}
-						class="block w-full rounded px-3 py-2 text-left text-xs hover:bg-[#2a2e39] {magnetMode.strength ===
+						class="block w-full rounded px-3 py-2 text-left text-xs hover:bg-[var(--ui-divider,#2a2e39)] {magnetMode.strength ===
 						strength
-							? 'text-[#5b9cf6]'
-							: 'text-[#d1d4dc]'}"
+							? 'text-[var(--ui-focus,#5b9cf6)]'
+							: 'text-[var(--ui-text,#d1d4dc)]'}"
 					>
 						{strength === 'weak' ? 'Weak' : 'Strong'}
 					</button>
@@ -264,8 +264,8 @@
 		onmousedown={(e) => e.stopPropagation()}
 		onwheel={(e) => e.stopPropagation()}
 		onclick={() => onLockAllDrawingsChange?.(!lockAllDrawings)}
-		class="flex h-8 w-8 items-center justify-center rounded hover:bg-[#2a2e39] {lockAllDrawings
-			? 'bg-[#2962ff] text-white'
-			: 'text-[#787b86]'}"><LockIcon locked={lockAllDrawings} /></button
+		class="flex h-8 w-8 items-center justify-center rounded hover:bg-[var(--ui-divider,#2a2e39)] {lockAllDrawings
+			? 'bg-[var(--ui-accent,#2962ff)] text-white'
+			: 'text-[var(--ui-muted,#787b86)]'}"><LockIcon locked={lockAllDrawings} /></button
 	>
 </div>

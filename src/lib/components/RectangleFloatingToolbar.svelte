@@ -81,7 +81,7 @@
 	data-testid="rectangle-floating-toolbar"
 	data-suppress-chart-shortcuts="true"
 	style="left: {position.left}px; top: {position.top}px;"
-	class="rectangle-floating-toolbar absolute z-20 inline-flex w-max items-center gap-2 rounded-md border border-[#363a45] bg-[#1e222d]/95 px-2 py-1 text-xs text-[#d1d4dc] shadow-lg"
+	class="rectangle-floating-toolbar absolute z-20 inline-flex w-max items-center gap-2 rounded-md border border-[var(--ui-border,#363a45)] bg-[var(--ui-surface,#1e222d)]/95 px-2 py-1 text-xs text-[var(--ui-text,#d1d4dc)] shadow-lg"
 	onpointerdown={stopPropagation}
 	onpointerup={stopPropagation}
 	onmousedown={stopPropagation}
@@ -89,7 +89,7 @@
 	onwheel={stopPropagation}
 >
 	<label class="flex items-center gap-1" title="Border color">
-		<span class="text-[10px] font-medium text-[#787b86]">Border</span>
+		<span class="text-[10px] font-medium text-[var(--ui-muted,#787b86)]">Border</span>
 		<input
 			disabled={locked}
 			type="color"
@@ -98,7 +98,7 @@
 			value={drawing.style.borderColor}
 			oninput={styleHandlers.onBorderColorInput}
 			onchange={styleHandlers.onBorderColorChange}
-			class="h-5 w-5 cursor-pointer rounded border border-[#363a45] bg-transparent p-0"
+			class="h-5 w-5 cursor-pointer rounded border border-[var(--ui-border,#363a45)] bg-transparent p-0"
 		/>
 	</label>
 
@@ -114,10 +114,10 @@
 		onValueChange={(pct) => onCommitStyle({ ...drawing.style, borderOpacity: pct / 100 })}
 	/>
 
-	<span class="h-4 w-px bg-[#2a2e39]" aria-hidden="true"></span>
+	<span class="h-4 w-px bg-[var(--ui-divider,#2a2e39)]" aria-hidden="true"></span>
 
 	<label class="flex items-center gap-1" title="Fill color">
-		<span class="text-[10px] font-medium text-[#787b86]">Fill</span>
+		<span class="text-[10px] font-medium text-[var(--ui-muted,#787b86)]">Fill</span>
 		<input
 			disabled={locked}
 			type="color"
@@ -126,7 +126,7 @@
 			value={drawing.style.fillColor}
 			oninput={styleHandlers.onFillColorInput}
 			onchange={styleHandlers.onFillColorChange}
-			class="h-5 w-5 cursor-pointer rounded border border-[#363a45] bg-transparent p-0"
+			class="h-5 w-5 cursor-pointer rounded border border-[var(--ui-border,#363a45)] bg-transparent p-0"
 		/>
 	</label>
 
@@ -142,7 +142,7 @@
 		onValueChange={(pct) => onCommitStyle({ ...drawing.style, fillOpacity: pct / 100 })}
 	/>
 
-	<span class="h-4 w-px bg-[#2a2e39]" aria-hidden="true"></span>
+	<span class="h-4 w-px bg-[var(--ui-divider,#2a2e39)]" aria-hidden="true"></span>
 
 	<button
 		type="button"
@@ -150,7 +150,7 @@
 		aria-label="Rectangle settings"
 		title="Settings"
 		onclick={() => onOpenSettings?.()}
-		class="flex h-6 w-6 items-center justify-center rounded text-[#787b86] transition-colors hover:bg-[#2a2e39] hover:text-[#d1d4dc]"
+		class="flex h-6 w-6 items-center justify-center rounded text-[var(--ui-muted,#787b86)] transition-colors hover:bg-[var(--ui-divider,#2a2e39)] hover:text-[var(--ui-text,#d1d4dc)]"
 	>
 		<SettingsGearIcon />
 	</button>
@@ -162,7 +162,7 @@
 		aria-label="Delete rectangle"
 		title="Delete"
 		onclick={onDelete}
-		class="flex h-6 w-6 items-center justify-center rounded text-[#787b86] transition-colors hover:bg-[#ef5350]/20 hover:text-[#ef5350]"
+		class="flex h-6 w-6 items-center justify-center rounded text-[var(--ui-muted,#787b86)] transition-colors hover:bg-[#ef5350]/20 hover:text-[#ef5350]"
 	>
 		<svg
 			width="14"

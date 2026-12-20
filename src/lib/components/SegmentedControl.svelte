@@ -23,9 +23,9 @@
 			data-testid={option.testId}
 			aria-pressed={active}
 			onclick={() => onChange(option.value)}
-			class="flex-1 rounded border px-2 py-1 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5b9cf6] {active
-				? 'border-[#2962ff] bg-[#2962ff]/25 text-white'
-				: 'border-[#363a45] bg-[#131722] text-[#787b86] hover:border-[#4b5162] hover:text-[#d1d4dc]'}"
+			class="flex-1 rounded border px-2 py-1 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-focus,#5b9cf6)] {active
+				? 'border-[var(--ui-accent,#2962ff)] bg-[var(--ui-accent,#2962ff)]/25 text-white'
+				: 'border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] text-[var(--ui-muted,#787b86)] hover:border-[var(--ui-border-hover,#4b5162)] hover:text-[var(--ui-text,#d1d4dc)]'}"
 		>
 			{option.label}
 		</button>

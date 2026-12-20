@@ -63,28 +63,30 @@
 	<span class="font-sans font-semibold text-white" data-testid="legend-instrument">
 		{instrument}
 	</span>
-	<span class="font-sans text-[#787b86]" data-testid="legend-timeframe">{timeframe}</span>
+	<span class="font-sans text-[var(--ui-muted,#787b86)]" data-testid="legend-timeframe"
+		>{timeframe}</span
+	>
 
 	{#if candle}
-		<span class="text-[#787b86]">
+		<span class="text-[var(--ui-muted,#787b86)]">
 			O
 			<span style:color={valueColor} data-testid="legend-open">
 				{formatPrice(candle.open, priceDecimals, assetClass)}
 			</span>
 		</span>
-		<span class="text-[#787b86]">
+		<span class="text-[var(--ui-muted,#787b86)]">
 			H
 			<span style:color={valueColor} data-testid="legend-high">
 				{formatPrice(candle.high, priceDecimals, assetClass)}
 			</span>
 		</span>
-		<span class="text-[#787b86]">
+		<span class="text-[var(--ui-muted,#787b86)]">
 			L
 			<span style:color={valueColor} data-testid="legend-low">
 				{formatPrice(candle.low, priceDecimals, assetClass)}
 			</span>
 		</span>
-		<span class="text-[#787b86]">
+		<span class="text-[var(--ui-muted,#787b86)]">
 			C
 			<span style:color={valueColor} data-testid="legend-close">
 				{formatPrice(candle.close, priceDecimals, assetClass)}
@@ -93,8 +95,8 @@
 		<span style:color={valueColor} data-testid="legend-change">
 			{formatPercentChange(candle.open, candle.close)}
 		</span>
-		<span class="text-[#787b86]">
-			Vol <span class="text-[#d1d4dc]" data-testid="legend-volume">
+		<span class="text-[var(--ui-muted,#787b86)]">
+			Vol <span class="text-[var(--ui-text,#d1d4dc)]" data-testid="legend-volume">
 				{formatVolume(candle.volume, volumeDecimals)}
 			</span>
 		</span>

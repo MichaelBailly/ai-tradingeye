@@ -103,16 +103,18 @@
 	<div
 		data-testid="desktop-boot-error"
 		role="alert"
-		class="flex h-screen flex-col items-center justify-center gap-4 bg-[#131722] text-[#d1d4dc]"
+		class="flex h-screen flex-col items-center justify-center gap-4 bg-[var(--ui-canvas,#131722)] text-[var(--ui-text,#d1d4dc)]"
 	>
 		<p>Unable to open local storage</p>
 		<p data-testid="desktop-boot-error-code">{bootError.code}</p>
 		<p>{bootError.message}</p>
-		<button class="rounded bg-[#2962ff] px-4 py-2" onclick={() => void boot()}>Retry</button>
+		<button class="rounded bg-[var(--ui-accent,#2962ff)] px-4 py-2" onclick={() => void boot()}
+			>Retry</button
+		>
 	</div>
 {:else}
 	<div
-		class="flex h-screen w-screen items-center justify-center bg-[#131722] text-sm text-[#787b86]"
+		class="flex h-screen w-screen items-center justify-center bg-[var(--ui-canvas,#131722)] text-sm text-[var(--ui-muted,#787b86)]"
 		data-testid="desktop-preferences-loading"
 		role="status"
 	>

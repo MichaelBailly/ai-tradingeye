@@ -20,7 +20,7 @@
 		aria-pressed={locked}
 		disabled={lockAllDrawings}
 		onclick={onToggle}
-		class="flex h-7 items-center gap-1 rounded px-2 text-xs text-[#d1d4dc] hover:bg-[#2a2e39] disabled:opacity-50"
+		class="flex h-7 items-center gap-1 rounded px-2 text-xs text-[var(--ui-text,#d1d4dc)] hover:bg-[var(--ui-divider,#2a2e39)] disabled:opacity-50"
 	>
 		<LockIcon {locked} /><span>{locked ? 'Locked' : 'Lock'}</span>
 	</button>

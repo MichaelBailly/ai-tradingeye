@@ -45,9 +45,9 @@
 		: ''}"
 >
 	{#if id}
-		<label for={id} class="truncate text-xs text-[#d1d4dc]">{label}</label>
+		<label for={id} class="truncate text-xs text-[var(--ui-text,#d1d4dc)]">{label}</label>
 	{:else}
-		<span class="truncate text-xs text-[#d1d4dc]">{label}</span>
+		<span class="truncate text-xs text-[var(--ui-text,#d1d4dc)]">{label}</span>
 	{/if}
 	<div class="flex items-center gap-2">
 		{#if showColor}
@@ -60,7 +60,7 @@
 				value={color}
 				oninput={(event) => onColorInput?.(event.currentTarget.value)}
 				onchange={(event) => onColorChange?.(event.currentTarget.value)}
-				class="h-6 w-6 shrink-0 rounded border border-[#363a45] bg-transparent p-0 {disabled
+				class="h-6 w-6 shrink-0 rounded border border-[var(--ui-border,#363a45)] bg-transparent p-0 {disabled
 					? 'cursor-not-allowed'
 					: 'cursor-pointer'}"
 			/>

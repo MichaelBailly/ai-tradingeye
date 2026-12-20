@@ -1,4 +1,6 @@
 <script lang="ts">
+	import NightDriveEffects from './NightDriveEffects.svelte';
+	import '#lib/skin/skin.css';
 	import type { MagnetMode } from '#lib/chart/magnet.ts';
 	import { onMount } from 'svelte';
 	import { createChartAppearanceSettings } from '#lib/chart/appearance.ts';
@@ -317,8 +319,9 @@
 </script>
 
 <div
-	class="relative flex h-screen w-screen flex-col bg-[#131722] text-[#d1d4dc]"
+	class="relative flex h-screen w-screen flex-col bg-[var(--ui-canvas,#131722)] text-[var(--ui-text,#d1d4dc)]"
 	data-testid="desktop-chart-page"
+	data-app-skin={$preferencesManager.preferences.appSkin.nightDrive ? 'night-drive' : undefined}
 	data-selected-instrument={$market.selectedInstrument}
 	data-selected-timeframe={$market.selectedTimeframe}
 	data-loaded-instrument={$market.loadedInstrument}
@@ -330,7 +333,7 @@
 	data-stale={$market.stale ? 'true' : 'false'}
 >
 	<header
-		class="flex h-11 shrink-0 items-center justify-between border-b border-[#2a2e39] px-3 text-sm"
+		class="flex h-11 shrink-0 items-center justify-between border-b border-[var(--ui-divider,#2a2e39)] px-3 text-sm"
 	>
 		<div class="flex items-center gap-3">
 			<InstrumentSwitcher
@@ -357,9 +360,13 @@
 				onToggleBollinger={settings.toggleBollinger}
 			/>
 			{#if $market.loadingTimeframe !== null}
-				<span class="text-xs text-[#787b86]" data-testid="timeframe-loading">Loading…</span>
+				<span class="text-xs text-[var(--ui-muted,#787b86)]" data-testid="timeframe-loading"
+					>Loading…</span
+				>
 			{:else if $market.loadingInstrument}
-				<span class="text-xs text-[#787b86]" data-testid="loading-candles">Loading…</span>
+				<span class="text-xs text-[var(--ui-muted,#787b86)]" data-testid="loading-candles"
+					>Loading…</span
+				>
 			{/if}
 		</div>
 
@@ -378,9 +385,9 @@
 						providerSettingsOpen = !providerSettingsOpen;
 					}
 				}}
-				class="inline-flex h-7 items-center rounded border px-2 text-xs font-medium transition-colors focus-visible:border-[#2962ff] focus-visible:outline-none {providerSettingsOpen
-					? 'border-[#2962ff] bg-[#2a2e39] text-white'
-					: 'border-[#2a2e39] bg-[#1e222d] text-[#d1d4dc] hover:border-[#363a45] hover:bg-[#2a2e39] hover:text-white'}"
+				class="inline-flex h-7 items-center rounded border px-2 text-xs font-medium transition-colors focus-visible:border-[var(--ui-accent,#2962ff)] focus-visible:outline-none {providerSettingsOpen
+					? 'border-[var(--ui-accent,#2962ff)] bg-[var(--ui-divider,#2a2e39)] text-white'
+					: 'border-[var(--ui-divider,#2a2e39)] bg-[var(--ui-surface,#1e222d)] text-[var(--ui-text,#d1d4dc)] hover:border-[var(--ui-border,#363a45)] hover:bg-[var(--ui-divider,#2a2e39)] hover:text-white'}"
 			>
 				Alpaca
 			</button>
@@ -394,9 +401,9 @@
 				onclick={() => {
 					chartSettingsOpen = !chartSettingsOpen;
 				}}
-				class="inline-flex h-7 w-7 items-center justify-center rounded border transition-colors focus-visible:border-[#2962ff] focus-visible:outline-none {chartSettingsOpen
-					? 'border-[#2962ff] bg-[#2a2e39] text-white'
-					: 'border-[#2a2e39] bg-[#1e222d] text-[#d1d4dc] hover:border-[#363a45] hover:bg-[#2a2e39] hover:text-white'}"
+				class="inline-flex h-7 w-7 items-center justify-center rounded border transition-colors focus-visible:border-[var(--ui-accent,#2962ff)] focus-visible:outline-none {chartSettingsOpen
+					? 'border-[var(--ui-accent,#2962ff)] bg-[var(--ui-divider,#2a2e39)] text-white'
+					: 'border-[var(--ui-divider,#2a2e39)] bg-[var(--ui-surface,#1e222d)] text-[var(--ui-text,#d1d4dc)] hover:border-[var(--ui-border,#363a45)] hover:bg-[var(--ui-divider,#2a2e39)] hover:text-white'}"
 			>
 				<SettingsGearIcon />
 			</button>
@@ -406,7 +413,7 @@
 					type="button"
 					data-testid="market-stale-retry"
 					onclick={() => void market.refresh()}
-					class="inline-flex h-6 items-center rounded border border-[#363a45] bg-[#1e222d] px-2 text-xs font-medium text-[#d1d4dc] transition-colors hover:border-[#4b5162] hover:bg-[#2a2e39] hover:text-white focus-visible:border-[#2962ff] focus-visible:outline-none"
+					class="inline-flex h-6 items-center rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-surface,#1e222d)] px-2 text-xs font-medium text-[var(--ui-text,#d1d4dc)] transition-colors hover:border-[var(--ui-border-hover,#4b5162)] hover:bg-[var(--ui-divider,#2a2e39)] hover:text-white focus-visible:border-[var(--ui-accent,#2962ff)] focus-visible:outline-none"
 				>
 					Retry
 				</button>
@@ -419,7 +426,7 @@
 			role="status"
 			data-testid="preferences-load-warning"
 			data-suppress-chart-shortcuts="true"
-			class="flex shrink-0 items-center justify-between gap-3 border-b border-[#363a45] bg-[#1e222d] px-3 py-2 text-xs text-[#d1d4dc]"
+			class="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--ui-border,#363a45)] bg-[var(--ui-surface,#1e222d)] px-3 py-2 text-xs text-[var(--ui-text,#d1d4dc)]"
 		>
 			<p class="min-w-0 flex-1">{$preferencesManager.loadWarning}</p>
 			<div class="flex shrink-0 items-center gap-2">
@@ -427,14 +434,14 @@
 					type="button"
 					disabled={$preferencesManager.saving}
 					onclick={() => void preferencesManager.retrySave()}
-					class="rounded bg-[#2962ff] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#1e53e5] disabled:opacity-50"
+					class="rounded bg-[var(--ui-accent,#2962ff)] px-2.5 py-1 text-xs font-medium text-white hover:bg-[var(--ui-accent-hover,#1e53e5)] disabled:opacity-50"
 				>
 					Save current settings
 				</button>
 				<button
 					type="button"
 					onclick={() => preferencesManager.dismissLoadWarning()}
-					class="rounded border border-[#363a45] bg-[#131722] px-2.5 py-1 text-xs text-[#d1d4dc] hover:bg-[#2a2e39]"
+					class="rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2.5 py-1 text-xs text-[var(--ui-text,#d1d4dc)] hover:bg-[var(--ui-divider,#2a2e39)]"
 				>
 					Dismiss
 				</button>
@@ -447,7 +454,7 @@
 			role="alert"
 			data-testid="preferences-save-error"
 			data-suppress-chart-shortcuts="true"
-			class="flex shrink-0 items-center justify-between gap-3 border-b border-[#ef5350] bg-[#1e222d] px-3 py-2 text-xs text-[#d1d4dc]"
+			class="flex shrink-0 items-center justify-between gap-3 border-b border-[#ef5350] bg-[var(--ui-surface,#1e222d)] px-3 py-2 text-xs text-[var(--ui-text,#d1d4dc)]"
 		>
 			<p class="min-w-0 flex-1 text-[#ef5350]">
 				Could not save preferences: {$preferencesManager.saveError} Your current settings remain active
@@ -458,7 +465,7 @@
 				data-testid="preferences-save-retry"
 				disabled={$preferencesManager.saving}
 				onclick={() => void preferencesManager.retrySave()}
-				class="shrink-0 rounded bg-[#2962ff] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#1e53e5] disabled:opacity-50"
+				class="shrink-0 rounded bg-[var(--ui-accent,#2962ff)] px-2.5 py-1 text-xs font-medium text-white hover:bg-[var(--ui-accent-hover,#1e53e5)] disabled:opacity-50"
 			>
 				{$preferencesManager.saving ? 'Retrying…' : 'Retry'}
 			</button>
@@ -470,7 +477,7 @@
 			role="status"
 			data-testid="alpaca-unconfigured-banner"
 			data-suppress-chart-shortcuts="true"
-			class="flex shrink-0 items-center justify-between gap-3 border-b border-[#363a45] bg-[#1e222d] px-3 py-2 text-xs text-[#d1d4dc]"
+			class="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--ui-border,#363a45)] bg-[var(--ui-surface,#1e222d)] px-3 py-2 text-xs text-[var(--ui-text,#d1d4dc)]"
 		>
 			<p class="min-w-0 flex-1">
 				Alpaca is not configured. Showing retained cached Candles and Drawings for
@@ -481,7 +488,7 @@
 					type="button"
 					data-testid="configure-alpaca-to-continue-btn"
 					onclick={openProviderSettings}
-					class="rounded bg-[#2962ff] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#1e53e5]"
+					class="rounded bg-[var(--ui-accent,#2962ff)] px-2.5 py-1 text-xs font-medium text-white hover:bg-[var(--ui-accent-hover,#1e53e5)]"
 				>
 					Configure Alpaca to continue
 				</button>
@@ -489,7 +496,7 @@
 					type="button"
 					data-testid="switch-to-kraken-btn"
 					onclick={handleSwitchToDefaultKraken}
-					class="rounded border border-[#363a45] bg-[#131722] px-2.5 py-1 text-xs font-medium text-[#d1d4dc] hover:border-[#4b5162] hover:text-white"
+					class="rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2.5 py-1 text-xs font-medium text-[var(--ui-text,#d1d4dc)] hover:border-[var(--ui-border-hover,#4b5162)] hover:text-white"
 				>
 					Switch to BTC/USD
 				</button>
@@ -497,6 +504,9 @@
 		</div>
 	{/if}
 
+	{#if $preferencesManager.preferences.appSkin.nightDrive}<NightDriveEffects
+			animate={$preferencesManager.preferences.appSkin.animateEffects}
+		/>{/if}
 	<main class="relative flex min-h-0 flex-1">
 		{#if $editing.loadError}
 			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -507,13 +517,13 @@
 				onpointerdown={(e) => e.stopPropagation()}
 				onmousedown={(e) => e.stopPropagation()}
 				onwheel={(e) => e.stopPropagation()}
-				class="absolute top-3 left-1/2 z-60 flex -translate-x-1/2 items-center gap-3 rounded border border-[#ef5350] bg-[#1e222d] px-4 py-2 text-xs text-[#d1d4dc] shadow-lg"
+				class="absolute top-3 left-1/2 z-60 flex -translate-x-1/2 items-center gap-3 rounded border border-[#ef5350] bg-[var(--ui-surface,#1e222d)] px-4 py-2 text-xs text-[var(--ui-text,#d1d4dc)] shadow-lg"
 			>
 				<span>Unable to load Drawings: {$editing.loadError}</span>
 				<button
 					type="button"
 					data-testid="drawing-load-retry"
-					class="rounded bg-[#2962ff] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#1e53e5]"
+					class="rounded bg-[var(--ui-accent,#2962ff)] px-2.5 py-1 text-xs font-medium text-white hover:bg-[var(--ui-accent-hover,#1e53e5)]"
 					onclick={() => void editing.loadInstrument($market.selectedInstrument)}
 				>
 					Retry
@@ -533,7 +543,7 @@
 				onpointerdown={(e) => e.stopPropagation()}
 				onmousedown={(e) => e.stopPropagation()}
 				onwheel={(e) => e.stopPropagation()}
-				class="absolute bottom-4 left-1/2 z-60 -translate-x-1/2 rounded border border-[#ef5350] bg-[#1e222d] px-4 py-2 text-sm text-white"
+				class="absolute bottom-4 left-1/2 z-60 -translate-x-1/2 rounded border border-[#ef5350] bg-[var(--ui-surface,#1e222d)] px-4 py-2 text-sm text-white"
 			>
 				{$editing.creationError ?? $editing.deletionError ?? $editing.updateError}
 			</div>
@@ -553,7 +563,7 @@
 		<div class="relative min-h-0 min-w-0 flex-1">
 			{#if $market.loadingInstrument}
 				<div
-					class="flex h-full w-full items-center justify-center text-sm text-[#787b86]"
+					class="flex h-full w-full items-center justify-center text-sm text-[var(--ui-muted,#787b86)]"
 					role="status"
 				>
 					Loading {$market.selectedInstrument}…
@@ -563,13 +573,15 @@
 					class="flex h-full w-full items-center justify-center p-6 text-center"
 					data-testid="market-error-panel"
 				>
-					<div class="max-w-md rounded border border-[#2a2e39] bg-[#1e222d] p-4">
+					<div
+						class="max-w-md rounded border border-[var(--ui-divider,#2a2e39)] bg-[var(--ui-surface,#1e222d)] p-4"
+					>
 						<p class="font-medium text-white">
 							Unable to load {$market.selectedInstrument} ({$market.selectedTimeframe})
 						</p>
-						<p class="mt-1 text-xs text-[#787b86]">{$market.error}</p>
+						<p class="mt-1 text-xs text-[var(--ui-muted,#787b86)]">{$market.error}</p>
 						{#if $market.errorCode === 'provider_unavailable'}
-							<p class="mt-2 text-xs text-[#d1d4dc]">
+							<p class="mt-2 text-xs text-[var(--ui-text,#d1d4dc)]">
 								This instrument remains selected. Configure its data provider, retry once available,
 								or switch to another instrument.
 							</p>
@@ -579,7 +591,7 @@
 								<button
 									type="button"
 									data-testid="configure-alpaca-to-continue-btn"
-									class="rounded bg-[#2962ff] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1e53e5]"
+									class="rounded bg-[var(--ui-accent,#2962ff)] px-3 py-1.5 text-xs font-medium text-white hover:bg-[var(--ui-accent-hover,#1e53e5)]"
 									onclick={openProviderSettings}
 								>
 									Configure Alpaca to continue
@@ -587,7 +599,7 @@
 								<button
 									type="button"
 									data-testid="switch-to-kraken-btn"
-									class="rounded border border-[#363a45] bg-[#131722] px-3 py-1.5 text-xs font-medium text-[#d1d4dc] hover:border-[#4b5162] hover:text-white"
+									class="rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-3 py-1.5 text-xs font-medium text-[var(--ui-text,#d1d4dc)] hover:border-[var(--ui-border-hover,#4b5162)] hover:text-white"
 									onclick={handleSwitchToDefaultKraken}
 								>
 									Switch to BTC/USD
@@ -595,7 +607,7 @@
 							{:else if $market.errorCode === 'provider_unavailable' && onOpenProviderSettings}
 								<button
 									type="button"
-									class="rounded bg-[#2962ff] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1e53e5]"
+									class="rounded bg-[var(--ui-accent,#2962ff)] px-3 py-1.5 text-xs font-medium text-white hover:bg-[var(--ui-accent-hover,#1e53e5)]"
 									onclick={openProviderSettings}
 								>
 									Configure Provider
@@ -604,15 +616,15 @@
 							<button
 								type="button"
 								class="rounded px-3 py-1.5 text-xs font-medium {selectedIsStock
-									? 'border border-[#363a45] bg-[#131722] text-[#d1d4dc] hover:border-[#4b5162] hover:text-white'
-									: 'bg-[#2962ff] text-white hover:bg-[#1e53e5]'}"
+									? 'border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] text-[var(--ui-text,#d1d4dc)] hover:border-[var(--ui-border-hover,#4b5162)] hover:text-white'
+									: 'bg-[var(--ui-accent,#2962ff)] text-white hover:bg-[var(--ui-accent-hover,#1e53e5)]'}"
 								onclick={() => void market.refresh()}
 							>
 								Retry
 							</button>
 							<button
 								type="button"
-								class="rounded border border-[#363a45] bg-[#131722] px-3 py-1.5 text-xs font-medium text-[#d1d4dc] hover:bg-[#2a2e39]"
+								class="rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-3 py-1.5 text-xs font-medium text-[var(--ui-text,#d1d4dc)] hover:bg-[var(--ui-divider,#2a2e39)]"
 								onclick={() => void switcherRef?.openMenu()}
 							>
 								Switch Instrument
@@ -624,6 +636,7 @@
 				<CandlestickChart
 					candles={$market.candles}
 					chartAppearance={$chartAppearance}
+					nightDrive={$preferencesManager.preferences.appSkin.nightDrive}
 					indicatorSettings={settings}
 					rsiPaneHeight={restored.rsiPaneHeight}
 					onRsiPaneHeightChange={handleRsiPaneHeightChange}
@@ -647,7 +660,7 @@
 	</main>
 
 	<footer
-		class="flex h-8 shrink-0 items-center justify-between border-t border-[#2a2e39] px-3 text-xs"
+		class="flex h-8 shrink-0 items-center justify-between border-t border-[var(--ui-divider,#2a2e39)] px-3 text-xs"
 		data-testid="chart-bottom-bar"
 	>
 		<div class="flex items-center gap-2">
@@ -658,6 +671,9 @@
 	{#if chartSettingsOpen}
 		<ChartSettingsModal
 			appearance={$chartAppearance}
+			appSkin={$preferencesManager.preferences.appSkin}
+			onAppSkinChange={(appSkin) =>
+				preferencesManager.update((current) => ({ ...current, appSkin }))}
 			actions={chartAppearance}
 			onReset={chartAppearance.reset}
 			onClose={() => {

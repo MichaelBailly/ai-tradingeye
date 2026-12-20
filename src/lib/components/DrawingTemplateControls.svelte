@@ -173,9 +173,15 @@
 	}
 </script>
 
-<section aria-labelledby="{id}-heading" class="space-y-2 border-b border-[#2a2e39] pb-3">
+<section
+	aria-labelledby="{id}-heading"
+	class="space-y-2 border-b border-[var(--ui-divider,#2a2e39)] pb-3"
+>
 	<div class="flex items-center justify-between gap-2">
-		<h3 id="{id}-heading" class="text-[11px] font-semibold tracking-wider text-[#787b86] uppercase">
+		<h3
+			id="{id}-heading"
+			class="text-[11px] font-semibold tracking-wider text-[var(--ui-muted,#787b86)] uppercase"
+		>
 			Drawing Templates
 		</h3>
 		<button
@@ -188,11 +194,13 @@
 		</button>
 	</div>
 	{#if loading}
-		<p role="status" class="text-[11px] text-[#787b86]">Loading Drawing Templates…</p>
+		<p role="status" class="text-[11px] text-[var(--ui-muted,#787b86)]">
+			Loading Drawing Templates…
+		</p>
 	{:else if loadError}
 		<p role="alert" class="text-[11px] text-[#ef5350]">{loadError}</p>
 	{:else if templates.length === 0}
-		<p class="text-[11px] text-[#787b86]">
+		<p class="text-[11px] text-[var(--ui-muted,#787b86)]">
 			No Drawing Templates yet. Save the current settings to create one.
 		</p>
 	{/if}
@@ -202,7 +210,7 @@
 				aria-label="Drawing Template"
 				bind:value={selectedId}
 				disabled={blocked}
-				class="min-w-0 flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-xs text-white focus:border-[#2962ff] focus:outline-none disabled:opacity-50"
+				class="min-w-0 flex-1 rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2 py-1 text-xs text-white focus:border-[var(--ui-accent,#2962ff)] focus:outline-none disabled:opacity-50"
 			>
 				<option value="">Choose a template</option>
 				{#each templates as template (template.id)}
@@ -213,7 +221,7 @@
 				type="button"
 				onclick={apply}
 				disabled={!selected || blocked || readOnly}
-				class="shrink-0 rounded bg-[#2962ff] px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-[#1e53e5] disabled:cursor-not-allowed disabled:opacity-40"
+				class="shrink-0 rounded bg-[var(--ui-accent,#2962ff)] px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-[var(--ui-accent-hover,#1e53e5)] disabled:cursor-not-allowed disabled:opacity-40"
 			>
 				Apply template
 			</button>
@@ -223,7 +231,7 @@
 				type="button"
 				onclick={beginRename}
 				disabled={!selected || blocked}
-				class="flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-[11px] text-[#d1d4dc] transition-colors hover:border-[#4b5162] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+				class="flex-1 rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2 py-1 text-[11px] text-[var(--ui-text,#d1d4dc)] transition-colors hover:border-[var(--ui-border-hover,#4b5162)] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
 			>
 				Rename template
 			</button>
@@ -231,7 +239,7 @@
 				type="button"
 				onclick={() => requestConfirmation('overwrite')}
 				disabled={!selected || blocked}
-				class="flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-[11px] text-[#d1d4dc] transition-colors hover:border-[#4b5162] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+				class="flex-1 rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2 py-1 text-[11px] text-[var(--ui-text,#d1d4dc)] transition-colors hover:border-[var(--ui-border-hover,#4b5162)] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
 			>
 				Overwrite template
 			</button>
@@ -239,7 +247,7 @@
 				type="button"
 				onclick={() => requestConfirmation('delete')}
 				disabled={!selected || blocked}
-				class="flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-[11px] text-[#d1d4dc] transition-colors hover:border-[#ef5350]/60 hover:text-[#ef5350] disabled:cursor-not-allowed disabled:opacity-40"
+				class="flex-1 rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2 py-1 text-[11px] text-[var(--ui-text,#d1d4dc)] transition-colors hover:border-[#ef5350]/60 hover:text-[#ef5350] disabled:cursor-not-allowed disabled:opacity-40"
 			>
 				Delete template
 			</button>
@@ -253,12 +261,12 @@
 				.name}”?"
 			class="space-y-2 rounded border p-2.5 {isDelete
 				? 'border-[#ef5350]/50 bg-[#ef5350]/10'
-				: 'border-[#363a45] bg-[#131722]'}"
+				: 'border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)]'}"
 		>
 			<p class="font-medium text-white">
 				{isDelete ? 'Delete' : 'Overwrite'} Drawing Template “{confirmation.target.name}”?
 			</p>
-			<p class="text-[11px] text-[#b2b5be]">
+			<p class="text-[11px] text-[var(--ui-secondary,#b2b5be)]">
 				{isDelete
 					? 'Remove this saved template.'
 					: 'Replace its saved settings with the current Drawing settings.'}
@@ -270,7 +278,7 @@
 					disabled={busy}
 					class="rounded px-2.5 py-1 text-[11px] font-medium text-white transition-colors disabled:opacity-50 {isDelete
 						? 'bg-[#ef5350] hover:bg-[#d32f2f]'
-						: 'bg-[#2962ff] hover:bg-[#1e53e5]'}"
+						: 'bg-[var(--ui-accent,#2962ff)] hover:bg-[var(--ui-accent-hover,#1e53e5)]'}"
 				>
 					{isDelete ? 'Confirm delete' : 'Confirm overwrite'}
 				</button>
@@ -278,7 +286,7 @@
 					type="button"
 					onclick={() => (confirmation = null)}
 					disabled={busy}
-					class="rounded border border-[#363a45] bg-[#1e222d] px-2.5 py-1 text-[11px] text-[#d1d4dc] transition-colors hover:border-[#4b5162] hover:text-white disabled:opacity-50"
+					class="rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-surface,#1e222d)] px-2.5 py-1 text-[11px] text-[var(--ui-text,#d1d4dc)] transition-colors hover:border-[var(--ui-border-hover,#4b5162)] hover:text-white disabled:opacity-50"
 				>
 					Cancel
 				</button>
@@ -290,7 +298,7 @@
 	{/if}
 	{#if renaming && selected}
 		<form onsubmit={rename} class="space-y-1.5" novalidate>
-			<label for="{id}-rename" class="block text-[11px] text-[#b2b5be]">
+			<label for="{id}-rename" class="block text-[11px] text-[var(--ui-secondary,#b2b5be)]">
 				Rename “{selected.name}”
 			</label>
 			<div class="flex items-center gap-1.5">
@@ -300,12 +308,12 @@
 					type="text"
 					bind:value={renameName}
 					disabled={busy}
-					class="min-w-0 flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-xs text-white focus:border-[#2962ff] focus:outline-none"
+					class="min-w-0 flex-1 rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2 py-1 text-xs text-white focus:border-[var(--ui-accent,#2962ff)] focus:outline-none"
 				/>
 				<button
 					type="submit"
 					disabled={busy}
-					class="shrink-0 rounded bg-[#2962ff] px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-[#1e53e5] disabled:opacity-50"
+					class="shrink-0 rounded bg-[var(--ui-accent,#2962ff)] px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-[var(--ui-accent-hover,#1e53e5)] disabled:opacity-50"
 				>
 					{saving ? 'Renaming…' : 'Save name'}
 				</button>
@@ -333,12 +341,12 @@
 			bind:value={name}
 			disabled={busy || renaming || confirmation !== null}
 			placeholder="Template name"
-			class="min-w-0 flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 text-xs text-white focus:border-[#2962ff] focus:outline-none disabled:opacity-50"
+			class="min-w-0 flex-1 rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2 py-1 text-xs text-white focus:border-[var(--ui-accent,#2962ff)] focus:outline-none disabled:opacity-50"
 		/>
 		<button
 			type="submit"
 			disabled={blocked}
-			class="shrink-0 rounded border border-[#363a45] bg-[#131722] px-2.5 py-1 text-[11px] font-medium text-[#d1d4dc] transition-colors hover:border-[#4b5162] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+			class="shrink-0 rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2.5 py-1 text-[11px] font-medium text-[var(--ui-text,#d1d4dc)] transition-colors hover:border-[var(--ui-border-hover,#4b5162)] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
 		>
 			{saving ? 'Saving…' : 'Save as template'}
 		</button>

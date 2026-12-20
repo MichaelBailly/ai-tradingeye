@@ -70,7 +70,7 @@
 	onReset={() => onCommitStyle({ ...DEFAULT_RAY_STYLE })}
 	{onClose}
 >
-	<div class="mb-4 flex items-center justify-between text-xs text-[#787b86]">
+	<div class="mb-4 flex items-center justify-between text-xs text-[var(--ui-muted,#787b86)]">
 		<span>{locked ? 'Drawing locked — read-only' : 'Drawing Lock'}</span>
 		<DrawingLockControl {locked} {lockAllDrawings} onToggle={onToggleLock} />
 	</div>
@@ -97,7 +97,7 @@
 				onValueChange={(pct: number) => onCommitStyle({ ...drawing.style, opacity: pct / 100 })}
 			/>
 			<div class="flex items-center justify-between gap-3">
-				<span class="text-xs text-[#d1d4dc]">Line width</span>
+				<span class="text-xs text-[var(--ui-text,#d1d4dc)]">Line width</span>
 				<SegmentedControl
 					label="Line width"
 					options={widths}
@@ -106,7 +106,7 @@
 				/>
 			</div>
 			<div class="flex items-center justify-between gap-3">
-				<span class="text-xs text-[#d1d4dc]">Line style</span>
+				<span class="text-xs text-[var(--ui-text,#d1d4dc)]">Line style</span>
 				<SegmentedControl
 					label="Line style"
 					options={strokes}
@@ -115,7 +115,7 @@
 						onCommitStyle({ ...drawing.style, lineStyle })}
 				/>
 			</div>
-			<hr class="border-[#2a2e39]" />
+			<hr class="border-[var(--ui-divider,#2a2e39)]" />
 			<DrawingCoordinatesForm
 				drawingId={drawing.id}
 				points={drawing.points}

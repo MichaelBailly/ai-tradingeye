@@ -19,7 +19,7 @@
 		live: {
 			label: 'Live',
 			tooltip: 'Connected to live stream',
-			badgeClass: 'text-[#787b86]',
+			badgeClass: 'text-[var(--ui-muted,#787b86)]',
 			dotClass: 'bg-[#26a69a]'
 		},
 		delayed: {
@@ -31,8 +31,8 @@
 		market_closed: {
 			label: 'Market Closed',
 			tooltip: 'US equity market is currently closed',
-			badgeClass: 'bg-[#2a2e39] text-[#787b86]',
-			dotClass: 'bg-[#787b86]'
+			badgeClass: 'bg-[var(--ui-divider,#2a2e39)] text-[var(--ui-muted,#787b86)]',
+			dotClass: 'bg-[var(--ui-muted,#787b86)]'
 		},
 		reconnecting: {
 			label: 'Reconnecting',

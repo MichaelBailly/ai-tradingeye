@@ -138,7 +138,7 @@
 	onReset={handleResetAll}
 	{onClose}
 >
-	<div class="mb-4 flex items-center justify-between text-xs text-[#787b86]">
+	<div class="mb-4 flex items-center justify-between text-xs text-[var(--ui-muted,#787b86)]">
 		<span>{locked ? 'Drawing locked — read-only' : 'Drawing Lock'}</span>
 		<DrawingLockControl {locked} {lockAllDrawings} onToggle={onToggleLock} />
 	</div>
@@ -160,20 +160,22 @@
 			<section aria-label="Style" class="space-y-3">
 				<div class="grid grid-cols-2 gap-x-3 gap-y-2">
 					{#each toggles as [key, label] (key)}
-						<label class="flex cursor-pointer items-center gap-2 text-xs text-[#d1d4dc]">
+						<label
+							class="flex cursor-pointer items-center gap-2 text-xs text-[var(--ui-text,#d1d4dc)]"
+						>
 							<input
 								type="checkbox"
 								aria-label={label}
 								checked={drawing.style[key]}
 								onchange={(event) => patch({ [key]: event.currentTarget.checked })}
-								class="rounded border-[#363a45] bg-[#131722] accent-[#2962ff]"
+								class="rounded border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] accent-[var(--ui-accent,#2962ff)]"
 							/>
 							{label}
 						</label>
 					{/each}
 				</div>
 
-				<hr class="border-[#2a2e39]" />
+				<hr class="border-[var(--ui-divider,#2a2e39)]" />
 
 				<div class="space-y-2.5">
 					<div
@@ -181,7 +183,9 @@
 					>
 						<label
 							for="fibonacci-single-color"
-							class="text-xs {drawing.style.useSingleColor ? 'text-[#d1d4dc]' : 'text-[#787b86]'}"
+							class="text-xs {drawing.style.useSingleColor
+								? 'text-[var(--ui-text,#d1d4dc)]'
+								: 'text-[var(--ui-muted,#787b86)]'}"
 						>
 							Single color
 						</label>
@@ -193,10 +197,12 @@
 								disabled={!drawing.style.useSingleColor}
 								value={drawing.style.singleColor}
 								oninput={(event) => patch({ singleColor: event.currentTarget.value })}
-								class="h-6 w-6 shrink-0 cursor-pointer rounded border border-[#363a45] bg-transparent p-0 disabled:cursor-not-allowed disabled:opacity-40"
+								class="h-6 w-6 shrink-0 cursor-pointer rounded border border-[var(--ui-border,#363a45)] bg-transparent p-0 disabled:cursor-not-allowed disabled:opacity-40"
 							/>
 							{#if !drawing.style.useSingleColor}
-								<span class="text-[11px] text-[#787b86]">Enable “Use one color” to apply</span>
+								<span class="text-[11px] text-[var(--ui-muted,#787b86)]"
+									>Enable “Use one color” to apply</span
+								>
 							{/if}
 						</div>
 					</div>
@@ -219,7 +225,7 @@
 					<div
 						class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 sm:grid-cols-[132px_1fr]"
 					>
-						<span class="text-xs text-[#d1d4dc]">Line width</span>
+						<span class="text-xs text-[var(--ui-text,#d1d4dc)]">Line width</span>
 						<SegmentedControl
 							label="Line width"
 							options={LINE_WIDTH_OPTIONS}
@@ -231,7 +237,7 @@
 					<div
 						class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 sm:grid-cols-[132px_1fr]"
 					>
-						<span class="text-xs text-[#d1d4dc]">Label format</span>
+						<span class="text-xs text-[var(--ui-text,#d1d4dc)]">Label format</span>
 						<SegmentedControl
 							label="Label format"
 							options={LABEL_FORMAT_OPTIONS}
@@ -243,7 +249,7 @@
 					<div
 						class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 sm:grid-cols-[132px_1fr]"
 					>
-						<span class="text-xs text-[#d1d4dc]">Label alignment</span>
+						<span class="text-xs text-[var(--ui-text,#d1d4dc)]">Label alignment</span>
 						<SegmentedControl
 							label="Label alignment"
 							options={LABEL_ALIGN_OPTIONS}
@@ -264,7 +270,7 @@
 		>
 			<section aria-label="Levels" class="space-y-2">
 				{#if drawing.style.useSingleColor}
-					<p class="text-[11px] text-[#787b86]">
+					<p class="text-[11px] text-[var(--ui-muted,#787b86)]">
 						Per-level colors are overridden while “Use one color” is active.
 					</p>
 				{/if}
@@ -277,7 +283,7 @@
 								aria-label="Level {i + 1} enabled"
 								checked={level.enabled}
 								onchange={(event) => patchLevel(i, { enabled: event.currentTarget.checked })}
-								class="rounded border-[#363a45] bg-[#131722] accent-[#2962ff]"
+								class="rounded border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] accent-[var(--ui-accent,#2962ff)]"
 							/>
 							<input
 								type="number"
@@ -285,14 +291,14 @@
 								aria-label="Level {i + 1} ratio"
 								value={level.ratio}
 								onchange={(event) => changeRatio(i, event.currentTarget)}
-								class="min-w-0 flex-1 rounded border border-[#363a45] bg-[#131722] px-2 py-1 font-mono text-xs text-white focus:border-[#2962ff] focus:outline-none"
+								class="min-w-0 flex-1 rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2 py-1 font-mono text-xs text-white focus:border-[var(--ui-accent,#2962ff)] focus:outline-none"
 							/>
 							<input
 								type="color"
 								aria-label="Level {i + 1} color"
 								value={level.color}
 								oninput={(event) => patchLevel(i, { color: event.currentTarget.value })}
-								class="h-6 w-6 shrink-0 cursor-pointer rounded border border-[#363a45] bg-transparent p-0 transition-opacity {drawing
+								class="h-6 w-6 shrink-0 cursor-pointer rounded border border-[var(--ui-border,#363a45)] bg-transparent p-0 transition-opacity {drawing
 									.style.useSingleColor
 									? 'opacity-40'
 									: ''}"
@@ -303,7 +309,7 @@
 								title="Remove level"
 								onclick={() =>
 									patch({ levels: drawing.style.levels.filter((_, index) => index !== i) })}
-								class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#787b86] transition-colors hover:bg-[#ef5350]/20 hover:text-[#ef5350] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5b9cf6]"
+								class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--ui-muted,#787b86)] transition-colors hover:bg-[#ef5350]/20 hover:text-[#ef5350] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-focus,#5b9cf6)]"
 							>
 								<CloseIcon />
 							</button>
@@ -326,7 +332,7 @@
 								});
 							}
 						}}
-						class="rounded border border-[#363a45] bg-[#131722] px-2.5 py-1 text-xs font-medium text-[#d1d4dc] transition-colors hover:border-[#4b5162] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+						class="rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2.5 py-1 text-xs font-medium text-[var(--ui-text,#d1d4dc)] transition-colors hover:border-[var(--ui-border-hover,#4b5162)] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
 					>
 						Add level
 					</button>
@@ -334,11 +340,11 @@
 						type="button"
 						aria-label="Reset levels"
 						onclick={handleResetLevels}
-						class="rounded border border-[#363a45] bg-[#131722] px-2.5 py-1 text-xs font-medium text-[#b2b5be] transition-colors hover:border-[#4b5162] hover:text-white"
+						class="rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2.5 py-1 text-xs font-medium text-[var(--ui-secondary,#b2b5be)] transition-colors hover:border-[var(--ui-border-hover,#4b5162)] hover:text-white"
 					>
 						Reset levels
 					</button>
-					<span class="ml-auto font-mono text-[11px] text-[#787b86]">
+					<span class="ml-auto font-mono text-[11px] text-[var(--ui-muted,#787b86)]">
 						{drawing.style.levels.length}/24
 					</span>
 				</div>

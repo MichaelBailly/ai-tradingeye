@@ -56,7 +56,14 @@ export interface DrawingDefaults {
 	ray: RayStyle;
 }
 
+export interface AppSkinPreferences {
+	nightDrive: boolean;
+	/** null follows the system until the first explicit choice. */
+	animateEffects: boolean | null;
+}
+
 export interface DesktopPreferences {
+	appSkin: AppSkinPreferences;
 	lockAllDrawings: boolean;
 	magnetMode: MagnetMode;
 	instrument: string;

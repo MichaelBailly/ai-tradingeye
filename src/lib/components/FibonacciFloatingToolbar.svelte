@@ -60,7 +60,7 @@
 	bind:offsetWidth={toolbarWidth}
 	bind:offsetHeight={toolbarHeight}
 	style="left: {position.left}px; top: {position.top}px; max-width: {plotWidth}px; max-height: {plotHeight}px;"
-	class="absolute z-20 inline-flex w-max items-center gap-2 overflow-auto rounded-md border border-[#363a45] bg-[#1e222d]/95 px-2 py-1 text-xs text-[#d1d4dc] shadow-lg"
+	class="absolute z-20 inline-flex w-max items-center gap-2 overflow-auto rounded-md border border-[var(--ui-border,#363a45)] bg-[var(--ui-surface,#1e222d)]/95 px-2 py-1 text-xs text-[var(--ui-text,#d1d4dc)] shadow-lg"
 	onpointerdown={stopPropagation}
 	onpointerup={stopPropagation}
 	onmousedown={stopPropagation}
@@ -72,7 +72,7 @@
 		type="button"
 		aria-label="Extend Right"
 		aria-pressed={drawing.style.extendRight}
-		class="shrink-0 rounded px-2 py-1 hover:bg-[#2a2e39] aria-pressed:bg-[#2962ff]"
+		class="shrink-0 rounded px-2 py-1 hover:bg-[var(--ui-divider,#2a2e39)] aria-pressed:bg-[var(--ui-accent,#2962ff)]"
 		onclick={() => onCommitStyle({ ...drawing.style, extendRight: !drawing.style.extendRight })}
 	>
 		Extend Right
@@ -82,7 +82,7 @@
 		aria-label="Fibonacci Retracement Settings"
 		title="Settings"
 		onclick={onOpenSettings}
-		class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#787b86] transition-colors hover:bg-[#2a2e39] hover:text-[#d1d4dc]"
+		class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--ui-muted,#787b86)] transition-colors hover:bg-[var(--ui-divider,#2a2e39)] hover:text-[var(--ui-text,#d1d4dc)]"
 	>
 		<SettingsGearIcon />
 	</button>

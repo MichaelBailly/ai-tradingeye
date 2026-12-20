@@ -140,17 +140,19 @@
 		{#if showHeading}
 			<h3
 				id="{id}-coordinates-heading"
-				class="text-[11px] font-semibold tracking-wider text-[#787b86] uppercase"
+				class="text-[11px] font-semibold tracking-wider text-[var(--ui-muted,#787b86)] uppercase"
 			>
 				Coordinates
 			</h3>
 		{:else}
-			<span class="text-[11px] font-semibold tracking-wider text-[#787b86] uppercase">
+			<span
+				class="text-[11px] font-semibold tracking-wider text-[var(--ui-muted,#787b86)] uppercase"
+			>
 				Anchor Points
 			</span>
 		{/if}
 		<span
-			class="rounded border border-[#363a45] bg-[#131722] px-1.5 py-0.5 font-mono text-[10px] text-[#787b86]"
+			class="rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ui-muted,#787b86)]"
 			data-testid={timezoneTestId}
 		>
 			{timezone === 'utc' ? 'UTC' : 'Local'}
@@ -159,10 +161,14 @@
 
 	<form class="space-y-3" onsubmit={handleCoordinatesSubmit} novalidate>
 		<fieldset class="space-y-1.5">
-			<legend class="mb-1 text-[11px] font-medium text-[#b2b5be]">{pointLabels[0]}</legend>
+			<legend class="mb-1 text-[11px] font-medium text-[var(--ui-secondary,#b2b5be)]"
+				>{pointLabels[0]}</legend
+			>
 			<div class="grid grid-cols-2 gap-2">
 				<div class="space-y-1">
-					<label for="{id}-price-1" class="block text-[11px] text-[#787b86]">Price</label>
+					<label for="{id}-price-1" class="block text-[11px] text-[var(--ui-muted,#787b86)]"
+						>Price</label
+					>
 					<input
 						id="{id}-price-1"
 						type="text"
@@ -170,11 +176,13 @@
 						data-testid="settings-price-1"
 						aria-label={price1Label}
 						bind:value={price1Input}
-						class="w-full rounded border border-[#363a45] bg-[#131722] px-2 py-1 font-mono text-xs text-white focus:border-[#2962ff] focus:outline-none"
+						class="w-full rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2 py-1 font-mono text-xs text-white focus:border-[var(--ui-accent,#2962ff)] focus:outline-none"
 					/>
 				</div>
 				<div class="space-y-1">
-					<label for="{id}-time-1" class="block text-[11px] text-[#787b86]">Timestamp</label>
+					<label for="{id}-time-1" class="block text-[11px] text-[var(--ui-muted,#787b86)]"
+						>Timestamp</label
+					>
 					<input
 						id="{id}-time-1"
 						type="text"
@@ -182,17 +190,21 @@
 						aria-label={time1Label}
 						placeholder="YYYY-MM-DD HH:mm"
 						bind:value={time1Input}
-						class="w-full rounded border border-[#363a45] bg-[#131722] px-2 py-1 font-mono text-xs text-white focus:border-[#2962ff] focus:outline-none"
+						class="w-full rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2 py-1 font-mono text-xs text-white focus:border-[var(--ui-accent,#2962ff)] focus:outline-none"
 					/>
 				</div>
 			</div>
 		</fieldset>
 
 		<fieldset class="space-y-1.5">
-			<legend class="mb-1 text-[11px] font-medium text-[#b2b5be]">{pointLabels[1]}</legend>
+			<legend class="mb-1 text-[11px] font-medium text-[var(--ui-secondary,#b2b5be)]"
+				>{pointLabels[1]}</legend
+			>
 			<div class="grid grid-cols-2 gap-2">
 				<div class="space-y-1">
-					<label for="{id}-price-2" class="block text-[11px] text-[#787b86]">Price</label>
+					<label for="{id}-price-2" class="block text-[11px] text-[var(--ui-muted,#787b86)]"
+						>Price</label
+					>
 					<input
 						id="{id}-price-2"
 						type="text"
@@ -200,11 +212,13 @@
 						data-testid="settings-price-2"
 						aria-label={price2Label}
 						bind:value={price2Input}
-						class="w-full rounded border border-[#363a45] bg-[#131722] px-2 py-1 font-mono text-xs text-white focus:border-[#2962ff] focus:outline-none"
+						class="w-full rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2 py-1 font-mono text-xs text-white focus:border-[var(--ui-accent,#2962ff)] focus:outline-none"
 					/>
 				</div>
 				<div class="space-y-1">
-					<label for="{id}-time-2" class="block text-[11px] text-[#787b86]">Timestamp</label>
+					<label for="{id}-time-2" class="block text-[11px] text-[var(--ui-muted,#787b86)]"
+						>Timestamp</label
+					>
 					<input
 						id="{id}-time-2"
 						type="text"
@@ -212,7 +226,7 @@
 						aria-label={time2Label}
 						placeholder="YYYY-MM-DD HH:mm"
 						bind:value={time2Input}
-						class="w-full rounded border border-[#363a45] bg-[#131722] px-2 py-1 font-mono text-xs text-white focus:border-[#2962ff] focus:outline-none"
+						class="w-full rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2 py-1 font-mono text-xs text-white focus:border-[var(--ui-accent,#2962ff)] focus:outline-none"
 					/>
 				</div>
 			</div>
@@ -234,7 +248,7 @@
 				disabled={!isDirty}
 				aria-label="Apply Coordinates"
 				data-testid="settings-apply-coordinates"
-				class="rounded bg-[#2962ff] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#1e53e5] disabled:cursor-not-allowed disabled:opacity-40"
+				class="rounded bg-[var(--ui-accent,#2962ff)] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[var(--ui-accent-hover,#1e53e5)] disabled:cursor-not-allowed disabled:opacity-40"
 			>
 				Apply Coordinates
 			</button>

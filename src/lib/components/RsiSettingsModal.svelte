@@ -22,6 +22,7 @@
 
 	interface Props {
 		length: number;
+		appearanceDisabled?: boolean;
 		swingStrength?: number;
 		maxPatternSpan?: number;
 		divergenceEnabled?: boolean;
@@ -45,6 +46,7 @@
 
 	let {
 		length,
+		appearanceDisabled = false,
 		swingStrength = DEFAULT_RSI_PATTERN_SETTINGS.swingStrength,
 		maxPatternSpan = DEFAULT_RSI_PATTERN_SETTINGS.maxPatternSpan,
 		divergenceEnabled = DEFAULT_RSI_PATTERN_SETTINGS.divergenceEnabled,
@@ -173,6 +175,7 @@
 		activeTab = tabId as 'inputs' | 'style';
 	}}
 	onReset={onReset ? handleReset : undefined}
+	resetDisabled={appearanceDisabled}
 	{onClose}
 >
 	<div
@@ -217,14 +220,14 @@
 			</div>
 			<p
 				id="rsi-thresholds-help"
-				class="text-[11px] {thresholdsError ? 'text-[#ef5350]' : 'text-[#787b86]'}"
+				class="text-[11px] {thresholdsError ? 'text-[#ef5350]' : 'text-[var(--ui-muted,#787b86)]'}"
 			>
 				{#if thresholdsError}<span role="alert">{thresholdsError}</span>{:else}0–100; lower must be
 					below upper.{/if}
 			</p>
 		</div>
 
-		<hr class="border-[#2a2e39]" />
+		<hr class="border-[var(--ui-divider,#2a2e39)]" />
 
 		<SettingsField
 			id="rsi-strength"
@@ -247,21 +250,21 @@
 		/>
 
 		<div class="space-y-2 pt-1">
-			<label class="flex cursor-pointer items-center gap-2 text-xs text-[#d1d4dc]">
+			<label class="flex cursor-pointer items-center gap-2 text-xs text-[var(--ui-text,#d1d4dc)]">
 				<input
 					type="checkbox"
 					checked={divergenceEnabled}
 					onchange={() => onDivergenceToggle?.()}
-					class="rounded border-[#363a45] bg-[#131722] accent-[#2962ff]"
+					class="rounded border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] accent-[var(--ui-accent,#2962ff)]"
 				/>
 				Regular RSI Divergence
 			</label>
-			<label class="flex cursor-pointer items-center gap-2 text-xs text-[#d1d4dc]">
+			<label class="flex cursor-pointer items-center gap-2 text-xs text-[var(--ui-text,#d1d4dc)]">
 				<input
 					type="checkbox"
 					checked={failureSwingsEnabled}
 					onchange={() => onFailureSwingsToggle?.()}
-					class="rounded border-[#363a45] bg-[#131722] accent-[#2962ff]"
+					class="rounded border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] accent-[var(--ui-accent,#2962ff)]"
 				/>
 				RSI Failure Swings
 			</label>
@@ -275,23 +278,26 @@
 		hidden={activeTab !== 'style'}
 		class="space-y-2.5"
 	>
-		{#each elements as [key, label] (key)}
-			{@const item = appearance[key]}
-			<ColorSliderRow
-				id="rsi-{key}-color"
-				{label}
-				color={item.color}
-				colorLabel="{label} color"
-				onColorInput={(color) => {
-					if (isValidAppearanceColor(color)) onAppearanceChange?.(key, { ...item, color });
-				}}
-				value={100 - item.transparency}
-				sliderLabel="{label} opacity"
-				onValueInput={(opacity) =>
-					onAppearanceChange?.(key, { ...item, transparency: 100 - opacity }, true)}
-				onValueChange={(opacity) =>
-					onAppearanceChange?.(key, { ...item, transparency: 100 - opacity })}
-			/>
-		{/each}
+		{#if appearanceDisabled}<p>Turn off Night Drive in App Skin to edit appearance.</p>{/if}
+		<fieldset disabled={appearanceDisabled} class="min-w-0 space-y-2.5">
+			{#each elements as [key, label] (key)}
+				{@const item = appearance[key]}
+				<ColorSliderRow
+					id="rsi-{key}-color"
+					{label}
+					color={item.color}
+					colorLabel="{label} color"
+					onColorInput={(color) => {
+						if (isValidAppearanceColor(color)) onAppearanceChange?.(key, { ...item, color });
+					}}
+					value={100 - item.transparency}
+					sliderLabel="{label} opacity"
+					onValueInput={(opacity) =>
+						onAppearanceChange?.(key, { ...item, transparency: 100 - opacity }, true)}
+					onValueChange={(opacity) =>
+						onAppearanceChange?.(key, { ...item, transparency: 100 - opacity })}
+				/>
+			{/each}
+		</fieldset>
 	</div>
 </SettingsDialog>

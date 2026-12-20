@@ -281,12 +281,16 @@
 >
 	<div class="space-y-4">
 		{#if loading}
-			<p class="text-xs text-[#787b86]" role="status" data-testid="provider-settings-loading">
+			<p
+				class="text-xs text-[var(--ui-muted,#787b86)]"
+				role="status"
+				data-testid="provider-settings-loading"
+			>
 				Loading provider settings…
 			</p>
 		{:else if loadError}
 			<div
-				class="space-y-2 rounded border border-[#ef5350]/50 bg-[#131722] p-3"
+				class="space-y-2 rounded border border-[#ef5350]/50 bg-[var(--ui-canvas,#131722)] p-3"
 				role="alert"
 				data-testid="provider-settings-load-error"
 			>
@@ -294,21 +298,21 @@
 				<button
 					type="button"
 					onclick={() => void loadCurrentConfiguration()}
-					class="rounded border border-[#363a45] bg-[#1e222d] px-2.5 py-1 text-xs font-medium text-[#d1d4dc] hover:border-[#4b5162] hover:text-white"
+					class="rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-surface,#1e222d)] px-2.5 py-1 text-xs font-medium text-[var(--ui-text,#d1d4dc)] hover:border-[var(--ui-border-hover,#4b5162)] hover:text-white"
 				>
 					Retry
 				</button>
 			</div>
 		{:else}
 			<div
-				class="flex items-center justify-between rounded border border-[#2a2e39] bg-[#131722] px-3 py-2"
+				class="flex items-center justify-between rounded border border-[var(--ui-divider,#2a2e39)] bg-[var(--ui-canvas,#131722)] px-3 py-2"
 				data-testid="alpaca-status-banner"
 			>
-				<span class="text-xs text-[#787b86]">Credentials status</span>
+				<span class="text-xs text-[var(--ui-muted,#787b86)]">Credentials status</span>
 				<span
 					class="text-xs font-medium {savedConfig.alpaca.configured
 						? 'text-[#26a69a]'
-						: 'text-[#d1d4dc]'}"
+						: 'text-[var(--ui-text,#d1d4dc)]'}"
 					data-testid="alpaca-configured-status"
 				>
 					{savedConfig.alpaca.configured ? 'Configured' : 'Not configured'}
@@ -316,10 +320,10 @@
 			</div>
 
 			<div
-				class="rounded border border-[#363a45] bg-[#131722]/80 px-3 py-2 text-[11px] leading-relaxed text-[#787b86]"
+				class="rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)]/80 px-3 py-2 text-[11px] leading-relaxed text-[var(--ui-muted,#787b86)]"
 				data-testid="alpaca-storage-notice"
 			>
-				Alpaca API credentials are stored <strong class="font-medium text-[#d1d4dc]">
+				Alpaca API credentials are stored <strong class="font-medium text-[var(--ui-text,#d1d4dc)]">
 					unencrypted locally in SQLite
 				</strong> on this device (no OS keyring or Stronghold). Saved keys are never sent back to the
 				UI or written to logs. Kraken requires no configuration.
@@ -364,7 +368,7 @@
 				/>
 
 				<div class="space-y-1.5">
-					<span class="block text-xs text-[#d1d4dc]">Account mode</span>
+					<span class="block text-xs text-[var(--ui-text,#d1d4dc)]">Account mode</span>
 					<SegmentedControl
 						label="Alpaca account mode"
 						options={ACCOUNT_MODE_OPTIONS}
@@ -377,7 +381,7 @@
 				</div>
 
 				<div class="space-y-1.5">
-					<span class="block text-xs text-[#d1d4dc]">Data feed</span>
+					<span class="block text-xs text-[var(--ui-text,#d1d4dc)]">Data feed</span>
 					<SegmentedControl
 						label="Alpaca data feed"
 						options={DATA_FEED_OPTIONS}
@@ -387,7 +391,7 @@
 							handleDraftChange();
 						}}
 					/>
-					<p class="text-[11px] text-[#787b86]">
+					<p class="text-[11px] text-[var(--ui-muted,#787b86)]">
 						Default is Delayed SIP (15-minute delayed) with Paper mode. Changing feed clears cached
 						Alpaca Candles while keeping Drawings and Kraken data.
 					</p>
@@ -413,7 +417,7 @@
 					data-testid="provider-test-btn"
 					disabled={isBusy}
 					onclick={() => void handleTestConnection()}
-					class="rounded border border-[#363a45] bg-[#131722] px-3 py-1.5 text-xs font-medium text-[#d1d4dc] transition-colors hover:border-[#4b5162] hover:bg-[#2a2e39] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+					class="rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-3 py-1.5 text-xs font-medium text-[var(--ui-text,#d1d4dc)] transition-colors hover:border-[var(--ui-border-hover,#4b5162)] hover:bg-[var(--ui-divider,#2a2e39)] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
 				>
 					{busyAction === 'test' ? 'Testing…' : 'Test connection'}
 				</button>
@@ -422,20 +426,20 @@
 					data-testid="provider-save-btn"
 					disabled={isBusy}
 					onclick={() => void handleSaveAndApply()}
-					class="rounded bg-[#2962ff] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#1e53e5] disabled:cursor-not-allowed disabled:opacity-50"
+					class="rounded bg-[var(--ui-accent,#2962ff)] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[var(--ui-accent-hover,#1e53e5)] disabled:cursor-not-allowed disabled:opacity-50"
 				>
 					{busyAction === 'save' ? 'Saving…' : 'Save and apply'}
 				</button>
 			</div>
 
 			{#if savedConfig.alpaca.configured}
-				<div class="border-t border-[#2a2e39] pt-3">
+				<div class="border-t border-[var(--ui-divider,#2a2e39)] pt-3">
 					{#if confirmingClear}
 						<div
-							class="space-y-2 rounded border border-[#ef5350]/50 bg-[#131722] p-3"
+							class="space-y-2 rounded border border-[#ef5350]/50 bg-[var(--ui-canvas,#131722)] p-3"
 							data-testid="provider-clear-confirm-panel"
 						>
-							<p class="text-xs text-[#d1d4dc]">
+							<p class="text-xs text-[var(--ui-text,#d1d4dc)]">
 								Clear saved Alpaca credentials? Feed and account settings, cached Candles, and
 								Drawings will be retained.
 							</p>
@@ -456,7 +460,7 @@
 									onclick={() => {
 										confirmingClear = false;
 									}}
-									class="rounded border border-[#363a45] bg-[#1e222d] px-2.5 py-1 text-xs font-medium text-[#d1d4dc] hover:border-[#4b5162] hover:text-white"
+									class="rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-surface,#1e222d)] px-2.5 py-1 text-xs font-medium text-[var(--ui-text,#d1d4dc)] hover:border-[var(--ui-border-hover,#4b5162)] hover:text-white"
 								>
 									Cancel
 								</button>
@@ -471,7 +475,7 @@
 								confirmingClear = true;
 								feedback = null;
 							}}
-							class="rounded border border-[#ef5350]/50 bg-[#131722] px-2.5 py-1 text-xs font-medium text-[#ef5350] transition-colors hover:border-[#ef5350] hover:bg-[#ef5350]/10 disabled:opacity-50"
+							class="rounded border border-[#ef5350]/50 bg-[var(--ui-canvas,#131722)] px-2.5 py-1 text-xs font-medium text-[#ef5350] transition-colors hover:border-[#ef5350] hover:bg-[#ef5350]/10 disabled:opacity-50"
 						>
 							Clear credentials
 						</button>
