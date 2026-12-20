@@ -73,10 +73,10 @@ export function renderChart(
 		ctx.stroke();
 	}
 
-	// 2b. Semi-transparent volume histogram in the bottom ~18% of the plot area
-	drawVolumeOverlay(ctx, candles, viewportRange, viewport, layout, theme);
-
 	const neon = Boolean(import.meta.env.DEV && ctx.canvas?.closest?.('.groove[data-skin="A"]'));
+	// 2b. Semi-transparent volume histogram in the bottom ~18% of the plot area
+	drawVolumeOverlay(ctx, candles, viewportRange, viewport, layout, theme, neon);
+
 	drawBollinger(ctx, state, neon);
 
 	// 2b-2. Drawings and active draft preview rendered behind Candles
