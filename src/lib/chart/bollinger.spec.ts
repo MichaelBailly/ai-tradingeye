@@ -1,3 +1,4 @@
+import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
 import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
 import { expect, it } from 'vitest';
 import { ChartController } from './controller';
@@ -16,7 +17,7 @@ function candles(prices: number[]): Candle[] {
 }
 
 it('exposes population bands at the Nth Candle and replaces Forming Candle values', () => {
-	const chart = new ChartController();
+	const chart = new ChartController(testDrawingEditing({ instrument: '' }));
 	chart.resize(900, 500);
 	chart.applyIndicatorSettings({
 		...DEFAULT_APPLIED_INDICATOR_SETTINGS,
@@ -32,7 +33,7 @@ it('exposes population bands at the Nth Candle and replaces Forming Candle value
 });
 
 it('keeps calculations independent of navigation and RSI, with complete flat windows at parameter limits', () => {
-	const chart = new ChartController();
+	const chart = new ChartController(testDrawingEditing({ instrument: '' }));
 	chart.resize(900, 500);
 	for (const settings of [
 		{ length: 2, multiplier: 0.1 },
@@ -62,7 +63,7 @@ it('keeps calculations independent of navigation and RSI, with complete flat win
 });
 
 it('rebuilds bands on rollover, replacement history and Timeframe changes without stale values', () => {
-	const chart = new ChartController();
+	const chart = new ChartController(testDrawingEditing({ instrument: '' }));
 	chart.applyIndicatorSettings({
 		...DEFAULT_APPLIED_INDICATOR_SETTINGS,
 		bollinger: { enabled: true, length: 2, multiplier: 2 }
@@ -87,7 +88,7 @@ it('rebuilds bands on rollover, replacement history and Timeframe changes withou
 });
 
 it('fits visible band extrema, excludes nonpositive log values, and preserves manual scaling', () => {
-	const chart = new ChartController();
+	const chart = new ChartController(testDrawingEditing({ instrument: '' }));
 	chart.resize(900, 500);
 	chart.setCandles(candles([1, 5]));
 	chart.applyIndicatorSettings({
@@ -172,7 +173,7 @@ it('matches a known population example with mean 5 and standard deviation 2', ()
 });
 
 it('rejects unsupported lengths and multiplier increments and retains the last valid controller settings', () => {
-	const chart = new ChartController();
+	const chart = new ChartController(testDrawingEditing({ instrument: '' }));
 	chart.setCandles(candles([1, 3]));
 	chart.applyIndicatorSettings({
 		...DEFAULT_APPLIED_INDICATOR_SETTINGS,

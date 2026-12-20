@@ -69,15 +69,22 @@
 
 	let activeTab = $state<'inputs' | 'style'>('inputs');
 
-	let lengthInput = $derived(String(length));
-	let error = $derived((void length, ''));
-	let strengthInput = $derived(String(swingStrength));
-	let strengthError = $derived((void swingStrength, ''));
-	let spanInput = $derived(String(maxPatternSpan));
-	let spanError = $derived((void maxPatternSpan, ''));
-	let lowerInput = $derived(String(thresholds.lower));
-	let upperInput = $derived(String(thresholds.upper));
-	let thresholdsError = $derived((void thresholds.lower, void thresholds.upper, ''));
+	// Compare applied values before recomputing writable drafts. Appearance updates
+	// publish a new settings snapshot without changing these calculation inputs.
+	const appliedLength = $derived(length);
+	const appliedStrength = $derived(swingStrength);
+	const appliedSpan = $derived(maxPatternSpan);
+	const appliedLower = $derived(thresholds.lower);
+	const appliedUpper = $derived(thresholds.upper);
+	let lengthInput = $derived(String(appliedLength));
+	let error = $derived((void appliedLength, ''));
+	let strengthInput = $derived(String(appliedStrength));
+	let strengthError = $derived((void appliedStrength, ''));
+	let spanInput = $derived(String(appliedSpan));
+	let spanError = $derived((void appliedSpan, ''));
+	let lowerInput = $derived(String(appliedLower));
+	let upperInput = $derived(String(appliedUpper));
+	let thresholdsError = $derived((void appliedLower, void appliedUpper, ''));
 
 	const elements = [
 		['line', 'Normal RSI line'],

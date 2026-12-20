@@ -1,3 +1,4 @@
+import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RECTANGLE_STYLE, type Drawing } from '#lib/types/drawings.ts';
 import { ChartController } from './controller';
@@ -5,7 +6,7 @@ import { hitTestDrawings, resolveDrawingGeometry } from './drawings';
 
 describe('Drawing geometry and hit-testing', () => {
 	it('projects a Drawing by type and preserves handle, border and interior priority', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(800, 500);
 		controller.setCandles(
 			Array.from({ length: 30 }, (_, i) => ({

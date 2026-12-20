@@ -1,3 +1,4 @@
+import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
 import { describe, expect, it } from 'vitest';
 import { ChartController } from '#lib/chart/controller.ts';
 import { indexToTimestamp } from '#lib/chart/drawings.ts';
@@ -21,7 +22,7 @@ function pointAt(controller: ChartController, x: number, y: number) {
 }
 
 function chart(): ChartController {
-	const controller = new ChartController();
+	const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 	controller.resize(1000, 600);
 	controller.setCandles(
 		Array.from({ length: 200 }, (_, i): Candle => ({
@@ -452,6 +453,7 @@ describe('ChartController normalized interactions', () => {
 					.interact({ type: 'pointerup', pointerId: 3, x: 400, y: 300 })
 					.effects.filter((effect) => effect.type === 'create-drawing')
 			).toHaveLength(1);
+			controller.setDrawings([]);
 			const before = controller.getRenderState().viewport.rightIndex;
 			controller.interact({
 				type: 'pointerdown',
@@ -618,7 +620,7 @@ describe('ChartController normalized interactions', () => {
 			{ type: 'select-drawing', drawingId: null }
 		]);
 		expect(controller.getSelectedDrawingId()).toBeNull();
-		expect(controller.getRenderState().drawings[0].points).toEqual(drawing.points);
+		expect(controller.getRenderState().drawings).toEqual([]);
 		expect(controller.interact({ type: 'keydown', key: 'Backspace' }).effects).toEqual([]);
 		expect(
 			controller.interact({ type: 'pointerup', pointerId: 1, x: 340, y: 270 }).effects
@@ -901,7 +903,7 @@ describe('Magnet Mode target eligibility', () => {
 	it.each(['linear', 'log'] as const)(
 		'ranks targets in %s screen space rather than price distance',
 		(mode) => {
-			const controller = new ChartController();
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			controller.resize(1000, 600);
 			controller.setCandles([
 				{
@@ -944,7 +946,7 @@ describe('Magnet Mode target eligibility', () => {
 	])(
 		'breaks equal screen distances in high, low, open, close order ($expected)',
 		({ candle, first, second, expected }) => {
-			const controller = new ChartController();
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			controller.resize(1000, 600);
 			controller.setCandles([{ ...candle, openTime: 1704067200, volume: 1, isClosed: true }]);
 			controller.setActiveTool('ray');

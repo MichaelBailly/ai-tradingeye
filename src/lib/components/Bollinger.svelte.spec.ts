@@ -1,3 +1,5 @@
+import { testDrawingEditing as controllerEditing } from './chartFixtures.test-support.ts';
+import { testDrawingEditing, testIndicatorSettings } from './chartFixtures.test-support.ts';
 import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
 import '../../routes/layout.css';
 import { expect, it, beforeEach, afterEach } from 'vitest';
@@ -20,10 +22,6 @@ it('shows configured prices and insufficient history for the selected Candle', a
 			instrument: 'KRAKEN:BTC/USD',
 			timeframe: '1D',
 			priceDecimals: 3,
-			indicatorSettings: {
-				...DEFAULT_APPLIED_INDICATOR_SETTINGS,
-				bollinger: { enabled: true, length: 2, multiplier: 2 }
-			},
 			candles: [1, 3].map((close, i) => ({
 				openTime: 1704067200 + i * 86400,
 				open: close,
@@ -32,7 +30,12 @@ it('shows configured prices and insufficient history for the selected Candle', a
 				low: close,
 				volume: 1,
 				isClosed: false
-			}))
+			})),
+			editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+			indicatorSettings: testIndicatorSettings({
+				...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+				bollinger: { enabled: true, length: 2, multiplier: 2 }
+			})
 		}
 	});
 	await expect.element(page.getByTestId('bollinger-readout')).toMatchTextContent('Upper 4.000');
@@ -46,7 +49,7 @@ it('follows shared hover, refreshes a stationary selection, and returns to lates
 	const host = document.createElement('div');
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.appendChild(host);
-	const controller = new ChartController();
+	const controller = new ChartController(controllerEditing({ instrument: '' }));
 	const candles = [1, 3, 5].map((close, i) => ({
 		openTime: 1704067200 + i * 86400,
 		open: close,
@@ -64,11 +67,12 @@ it('follows shared hover, refreshes a stationary selection, and returns to lates
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				priceDecimals: 2,
-				indicatorSettings: {
+				controller,
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings({
 					rsi: { enabled: true, length: 14 },
 					bollinger: { enabled: true, length: 2, multiplier: 2 }
-				},
-				controller
+				})
 			}
 		});
 		const readout = page.getByTestId('bollinger-readout');
@@ -100,31 +104,18 @@ it('follows shared hover, refreshes a stationary selection, and returns to lates
 });
 
 it('applies valid settings immediately, retains last valid values and traps/restores keyboard focus', async () => {
-	let indicatorSettings = {
+	const indicatorSettings = {
 		...DEFAULT_APPLIED_INDICATOR_SETTINGS,
 		bollinger: { enabled: true, length: 20, multiplier: 2 }
 	};
-	const mounted = await render(CandlestickChart, {
+	await render(CandlestickChart, {
 		target: testHost,
 		props: {
 			candles: [],
 			instrument: 'KRAKEN:BTC/USD',
 			timeframe: '1D',
-			indicatorSettings,
-			onBollingerLengthChange: (bollingerLength: number) => {
-				indicatorSettings = {
-					...indicatorSettings,
-					bollinger: { ...indicatorSettings.bollinger, length: bollingerLength }
-				};
-				void mounted.rerender({ indicatorSettings });
-			},
-			onBollingerMultiplierChange: (bollingerMultiplier: number) => {
-				indicatorSettings = {
-					...indicatorSettings,
-					bollinger: { ...indicatorSettings.bollinger, multiplier: bollingerMultiplier }
-				};
-				void mounted.rerender({ indicatorSettings });
-			}
+			editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+			indicatorSettings: testIndicatorSettings(indicatorSettings)
 		}
 	});
 	const gear = page.getByRole('button', { name: 'Bollinger Bands settings' });
@@ -161,7 +152,7 @@ it('applies valid settings immediately, retains last valid values and traps/rest
 import { drawBollinger } from '#lib/chart/bollingerRenderer.ts';
 
 it('leaves log line and fill gaps for nonpositive lower bands while drawing positive bands', () => {
-	const controller = new ChartController();
+	const controller = new ChartController(controllerEditing({ instrument: '' }));
 	controller.resize(500, 300);
 	controller.setCandles(
 		[1, 2, 3].map((close, i) => ({
@@ -204,7 +195,7 @@ it('leaves log line and fill gaps for nonpositive lower bands while drawing posi
 });
 
 it('propagates one replacement snapshot to both readouts, calculations and visibility', async () => {
-	const controller = new ChartController();
+	const controller = new ChartController(controllerEditing({ instrument: '' }));
 	const mounted = await render(CandlestickChart, {
 		target: testHost,
 		props: {
@@ -220,28 +211,29 @@ it('propagates one replacement snapshot to both readouts, calculations and visib
 				volume: 1,
 				isClosed: true
 			})),
-			indicatorSettings: {
+			editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+			indicatorSettings: testIndicatorSettings({
 				rsi: { enabled: true, length: 1 },
 				bollinger: { enabled: true, length: 2, multiplier: 2 }
-			}
+			})
 		}
 	});
 	await expect.element(page.getByTestId('rsi-readout')).toMatchTextContent('RSI (1) 100.00');
 	await expect.element(page.getByTestId('bollinger-readout')).toMatchTextContent('Upper 6.00');
 	await mounted.rerender({
-		indicatorSettings: {
+		indicatorSettings: testIndicatorSettings({
 			rsi: { enabled: true, length: 500 },
 			bollinger: { enabled: true, length: 2, multiplier: 1 }
-		}
+		})
 	});
 	await expect.element(page.getByTestId('rsi-readout')).toMatchTextContent('RSI (500) —');
 	await expect.element(page.getByTestId('bollinger-readout')).toMatchTextContent('Upper 5.00');
 	expect(controller.getRenderState().rsi!.values).toEqual([null, null, null]);
 	await mounted.rerender({
-		indicatorSettings: {
+		indicatorSettings: testIndicatorSettings({
 			rsi: { enabled: false, length: 500 },
 			bollinger: { enabled: true, length: 2, multiplier: 1 }
-		}
+		})
 	});
 	await expect.element(page.getByTestId('rsi-readout')).not.toBeInTheDocument();
 	await expect.element(page.getByTestId('bollinger-readout')).toMatchTextContent('(2, 1)');

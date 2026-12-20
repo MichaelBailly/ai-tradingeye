@@ -1,3 +1,5 @@
+import { testDrawingEditing as controllerEditing } from './chartFixtures.test-support.ts';
+import { testIndicatorSettings } from './chartFixtures.test-support.ts';
 import '../../routes/layout.css';
 import type { DrawingStyleByType } from '#lib/types/drawingTemplates.ts';
 import { page } from 'vitest/browser';
@@ -52,7 +54,7 @@ it.each(['rectangle', 'ray', 'fibonacci_retracement'] as const)(
 			storage: null,
 			persistence: { create: async () => {}, update: async () => {}, delete: async () => {} }
 		});
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		let savedName = '';
 		try {
 			await render(CandlestickChart, {
@@ -95,7 +97,8 @@ it.each(['rectangle', 'ray', 'fibonacci_retracement'] as const)(
 							return Promise.reject(new Error('unused'));
 						},
 						delete: async () => {}
-					}
+					},
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			editing.select(base.id);

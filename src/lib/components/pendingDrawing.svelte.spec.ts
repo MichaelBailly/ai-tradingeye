@@ -1,3 +1,5 @@
+import { testDrawingEditing as controllerEditing } from './chartFixtures.test-support.ts';
+import { testIndicatorSettings } from './chartFixtures.test-support.ts';
 import { expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { get } from 'svelte/store';
@@ -49,7 +51,7 @@ function setup() {
 			}
 		}
 	});
-	const controller = new ChartController();
+	const controller = new ChartController(controllerEditing({ instrument: '' }));
 	const host = document.createElement('div');
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.append(host);
@@ -60,6 +62,7 @@ it.each(['rectangle', 'fibonacci_retracement'] as const)(
 	'keeps pending %s pointer edits active across saved identity replacement',
 	async (type) => {
 		const { editing, controller, host, updates, complete } = setup();
+		editing.setActiveTool(type);
 		const mounted = await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -68,7 +71,7 @@ it.each(['rectangle', 'fibonacci_retracement'] as const)(
 				candles,
 				editing,
 				controller,
-				activeTool: type
+				indicatorSettings: testIndicatorSettings()
 			}
 		});
 		try {
@@ -136,7 +139,14 @@ it.each(['rectangle', 'fibonacci_retracement'] as const)(
 		const { editing, controller, host, updates, complete } = setup();
 		const mounted = await render(CandlestickChart, {
 			target: host,
-			props: { instrument: 'KRAKEN:BTC/USD', timeframe: '1D', candles, editing, controller }
+			props: {
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				candles,
+				editing,
+				controller,
+				indicatorSettings: testIndicatorSettings()
+			}
 		});
 		try {
 			const creating = editing.create({
@@ -211,7 +221,14 @@ it.each([
 	const { editing, controller, host, updates, deletions, complete } = setup();
 	const mounted = await render(CandlestickChart, {
 		target: host,
-		props: { instrument: 'KRAKEN:BTC/USD', timeframe: '1D', candles, editing, controller }
+		props: {
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1D',
+			candles,
+			editing,
+			controller,
+			indicatorSettings: testIndicatorSettings()
+		}
 	});
 	try {
 		const creating = editing.create({
@@ -263,7 +280,14 @@ it('resets settings and selection across Pair transitions while retaining edited
 	const { editing, controller, host, complete } = setup();
 	const mounted = await render(CandlestickChart, {
 		target: host,
-		props: { instrument: 'KRAKEN:BTC/USD', timeframe: '1D', candles, editing, controller }
+		props: {
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1D',
+			candles,
+			editing,
+			controller,
+			indicatorSettings: testIndicatorSettings()
+		}
 	});
 	try {
 		const creating = editing.create({

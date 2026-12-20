@@ -1,3 +1,5 @@
+import { get } from 'svelte/store';
+import { type DrawingEditing } from '#lib/drawings/editing.ts';
 import {
 	DEFAULT_MAGNET_MODE,
 	resolveMagnetTarget,
@@ -6,7 +8,6 @@ import {
 } from '#lib/chart/magnet.ts';
 import { validateRayPoints } from '#lib/types/drawings.ts';
 import {
-	applyDrawingUpdate,
 	type Drawing,
 	type DrawingDraft,
 	type DrawingTool,
@@ -52,7 +53,12 @@ interface Point {
 	y: number;
 }
 export type InteractionCommand =
-	| (Point & { type: 'pointerdown'; pointerId: number; pointerType: string; button: number })
+	| (Point & {
+			type: 'pointerdown';
+			pointerId: number;
+			pointerType: string;
+			button: number;
+	  })
 	| (Point & { type: 'pointermove'; pointerId: number; pointerType: string })
 	| (Point & { type: 'pointerup' | 'pointercancel'; pointerId: number })
 	| { type: 'pointerleave' }
@@ -86,7 +92,6 @@ interface DrawingMoveDragState {
 	drawingId: string;
 	startSlot: number;
 	startPrice: number;
-	initialDrawing: Drawing;
 	initialSlots: [number, number];
 	changed: boolean;
 }
@@ -95,7 +100,6 @@ interface DrawingResizeDragState {
 	kind: 'resize';
 	drawingId: string;
 	handle: DrawingHandleId;
-	initialDrawing: Drawing;
 	changed: boolean;
 }
 
@@ -103,23 +107,33 @@ type DrawingDragState = DrawingMoveDragState | DrawingResizeDragState;
 
 /** DOM-independent gesture state. ChartController supplies navigation/projection operations. */
 export class ChartInteraction {
-	drawings: Drawing[] = [];
-	lockAllDrawings = false;
+	get drawings() {
+		return get(this.editing).drawings;
+	}
+	get lockAllDrawings() {
+		return get(this.editing).lockAllDrawings;
+	}
+	get selectedDrawingId() {
+		return get(this.editing).selectedDrawingId;
+	}
+	get activeTool() {
+		return get(this.editing).activeTool;
+	}
+	get draft() {
+		return get(this.editing).draftDrawing;
+	}
+	set draft(value: DrawingDraft | null) {
+		this.editing.previewCreation(value);
+	}
 	private pendingLockedClick: { id: string; x: number; y: number } | null = null;
+	private activeDrawingDrag: DrawingDragState | null = null;
 	isDrawingLocked(id: string) {
-		return this.lockAllDrawings || !!this.drawings.find((d) => d.id === id)?.locked;
+		return this.editing.isLocked(id);
 	}
 	setLockAllDrawings(locked: boolean) {
-		if (this.lockAllDrawings === locked) return;
-		this.cancelDrawingDrag();
-		this.lockAllDrawings = locked;
-		this.controller.markDirty();
+		this.editing.setLockAllDrawings(locked);
 	}
 
-	private selectedDrawingId: string | null = null;
-	private activeDrawingDrag: DrawingDragState | null = null;
-	private activeTool: DrawingTool = 'pointer';
-	private draft: DrawingDraft | null = null;
 	private magnetMode: MagnetMode = { ...DEFAULT_MAGNET_MODE };
 	private magnetOverride = false;
 	private magnetPointer: Point | null = null;
@@ -205,12 +219,16 @@ export class ChartInteraction {
 	private pinchMetrics(): { distance: number; midX: number } | null {
 		if (this.pointers.size !== 2) return null;
 		const [a, b] = [...this.pointers.values()];
-		return { distance: Math.hypot(b.x - a.x, b.y - a.y), midX: (a.x + b.x) / 2 };
+		return {
+			distance: Math.hypot(b.x - a.x, b.y - a.y),
+			midX: (a.x + b.x) / 2
+		};
 	}
 
 	constructor(
 		private readonly controller: ChartController,
-		private readonly defaultStyle: (type: Exclude<DrawingTool, 'pointer'>) => DrawingDraft['style']
+		private readonly defaultStyle: (type: Exclude<DrawingTool, 'pointer'>) => DrawingDraft['style'],
+		public editing: DrawingEditing
 	) {}
 
 	setDrawings(
@@ -218,55 +236,25 @@ export class ChartInteraction {
 		identityReplacement?: { temporaryId: string; savedId: string } | null
 	): void {
 		if (
-			this.activeDrawingDrag &&
-			drawings.some(
-				(d) => d.id === this.activeDrawingDrag?.drawingId && (d.locked || this.lockAllDrawings)
-			)
-		) {
-			this.activeDrawingDrag = null;
-			this.primaryPointerId = null;
-			this.dragZone = null;
-		}
-		const drag = this.activeDrawingDrag;
-		const previousId = drag?.drawingId;
-		if (identityReplacement) {
-			const { temporaryId, savedId } = identityReplacement;
-			if (this.selectedDrawingId === temporaryId) this.selectedDrawingId = savedId;
-			if (drag?.drawingId === temporaryId) {
-				drag.drawingId = savedId;
-				drag.initialDrawing = { ...drag.initialDrawing, id: savedId };
-			}
-		}
-		// Pointer previews live in the interaction state machine until pointerup. A save
-		// or style publication must not replace the coordinates under an active drag.
-		const preview = this.drawings.find((d) => d.id === previousId);
-		this.drawings =
-			drag && preview
-				? drawings.map((d) => (d.id === drag.drawingId ? { ...d, points: preview.points } : d))
-				: drawings;
-		if (this.selectedDrawingId !== null && !drawings.some((d) => d.id === this.selectedDrawingId)) {
-			this.selectedDrawingId = null;
-		}
-		if (
-			this.activeDrawingDrag !== null &&
-			!drawings.some((d) => d.id === this.activeDrawingDrag?.drawingId)
-		) {
+			identityReplacement &&
+			this.activeDrawingDrag?.drawingId === identityReplacement.temporaryId
+		)
+			this.activeDrawingDrag.drawingId = identityReplacement.savedId;
+		this.editing.replace(get(this.editing).instrument, drawings, identityReplacement);
+		if (!get(this.editing).dragDrawing && this.activeDrawingDrag) {
 			this.activeDrawingDrag = null;
 			this.primaryPointerId = null;
 			this.dragZone = null;
 		}
 		this.controller.markDirty();
 	}
-
-	getSelectedDrawingId(): string | null {
+	getSelectedDrawingId() {
 		return this.selectedDrawingId;
 	}
-
-	setSelectedDrawingId(drawingId: string | null): boolean {
-		const nextId =
-			drawingId !== null && this.drawings.some((d) => d.id === drawingId) ? drawingId : null;
-		if (this.selectedDrawingId === nextId) return false;
-		this.selectedDrawingId = nextId;
+	setSelectedDrawingId(id: string | null): boolean {
+		const next = id !== null && this.drawings.some((d) => d.id === id) ? id : null;
+		if (next === this.selectedDrawingId) return false;
+		this.editing.select(next);
 		this.controller.markDirty();
 		return true;
 	}
@@ -276,13 +264,18 @@ export class ChartInteraction {
 	}
 
 	private updateDrawing(drawingId: string, update: UpdateDrawingInput): boolean {
-		const index = this.drawings.findIndex((drawing) => drawing.id === drawingId);
-		if (index < 0 || this.isDrawingLocked(drawingId)) return false;
-		const updated = this.drawings.slice();
-		updated[index] = applyDrawingUpdate(this.drawings[index], update);
-		this.drawings = updated;
-		this.controller.markDirty();
-		return true;
+		if (update.points) {
+			if (get(this.editing).dragDrawing)
+				return this.editing.previewPoints(drawingId, update.points);
+			if (this.editing.isLocked(drawingId)) return false;
+			void this.editing.commitPoints(drawingId, update.points);
+			return true;
+		}
+		if (update.style) {
+			this.editing.previewStyle(drawingId, update.style, true);
+			return true;
+		}
+		return false;
 	}
 
 	getDrawingGeometry(drawingId: string): DrawingGeometry | null {
@@ -331,9 +324,9 @@ export class ChartInteraction {
 		const startPrice = this.controller.yToPrice(y);
 		if (!Number.isFinite(startPrice)) return false;
 
+		this.editing.beginDrag(drawingId);
 		this.activeDrawingDrag = {
 			kind: 'move',
-			initialDrawing: applyDrawingUpdate(drawing, { points: drawing.points }),
 			drawingId,
 			startSlot,
 			startPrice: Math.max(MIN_DRAWING_PRICE, startPrice),
@@ -351,11 +344,11 @@ export class ChartInteraction {
 			return false;
 		}
 
+		this.editing.beginDrag(drawingId);
 		this.activeDrawingDrag = {
 			kind: 'resize',
 			drawingId,
 			handle,
-			initialDrawing: applyDrawingUpdate(drawing, { points: drawing.points }),
 			changed: false
 		};
 		return true;
@@ -367,6 +360,11 @@ export class ChartInteraction {
 		if (!drag) return false;
 		if ((layout.rsiHeight ?? 0) > 0 && y >= layout.plotHeight) return false;
 
+		const initialDrawing = get(this.editing).dragDrawing;
+		if (!initialDrawing) {
+			this.activeDrawingDrag = null;
+			return false;
+		}
 		let nextPoints: Drawing['points'];
 
 		if (drag.kind === 'move') {
@@ -376,7 +374,7 @@ export class ChartInteraction {
 			const rawCurrentPrice = this.controller.yToPrice(y);
 			if (!Number.isFinite(rawCurrentPrice)) return false;
 			nextPoints = moveDrawingPoints(
-				drag.initialDrawing,
+				initialDrawing,
 				{
 					deltaSlots,
 					initialSlots: drag.initialSlots,
@@ -388,8 +386,8 @@ export class ChartInteraction {
 		} else {
 			const point = this.pixelToDrawingPoint(x, y);
 			if (!point) return false;
-			if (drag.initialDrawing.type === 'ray') {
-				const other = drag.initialDrawing.points[drag.handle === 'p1' ? 1 : 0];
+			if (initialDrawing.type === 'ray') {
+				const other = initialDrawing.points[drag.handle === 'p1' ? 1 : 0];
 				// Preserve an exact collision despite price/pixel round-trip rounding.
 				if (
 					!this.getMagnetTarget(this.controller.getRenderState(), { x, y }) &&
@@ -398,55 +396,47 @@ export class ChartInteraction {
 				)
 					point.price = other.price;
 			}
-			nextPoints = resizeDrawingPoints(drag.initialDrawing, drag.handle, point);
+			nextPoints = resizeDrawingPoints(initialDrawing, drag.handle, point);
 		}
 
 		const pointsChanged =
-			nextPoints[0].time !== drag.initialDrawing.points[0].time ||
-			nextPoints[1].time !== drag.initialDrawing.points[1].time ||
-			Math.abs(nextPoints[0].price - drag.initialDrawing.points[0].price) > 1e-12 ||
-			Math.abs(nextPoints[1].price - drag.initialDrawing.points[1].price) > 1e-12;
+			nextPoints[0].time !== initialDrawing.points[0].time ||
+			nextPoints[1].time !== initialDrawing.points[1].time ||
+			Math.abs(nextPoints[0].price - initialDrawing.points[0].price) > 1e-12 ||
+			Math.abs(nextPoints[1].price - initialDrawing.points[1].price) > 1e-12;
 
 		drag.changed = pointsChanged;
 		return this.updateDrawing(drag.drawingId, { points: nextPoints });
 	}
 
-	private commitDrawingDrag(): { id: string; points: Drawing['points'] } | null {
+	private commitDrawingDrag(): {
+		id: string;
+		points: Drawing['points'];
+	} | null {
 		const drag = this.activeDrawingDrag;
-		if (!drag) return null;
 		this.activeDrawingDrag = null;
-
-		if (!drag.changed) return null;
-		const drawing = this.drawings.find((d) => d.id === drag.drawingId);
-		if (!drawing) return null;
-		if (drawing.type === 'ray' && !validateRayPoints(drawing.points).ok) {
-			this.updateDrawing(drag.drawingId, { points: drag.initialDrawing.points });
+		const preview = get(this.editing).dragDrawing;
+		const drawing = preview ? this.drawings.find((d) => d.id === preview.id) : null;
+		if (
+			!drag?.changed ||
+			!drawing ||
+			(drawing.type === 'ray' && !validateRayPoints(drawing.points).ok)
+		) {
+			this.editing.cancelPreview();
 			return null;
 		}
-
-		return {
-			id: drawing.id,
-			points: [{ ...drawing.points[0] }, { ...drawing.points[1] }]
-		};
+		return { id: drawing.id, points: drawing.points };
 	}
-
 	private cancelDrawingDrag(): boolean {
-		const drag = this.activeDrawingDrag;
-		if (!drag) return false;
+		if (!this.activeDrawingDrag) return false;
 		this.activeDrawingDrag = null;
-
-		const restored = this.updateDrawing(drag.drawingId, { points: drag.initialDrawing.points });
-		if (!restored) {
-			this.controller.markDirty();
-		}
+		this.editing.cancelPreview();
+		this.controller.markDirty();
 		return true;
 	}
-
 	setActiveTool(tool: DrawingTool): void {
-		if (this.activeTool === tool && (tool !== 'pointer' || this.draftDrawing === null)) return;
-		this.activeTool = tool;
-		if (this.draftDrawing?.type !== tool) this.cancelPlacement();
-		if (tool !== 'pointer') this.selectedDrawingId = null;
+		this.cancelDrawingDrag();
+		this.editing.setActiveTool(tool);
 		this.controller.markDirty();
 	}
 
@@ -466,14 +456,20 @@ export class ChartInteraction {
 
 		const rawPrice = this.controller.yToPrice(y);
 		if (!Number.isFinite(rawPrice)) return null;
-		const target = this.getMagnetTarget(this.controller.getRenderState(), { x, y });
+		const target = this.getMagnetTarget(this.controller.getRenderState(), {
+			x,
+			y
+		});
 		const price = target?.price ?? Math.max(MIN_DRAWING_PRICE, rawPrice);
 		return { time, price };
 	}
 
 	private select(drawingId: string | null, effects: InteractionEffect[]): void {
 		if (this.setSelectedDrawingId(drawingId)) {
-			effects.push({ type: 'select-drawing', drawingId: this.getSelectedDrawingId() });
+			effects.push({
+				type: 'select-drawing',
+				drawingId: this.getSelectedDrawingId()
+			});
 		}
 	}
 
@@ -563,7 +559,6 @@ export class ChartInteraction {
 			if (drawingId !== null) {
 				if (this.isDrawingLocked(drawingId)) return 'handled';
 				this.cancelDrawingDrag();
-				this.setSelectedDrawingId(null);
 				this.primaryPointerId = null;
 				this.dragZone = null;
 				effects.push(
@@ -613,6 +608,14 @@ export class ChartInteraction {
 	}
 
 	handle(command: InteractionCommand): InteractionResult {
+		if (this.activeDrawingDrag) {
+			const baseline = get(this.editing).dragDrawing;
+			if (!baseline) {
+				this.activeDrawingDrag = null;
+				this.primaryPointerId = null;
+				this.dragZone = null;
+			} else this.activeDrawingDrag.drawingId = baseline.id;
+		}
 		if (command.type === 'magnet-override') {
 			this.magnetOverride = command.active;
 			this.refreshDrawingPreview();
@@ -765,7 +768,10 @@ export class ChartInteraction {
 					this.lastPinch = this.pinchMetrics();
 				}
 				return this.pointers.size === 1
-					? { cursor: this.cursor(zone, command, this.dragZone !== null), effects }
+					? {
+							cursor: this.cursor(zone, command, this.dragZone !== null),
+							effects
+						}
 					: { cursor: 'crosshair', effects };
 			}
 			case 'pointermove': {

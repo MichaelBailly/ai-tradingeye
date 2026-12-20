@@ -1,3 +1,4 @@
+import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
 import { DEFAULT_RSI_APPEARANCE } from '#lib/indicators/appearance.ts';
 import {
 	DEFAULT_APPLIED_INDICATOR_SETTINGS,
@@ -24,7 +25,7 @@ function candles(prices = closes): Candle[] {
 	}));
 }
 function chart(prices = closes) {
-	const controller = new ChartController();
+	const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 	controller.resize(900, 500);
 	controller.setCandles(candles(prices));
 	controller.applyIndicatorSettings({
@@ -86,7 +87,7 @@ describe('RSI history and live updates', () => {
 		expect(controller.getRenderState().rsi!.values).toEqual([]);
 	});
 	it('reserves one quarter of chart height and restores the original price pane', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(900, 500);
 		controller.setCandles(candles());
 		const original = controller.getRenderState();
@@ -200,7 +201,7 @@ function divergenceCandles(): Candle[] {
 }
 
 it('connects neighboring confirmed RSI lows to matching Candle lows inside the thresholds', () => {
-	const controller = new ChartController();
+	const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 	controller.setCandles(divergenceCandles());
 	controller.applyIndicatorSettings({
 		...DEFAULT_APPLIED_INDICATOR_SETTINGS,
@@ -217,7 +218,7 @@ it('connects neighboring confirmed RSI lows to matching Candle lows inside the t
 });
 
 it('applies maximum RSI Pattern Span to endpoint slots and retains older qualifying history', () => {
-	const controller = new ChartController();
+	const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 	const history = [
 		...divergenceCandles(),
 		...candles(Array<number>(100).fill(106)).map((c, i) => ({
@@ -243,7 +244,7 @@ it('applies maximum RSI Pattern Span to endpoint slots and retains older qualify
 });
 
 function patternChart(data: Candle[], options: Partial<AppliedIndicatorSettings['rsi']> = {}) {
-	const controller = new ChartController();
+	const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 	controller.resize(900, 500);
 	controller.setCandles(data);
 	controller.applyIndicatorSettings({

@@ -1,3 +1,4 @@
+import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
 import type { Candle } from '#lib/types/market.ts';
@@ -17,7 +18,7 @@ function candles(prices: number[]): Candle[] {
 
 describe('Viewport transitions through the Chart Controller', () => {
 	it('fits Bollinger Bands before publishing the settings transition, with pure snapshot reads', () => {
-		const chart = new ChartController();
+		const chart = new ChartController(testDrawingEditing({ instrument: '' }));
 		chart.resize(900, 500);
 		chart.setCandles(candles([1, 5]));
 		chart.setNowMs(1704153600000);
@@ -43,7 +44,7 @@ describe('Viewport transitions through the Chart Controller', () => {
 		expect(chart.consumeDirty()).toBe(false);
 	});
 	it('defers initial fitting until layout arrives even when Indicator settings change', () => {
-		const chart = new ChartController();
+		const chart = new ChartController(testDrawingEditing({ instrument: '' }));
 		chart.setPriceScaleMode('log');
 		const unfitted = { ...chart.getRenderState().priceScale };
 		chart.setCandles(candles([10, 100]));
@@ -78,7 +79,7 @@ describe('Viewport transitions through the Chart Controller', () => {
 		],
 		['explicit Viewport', (chart: ChartController) => chart.setViewport({ rightIndex: 17 })]
 	] as const)('fits immediately after %s, without a render read', (_name, transition) => {
-		const chart = new ChartController();
+		const chart = new ChartController(testDrawingEditing({ instrument: '' }));
 		chart.resize(176, 228);
 		chart.setCandles(candles([...Array<number>(10).fill(10), ...Array<number>(10).fill(100)]));
 		transition(chart);
@@ -90,8 +91,8 @@ describe('Viewport transitions through the Chart Controller', () => {
 	it.each(['linear', 'log'] as const)(
 		'keeps snapshot reads independent of subsequent %s navigation and manual scaling',
 		(mode) => {
-			const inspected = new ChartController();
-			const unread = new ChartController();
+			const inspected = new ChartController(testDrawingEditing({ instrument: '' }));
+			const unread = new ChartController(testDrawingEditing({ instrument: '' }));
 			for (const chart of [inspected, unread]) {
 				chart.resize(900, 500);
 				chart.setPriceScaleMode(mode);
@@ -125,7 +126,7 @@ describe('Viewport transitions through the Chart Controller', () => {
 });
 
 it('keeps a panned Viewport anchored when older Candles are prepended', () => {
-	const chart = new ChartController();
+	const chart = new ChartController(testDrawingEditing({ instrument: '' }));
 	chart.resize(900, 500);
 	const original = candles(Array.from({ length: 200 }, (_, i) => i + 100));
 	chart.setCandles(original);

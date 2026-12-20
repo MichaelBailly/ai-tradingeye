@@ -1,3 +1,4 @@
+import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
 import { describe, expect, it } from 'vitest';
 import type { Candle } from '#lib/types/market.ts';
 import {
@@ -29,7 +30,7 @@ function makeCandles(count: number, startTime = 1704067200): Candle[] {
 
 describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 	it('frames the latest Candle with ~8 empty slots of right-side breathing room', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(1000, 600);
 		controller.setCandles(makeCandles(200));
 
@@ -45,7 +46,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 	});
 
 	it('culls off-screen Candles so only the visible Viewport slice is rendered', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(800, 500);
 		controller.setCandles(makeCandles(500));
 
@@ -56,7 +57,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 	});
 
 	it('auto-fits linear Price Scale strictly to visible Candles with vertical padding', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(800, 500);
 
 		const candles = makeCandles(300);
@@ -88,7 +89,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 	});
 
 	it('tracks dirty flag across updates and clears it on consumeDirty', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(900, 500);
 		expect(controller.consumeDirty()).toBe(true);
 		expect(controller.consumeDirty()).toBe(false);
@@ -102,7 +103,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 	});
 
 	it('zooms Time Scale anchored at the cursor X and clamps Candle width', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(1000, 600);
 		controller.setCandles(makeCandles(200));
 
@@ -127,7 +128,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 	});
 
 	it('smoothly damps zoom toward target while keeping the cursor slot anchored', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(1000, 600);
 		controller.setCandles(makeCandles(200));
 
@@ -158,7 +159,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 	});
 
 	it('pans horizontally with crisp 1:1 pixel tracking and allows panning into future whitespace', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(1000, 600);
 		controller.setCandles(makeCandles(200));
 
@@ -192,7 +193,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 	});
 
 	it('switches Price Scale to manual on vertical drag and restores auto-fit on reset', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(1000, 600);
 		controller.setCandles(makeCandles(200));
 
@@ -222,7 +223,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 	});
 
 	it('zooms Time Scale on horizontal gutter drag and resets Viewport cleanly', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(1000, 600);
 		controller.setCandles(makeCandles(200));
 
@@ -240,7 +241,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 	});
 
 	it('maps prices logarithmically in Log mode with geometric midpoints and readable ticks', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(1000, 600);
 
 		// Candles spanning 100 -> 10,000 (2 orders of magnitude)
@@ -324,7 +325,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 		expect(loadPriceScalePreferences(fakeStorage)).toEqual({ autoFit: true, mode: 'linear' });
 
 		// Controller preserves restored autoFit=false across setCandles while still framing prices
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(1000, 600);
 		controller.setAutoFit(false);
 		controller.setPriceScaleMode('log');
@@ -337,7 +338,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 	});
 
 	it('keeps the right edge anchored on the latest Candle when switching Timeframes while viewing live/recent data', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(1000, 600);
 		controller.setCandles(makeCandles(200));
 
@@ -358,7 +359,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 	});
 
 	it('preserves the Viewport center timestamp when switching Timeframes while scrolled back into history', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(1000, 600);
 
 		const startTime = 1704067200; // 2024-01-01T00:00:00Z
@@ -398,7 +399,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 	});
 
 	it('clamps to the earliest available Candle when historical center timestamp predates the new Timeframe series', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(1000, 600);
 
 		const startTime = 1609459200; // 2021-01-01
@@ -436,7 +437,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 	});
 
 	it('formats Price Scale tick labels using the configured Pair priceDecimals', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(800, 500);
 		controller.setCandles(
 			Array.from({ length: 20 }, (_, i) => ({
@@ -467,7 +468,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 	});
 
 	it('formats sub-$1 US Stock prices to 4 decimal places across Price Scale, crosshair, and last price when priceDecimals is 2', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(800, 500);
 		controller.setPriceDecimals(2);
 		controller.setAssetClass('us_equity');
@@ -496,7 +497,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 	});
 
 	it('updates Forming Candle live without resetting pan/zoom, shifts rightIndex on rollover, and exposes lastPrice countdown', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(1000, 600);
 		controller.setTimeframe('1D');
 		controller.setPriceDecimals(1);
@@ -553,7 +554,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 	});
 
 	it('pans vertically with 1:1 pixel tracking in linear and log modes and disables autoFit', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(1000, 600);
 		const candles = makeCandles(200);
 		controller.setCandles(candles);
@@ -593,7 +594,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 	});
 
 	it('positions the last Candle at the middle right on initial load and Viewport reset in linear and log modes', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(1000, 600);
 		// Strong uptrend so the last Candle sits near the top of the Price Scale range without centering
 		const candles = makeCandles(200);
@@ -637,7 +638,7 @@ describe('ChartController (Viewport, Time Scale, Price Scale)', () => {
 		const lastClose = candles[lastIndex].close;
 
 		for (const mode of ['linear', 'log'] as const) {
-			const controller = new ChartController();
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			controller.setAutoFit(false);
 			controller.setPriceScaleMode(mode);
 			controller.setCandles(candles);

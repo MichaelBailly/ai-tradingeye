@@ -1,3 +1,4 @@
+import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
 import { describe, expect, it } from 'vitest';
 import { renderChart } from './renderer';
 import { ChartController } from './controller';
@@ -27,7 +28,7 @@ function release(controller: ChartController) {
 	);
 }
 function setup() {
-	const controller = new ChartController();
+	const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 	controller.resize(1000, 600);
 	controller.setTimeframe('1D');
 	controller.setCandles(

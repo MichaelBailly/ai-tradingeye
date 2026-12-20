@@ -16,10 +16,12 @@
 	let { length, multiplier, onLengthChange, onMultiplierChange, onReset, onClose }: Props =
 		$props();
 
-	let lengthInput = $derived(String(length));
-	let error = $derived((void length, ''));
-	let multiplierInput = $derived(String(multiplier));
-	let multiplierError = $derived((void multiplier, ''));
+	const appliedLength = $derived(length);
+	const appliedMultiplier = $derived(multiplier);
+	let lengthInput = $derived(String(appliedLength));
+	let error = $derived((void appliedLength, ''));
+	let multiplierInput = $derived(String(appliedMultiplier));
+	let multiplierError = $derived((void appliedMultiplier, ''));
 
 	function handleReset(): void {
 		onReset?.();

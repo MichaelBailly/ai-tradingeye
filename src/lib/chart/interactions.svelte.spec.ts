@@ -1,3 +1,4 @@
+import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
 import type { MagnetMode } from '#lib/chart/magnet.ts';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
@@ -13,7 +14,7 @@ describe('chart browser interaction adapter', () => {
 		canvas.style.left = '40px';
 		canvas.style.top = '50px';
 		document.body.append(canvas);
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(1000, 600);
 		const interact = vi.spyOn(controller, 'interact');
 		const capture = vi.spyOn(canvas, 'setPointerCapture').mockImplementation(() => {});
@@ -65,7 +66,7 @@ describe('chart browser interaction adapter', () => {
 	});
 	it('forwards wheel units and modifiers, double-click, hover and leave, then removes listeners on detach', () => {
 		const canvas = document.createElement('canvas');
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		const interact = vi.spyOn(controller, 'interact');
 		const detach = attachChartInteractions(canvas, controller);
 		try {
@@ -138,7 +139,7 @@ describe('chart browser interaction adapter', () => {
 
 	it('keeps shortcut suppression at the browser boundary and prevents defaults only for handled keys', () => {
 		const canvas = document.createElement('canvas');
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		const interact = vi.spyOn(controller, 'interact');
 		const detach = attachChartInteractions(canvas, controller);
 		const input = document.createElement('input');
@@ -183,7 +184,7 @@ describe('Magnet Mode keyboard preview', () => {
 	it('inverts snapping with stationary Ctrl, including during a drag, without changing preferences', () => {
 		const canvas = document.createElement('canvas');
 		document.body.append(canvas);
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(1000, 600);
 		controller.setCandles([
 			{
@@ -255,7 +256,7 @@ describe('Magnet Mode toolbar focus', () => {
 	it('responds to stationary Ctrl after clicking the Magnet Mode button and hovering the chart', async () => {
 		const canvas = document.createElement('canvas');
 		document.body.append(canvas);
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(1000, 600);
 		controller.setCandles([
 			{ openTime: 1704067200, open: 100, high: 120, low: 80, close: 110, volume: 1, isClosed: true }
