@@ -1,3 +1,5 @@
+import { testDrawingEditing, testIndicatorSettings } from './chartFixtures.test-support.ts';
+import { get } from 'svelte/store';
 import { page } from 'vitest/browser';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -87,10 +89,25 @@ describe('CandlestickChart.svelte', () => {
 					instrument: source.instrument,
 					timeframe: '1D',
 					candles,
-					drawings: [source],
 					magnetMode: { enabled: true, strength: 'strong' },
 					controller,
-					onCreateDrawing: (draft: DrawingDraft) => created.push(draft)
+					editing: testDrawingEditing({
+						instrument: source.instrument,
+						drawings: [source],
+						persistence: {
+							create: (input) => {
+								((draft: DrawingDraft) => created.push(draft))(input);
+								return Promise.resolve({
+									...input,
+									id: 'created-' + Math.random(),
+									locked: false,
+									createdAt: 1,
+									updatedAt: 1
+								} as Drawing);
+							}
+						}
+					}),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
@@ -121,6 +138,8 @@ describe('CandlestickChart.svelte', () => {
 
 			expect(created).toEqual([
 				{
+					instrument: source.instrument,
+					locked: false,
 					type: 'rectangle',
 					points: expectedPoints,
 					style: source.style
@@ -144,7 +163,9 @@ describe('CandlestickChart.svelte', () => {
 				props: {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
-					candles: makeSampleCandles()
+					candles: makeSampleCandles(),
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 
@@ -197,7 +218,9 @@ describe('CandlestickChart.svelte', () => {
 				props: {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
-					candles: makeSampleCandles()
+					candles: makeSampleCandles(),
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 
@@ -233,7 +256,9 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeSampleCandles(),
-					controller
+					controller,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 
@@ -324,7 +349,9 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: dailyCandles,
-					controller
+					controller,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 
@@ -381,7 +408,9 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
-					controller
+					controller,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 
@@ -458,7 +487,9 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeSampleCandles(),
-					controller
+					controller,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 
@@ -604,7 +635,9 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeSampleCandles(),
-					controller
+					controller,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 
@@ -666,7 +699,9 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeSampleCandles(),
-					controller
+					controller,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 
@@ -782,7 +817,9 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeSampleCandles(),
-					controller: controller1
+					controller: controller1,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 
@@ -811,7 +848,9 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeSampleCandles(),
-					controller: controller2
+					controller: controller2,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
@@ -852,7 +891,9 @@ describe('CandlestickChart.svelte', () => {
 				props: {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
-					candles
+					candles,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 
@@ -912,7 +953,9 @@ describe('CandlestickChart.svelte', () => {
 					timeframe: '1D',
 					candles,
 					priceDecimals: 1,
-					controller
+					controller,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 
@@ -972,7 +1015,9 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles: makeSampleCandles(),
-					controller
+					controller,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 
@@ -1069,7 +1114,9 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
-					controller
+					controller,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 
@@ -1135,7 +1182,9 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
-					controller: baseController
+					controller: baseController,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
@@ -1216,8 +1265,9 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
-					drawings,
-					controller
+					controller,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: drawings }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
@@ -1296,13 +1346,37 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
-					drawings: [] as Drawing[],
-					activeTool: 'rectangle',
-					onActiveToolChange: (tool: DrawingTool) => toolChanges.push(tool),
-					onCreateDrawing: (draft: DrawingDraft) => {
-						if (draft.type === 'rectangle') created.push(draft);
-					},
-					controller
+					controller,
+					editing: (() => {
+						const editing = testDrawingEditing({
+							instrument: 'KRAKEN:BTC/USD',
+							drawings: [] as Drawing[],
+							persistence: {
+								create: (input) => {
+									((draft: DrawingDraft) => {
+										if (draft.type === 'rectangle') created.push(draft);
+									})(input);
+									return Promise.resolve({
+										...input,
+										id: 'created-' + Math.random(),
+										locked: false,
+										createdAt: 1,
+										updatedAt: 1
+									} as Drawing);
+								}
+							}
+						});
+						editing.setActiveTool('rectangle');
+						let previousactiveTool = get(editing).activeTool;
+						editing.subscribe((state) => {
+							if (state.activeTool !== previousactiveTool) {
+								previousactiveTool = state.activeTool;
+								((tool: DrawingTool) => toolChanges.push(tool))(state.activeTool);
+							}
+						});
+						return editing;
+					})(),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
@@ -1471,13 +1545,31 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
-					drawings: [rectA, rectB],
 					controller,
-					onUpdateDrawingPoints: (
-						id: string,
-						points: [{ time: number; price: number }, { time: number; price: number }]
-					) => updates.push({ id, points }),
-					onDeleteDrawing: (id: string) => deletes.push(id)
+					editing: (() => {
+						const editing = testDrawingEditing({
+							instrument: 'KRAKEN:BTC/USD',
+							drawings: [rectA, rectB],
+							persistence: {
+								update: (id, patch) => {
+									if (patch.points) {
+										((
+											id: string,
+											points: [{ time: number; price: number }, { time: number; price: number }]
+										) => updates.push({ id, points }))(id, patch.points);
+									}
+									const current = get(editing).drawings.find((d) => d.id === id)!;
+									return Promise.resolve({ ...current, ...patch } as Drawing);
+								},
+								delete: (id) => {
+									((id: string) => deletes.push(id))(id);
+									return Promise.resolve();
+								}
+							}
+						});
+						return editing;
+					})(),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
@@ -1733,12 +1825,27 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
-					drawings: [rectDrawing],
 					controller,
-					onUpdateDrawingPoints: (
-						id: string,
-						points: [{ time: number; price: number }, { time: number; price: number }]
-					) => updates.push({ id, points })
+					editing: (() => {
+						const editing = testDrawingEditing({
+							instrument: 'KRAKEN:BTC/USD',
+							drawings: [rectDrawing],
+							persistence: {
+								update: (id, patch) => {
+									if (patch.points) {
+										((
+											id: string,
+											points: [{ time: number; price: number }, { time: number; price: number }]
+										) => updates.push({ id, points }))(id, patch.points);
+									}
+									const current = get(editing).drawings.find((d) => d.id === id)!;
+									return Promise.resolve({ ...current, ...patch } as Drawing);
+								}
+							}
+						});
+						return editing;
+					})(),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
@@ -1905,8 +2012,9 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
-					drawings: [rectDrawing],
-					controller
+					controller,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [rectDrawing] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
@@ -1994,13 +2102,41 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
-					drawings: [rectDrawing],
 					controller,
-					onUpdateDrawingStyle: (id: string, style: Drawing['style']) => {
-						if ('borderColor' in style) styleCommits.push({ id, style });
-					},
-					onOpenSettings: (id: string) => settingsClicks.push(id),
-					onDeleteDrawing: (id: string) => deletes.push(id)
+					editing: (() => {
+						const editing = (() => {
+							const editing = testDrawingEditing({
+								instrument: 'KRAKEN:BTC/USD',
+								drawings: [rectDrawing],
+								persistence: {
+									update: (id, patch) => {
+										if (patch.style) {
+											((id: string, style: Drawing['style']) => {
+												if ('borderColor' in style) styleCommits.push({ id, style });
+											})(id, patch.style);
+										}
+										const current = get(editing).drawings.find((d) => d.id === id)!;
+										return Promise.resolve({ ...current, ...patch } as Drawing);
+									},
+									delete: (id) => {
+										((id: string) => deletes.push(id))(id);
+										return Promise.resolve();
+									}
+								}
+							});
+							return editing;
+						})();
+						let previoussettingsDrawingId = get(editing).settingsDrawingId;
+						editing.subscribe((state) => {
+							if (state.settingsDrawingId !== previoussettingsDrawingId) {
+								previoussettingsDrawingId = state.settingsDrawingId;
+								if (state.settingsDrawingId !== null)
+									((id: string) => settingsClicks.push(id))(state.settingsDrawingId);
+							}
+						});
+						return editing;
+					})(),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
@@ -2149,8 +2285,9 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
-					drawings: [rectDrawing],
-					controller: controller1
+					controller: controller1,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [rectDrawing] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
@@ -2201,12 +2338,30 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
-					drawings: [],
-					activeTool: 'rectangle',
 					controller: controller2,
-					onCreateDrawing: (draft: DrawingDraft) => {
-						if (draft.type === 'rectangle') created.push(draft);
-					}
+					editing: (() => {
+						const editing = testDrawingEditing({
+							instrument: 'KRAKEN:BTC/USD',
+							drawings: [],
+							persistence: {
+								create: (input) => {
+									((draft: DrawingDraft) => {
+										if (draft.type === 'rectangle') created.push(draft);
+									})(input);
+									return Promise.resolve({
+										...input,
+										id: 'created-' + Math.random(),
+										locked: false,
+										createdAt: 1,
+										updatedAt: 1
+									} as Drawing);
+								}
+							}
+						});
+						editing.setActiveTool('rectangle');
+						return editing;
+					})(),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
@@ -2302,9 +2457,18 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
-					drawings: [rectDrawing],
 					controller,
-					onDeleteDrawing: (id: string) => deletes.push(id)
+					editing: testDrawingEditing({
+						instrument: 'KRAKEN:BTC/USD',
+						drawings: [rectDrawing],
+						persistence: {
+							delete: (id) => {
+								((id: string) => deletes.push(id))(id);
+								return Promise.resolve();
+							}
+						}
+					}),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
@@ -2426,11 +2590,26 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
-					drawings: [rectDrawing],
 					controller,
-					onUpdateDrawingStyle: (id: string, style: Drawing['style']) => {
-						if ('borderColor' in style) styleCommits.push({ id, style });
-					}
+					editing: (() => {
+						const editing = testDrawingEditing({
+							instrument: 'KRAKEN:BTC/USD',
+							drawings: [rectDrawing],
+							persistence: {
+								update: (id, patch) => {
+									if (patch.style) {
+										((id: string, style: Drawing['style']) => {
+											if ('borderColor' in style) styleCommits.push({ id, style });
+										})(id, patch.style);
+									}
+									const current = get(editing).drawings.find((d) => d.id === id)!;
+									return Promise.resolve({ ...current, ...patch } as Drawing);
+								}
+							}
+						});
+						return editing;
+					})(),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
@@ -2563,12 +2742,27 @@ describe('CandlestickChart.svelte', () => {
 					timeframe: '1D',
 					timezone: 'utc',
 					candles,
-					drawings: [rectDrawing],
 					controller,
-					onUpdateDrawingPoints: (
-						id: string,
-						points: [{ time: number; price: number }, { time: number; price: number }]
-					) => pointUpdates.push({ id, points })
+					editing: (() => {
+						const editing = testDrawingEditing({
+							instrument: 'KRAKEN:BTC/USD',
+							drawings: [rectDrawing],
+							persistence: {
+								update: (id, patch) => {
+									if (patch.points) {
+										((
+											id: string,
+											points: [{ time: number; price: number }, { time: number; price: number }]
+										) => pointUpdates.push({ id, points }))(id, patch.points);
+									}
+									const current = get(editing).drawings.find((d) => d.id === id)!;
+									return Promise.resolve({ ...current, ...patch } as Drawing);
+								}
+							}
+						});
+						return editing;
+					})(),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
@@ -2654,12 +2848,7 @@ describe('CandlestickChart.svelte', () => {
 				timeframe: '1D',
 				timezone: 'local',
 				candles,
-				drawings: [{ ...rectDrawing, points: pointUpdates[0].points }],
-				controller,
-				onUpdateDrawingPoints: (
-					id: string,
-					points: [{ time: number; price: number }, { time: number; price: number }]
-				) => pointUpdates.push({ id, points })
+				controller
 			});
 			await nextPaint();
 
@@ -2738,8 +2927,12 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
-					drawings: [rectBottom, rectTop],
-					controller
+					controller,
+					editing: testDrawingEditing({
+						instrument: 'KRAKEN:BTC/USD',
+						drawings: [rectBottom, rectTop]
+					}),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
@@ -2843,8 +3036,9 @@ describe('CandlestickChart.svelte', () => {
 					timeframe: '1D',
 					timezone: 'utc',
 					candles,
-					drawings: [rectDrawing],
-					controller
+					controller,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [rectDrawing] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
@@ -2876,13 +3070,6 @@ describe('CandlestickChart.svelte', () => {
 				timeframe: '1D',
 				timezone: 'utc',
 				candles,
-				drawings: [
-					{
-						...rectDrawing,
-						style: { ...rectDrawing.style, borderWidth: 4 },
-						updatedAt: 2
-					}
-				],
 				controller
 			});
 			await nextPaint();
@@ -2912,7 +3099,9 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
-					controller: controller1
+					controller: controller1,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
@@ -2940,7 +3129,9 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					candles,
-					controller: controller2
+					controller: controller2,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
@@ -3013,12 +3204,12 @@ describe('CandlestickChart.svelte', () => {
 					candles: aaplCandles,
 					priceDecimals: 2,
 					volumeDecimals: 0,
-					drawings: [stockDrawing],
-					indicatorSettings: {
+					controller,
+					editing: testDrawingEditing({ instrument: 'NASDAQ:AAPL', drawings: [stockDrawing] }),
+					indicatorSettings: testIndicatorSettings({
 						rsi: { enabled: true, length: 14 },
 						bollinger: { enabled: true, length: 20, multiplier: 2 }
-					},
-					controller
+					})
 				}
 			});
 
@@ -3037,8 +3228,8 @@ describe('CandlestickChart.svelte', () => {
 				candles: subDollarCandles,
 				priceDecimals: 2,
 				volumeDecimals: 0,
-				drawings: [],
-				controller
+				controller,
+				editing: testDrawingEditing({ instrument: 'NASDAQ:PENNY', drawings: [] })
 			});
 			await nextPaint();
 
@@ -3067,9 +3258,28 @@ describe('Magnet Mode visible feedback', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
 					controller,
-					activeTool: 'ray',
 					magnetMode: { enabled: true, strength: 'strong' },
-					onCreateDrawing: (draft: DrawingDraft) => created.push(draft)
+					editing: (() => {
+						const editing = testDrawingEditing({
+							instrument: 'KRAKEN:BTC/USD',
+							drawings: [],
+							persistence: {
+								create: (input) => {
+									((draft: DrawingDraft) => created.push(draft))(input);
+									return Promise.resolve({
+										...input,
+										id: 'created-' + Math.random(),
+										locked: false,
+										createdAt: 1,
+										updatedAt: 1
+									} as Drawing);
+								}
+							}
+						});
+						editing.setActiveTool('ray');
+						return editing;
+					})(),
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();

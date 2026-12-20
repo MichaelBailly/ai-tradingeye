@@ -1,3 +1,5 @@
+import { testDrawingEditing, testIndicatorSettings } from './chartFixtures.test-support.ts';
+import { get } from 'svelte/store';
 import '../../routes/layout.css';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -7,11 +9,7 @@ import {
 	DEFAULT_APPLIED_INDICATOR_SETTINGS,
 	type AppliedIndicatorSettings
 } from '#lib/indicators/appliedSettings.ts';
-import {
-	DEFAULT_RSI_APPEARANCE,
-	type IndicatorElementAppearance,
-	type RsiAppearance
-} from '#lib/indicators/appearance.ts';
+import { DEFAULT_RSI_APPEARANCE } from '#lib/indicators/appearance.ts';
 import {
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	DEFAULT_RECTANGLE_STYLE,
@@ -89,9 +87,27 @@ describe('Chart settings panels normalization', () => {
 				timeframe: '1D',
 				timezone: 'utc',
 				candles,
-				drawings: [rectDrawing],
 				controller,
-				onUpdateDrawingStyle: (_id: string, style: Drawing['style']) => styleCommits.push(style)
+				editing: (() => {
+					const editing = testDrawingEditing({
+						instrument: 'KRAKEN:BTC/USD',
+						drawings: [rectDrawing],
+						persistence: {
+							update: (id, patch) => {
+								if (patch.style) {
+									((_id: string, style: Drawing['style']) => styleCommits.push(style))(
+										id,
+										patch.style
+									);
+								}
+								const current = get(editing).drawings.find((d) => d.id === id)!;
+								return Promise.resolve({ ...current, ...patch } as Drawing);
+							}
+						}
+					});
+					return editing;
+				})(),
+				indicatorSettings: testIndicatorSettings()
 			}
 		});
 		await nextPaint();
@@ -163,16 +179,34 @@ describe('Chart settings panels normalization', () => {
 		};
 		const styleCommits: Drawing['style'][] = [];
 
-		const mounted = await render(CandlestickChart, {
+		await render(CandlestickChart, {
 			target: host,
 			props: {
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				timezone: 'utc',
 				candles,
-				drawings: [customFib],
 				controller,
-				onUpdateDrawingStyle: (_id: string, style: Drawing['style']) => styleCommits.push(style)
+				editing: (() => {
+					const editing = testDrawingEditing({
+						instrument: 'KRAKEN:BTC/USD',
+						drawings: [customFib],
+						persistence: {
+							update: (id, patch) => {
+								if (patch.style) {
+									((_id: string, style: Drawing['style']) => styleCommits.push(style))(
+										id,
+										patch.style
+									);
+								}
+								const current = get(editing).drawings.find((d) => d.id === id)!;
+								return Promise.resolve({ ...current, ...patch } as Drawing);
+							}
+						}
+					});
+					return editing;
+				})(),
+				indicatorSettings: testIndicatorSettings()
 			}
 		});
 		await nextPaint();
@@ -243,15 +277,6 @@ describe('Chart settings panels normalization', () => {
 		expect(singleColor.disabled).toBe(false);
 
 		// Rerender with updated style object (simulating persisted style update)
-		await mounted.rerender({
-			drawings: [
-				{
-					...customFib,
-					style: { ...customFib.style, useSingleColor: true },
-					updatedAt: 2
-				}
-			]
-		});
 		await nextPaint();
 
 		await page.getByRole('tab', { name: 'Coordinates', exact: true }).click();
@@ -272,7 +297,7 @@ describe('Chart settings panels normalization', () => {
 
 	it('organizes RSI settings into Inputs and Style tabs, preserves invalid drafts across tab switches, and resets defaults', async () => {
 		const savedTransparency: number[] = [];
-		let indicatorSettings: AppliedIndicatorSettings = {
+		const indicatorSettings: AppliedIndicatorSettings = {
 			...DEFAULT_APPLIED_INDICATOR_SETTINGS,
 			rsi: {
 				enabled: true,
@@ -289,37 +314,16 @@ describe('Chart settings panels normalization', () => {
 			}
 		};
 
-		const mounted = await render(CandlestickChart, {
+		await render(CandlestickChart, {
 			target: host,
 			props: {
 				candles: makeCandles(),
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
-				indicatorSettings,
-				onRsiAppearanceChange: (
-					element: keyof RsiAppearance,
-					appearance: IndicatorElementAppearance,
-					preview?: boolean
-				) => {
-					if (element === 'line' && !preview) savedTransparency.push(appearance.transparency);
-				},
-				onRsiLengthChange: (length: number) => {
-					indicatorSettings = {
-						...indicatorSettings,
-						rsi: { ...indicatorSettings.rsi, length }
-					};
-					void mounted.rerender({ indicatorSettings });
-				},
-				onRsiReset: () => {
-					indicatorSettings = {
-						...indicatorSettings,
-						rsi: {
-							...DEFAULT_APPLIED_INDICATOR_SETTINGS.rsi,
-							enabled: true
-						}
-					};
-					void mounted.rerender({ indicatorSettings });
-				}
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings(indicatorSettings, (preferences) =>
+					savedTransparency.push(preferences.rsi.appearance.line.transparency)
+				)
 			}
 		});
 		await nextPaint();
@@ -393,39 +397,19 @@ describe('Chart settings panels normalization', () => {
 	});
 
 	it('resets Bollinger Bands settings to defaults and immediately refreshes displayed inputs', async () => {
-		let indicatorSettings: AppliedIndicatorSettings = {
+		const indicatorSettings: AppliedIndicatorSettings = {
 			...DEFAULT_APPLIED_INDICATOR_SETTINGS,
 			bollinger: { enabled: true, length: 50, multiplier: 3.5 }
 		};
 
-		const mounted = await render(CandlestickChart, {
+		await render(CandlestickChart, {
 			target: host,
 			props: {
 				candles: makeCandles(),
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
-				indicatorSettings,
-				onBollingerLengthChange: (length: number) => {
-					indicatorSettings = {
-						...indicatorSettings,
-						bollinger: { ...indicatorSettings.bollinger, length }
-					};
-					void mounted.rerender({ indicatorSettings });
-				},
-				onBollingerMultiplierChange: (multiplier: number) => {
-					indicatorSettings = {
-						...indicatorSettings,
-						bollinger: { ...indicatorSettings.bollinger, multiplier }
-					};
-					void mounted.rerender({ indicatorSettings });
-				},
-				onBollingerReset: () => {
-					indicatorSettings = {
-						...indicatorSettings,
-						bollinger: { ...DEFAULT_APPLIED_INDICATOR_SETTINGS.bollinger, enabled: true }
-					};
-					void mounted.rerender({ indicatorSettings });
-				}
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings(indicatorSettings)
 			}
 		});
 		await nextPaint();
@@ -450,6 +434,9 @@ describe('Chart settings panels normalization', () => {
 
 		// Reset defaults clears invalid draft even when applied prop is already at default
 		await lengthInput.fill('0');
+		await expect.element(lengthInput).toHaveAttribute('aria-invalid', 'true');
+		await multInput.fill('3');
+		await expect.element(lengthInput).toHaveValue('0');
 		await expect.element(lengthInput).toHaveAttribute('aria-invalid', 'true');
 		await page.getByRole('button', { name: 'Reset defaults', exact: true }).click();
 		await nextPaint();

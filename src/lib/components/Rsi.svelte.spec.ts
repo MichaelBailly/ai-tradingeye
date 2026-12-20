@@ -1,3 +1,5 @@
+import { testDrawingEditing, testIndicatorSettings } from './chartFixtures.test-support.ts';
+import { get as getEditing } from 'svelte/store';
 import { DEFAULT_RSI_APPEARANCE } from '#lib/indicators/appearance.ts';
 import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
 import { page } from 'vitest/browser';
@@ -35,12 +37,17 @@ it('renders an optional RSI pane with latest provisional readout and restores fu
 		const controller = new ChartController();
 		const mounted = await render(CandlestickChart, {
 			target: host,
-			props: { candles, instrument: 'KRAKEN:BTC/USD', timeframe: '1D', controller }
+			props: {
+				candles,
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				controller,
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings()
+			}
 		});
 		expect(host.querySelector('[data-testid="rsi-readout"]')).toBeNull();
-		await mounted.rerender({
-			indicatorSettings: visibleRsiSettings
-		});
+		await mounted.rerender({ indicatorSettings: testIndicatorSettings(visibleRsiSettings) });
 		await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (14) 100.00');
 		await paint();
 		expect(controller.getRenderState().layout.plotHeight).toBe(347);
@@ -64,7 +71,9 @@ it('renders an optional RSI pane with latest provisional readout and restores fu
 		}
 		const shade = ctx.getImageData(20 * dpr, 410 * dpr, 1, 1).data;
 		expect(shade[2]).toBeGreaterThan(shade[0]);
-		await mounted.rerender({ indicatorSettings: DEFAULT_APPLIED_INDICATOR_SETTINGS });
+		await mounted.rerender({
+			indicatorSettings: testIndicatorSettings(DEFAULT_APPLIED_INDICATOR_SETTINGS)
+		});
 		await paint();
 		expect(host.querySelector('[data-testid="rsi-readout"]')).toBeNull();
 		expect(controller.getRenderState().layout.plotHeight).toBe(472);
@@ -85,8 +94,9 @@ it('pans horizontally from RSI without changing the Price Scale', async () => {
 				candles,
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
-				indicatorSettings: visibleRsiSettings,
-				controller
+				controller,
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings(visibleRsiSettings)
 			}
 		});
 		await paint();
@@ -142,8 +152,9 @@ it('zooms horizontally from RSI around the pointed Candle without changing the P
 				candles,
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
-				indicatorSettings: visibleRsiSettings,
-				controller
+				controller,
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings(visibleRsiSettings)
 			}
 		});
 		await paint();
@@ -184,8 +195,9 @@ it('adjusts the Price Scale without resizing the RSI Pane', async () => {
 				candles,
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
-				indicatorSettings: visibleRsiSettings,
-				controller
+				controller,
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings(visibleRsiSettings)
 			}
 		});
 		await paint();
@@ -243,8 +255,9 @@ it('rejects Drawing placement in the RSI Pane', async () => {
 				candles,
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
-				indicatorSettings: visibleRsiSettings,
-				controller
+				controller,
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings(visibleRsiSettings)
 			}
 		});
 		await paint();
@@ -305,11 +318,28 @@ it.each([false, true])(
 					candles,
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
-					indicatorSettings: visibleRsiSettings,
 					controller,
-					drawings: [drawing],
-					selectedDrawingId: drawing.id,
-					onUpdateDrawingPoints: (_id: string, points: Drawing['points']) => persisted.push(points)
+					editing: (() => {
+						const editing = testDrawingEditing({
+							instrument: 'KRAKEN:BTC/USD',
+							drawings: [drawing],
+							persistence: {
+								update: (id, patch) => {
+									if (patch.points) {
+										((_id: string, points: Drawing['points']) => persisted.push(points))(
+											id,
+											patch.points
+										);
+									}
+									const current = getEditing(editing).drawings.find((d) => d.id === id)!;
+									return Promise.resolve({ ...current, ...patch } as Drawing);
+								}
+							}
+						});
+						editing.select(drawing.id);
+						return editing;
+					})(),
+					indicatorSettings: testIndicatorSettings(visibleRsiSettings)
 				}
 			});
 			await paint();
@@ -353,7 +383,8 @@ it('updates latest RSI through live replacement, rollover and Pair/Timeframe cha
 				candles: candles.slice(0, 14),
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
-				indicatorSettings: visibleRsiSettings
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings(visibleRsiSettings)
 			}
 		});
 		const readout = page.getByTestId('rsi-readout');
@@ -399,8 +430,9 @@ it('resizes RSI by keyboard within 15–50% without changing navigation or the P
 				candles,
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
-				indicatorSettings: visibleRsiSettings,
-				controller
+				controller,
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings(visibleRsiSettings)
 			}
 		});
 		await paint();
@@ -448,30 +480,37 @@ it('drags the divider to both limits while preserving Drawings, volume and share
 				candles,
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
-				indicatorSettings: visibleRsiSettings,
 				controller,
-				activeTool: 'rectangle',
-				drawings: [
-					{
-						locked: false,
-						id: 'saved',
-						createdAt: 0,
-						updatedAt: 0,
+				editing: (() => {
+					const editing = testDrawingEditing({
 						instrument: 'KRAKEN:BTC/USD',
-						type: 'rectangle',
-						points: [
-							{ time: candles[15].openTime, price: 110 },
-							{ time: candles[17].openTime, price: 115 }
+						drawings: [
+							{
+								locked: false,
+								id: 'saved',
+								createdAt: 0,
+								updatedAt: 0,
+								instrument: 'KRAKEN:BTC/USD',
+								type: 'rectangle',
+								points: [
+									{ time: candles[15].openTime, price: 110 },
+									{ time: candles[17].openTime, price: 115 }
+								],
+								style: {
+									borderColor: '#ff0000',
+									borderOpacity: 1,
+									borderWidth: 1,
+									fillColor: '#ff0000',
+									fillOpacity: 0.1
+								}
+							}
 						],
-						style: {
-							borderColor: '#ff0000',
-							borderOpacity: 1,
-							borderWidth: 1,
-							fillColor: '#ff0000',
-							fillOpacity: 0.1
-						}
-					}
-				]
+						persistence: {}
+					});
+					editing.setActiveTool('rectangle');
+					return editing;
+				})(),
+				indicatorSettings: testIndicatorSettings(visibleRsiSettings)
 			}
 		});
 		await paint();
@@ -548,8 +587,9 @@ it('restores global RSI height across remount, container resize, Pair/Timeframe 
 				candles,
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
-				indicatorSettings: visibleRsiSettings,
-				controller
+				controller,
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings(visibleRsiSettings)
 			}
 		});
 		await paint();
@@ -567,14 +607,14 @@ it('restores global RSI height across remount, container resize, Pair/Timeframe 
 		await mounted.rerender({ instrument: 'KRAKEN:ETH/USD', timeframe: '4H' });
 		await paint();
 		expect(controller.getRenderState().layout.rsiHeight).toBe(234);
-		await mounted.rerender({ indicatorSettings: DEFAULT_APPLIED_INDICATOR_SETTINGS });
+		await mounted.rerender({
+			indicatorSettings: testIndicatorSettings(DEFAULT_APPLIED_INDICATOR_SETTINGS)
+		});
 		await paint();
 		expect(host.querySelector('[role="separator"]')).toBeNull();
 		expect(controller.getRenderState().layout.plotHeight).toBe(572);
 		expect(localStorage.getItem('tradingeye:rsi-pane-height')).toBe('0.39');
-		await mounted.rerender({
-			indicatorSettings: visibleRsiSettings
-		});
+		await mounted.rerender({ indicatorSettings: testIndicatorSettings(visibleRsiSettings) });
 		await paint();
 		expect(controller.getRenderState().layout.rsiHeight).toBe(234);
 		await mounted.unmount();
@@ -585,8 +625,9 @@ it('restores global RSI height across remount, container resize, Pair/Timeframe 
 				candles,
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
-				indicatorSettings: visibleRsiSettings,
-				controller: restored
+				controller: restored,
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings(visibleRsiSettings)
 			}
 		});
 		await paint();
@@ -614,8 +655,9 @@ it.each(['broken', 'null', '"0.4"', '{}', '[]', '0.14', '0.51', '1e999'])(
 					candles,
 					instrument: 'KRAKEN:BTC/USD',
 					timeframe: '1D',
-					indicatorSettings: visibleRsiSettings,
-					controller
+					controller,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+					indicatorSettings: testIndicatorSettings(visibleRsiSettings)
 				}
 			});
 			await paint();
@@ -646,8 +688,9 @@ it('keeps RSI resizing usable when browser preference storage throws', async () 
 				candles,
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
-				indicatorSettings: visibleRsiSettings,
-				controller
+				controller,
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings(visibleRsiSettings)
 			}
 		});
 		await paint();
@@ -676,8 +719,9 @@ it('selects the same Candle in either pane, shows warmup gaps, and restores late
 				candles: candles.map((c, i) => (i === 19 ? { ...c, close: 117 } : c)),
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
-				indicatorSettings: visibleRsiSettings,
-				controller
+				controller,
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings(visibleRsiSettings)
 			}
 		});
 		await paint();
@@ -730,8 +774,9 @@ it('paints a shared vertical crosshair after pan and zoom without a price guide 
 				candles,
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
-				indicatorSettings: visibleRsiSettings,
-				controller
+				controller,
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings(visibleRsiSettings)
 			}
 		});
 		await paint();
@@ -790,8 +835,9 @@ it('refreshes both readouts under a fixed pointer through live changes, rollover
 				candles,
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
-				indicatorSettings: visibleRsiSettings,
-				controller
+				controller,
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings(visibleRsiSettings)
 			}
 		});
 		await paint();
@@ -847,20 +893,24 @@ it('updates the visible label, warmup and latest readout when length changes', a
 			candles,
 			instrument: 'KRAKEN:BTC/USD',
 			timeframe: '1D',
-			indicatorSettings: visibleRsiSettings
+			editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+			indicatorSettings: testIndicatorSettings(visibleRsiSettings)
 		}
 	});
 	await mounted.rerender({
-		indicatorSettings: {
+		indicatorSettings: testIndicatorSettings({
 			...DEFAULT_APPLIED_INDICATOR_SETTINGS,
 			rsi: { enabled: true, length: 500 }
-		}
+		})
 	});
 	await expect
 		.element(page.getByTestId('rsi-readout'))
 		.toHaveTextContent('RSI (500) — Insufficient history');
 	await mounted.rerender({
-		indicatorSettings: { ...DEFAULT_APPLIED_INDICATOR_SETTINGS, rsi: { enabled: true, length: 1 } }
+		indicatorSettings: testIndicatorSettings({
+			...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+			rsi: { enabled: true, length: 1 }
+		})
 	});
 	await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (1) 100.00');
 });
@@ -877,8 +927,9 @@ it('allows a new divider drag after RSI is disabled during an unfinished drag', 
 				candles,
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
-				indicatorSettings: visibleRsiSettings,
-				controller
+				controller,
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings(visibleRsiSettings)
 			}
 		});
 		await paint();
@@ -893,10 +944,10 @@ it('allows a new divider drag after RSI is disabled during an unfinished drag', 
 				})
 			);
 		pointer('pointerdown', 1, 347);
-		await mounted.rerender({ indicatorSettings: DEFAULT_APPLIED_INDICATOR_SETTINGS });
 		await mounted.rerender({
-			indicatorSettings: visibleRsiSettings
+			indicatorSettings: testIndicatorSettings(DEFAULT_APPLIED_INDICATOR_SETTINGS)
 		});
+		await mounted.rerender({ indicatorSettings: testIndicatorSettings(visibleRsiSettings) });
 		pointer('pointerdown', 2, 347);
 		pointer('pointermove', 2, 297);
 		pointer('pointerup', 2, 297);
@@ -920,13 +971,14 @@ it('applies independent RSI appearance to Canvas without changing values or navi
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				controller,
-				indicatorSettings: visibleRsiSettings
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings(visibleRsiSettings)
 			}
 		});
 		await paint();
 		const before = controller.getRenderState();
 		await mounted.rerender({
-			indicatorSettings: {
+			indicatorSettings: testIndicatorSettings({
 				...visibleRsiSettings,
 				rsi: {
 					...visibleRsiSettings.rsi,
@@ -940,7 +992,7 @@ it('applies independent RSI appearance to Canvas without changing values or navi
 						upperGuide: { color: '#00ffff', transparency: 0 }
 					}
 				}
-			}
+			})
 		});
 		await paint();
 		const ctx = host.querySelector('canvas')!.getContext('2d')!;
@@ -976,7 +1028,7 @@ it('applies independent RSI appearance to Canvas without changing values or navi
 		const visible = keys.map((key) => pixel(samples[key][0], samples[key][1]));
 		for (const hidden of keys) {
 			await mounted.rerender({
-				indicatorSettings: {
+				indicatorSettings: testIndicatorSettings({
 					...visibleRsiSettings,
 					rsi: {
 						...visibleRsiSettings.rsi,
@@ -987,7 +1039,7 @@ it('applies independent RSI appearance to Canvas without changing values or navi
 							[hidden]: { ...appearance[hidden], transparency: 100 }
 						}
 					}
-				}
+				})
 			});
 			await paint();
 			for (const [i, key] of keys.entries()) {
@@ -1005,7 +1057,7 @@ it('applies independent RSI appearance to Canvas without changing values or navi
 				);
 		}
 		await mounted.rerender({
-			indicatorSettings: {
+			indicatorSettings: testIndicatorSettings({
 				...visibleRsiSettings,
 				rsi: {
 					...visibleRsiSettings.rsi,
@@ -1016,7 +1068,7 @@ it('applies independent RSI appearance to Canvas without changing values or navi
 						shade: { color: '#00ff00', transparency: 50 }
 					}
 				}
-			}
+			})
 		});
 		await paint();
 		// Half green over #131722, allowing one channel unit for browser rounding.
@@ -1055,10 +1107,11 @@ it('splits excursions at both thresholds and keeps exact-boundary segments neutr
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				controller,
-				indicatorSettings: {
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings({
 					...visibleRsiSettings,
 					rsi: { enabled: true, length: 2, thresholds: { lower: 30, upper: 75 } }
-				}
+				})
 			}
 		});
 		controller.zoomAt(6, controller.indexToX(5));
@@ -1131,7 +1184,11 @@ it('keeps excursion styles independent, moves guides and shading, and repaints l
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				controller,
-				indicatorSettings: { ...visibleRsiSettings, rsi: { enabled: true, length: 1 } }
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings({
+					...visibleRsiSettings,
+					rsi: { enabled: true, length: 1 }
+				})
 			}
 		});
 		await paint();
@@ -1174,7 +1231,7 @@ it('keeps excursion styles independent, moves guides and shading, and repaints l
 		};
 		const before = controller.getRenderState();
 		const priceBefore = Array.from(ctx.getImageData(20, 20, 100, 100).data);
-		await mounted.rerender({ indicatorSettings: settings });
+		await mounted.rerender({ indicatorSettings: testIndicatorSettings(settings) });
 		await paint();
 		expect(pixel(20, yFor(60))).toEqual([0, 255, 0]);
 		expect(pixel(20, yFor(25))).toEqual([0, 255, 0]);
@@ -1189,13 +1246,13 @@ it('keeps excursion styles independent, moves guides and shading, and repaints l
 		const upperVisible = trace(1.5, 100);
 		for (const hidden of ['aboveThreshold', 'belowThreshold'] as const) {
 			await mounted.rerender({
-				indicatorSettings: {
+				indicatorSettings: testIndicatorSettings({
 					...settings,
 					rsi: {
 						...settings.rsi,
 						appearance: { ...appearance, [hidden]: { color: '#00b0ff', transparency: 100 } }
 					}
-				}
+				})
 			});
 			await paint();
 			expect(trace(3.5, 0)).toEqual(hidden === 'belowThreshold' ? [19, 23, 34] : lowerVisible);
@@ -1203,7 +1260,7 @@ it('keeps excursion styles independent, moves guides and shading, and repaints l
 		}
 		// User-chosen excursion colors remain independent of the purple neutral trace.
 		await mounted.rerender({
-			indicatorSettings: {
+			indicatorSettings: testIndicatorSettings({
 				...settings,
 				rsi: {
 					...settings.rsi,
@@ -1213,7 +1270,7 @@ it('keeps excursion styles independent, moves guides and shading, and repaints l
 						belowThreshold: { color: '#00ffff', transparency: 0 }
 					}
 				}
-			}
+			})
 		});
 		await paint();
 		expect(trace(1.5, 100)[0]).toBeGreaterThan(150);
@@ -1244,14 +1301,14 @@ it('keeps excursion styles independent, moves guides and shading, and repaints l
 		expect(trace(8.9, 90)[0]).toBeGreaterThan(150);
 		// With thresholds at the scale endpoints, even flat 0/100 runs are neutral.
 		await mounted.rerender({
-			indicatorSettings: {
+			indicatorSettings: testIndicatorSettings({
 				...settings,
 				rsi: {
 					...settings.rsi,
 					thresholds: { lower: 0, upper: 100 },
 					appearance: { ...appearance, shade: { color: '#00ff00', transparency: 100 } }
 				}
-			}
+			})
 		});
 		await paint();
 		for (const color of [trace(1.5, 100), trace(3.5, 0)]) {
@@ -1286,7 +1343,8 @@ it('paints divergence connectors and direction labels only inside RSI, retaining
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				controller,
-				indicatorSettings: settings
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings(settings)
 			}
 		});
 		await paint();
@@ -1325,7 +1383,10 @@ it('paints divergence connectors and direction labels only inside RSI, retaining
 		expect(blue(labelBefore)).toBe(true);
 		const qualified = controller.getRenderState().rsi!.divergences;
 		await mounted.rerender({
-			indicatorSettings: { ...settings, rsi: { ...settings.rsi, divergenceEnabled: false } }
+			indicatorSettings: testIndicatorSettings({
+				...settings,
+				rsi: { ...settings.rsi, divergenceEnabled: false }
+			})
 		});
 		await paint();
 		expect(blue(connectorPixels())).toBe(false);
@@ -1342,7 +1403,7 @@ it('paints divergence connectors and direction labels only inside RSI, retaining
 		const peakRed = (data: number[]) => Math.max(...data.filter((_, i) => i % 4 === 0));
 		for (const transparency of [0, 50, 100]) {
 			await mounted.rerender({
-				indicatorSettings: {
+				indicatorSettings: testIndicatorSettings({
 					...settings,
 					rsi: {
 						...settings.rsi,
@@ -1351,7 +1412,7 @@ it('paints divergence connectors and direction labels only inside RSI, retaining
 							divergence: { color: '#ff3300', transparency }
 						}
 					}
-				}
+				})
 			});
 			await paint();
 			if (transparency === 0) expect(peakRed(connectorPixels())).toBeGreaterThan(200);
@@ -1362,7 +1423,7 @@ it('paints divergence connectors and direction labels only inside RSI, retaining
 			expect(pixels(0, 0, layout.width, layout.plotHeight)).toEqual(priceBefore);
 			expect(controller.getRenderState().rsi!.divergences).toEqual(qualified);
 		}
-		await mounted.rerender({ indicatorSettings: settings });
+		await mounted.rerender({ indicatorSettings: testIndicatorSettings(settings) });
 		controller.panBySlots(-1);
 		controller.zoomAt(1.7, controller.indexToX(4));
 		host
@@ -1386,7 +1447,10 @@ it('paints divergence connectors and direction labels only inside RSI, retaining
 			edge.layout.rsiHeight!
 		);
 		await mounted.rerender({
-			indicatorSettings: { ...settings, rsi: { ...settings.rsi, divergenceEnabled: false } }
+			indicatorSettings: testIndicatorSettings({
+				...settings,
+				rsi: { ...settings.rsi, divergenceEnabled: false }
+			})
 		});
 		await paint();
 		expect(controller.getRenderState().layout).toEqual(edge.layout);
@@ -1395,10 +1459,13 @@ it('paints divergence connectors and direction labels only inside RSI, retaining
 		).toBe(false);
 		expect(blue(scaleWithPattern)).toBe(false);
 		await mounted.rerender({
-			indicatorSettings: { ...settings, rsi: { ...settings.rsi, enabled: false } }
+			indicatorSettings: testIndicatorSettings({
+				...settings,
+				rsi: { ...settings.rsi, enabled: false }
+			})
 		});
 		expect(controller.getRenderState().rsi).toBeNull();
-		await mounted.rerender({ indicatorSettings: settings });
+		await mounted.rerender({ indicatorSettings: testIndicatorSettings(settings) });
 		expect(controller.getRenderState().rsi!.divergences).toEqual(qualified);
 		await mounted.rerender({ instrument: 'KRAKEN:ETH/USD', timeframe: '1M', candles: [] });
 		expect(controller.getRenderState().rsi!.divergences).toEqual([]);
@@ -1442,7 +1509,8 @@ it('paints dashed failure-swing structure beside solid divergence, with independ
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				controller,
-				indicatorSettings: settings
+				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				indicatorSettings: testIndicatorSettings(settings)
 			}
 		});
 		controller.zoomAt(8, controller.indexToX(4));
@@ -1488,14 +1556,20 @@ it('paints dashed failure-swing structure beside solid divergence, with independ
 		const { layout } = controller.getRenderState();
 		const priceBefore = pixels(0, 0, layout.plotWidth, layout.plotHeight);
 		await mounted.rerender({
-			indicatorSettings: { ...settings, rsi: { ...settings.rsi, failureSwingsEnabled: false } }
+			indicatorSettings: testIndicatorSettings({
+				...settings,
+				rsi: { ...settings.rsi, failureSwingsEnabled: false }
+			})
 		});
 		await paint();
 		expect(coverage(3, 4, 25, 50)).toBe(0);
 		expect(coverage(3, 5, 25, 40)).toBeGreaterThan(27);
 		expect(pixels(0, 0, layout.plotWidth, layout.plotHeight)).toEqual(priceBefore);
 		await mounted.rerender({
-			indicatorSettings: { ...settings, rsi: { ...settings.rsi, divergenceEnabled: false } }
+			indicatorSettings: testIndicatorSettings({
+				...settings,
+				rsi: { ...settings.rsi, divergenceEnabled: false }
+			})
 		});
 		await paint();
 		expect(coverage(3, 4, 25, 50)).toBe(dashed);
@@ -1514,23 +1588,23 @@ it('paints dashed failure-swing structure beside solid divergence, with independ
 		);
 		expect(blue(labelPixels)).toBe(true);
 		await mounted.rerender({
-			indicatorSettings: {
+			indicatorSettings: testIndicatorSettings({
 				...withoutDivergence,
 				rsi: { ...withoutDivergence.rsi, failureSwingsEnabled: false }
-			}
+			})
 		});
 		await paint();
 		const hidden = readPane();
 		let opaqueIndex = -1;
 		for (const transparency of [0, 50, 100]) {
 			await mounted.rerender({
-				indicatorSettings: {
+				indicatorSettings: testIndicatorSettings({
 					...withoutDivergence,
 					rsi: {
 						...withoutDivergence.rsi,
 						appearance: { ...appearance, failureSwing: { color: '#ff3300', transparency } }
 					}
-				}
+				})
 			});
 			await paint();
 			const pane = readPane();
@@ -1547,7 +1621,7 @@ it('paints dashed failure-swing structure beside solid divergence, with independ
 			expect(controller.getRenderState().rsi!.divergences).toEqual(qualified.divergences);
 			expect(pixels(0, 0, layout.plotWidth, layout.plotHeight)).toEqual(priceBefore);
 		}
-		await mounted.rerender({ indicatorSettings: settings });
+		await mounted.rerender({ indicatorSettings: testIndicatorSettings(settings) });
 		controller.panBySlots(-1);
 		controller.zoomAt(1.2, controller.indexToX(4));
 		host
@@ -1566,20 +1640,23 @@ it('paints dashed failure-swing structure beside solid divergence, with independ
 			pixels(edge.layout.plotWidth + 2, edge.layout.plotHeight, 60, edge.layout.rsiHeight!);
 		const scaleBefore = scale();
 		await mounted.rerender({
-			indicatorSettings: {
+			indicatorSettings: testIndicatorSettings({
 				...settings,
 				rsi: { ...settings.rsi, failureSwingsEnabled: false, divergenceEnabled: false }
-			}
+			})
 		});
 		await paint();
 		expect(controller.getRenderState().layout).toEqual(edge.layout);
 		expect(scale().every((value, i) => value === scaleBefore[i])).toBe(true);
 		expect(blue(scale())).toBe(false);
 		await mounted.rerender({
-			indicatorSettings: { ...settings, rsi: { ...settings.rsi, enabled: false } }
+			indicatorSettings: testIndicatorSettings({
+				...settings,
+				rsi: { ...settings.rsi, enabled: false }
+			})
 		});
 		expect(controller.getRenderState().rsi).toBeNull();
-		await mounted.rerender({ indicatorSettings: settings });
+		await mounted.rerender({ indicatorSettings: testIndicatorSettings(settings) });
 		expect(controller.getRenderState().rsi!.failureSwings).toEqual(qualified.failureSwings);
 		await mounted.rerender({ instrument: 'KRAKEN:ETH/USD', timeframe: '1M', candles: [] });
 		expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
@@ -1626,7 +1703,11 @@ it('reconstructs both patterns from older loaded history after remount and live 
 					instrument: mount ? 'KRAKEN:ETH/USD' : 'KRAKEN:BTC/USD',
 					timeframe: mount ? '4H' : '1D',
 					controller,
-					indicatorSettings: settings
+					editing: testDrawingEditing({
+						instrument: mount ? 'KRAKEN:ETH/USD' : 'KRAKEN:BTC/USD',
+						drawings: []
+					}),
+					indicatorSettings: testIndicatorSettings(settings)
 				}
 			});
 			const patterns = controller.getRenderState().rsi!;

@@ -1,3 +1,4 @@
+import { testIndicatorSettings } from './chartFixtures.test-support.ts';
 import '../../routes/layout.css';
 import type { DrawingStyleByType } from '#lib/types/drawingTemplates.ts';
 import { page } from 'vitest/browser';
@@ -95,7 +96,8 @@ it.each(['rectangle', 'ray', 'fibonacci_retracement'] as const)(
 							return Promise.reject(new Error('unused'));
 						},
 						delete: async () => {}
-					}
+					},
+					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			editing.select(base.id);
