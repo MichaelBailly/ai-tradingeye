@@ -285,3 +285,6 @@
 		left: 60%;
 	}
 }
+body:has(.groove) devframes-dock-embedded {
+	display: none !important;
+}
