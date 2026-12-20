@@ -87,7 +87,7 @@ function renderChartBase(
 		const wickStyle = theme.candles?.wick ?? defaultCandlePart;
 		const shouldDrawBorder = borderStyle.enabled && (!bodyStyle.enabled || bodyWidth >= 3);
 
-		// Keep halo width below the available Candle gap at dense zoom levels.
+		// Scale the soft halo with zoom; omit it when Candles become too dense.
 		if (neon) {
 			ctx.save();
 			ctx.lineJoin = 'round';
@@ -137,13 +137,18 @@ function renderChartBase(
 
 			if (neon && bodyWidth >= 3) {
 				ctx.save();
-				ctx.strokeStyle = (isBullish ? bodyStyle.bullish : bodyStyle.bearish) + '38';
-				ctx.lineWidth = Math.min(5, Math.max(1, viewport.candleStep - bodyWidth));
+				const glowColor = isBullish ? bodyStyle.bullish : bodyStyle.bearish;
+				ctx.strokeStyle = glowColor;
+				ctx.shadowColor = glowColor;
+				ctx.shadowBlur = Math.min(18, viewport.candleStep * 1.2);
+				ctx.lineWidth = 5;
 				ctx.beginPath();
 				ctx.moveTo(snapPixel(centerX), highPx);
+				ctx.lineTo(snapPixel(centerX), bodyTop);
+				ctx.moveTo(snapPixel(centerX), bodyBottom);
 				ctx.lineTo(snapPixel(centerX), lowPx);
+				ctx.rect(bodyLeft + 0.5, bodyTop + 0.5, bodyWidth - 1, bodyHeight - 1);
 				ctx.stroke();
-				ctx.strokeRect(bodyLeft + 0.5, bodyTop + 0.5, bodyWidth - 1, bodyHeight - 1);
 				ctx.restore();
 			}
 
