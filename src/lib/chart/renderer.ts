@@ -95,6 +95,13 @@ export function renderChart(
 		const wickStyle = theme.candles?.wick ?? defaultCandlePart;
 		const shouldDrawBorder = borderStyle.enabled && (!bodyStyle.enabled || bodyWidth >= 3);
 
+		// Night Drive prototype only. Tighten the halo as the gaps between Candles shrink.
+		const neon = import.meta.env.DEV && ctx.canvas?.closest?.('.groove[data-skin="A"]');
+		if (neon) {
+			ctx.save();
+			ctx.shadowBlur = Math.min(10, bodyWidth * 0.95) * ctx.getTransform().a;
+		}
+
 		for (let i = viewportRange.startIndex; i <= viewportRange.endIndex; i++) {
 			const candle = candles[i];
 			if (!candle) continue;
@@ -137,6 +144,8 @@ export function renderChart(
 			const highPx = Math.round(highY);
 			const lowPx = Math.round(lowY);
 
+			if (neon) ctx.shadowColor = isBullish ? bodyStyle.bullish : bodyStyle.bearish;
+
 			// Split upper and lower wicks so disabling Body leaves a clean hollow interior
 			if (wickStyle.enabled) {
 				const wickX = snapPixel(centerX);
@@ -173,6 +182,7 @@ export function renderChart(
 				}
 			}
 		}
+		if (neon) ctx.restore();
 	}
 
 	// 2d. Horizontal dashed last-price line across the plot area

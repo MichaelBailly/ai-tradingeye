@@ -4,7 +4,7 @@ import type { MarketDataTransport } from '#lib/market/session.ts';
 import { cloneDesktopPreferences, DEFAULT_DESKTOP_PREFERENCES } from '#lib/preferences/desktop.ts';
 
 export const skins = {
-	A: ['#38fbe4', '#ff408c', '#120e29', '#281039', '#b285ff', '#553567'],
+	A: ['#00edd5', '#ff237c', '#03040b', '#0d071a', '#b285ff', '#402a55'],
 	B: ['#c5ff2c', '#ff6148', '#090e0c', '#0c1511', '#78fff1', '#354331'],
 	C: ['#ffbd5b', '#ab89ff', '#221419', '#100e1d', '#ff785a', '#5a3746']
 };
@@ -25,7 +25,11 @@ export function preferencesFor(key: keyof typeof skins) {
 			vertical: { color, opacity: 27 },
 			horizontal: { color, opacity: 40 }
 		},
-		candles: { body: { ...part, enabled: key !== 'C' }, wick: part, border: part }
+		candles: {
+			body: { ...part, enabled: key !== 'C' },
+			wick: key === 'A' ? { enabled: true, bullish: '#57fff1', bearish: '#ff76a7' } : part,
+			border: key === 'A' ? { enabled: true, bullish: '#9afff7', bearish: '#ff9cbe' } : part
+		}
 	};
 	const rsi = preferences.indicatorPreferences.rsi;
 	preferences.indicatorPreferences.rsi = {
