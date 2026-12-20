@@ -31,6 +31,12 @@ export function preferencesFor(key: keyof typeof skins) {
 			border: key === 'A' ? { enabled: true, bullish: '#9afff7', bearish: '#ff9cbe' } : part
 		}
 	};
+	if (key === 'A') {
+		preferences.indicatorPreferences.bollinger = {
+			...preferences.indicatorPreferences.bollinger,
+			enabled: true
+		};
+	}
 	const rsi = preferences.indicatorPreferences.rsi;
 	preferences.indicatorPreferences.rsi = {
 		...rsi,

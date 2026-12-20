@@ -424,3 +424,18 @@ body:has(.groove) devframes-dock-embedded {
 	color: var(--accent);
 	text-shadow: 0 0 7px #aa54ff99;
 }
+.groove[data-skin='A'] [data-testid='bollinger-readout'] {
+	color: #c9c4db;
+	background: #03040bc9;
+	border-radius: 3px;
+	padding-inline: 4px;
+}
+.groove[data-skin='A'] [data-testid='bollinger-readout'] span:nth-child(2) {
+	color: #c084ff;
+}
+.groove[data-skin='A'] [data-testid='bollinger-readout'] span:nth-child(3) {
+	color: #ffc575;
+}
+.groove[data-skin='A'] [data-testid='bollinger-readout'] span:nth-child(4) {
+	color: #59afff;
+}
