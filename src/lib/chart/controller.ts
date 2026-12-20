@@ -1,3 +1,6 @@
+import { get } from 'svelte/store';
+import { applyDrawingUpdate } from '#lib/types/drawings.ts';
+import type { DrawingEditing } from '#lib/drawings/editing.ts';
 import type { MagnetMode } from '#lib/chart/magnet.ts';
 import { formatPrice } from '#lib/chart/priceScale.ts';
 import { DEFAULT_RAY_STYLE, type RayStyle } from '#lib/types/drawings.ts';
@@ -37,6 +40,24 @@ export class ChartController {
 		this.getDefaultDrawingStyle(type)
 	);
 
+	private editingUnsubscribe: (() => void) | null = null;
+	setEditing(editing: DrawingEditing): () => void {
+		this.interaction.handle({ type: 'detach' });
+		this.editingUnsubscribe?.();
+		this.interaction.editing = editing;
+		this.editingUnsubscribe = editing.subscribe((state) => {
+			this.setDefaultRectangleStyle(state.defaultRectangleStyle);
+			this.setDefaultRayStyle(state.defaultRayStyle);
+			this.setDefaultFibonacciStyle(state.defaultFibonacciStyle);
+			this.markDirty();
+		});
+		return () => {
+			this.interaction.handle({ type: 'detach' });
+			this.editingUnsubscribe?.();
+			this.editingUnsubscribe = null;
+		};
+	}
+
 	private interactionDepth = 0;
 	private notificationPending = false;
 
@@ -49,6 +70,22 @@ export class ChartController {
 		this.interactionDepth++;
 		try {
 			const result = this.interaction.handle(command);
+			for (const effect of result.effects) {
+				if (this.editingUnsubscribe && effect.type === 'create-drawing')
+					void this.interaction.editing.create(effect.draft);
+				if (effect.type === 'update-drawing') {
+					if (this.editingUnsubscribe)
+						void this.interaction.editing.commitPoints(effect.drawingId, effect.points);
+					else
+						this.interaction.setDrawings(
+							get(this.interaction.editing).drawings.map((d) =>
+								d.id === effect.drawingId ? applyDrawingUpdate(d, { points: effect.points }) : d
+							)
+						);
+				}
+				if (this.editingUnsubscribe && effect.type === 'delete-drawing')
+					void this.interaction.editing.delete(effect.drawingId);
+			}
 			deliver?.(result);
 			return result;
 		} finally {
@@ -80,7 +117,9 @@ export class ChartController {
 	private defaultFibonacciStyle: FibonacciRetracementStyle = structuredClone(
 		DEFAULT_FIBONACCI_RETRACEMENT_STYLE
 	);
-	private defaultRectangleStyle: RectangleStyle = { ...DEFAULT_RECTANGLE_STYLE };
+	private defaultRectangleStyle: RectangleStyle = {
+		...DEFAULT_RECTANGLE_STYLE
+	};
 	private dirty = true;
 	private listeners = new Set<() => void>();
 
@@ -118,6 +157,7 @@ export class ChartController {
 	}
 
 	switchCandlesForTimeframe(candles: Candle[], timeframe?: Timeframe): void {
+		this.interaction.handle({ type: 'detach' });
 		this.studies.setCandles(candles);
 		this.model.switchCandlesForTimeframe(candles, timeframe);
 	}
@@ -150,6 +190,7 @@ export class ChartController {
 	}
 
 	setTimeframe(timeframe: Timeframe): void {
+		if (this.getRenderState().timeframe !== timeframe) this.interaction.handle({ type: 'detach' });
 		return this.model.setTimeframe(timeframe);
 	}
 
@@ -213,7 +254,10 @@ export class ChartController {
 	}
 
 	setDefaultFibonacciStyle(style: FibonacciRetracementStyle): void {
-		this.defaultFibonacciStyle = { ...style, levels: style.levels.map((level) => ({ ...level })) };
+		this.defaultFibonacciStyle = {
+			...style,
+			levels: style.levels.map((level) => ({ ...level }))
+		};
 	}
 
 	setDefaultRectangleStyle(style: RectangleStyle): void {

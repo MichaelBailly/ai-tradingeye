@@ -45,11 +45,17 @@ it('shows a new Drawing immediately and replaces its selected temporary identity
 		style: rectangle.style
 	});
 	const temporary = get(editing).drawings[0];
-	expect(temporary).toMatchObject({ instrument: 'KRAKEN:BTC/USD', points: rectangle.points });
+	expect(temporary).toMatchObject({
+		instrument: 'KRAKEN:BTC/USD',
+		points: rectangle.points
+	});
 	editing.select(temporary.id);
 	finish(rectangle);
 	await saving;
-	expect(get(editing)).toMatchObject({ drawings: [rectangle], selectedDrawingId: 'saved' });
+	expect(get(editing)).toMatchObject({
+		drawings: [rectangle],
+		selectedDrawingId: 'saved'
+	});
 });
 
 it('previews style immediately, debounces for 150 ms, and flushes on settings close or selection change', async () => {
@@ -86,14 +92,20 @@ it('previews style immediately, debounces for 150 ms, and flushes on settings cl
 		editing.select(null);
 		await Promise.resolve();
 		expect(updates).toHaveLength(3);
-		expect(get(editing)).toMatchObject({ selectedDrawingId: null, settingsDrawingId: null });
+		expect(get(editing)).toMatchObject({
+			selectedDrawingId: null,
+			settingsDrawingId: null
+		});
 	} finally {
 		vi.useRealTimers();
 	}
 });
 
 function controlledPersistence() {
-	const loads: { instrument: string; result: ReturnType<typeof deferred<Drawing[]>> }[] = [];
+	const loads: {
+		instrument: string;
+		result: ReturnType<typeof deferred<Drawing[]>>;
+	}[] = [];
 	const creations: ReturnType<typeof deferred<Drawing>>[] = [];
 	const updates: {
 		id: string;
@@ -176,10 +188,17 @@ it.each([rectangle, fibonacci])(
 		];
 		const saving = editing.commitPoints(drawing.id, points);
 		expect(get(editing).drawings[0].points).toEqual(points);
-		expect(adapter.updates[0]).toMatchObject({ id: drawing.id, patch: { points } });
+		expect(adapter.updates[0]).toMatchObject({
+			id: drawing.id,
+			patch: { points }
+		});
 		adapter.updates[0].result.resolve({ ...drawing, points, updatedAt: 123 });
 		await saving;
-		expect(get(editing).drawings[0]).toEqual({ ...drawing, points, updatedAt: 123 });
+		expect(get(editing).drawings[0]).toEqual({
+			...drawing,
+			points,
+			updatedAt: 123
+		});
 	}
 );
 
@@ -240,7 +259,10 @@ it.each([rectangle, fibonacci])(
 		});
 		adapter.deletions[0].result.reject(new Error('offline'));
 		await deleting;
-		expect(get(editing)).toMatchObject({ drawings: [drawing], selectedDrawingId: null });
+		expect(get(editing)).toMatchObject({
+			drawings: [drawing],
+			selectedDrawingId: null
+		});
 		const retry = editing.delete(drawing.id);
 		adapter.deletions[1].result.resolve();
 		await retry;
@@ -328,12 +350,18 @@ it.each([rectangle, fibonacci])(
 		expect(get(editing).drawings[0].style).toEqual(expectedStyle);
 		expect(get(editing).updateError).toBe('Unable to save Drawing changes.');
 		expect(adapter.updates[1].patch).toEqual({ style: expectedStyle });
-		adapter.updates[1].result.resolve({ ...drawing, style: expectedStyle } as Drawing);
+		adapter.updates[1].result.resolve({
+			...drawing,
+			style: expectedStyle
+		} as Drawing);
 		await second;
 		expect(get(editing).drawings[0].style).toEqual(expectedStyle);
 		const manual = editing.commitStyle(drawing.id, firstStyle);
 		expect(adapter.updates).toHaveLength(3);
-		adapter.updates[2].result.resolve({ ...drawing, style: firstStyle } as Drawing);
+		adapter.updates[2].result.resolve({
+			...drawing,
+			style: firstStyle
+		} as Drawing);
 		await manual;
 		expect(get(editing).drawings[0].style).toEqual(firstStyle);
 	}
@@ -366,16 +394,29 @@ it.each([rectangle, fibonacci])(
 		editing.previewStyle(drawing.id, latestStyle);
 		adapter.updates[0].result.resolve({ ...drawing, points });
 		await first;
-		expect(get(editing).drawings[0]).toMatchObject({ points, style: latestStyle });
+		expect(get(editing).drawings[0]).toMatchObject({
+			points,
+			style: latestStyle
+		});
 		expect(adapter.updates[1].patch).toEqual({ style });
 		adapter.updates[1].result.reject(new Error('offline'));
 		await second;
-		expect(get(editing).drawings[0]).toMatchObject({ points, style: latestStyle });
+		expect(get(editing).drawings[0]).toMatchObject({
+			points,
+			style: latestStyle
+		});
 		const third = editing.commitStyle(drawing.id, latestStyle);
 		expect(adapter.updates[2].patch).toEqual({ style: latestStyle });
-		adapter.updates[2].result.resolve({ ...drawing, points, style: latestStyle } as Drawing);
+		adapter.updates[2].result.resolve({
+			...drawing,
+			points,
+			style: latestStyle
+		} as Drawing);
 		await third;
-		expect(get(editing).drawings[0]).toMatchObject({ points, style: latestStyle });
+		expect(get(editing).drawings[0]).toMatchObject({
+			points,
+			style: latestStyle
+		});
 	}
 );
 
@@ -420,8 +461,14 @@ it('saves different Drawings independently and clears update feedback after four
 			persistence: adapter.persistence,
 			storage: null
 		});
-		const first = editing.commitStyle(rectangle.id, { ...rectangle.style, borderWidth: 3 });
-		const second = editing.commitStyle(fibonacci.id, { ...fibonacci.style, reverse: true });
+		const first = editing.commitStyle(rectangle.id, {
+			...rectangle.style,
+			borderWidth: 3
+		});
+		const second = editing.commitStyle(fibonacci.id, {
+			...fibonacci.style,
+			reverse: true
+		});
 		expect(adapter.updates.map((update) => update.id)).toEqual(['saved', 'fibonacci']);
 		adapter.updates[1].result.resolve({
 			...fibonacci,
@@ -492,11 +539,17 @@ it.each([rectangle, fibonacci])(
 		const second = editing.commitPoints(drawing.id, points);
 		adapter.updates[0].result.reject(new Error('offline'));
 		await first;
-		expect(get(editing).drawings[0]).toMatchObject({ style: drawing.style, points });
+		expect(get(editing).drawings[0]).toMatchObject({
+			style: drawing.style,
+			points
+		});
 		expect(adapter.updates[1].patch).toEqual({ points });
 		adapter.updates[1].result.resolve({ ...drawing, points });
 		await second;
-		expect(get(editing).drawings[0]).toMatchObject({ style: drawing.style, points });
+		expect(get(editing).drawings[0]).toMatchObject({
+			style: drawing.style,
+			points
+		});
 	}
 );
 
@@ -558,16 +611,33 @@ it.each([rectangle, fibonacci])(
 			selectedDrawingId: drawing.id,
 			settingsDrawingId: drawing.id
 		});
-		expect(get(editing).drawings[0]).toMatchObject({ id: drawing.id, points: resized, style });
-		expect(adapter.updates[0]).toMatchObject({ id: drawing.id, patch: { points: moved } });
+		expect(get(editing).drawings[0]).toMatchObject({
+			id: drawing.id,
+			points: resized,
+			style
+		});
+		expect(adapter.updates[0]).toMatchObject({
+			id: drawing.id,
+			patch: { points: moved }
+		});
 		adapter.updates[0].result.resolve({ ...drawing, points: moved });
 		await move;
-		expect(adapter.updates[1]).toMatchObject({ id: drawing.id, patch: { points: resized } });
+		expect(adapter.updates[1]).toMatchObject({
+			id: drawing.id,
+			patch: { points: resized }
+		});
 		adapter.updates[1].result.resolve({ ...drawing, points: resized });
 		await resize;
 		editing.closeSettings();
-		expect(adapter.updates[2]).toMatchObject({ id: drawing.id, patch: { style } });
-		adapter.updates[2].result.resolve({ ...drawing, points: resized, style } as Drawing);
+		expect(adapter.updates[2]).toMatchObject({
+			id: drawing.id,
+			patch: { style }
+		});
+		adapter.updates[2].result.resolve({
+			...drawing,
+			points: resized,
+			style
+		} as Drawing);
 		await Promise.resolve();
 		expect(get(editing).drawings[0]).toMatchObject({ points: resized, style });
 	}
@@ -647,7 +717,10 @@ it.each([rectangle, fibonacci])(
 		editing.select(other.id);
 		editing.openSettings(other.id);
 		const independent = editing.commitPoints(other.id, points);
-		expect(adapter.updates[0]).toMatchObject({ id: other.id, patch: { points } });
+		expect(adapter.updates[0]).toMatchObject({
+			id: other.id,
+			patch: { points }
+		});
 		adapter.updates[0].result.resolve({ ...other, points });
 		await independent;
 		adapter.creations[0].resolve(drawing);
@@ -656,15 +729,27 @@ it.each([rectangle, fibonacci])(
 			selectedDrawingId: other.id,
 			settingsDrawingId: other.id
 		});
-		expect(adapter.updates[1]).toMatchObject({ id: drawing.id, patch: { style } });
+		expect(adapter.updates[1]).toMatchObject({
+			id: drawing.id,
+			patch: { style }
+		});
 		adapter.updates[1].result.reject(new Error('offline'));
 		await styling;
-		expect(get(editing).drawings[1]).toMatchObject({ style: drawing.style, points });
+		expect(get(editing).drawings[1]).toMatchObject({
+			style: drawing.style,
+			points
+		});
 		expect(get(editing).updateError).toBeTruthy();
-		expect(adapter.updates[2]).toMatchObject({ id: drawing.id, patch: { points } });
+		expect(adapter.updates[2]).toMatchObject({
+			id: drawing.id,
+			patch: { points }
+		});
 		adapter.updates[2].result.resolve({ ...drawing, points });
 		await moving;
-		expect(get(editing).drawings[1]).toMatchObject({ style: drawing.style, points });
+		expect(get(editing).drawings[1]).toMatchObject({
+			style: drawing.style,
+			points
+		});
 	}
 );
 
@@ -701,8 +786,14 @@ it.each([true, false])(
 			{ time: 400, price: 40 }
 		];
 		const saving = editing.commitPoints(rectangle.id, points);
-		const queued = editing.commitStyle(rectangle.id, { ...rectangle.style, borderWidth: 3 });
-		editing.previewStyle(rectangle.id, { ...rectangle.style, fillOpacity: 0.4 });
+		const queued = editing.commitStyle(rectangle.id, {
+			...rectangle.style,
+			borderWidth: 3
+		});
+		editing.previewStyle(rectangle.id, {
+			...rectangle.style,
+			fillOpacity: 0.4
+		});
 		editing.select(rectangle.id);
 		const deleting = editing.delete(rectangle.id);
 		editing.select(null);
@@ -787,7 +878,10 @@ it.each([true, false])(
 		const creating = editing.create(rectangle);
 		const id = get(editing).drawings[0].id;
 		editing.select(id);
-		const queued = editing.commitStyle(id, { ...rectangle.style, borderWidth: 3 });
+		const queued = editing.commitStyle(id, {
+			...rectangle.style,
+			borderWidth: 3
+		});
 		const deleting = editing.delete(id);
 		const unsubscribe = editing.subscribe((state) => snapshots.push(state.drawings));
 		expect(get(editing).selectedDrawingId).toBeNull();
@@ -921,7 +1015,10 @@ it.each([rectangle, fibonacci])(
 			adapter.creations[0].resolve(drawing);
 			await creating;
 			expect(get(editing).drawings).toEqual([]);
-			expect(adapter.updates[0]).toMatchObject({ id: drawing.id, patch: { style } });
+			expect(adapter.updates[0]).toMatchObject({
+				id: drawing.id,
+				patch: { style }
+			});
 			const returning = editing.loadInstrument(drawing.instrument);
 			expect(get(editing).drawings).toHaveLength(1);
 			expect(get(editing).drawings[0]).toMatchObject({ id: drawing.id, style });
@@ -998,8 +1095,8 @@ it.each([rectangle, fibonacci])(
 		await deleting;
 		expect(get(editing)).toMatchObject({
 			drawings: [],
-			creationError: 'Unable to create Drawing.',
-			deletionError: 'Unable to delete Drawing.'
+			creationError: null,
+			deletionError: null
 		});
 		const back = editing.loadInstrument(drawing.instrument);
 		expect(get(editing).drawings).toEqual([drawing]);
@@ -1018,13 +1115,20 @@ it('retains selective failure rollback and debounce that expires while another P
 			persistence: adapter.persistence,
 			storage: null
 		});
-		const failed = editing.commitStyle(rectangle.id, { ...rectangle.style, borderWidth: 3 });
+		const failed = editing.commitStyle(rectangle.id, {
+			...rectangle.style,
+			borderWidth: 3
+		});
 		const points: Drawing['points'] = [
 			{ time: 300, price: 30 },
 			{ time: 400, price: 40 }
 		];
 		const moved = editing.commitPoints(rectangle.id, points);
-		editing.previewStyle(rectangle.id, { ...rectangle.style, borderWidth: 3, fillOpacity: 0.4 });
+		editing.previewStyle(rectangle.id, {
+			...rectangle.style,
+			borderWidth: 3,
+			fillOpacity: 0.4
+		});
 		const away = editing.loadInstrument('KRAKEN:ETH/USD');
 		adapter.loads[0].result.resolve([]);
 		await away;
@@ -1034,7 +1138,9 @@ it('retains selective failure rollback and debounce that expires while another P
 		expect(get(editing).drawings).toEqual([]);
 		adapter.updates[1].result.resolve({ ...rectangle, points });
 		await moved;
-		expect(adapter.updates[2].patch).toEqual({ style: { ...rectangle.style, fillOpacity: 0.4 } });
+		expect(adapter.updates[2].patch).toEqual({
+			style: { ...rectangle.style, fillOpacity: 0.4 }
+		});
 		const returning = editing.loadInstrument(rectangle.instrument);
 		adapter.updates[2].result.resolve({
 			...rectangle,
@@ -1069,7 +1175,10 @@ it('ignores an earlier same-Pair load that resolves after a newer visit', async 
 	adapter.loads[1].result.reject(new Error('offline'));
 	await old;
 	await away;
-	expect(get(editing)).toMatchObject({ instrument: rectangle.instrument, drawings: [fibonacci] });
+	expect(get(editing)).toMatchObject({
+		instrument: rectangle.instrument,
+		drawings: [fibonacci]
+	});
 });
 
 it('does not duplicate a pending creation whose saved row arrives in a load before its identity response', async () => {
@@ -1251,7 +1360,10 @@ it('drainPendingWrites reports write failures and never blindly replays uncertai
 
 	// Cancelling close clears the transient drain error so future closes are unblocked
 	editing.clearDrainError();
-	await expect(editing.drainPendingWrites()).resolves.toEqual({ ok: true, error: null });
+	await expect(editing.drainPendingWrites()).resolves.toEqual({
+		ok: true,
+		error: null
+	});
 	expect(adapter.updates).toHaveLength(1);
 });
 
@@ -1374,6 +1486,8 @@ it('preserves a Drawing clipboard and previous selection when paste fails or cha
 	expect(editing.canPaste()).toBe(false);
 	editing.replace(rectangle.instrument, [rectangle]);
 	editing.select(rectangle.id);
+	expect(editing.canPaste()).toBe(false);
+	editing.copySelected();
 	expect(await editing.paste(translate)).toBeNull();
 	expect(get(editing).selectedDrawingId).toBe(rectangle.id);
 	expect(await editing.paste(translate)).toBe('copy-1');
@@ -1418,7 +1532,11 @@ it('keeps individual locks through global protection and creates unlocked Drawin
 		instrument: rectangle.instrument,
 		drawings: [input],
 		storage: null,
-		persistence: { create: async () => {}, update: async () => {}, delete: async () => {} }
+		persistence: {
+			create: async () => {},
+			update: async () => {},
+			delete: async () => {}
+		}
 	});
 	editing.select(input.id);
 	editing.setLockAllDrawings(true);
@@ -1432,4 +1550,128 @@ it('keeps individual locks through global protection and creates unlocked Drawin
 	expect(editing.isLocked(id!)).toBe(false);
 	expect(editing.isLocked(input.id)).toBe(true);
 	editing.dispose();
+});
+
+it('owns drag previews and cancels them without persistence when protected', () => {
+	const update = vi.fn(() => Promise.resolve());
+	const editing = createDrawingEditing({
+		instrument: rectangle.instrument,
+		drawings: [rectangle],
+		storage: null,
+		persistence: { create: async () => {}, update, delete: async () => {} }
+	});
+	editing.beginDrag(rectangle.id);
+	editing.previewPoints(rectangle.id, [
+		{ time: 100, price: 12 },
+		{ time: 200, price: 22 }
+	]);
+	expect(get(editing).drawings[0].points[0].price).toBe(12);
+	editing.setLockAllDrawings(true);
+	expect(get(editing).drawings[0].points).toEqual(rectangle.points);
+	expect(update).not.toHaveBeenCalled();
+});
+
+it('publishes isolated read-only snapshots and cancels previews when changing tools or Instrument', () => {
+	const update = vi.fn(async () => {});
+	const editing = createDrawingEditing({
+		instrument: rectangle.instrument,
+		drawings: [rectangle],
+		storage: null,
+		persistence: { create: async () => {}, update, delete: async () => {} }
+	});
+	const before = get(editing);
+	editing.beginDrag(rectangle.id);
+	editing.previewPoints(rectangle.id, [
+		{ time: 100, price: 11 },
+		{ time: 200, price: 21 }
+	]);
+	expect(before.drawings[0].points).toEqual(rectangle.points);
+	expect(Object.isFrozen(get(editing).drawings[0].points[0])).toBe(true);
+	editing.setActiveTool('ray');
+	expect(get(editing)).toMatchObject({
+		activeTool: 'ray',
+		dragDrawing: null,
+		drawings: [rectangle]
+	});
+	editing.previewCreation({
+		type: 'ray',
+		points: rectangle.points,
+		style: { color: '#ffffff', opacity: 1, lineWidth: 1, lineStyle: 'solid' }
+	});
+	editing.replace('KRAKEN:ETH/USD', []);
+	expect(get(editing)).toMatchObject({ activeTool: 'pointer', draftDrawing: null, drawings: [] });
+	expect(update).not.toHaveBeenCalled();
+});
+
+it('remaps the active drag with a temporary identity and discards it before deletion subscribers run', async () => {
+	let finish!: (value: Drawing) => void;
+	const editing = createDrawingEditing({
+		instrument: rectangle.instrument,
+		storage: null,
+		persistence: {
+			create: () =>
+				new Promise((resolve) => {
+					finish = resolve;
+				}),
+			update: async () => {},
+			delete: async () => {}
+		}
+	});
+	const creating = editing.create({
+		type: rectangle.type,
+		points: rectangle.points,
+		style: rectangle.style
+	});
+	const id = get(editing).selectedDrawingId!;
+	editing.beginDrag(id);
+	editing.previewPoints(id, [
+		{ time: 100, price: 15 },
+		{ time: 200, price: 25 }
+	]);
+	finish(rectangle);
+	await creating;
+	expect(get(editing)).toMatchObject({
+		selectedDrawingId: rectangle.id,
+		dragDrawing: { id: rectangle.id }
+	});
+	const observations: unknown[] = [];
+	const stop = editing.subscribe((state) => {
+		if (state.selectedDrawingId === null)
+			observations.push({ preview: state.dragDrawing, drawings: state.drawings });
+	});
+	await editing.delete(rectangle.id);
+	stop();
+	expect(observations.length).toBeGreaterThan(0);
+	expect(
+		observations.every(
+			(value) => JSON.stringify(value) === JSON.stringify({ preview: null, drawings: [] })
+		)
+	).toBe(true);
+});
+
+it('ignores a paste completion after leaving and returning to its Instrument session', async () => {
+	let finish!: (value: Drawing) => void;
+	const editing = createDrawingEditing({
+		instrument: rectangle.instrument,
+		drawings: [rectangle],
+		storage: null,
+		persistence: {
+			create: () =>
+				new Promise((resolve) => {
+					finish = resolve;
+				}),
+			update: async () => {},
+			delete: async () => {}
+		}
+	});
+	editing.select(rectangle.id);
+	editing.copySelected();
+	const pasted = editing.paste((draft) => draft);
+	editing.replace('KRAKEN:ETH/USD', []);
+	editing.replace(rectangle.instrument, [rectangle]);
+	editing.select(rectangle.id);
+	finish({ ...rectangle, id: 'copy' });
+	expect(await pasted).toBeNull();
+	expect(get(editing).selectedDrawingId).toBe(rectangle.id);
+	expect(editing.canPaste()).toBe(false);
 });

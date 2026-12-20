@@ -9,6 +9,7 @@ import type {
 	CreateDrawingInput,
 	Drawing,
 	DrawingDraft,
+	DrawingTool,
 	DrawingPoint,
 	FibonacciLevel,
 	FibonacciRetracementStyle,
@@ -62,7 +63,10 @@ type DrawingIntent =
 	| { kind: 'points'; index: 0 | 1; fields: Partial<DrawingPoint> }
 	| { kind: 'rayStyle'; fields: Partial<RayStyle> }
 	| { kind: 'rectangleStyle'; fields: Partial<RectangleStyle> }
-	| { kind: 'fibonacciStyle'; fields: Partial<Omit<FibonacciRetracementStyle, 'levels'>> }
+	| {
+			kind: 'fibonacciStyle';
+			fields: Partial<Omit<FibonacciRetracementStyle, 'levels'>>;
+	  }
 	| { kind: 'levels'; levels: FibonacciLevel[] }
 	| { kind: 'level'; index: number; fields: Partial<FibonacciLevel> };
 
@@ -138,7 +142,10 @@ function styleIntent(
 			previous.levels.length !== next.levels.length ||
 			previous.levels.length !== confirmed.levels.length
 		) {
-			intent.push({ kind: 'levels', levels: next.levels.map((level) => ({ ...level })) });
+			intent.push({
+				kind: 'levels',
+				levels: next.levels.map((level) => ({ ...level }))
+			});
 		} else {
 			next.levels.forEach((level, index) => {
 				const fields = changedFields(previous.levels[index], level, ['ratio', 'enabled', 'color']);
@@ -159,7 +166,10 @@ function applyIntent(drawing: Drawing, intent: DrawingIntent[]): Drawing {
 				: {
 						...drawing,
 						points,
-						style: { ...drawing.style, levels: drawing.style.levels.map((level) => ({ ...level })) }
+						style: {
+							...drawing.style,
+							levels: drawing.style.levels.map((level) => ({ ...level }))
+						}
 					};
 	for (const change of intent) {
 		switch (change.kind) {
@@ -202,6 +212,10 @@ export function createDrawingEditing(options: {
 	scheduler?: { schedule(callback: () => void, delay: number): () => void };
 }) {
 	const state = {
+		activeTool: 'pointer' as DrawingTool,
+		draftDrawing: null as DrawingDraft | null,
+		dragDrawing: null as Drawing | null,
+		dragPoints: null as Drawing['points'] | null,
 		lockAllDrawings: false,
 		instrument: options.instrument,
 		drawings: options.drawings ?? [],
@@ -211,7 +225,10 @@ export function createDrawingEditing(options: {
 		updateError: null as string | null,
 		creationError: null as string | null,
 		deletionError: null as string | null,
-		identityReplacement: null as { temporaryId: string; savedId: string } | null,
+		identityReplacement: null as {
+			temporaryId: string;
+			savedId: string;
+		} | null,
 		defaultRectangleStyle: options.initialDrawingDefaults
 			? { ...options.initialDrawingDefaults.rectangle }
 			: loadDefaultRectangleStyle(options.storage),
@@ -227,12 +244,20 @@ export function createDrawingEditing(options: {
 				}
 			: loadDefaultFibonacciStyle(options.storage)
 	};
-	const store = writable(state);
+	function freezeSnapshot<T>(value: T): T {
+		if (value && typeof value === 'object') {
+			for (const child of Object.values(value)) freezeSnapshot(child);
+			Object.freeze(value);
+		}
+		return value;
+	}
+	const store = writable(freezeSnapshot(structuredClone(state)));
 	const instruments = new Map<string, Drawing[]>([[state.instrument, state.drawings]]);
 	const revisions = new Map<string, number>();
 	const loads = new Map<string, object>();
 	const deferredLoads = new Map<string, () => void>();
 	let revision = 0;
+	let session = 0;
 	function list(instrument: string) {
 		return instruments.get(instrument) ?? [];
 	}
@@ -246,6 +271,7 @@ export function createDrawingEditing(options: {
 
 	type Operation = { intent: DrawingIntent[]; finish: () => void };
 	type Updates = {
+		session: number;
 		instrument: string;
 		confirmed: Drawing;
 		operations: Operation[];
@@ -253,7 +279,11 @@ export function createDrawingEditing(options: {
 		deletion?: { index: number; finish: () => void };
 	};
 	const updates = new Map<string, Updates>();
-	let pending: { instrument: string; id: string; intent: DrawingIntent[] } | null = null;
+	let pending: {
+		instrument: string;
+		id: string;
+		intent: DrawingIntent[];
+	} | null = null;
 	type ErrorKey = 'updateError' | 'creationError' | 'deletionError';
 	const errorDismissals: Partial<Record<ErrorKey, () => void>> = {};
 	let cancelTimer: (() => void) | null = null;
@@ -305,7 +335,58 @@ export function createDrawingEditing(options: {
 		if (pending?.id === drawing.id) result = applyIntent(result, pending.intent);
 		return result;
 	}
-	const publish = () => store.set({ ...state, drawings: state.drawings.map(visible) });
+	function publish() {
+		if (state.dragDrawing && isLocked(state.dragDrawing.id)) {
+			state.dragDrawing = null;
+			state.dragPoints = null;
+		}
+		store.set(
+			freezeSnapshot(
+				structuredClone({
+					...state,
+					drawings: state.drawings.map((drawing) => {
+						const result = visible(drawing);
+						return state.dragDrawing?.id === drawing.id && state.dragPoints
+							? { ...result, points: state.dragPoints }
+							: result;
+					})
+				})
+			)
+		);
+	}
+	function cancelPreview() {
+		state.draftDrawing = null;
+		state.dragDrawing = null;
+		state.dragPoints = null;
+		publish();
+	}
+	function setActiveTool(tool: DrawingTool) {
+		if (state.activeTool === tool) return;
+		state.draftDrawing = null;
+		state.dragDrawing = null;
+		state.dragPoints = null;
+		state.activeTool = tool;
+		if (tool !== 'pointer') state.selectedDrawingId = null;
+		publish();
+	}
+	function beginDrag(id: string) {
+		const drawing = state.drawings.find((d) => d.id === id);
+		if (!drawing || isLocked(id)) return false;
+		state.dragDrawing = structuredClone(visible(drawing));
+		state.dragPoints = null;
+		publish();
+		return true;
+	}
+	function previewPoints(id: string, points: Drawing['points']) {
+		if (state.dragDrawing?.id !== id || isLocked(id)) return false;
+		state.dragPoints = structuredClone(points);
+		publish();
+		return true;
+	}
+	function previewCreation(draft: DrawingDraft | null) {
+		state.draftDrawing = draft;
+		publish();
+	}
 	function flush() {
 		cancelTimer?.();
 		cancelTimer = null;
@@ -374,10 +455,18 @@ export function createDrawingEditing(options: {
 			);
 			return null;
 		}
-		const result = await create(drawingDraft(validated.value));
-		if (!result.ok) return null;
-		select(result.id);
+		const instrument = state.instrument;
+		const pasteSession = session;
+		const previousSelection = state.selectedDrawingId;
 		nextPasteOffset += 20;
+		const result = await create(drawingDraft(validated.value));
+		if (state.instrument !== instrument || session !== pasteSession) return null;
+		if (!result.ok) {
+			nextPasteOffset -= 20;
+			select(previousSelection);
+			return null;
+		}
+		select(result.id);
 		return result.id;
 	}
 	function rememberStyle(id: string, style: Drawing['style']) {
@@ -391,7 +480,9 @@ export function createDrawingEditing(options: {
 			rectangle: { ...state.defaultRectangleStyle },
 			fibonacciRetracement: {
 				...state.defaultFibonacciStyle,
-				levels: state.defaultFibonacciStyle.levels.map((level) => ({ ...level }))
+				levels: state.defaultFibonacciStyle.levels.map((level) => ({
+					...level
+				}))
 			},
 			ray: { ...state.defaultRayStyle }
 		});
@@ -424,7 +515,11 @@ export function createDrawingEditing(options: {
 			style,
 			updates.get(id)?.confirmed.style ?? drawing.style
 		);
-		pending = { instrument: state.instrument, id, intent: [...(pending?.intent ?? []), ...intent] };
+		pending = {
+			instrument: state.instrument,
+			id,
+			intent: [...(pending?.intent ?? []), ...intent]
+		};
 		cancelTimer?.();
 		cancelTimer = deferSave ? null : scheduler.schedule(flush, 150);
 		publish();
@@ -470,7 +565,7 @@ export function createDrawingEditing(options: {
 		if (!drawing || !intent.length) return Promise.resolve();
 		let saving = updates.get(id);
 		if (!saving || saving.instrument !== instrument) {
-			saving = { instrument, confirmed: drawing, operations: [] };
+			saving = { session, instrument, confirmed: drawing, operations: [] };
 			updates.set(id, saving);
 		}
 		changed(id);
@@ -494,7 +589,8 @@ export function createDrawingEditing(options: {
 		try {
 			saving.confirmed = (await options.persistence.update(id, patch)) ?? intended;
 		} catch {
-			reportError('updateError', 'Unable to save Drawing changes.');
+			if (state.instrument === saving.instrument && session === saving.session)
+				reportError('updateError', 'Unable to save Drawing changes.');
 			recordDrainFailure('Unable to save Drawing changes.');
 		}
 		saving.operations.shift();
@@ -512,6 +608,18 @@ export function createDrawingEditing(options: {
 	}
 	function activate(instrument: string) {
 		if (state.instrument !== instrument) {
+			session++;
+			loads.delete(state.instrument);
+			for (const key of Object.keys(errorDismissals) as ErrorKey[]) {
+				errorDismissals[key]?.();
+				delete errorDismissals[key];
+				state[key] = null;
+			}
+			state.draftDrawing = null;
+			state.dragDrawing = null;
+			state.dragPoints = null;
+			state.activeTool = 'pointer';
+			clipboard = null;
 			state.selectedDrawingId = null;
 			state.settingsDrawingId = null;
 			state.identityReplacement = null;
@@ -522,7 +630,23 @@ export function createDrawingEditing(options: {
 		publish();
 	}
 	// Controlled-list chart hosts retain their existing contract.
-	function replace(instrument: string, drawings: Drawing[]) {
+	function replace(
+		instrument: string,
+		drawings: Drawing[],
+		identityReplacement?: { temporaryId: string; savedId: string } | null
+	) {
+		if (identityReplacement) {
+			const { temporaryId, savedId } = identityReplacement;
+			if (state.selectedDrawingId === temporaryId) state.selectedDrawingId = savedId;
+			if (state.dragDrawing?.id === temporaryId)
+				state.dragDrawing = { ...state.dragDrawing, id: savedId };
+		}
+		if (state.selectedDrawingId && !drawings.some((d) => d.id === state.selectedDrawingId))
+			state.selectedDrawingId = null;
+		if (state.dragDrawing && !drawings.some((d) => d.id === state.dragDrawing?.id)) {
+			state.dragDrawing = null;
+			state.dragPoints = null;
+		}
 		setList(instrument, drawings);
 		activate(instrument);
 	}
@@ -575,6 +699,10 @@ export function createDrawingEditing(options: {
 	}
 	function remove(id: string): Promise<void> {
 		if (isLocked(id)) return Promise.resolve();
+		if (state.dragDrawing?.id === id) {
+			state.dragDrawing = null;
+			state.dragPoints = null;
+		}
 		if (pending?.id === id) {
 			cancelTimer?.();
 			cancelTimer = null;
@@ -583,6 +711,7 @@ export function createDrawingEditing(options: {
 		const index = state.drawings.findIndex((d) => d.id === id);
 		if (index < 0) return Promise.resolve();
 		const saving = updates.get(id) ?? {
+			session,
 			instrument: state.instrument,
 			confirmed: state.drawings[index],
 			operations: []
@@ -615,7 +744,8 @@ export function createDrawingEditing(options: {
 			const restored = list(saving.instrument).filter((d) => d.id !== id);
 			restored.splice(Math.min(deletion.index, restored.length), 0, saving.confirmed);
 			setList(saving.instrument, restored);
-			reportError('deletionError', 'Unable to delete Drawing.');
+			if (state.instrument === saving.instrument && session === saving.session)
+				reportError('deletionError', 'Unable to delete Drawing.');
 			recordDrainFailure('Unable to delete Drawing.');
 		}
 		changed(id);
@@ -629,15 +759,33 @@ export function createDrawingEditing(options: {
 		const instrument = state.instrument;
 		const id = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 		const now = Date.now();
-		const drawing = { ...draft, locked: false, id, instrument, createdAt: now, updatedAt: now };
-		const saving: Updates = { instrument, confirmed: drawing, operations: [], creating: true };
+		const drawing = {
+			...draft,
+			locked: false,
+			id,
+			instrument,
+			createdAt: now,
+			updatedAt: now
+		};
+		const saving: Updates = {
+			session,
+			instrument,
+			confirmed: drawing,
+			operations: [],
+			creating: true
+		};
 		updates.set(id, saving);
 		changed(id);
 		setList(instrument, [...list(instrument), drawing]);
+		state.selectedDrawingId = id;
 		publish();
 		beginWrite();
 		try {
-			const saved = await options.persistence.create({ ...draft, instrument, locked: false });
+			const saved = await options.persistence.create({
+				...draft,
+				instrument,
+				locked: false
+			});
 			// Callback-only hosts supply their own list. Without a saved identity,
 			// keep intent local rather than passing a temporary ID to update transport.
 			if (!saved) return { ok: true as const, id };
@@ -646,13 +794,14 @@ export function createDrawingEditing(options: {
 			updates.delete(id);
 			updates.set(saved.id, saving);
 			if (pending?.id === id) pending.id = saved.id;
+			if (state.dragDrawing?.id === id) state.dragDrawing = { ...state.dragDrawing, id: saved.id };
 			changed(id);
 			changed(saved.id);
 			setList(
 				instrument,
 				list(instrument).map((d) => (d.id === id ? saved : d))
 			);
-			if (state.instrument === instrument) {
+			if (state.instrument === instrument && session === saving.session) {
 				if (state.selectedDrawingId === id) state.selectedDrawingId = saved.id;
 				if (state.settingsDrawingId === id) state.settingsDrawingId = saved.id;
 				state.identityReplacement = { temporaryId: id, savedId: saved.id };
@@ -677,12 +826,13 @@ export function createDrawingEditing(options: {
 				instrument,
 				list(instrument).filter((d) => d.id !== id)
 			);
-			if (state.instrument === instrument) {
+			if (state.instrument === instrument && session === saving.session) {
 				if (state.selectedDrawingId === id) state.selectedDrawingId = null;
 				if (state.settingsDrawingId === id) state.settingsDrawingId = null;
 			}
 			deferredLoads.get(instrument)?.();
-			reportError('creationError', 'Unable to create Drawing.');
+			if (state.instrument === instrument)
+				reportError('creationError', 'Unable to create Drawing.');
 			recordDrainFailure('Unable to create Drawing.');
 			publish();
 			return { ok: false as const };
@@ -691,7 +841,10 @@ export function createDrawingEditing(options: {
 		}
 	}
 
-	async function drainPendingWrites(): Promise<{ ok: boolean; error: string | null }> {
+	async function drainPendingWrites(): Promise<{
+		ok: boolean;
+		error: string | null;
+	}> {
 		drainingCount += 1;
 		try {
 			flush();
@@ -727,6 +880,11 @@ export function createDrawingEditing(options: {
 
 	return {
 		subscribe: store.subscribe,
+		cancelPreview,
+		setActiveTool,
+		beginDrag,
+		previewPoints,
+		previewCreation,
 		toggleLock,
 		setLockAllDrawings,
 		isLocked,
