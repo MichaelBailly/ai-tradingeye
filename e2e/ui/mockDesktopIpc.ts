@@ -4,7 +4,14 @@ import {
 	cloneDesktopPreferences,
 	DEFAULT_DESKTOP_PREFERENCES
 } from '../../src/lib/preferences/desktop.ts';
-import type { Drawing } from '../../src/lib/types/drawings.ts';
+import type {
+	CreateDrawingInput,
+	Drawing,
+	FibonacciRetracementStyle,
+	RayStyle,
+	RectangleStyle,
+	UpdateDrawingInput
+} from '../../src/lib/types/drawings.ts';
 import type { DrawingTemplate } from '../../src/lib/types/drawingTemplates.ts';
 
 export interface MockDesktopOptions {
@@ -49,6 +56,106 @@ export async function installMockDesktopIpc(
 
 			function makeIpcError(code: string, message: string): Error & { code: string } {
 				return Object.assign(new Error(message), { code });
+			}
+
+			function isRectangleStyle(style: Drawing['style']): style is RectangleStyle {
+				return 'borderColor' in style;
+			}
+
+			function isRayStyle(style: Drawing['style']): style is RayStyle {
+				return 'lineStyle' in style;
+			}
+
+			function isFibonacciRetracementStyle(
+				style: Drawing['style']
+			): style is FibonacciRetracementStyle {
+				return 'levels' in style;
+			}
+
+			function buildCreatedDrawing(input: CreateDrawingInput, id: string, now: number): Drawing {
+				const locked = input.locked ?? false;
+				switch (input.type) {
+					case 'rectangle':
+						return {
+							locked,
+							id,
+							instrument: input.instrument,
+							type: 'rectangle',
+							points: input.points,
+							style: { ...persisted.preferences.drawingDefaults.rectangle, ...input.style },
+							createdAt: now,
+							updatedAt: now
+						};
+					case 'ray':
+						return {
+							locked,
+							id,
+							instrument: input.instrument,
+							type: 'ray',
+							points: input.points,
+							style: { ...persisted.preferences.drawingDefaults.ray, ...input.style },
+							createdAt: now,
+							updatedAt: now
+						};
+					case 'fibonacci_retracement':
+						return {
+							locked,
+							id,
+							instrument: input.instrument,
+							type: 'fibonacci_retracement',
+							points: input.points,
+							style: {
+								...persisted.preferences.drawingDefaults.fibonacciRetracement,
+								...input.style
+							},
+							createdAt: now,
+							updatedAt: now
+						};
+				}
+			}
+
+			function buildUpdatedDrawing(
+				existing: Drawing,
+				patch: UpdateDrawingInput,
+				now: number
+			): Drawing {
+				const locked = patch.locked ?? existing.locked;
+				const points = patch.points ?? existing.points;
+				switch (existing.type) {
+					case 'rectangle':
+						return {
+							...existing,
+							locked,
+							points,
+							style:
+								patch.style && isRectangleStyle(patch.style)
+									? { ...existing.style, ...patch.style }
+									: existing.style,
+							updatedAt: now
+						};
+					case 'ray':
+						return {
+							...existing,
+							locked,
+							points,
+							style:
+								patch.style && isRayStyle(patch.style)
+									? { ...existing.style, ...patch.style }
+									: existing.style,
+							updatedAt: now
+						};
+					case 'fibonacci_retracement':
+						return {
+							...existing,
+							locked,
+							points,
+							style:
+								patch.style && isFibonacciRetracementStyle(patch.style)
+									? { ...existing.style, ...patch.style }
+									: existing.style,
+							updatedAt: now
+						};
+				}
 			}
 
 			function asString(value: unknown, fallback = ''): string {
@@ -343,30 +450,9 @@ export async function installMockDesktopIpc(
 				}
 
 				if (cmd === 'create_drawing') {
-					const input = args.input as {
-						instrument: string;
-						type: Drawing['type'];
-						points: Drawing['points'];
-						style?: Record<string, unknown>;
-					};
+					const input = args.input as CreateDrawingInput;
 					const id = `mock-drawing-${persisted.nextDrawingId++}`;
-					const now = Date.now();
-					const defaults =
-						input.type === 'fibonacci_retracement'
-							? persisted.preferences.drawingDefaults.fibonacciRetracement
-							: input.type === 'ray'
-								? persisted.preferences.drawingDefaults.ray
-								: persisted.preferences.drawingDefaults.rectangle;
-					const created = {
-						locked: false,
-						id,
-						instrument: input.instrument,
-						type: input.type,
-						points: input.points,
-						style: { ...defaults, ...input.style },
-						createdAt: now,
-						updatedAt: now
-					} as Drawing;
+					const created = buildCreatedDrawing(input, id, Date.now());
 					persisted.drawings.push(created);
 					savePersistedState();
 					return Promise.resolve(created);
@@ -374,21 +460,10 @@ export async function installMockDesktopIpc(
 
 				if (cmd === 'update_drawing') {
 					const id = asString(args.id);
-					const patch = args.input as {
-						locked?: boolean;
-						points?: Drawing['points'];
-						style?: Record<string, unknown>;
-					};
+					const patch = args.input as UpdateDrawingInput;
 					const idx = persisted.drawings.findIndex((d) => d.id === id);
 					if (idx < 0) return Promise.reject(makeIpcError('not_found', 'Drawing not found.'));
-					const existing = persisted.drawings[idx];
-					const updated = {
-						...existing,
-						locked: patch.locked ?? existing.locked,
-						points: patch.points ?? existing.points,
-						style: patch.style ? { ...existing.style, ...patch.style } : existing.style,
-						updatedAt: Date.now()
-					} as Drawing;
+					const updated = buildUpdatedDrawing(persisted.drawings[idx], patch, Date.now());
 					persisted.drawings[idx] = updated;
 					savePersistedState();
 					return Promise.resolve(updated);
