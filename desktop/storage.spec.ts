@@ -20,7 +20,7 @@ it('rolls back writes, upgrades legacy weeks and refuses newer schemas', () => {
 			})
 		).toThrow('rollback');
 		db.exec(
-			"INSERT INTO candles VALUES('KRAKEN:BTC/USD','1W',0,1,1,1,1,0,1),('NASDAQ:AAPL','1W',0,1,1,1,1,0,1);DROP TABLE archive_state;DROP TABLE archive_coverage;PRAGMA user_version=1"
+			"INSERT INTO candles VALUES('KRAKEN:BTC/USD','1W',0,1,1,1,1,0,1),('NASDAQ:AAPL','1W',0,1,1,1,1,0,1);ALTER TABLE drawings DROP COLUMN locked;DROP TABLE archive_state;DROP TABLE archive_coverage;PRAGMA user_version=1"
 		);
 		db.close();
 		const upgraded = openDatabase(file);
@@ -108,5 +108,91 @@ it('restores versioned preferences, excludes secrets and preserves the previous 
 		expect(loadPreferences(file)).toEqual({ preferences: prefs, warning: null });
 	} finally {
 		rmSync(directory, { recursive: true });
+	}
+});
+
+it('round trips Drawing Lock and rejects invalid lock values', () => {
+	const db = openDatabase(':memory:');
+	try {
+		const input = {
+			instrument: 'KRAKEN:BTC/USD',
+			type: 'rectangle',
+			points: [
+				{ time: 100, price: 10 },
+				{ time: 200, price: 20 }
+			],
+			style: DEFAULT_RECTANGLE_STYLE
+		};
+		const saved = drawings(db, 'create_drawing', { input }) as { id: string };
+		expect(saved).toMatchObject({ locked: false });
+		expect(drawings(db, 'update_drawing', { id: saved.id, input: { locked: true } })).toMatchObject(
+			{ locked: true }
+		);
+		expect(drawings(db, 'list_drawings', { instrument: input.instrument })).toMatchObject({
+			drawings: [{ locked: true }]
+		});
+		expect(() =>
+			drawings(db, 'update_drawing', { id: saved.id, input: { locked: 'yes' } })
+		).toThrow(/boolean/);
+		expect(() => drawings(db, 'create_drawing', { input: { ...input, locked: 1 } })).toThrow(
+			/boolean/
+		);
+	} finally {
+		db.close();
+	}
+});
+
+it('migrates existing Drawings as unlocked and preserves locks across database reopen', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'drawing-lock-'));
+	const file = join(dir, 'test.db');
+	const input = {
+		instrument: 'KRAKEN:BTC/USD',
+		type: 'rectangle',
+		points: [
+			{ time: 100, price: 10 },
+			{ time: 200, price: 20 }
+		],
+		style: DEFAULT_RECTANGLE_STYLE
+	};
+	try {
+		const db = openDatabase(file);
+		const saved = drawings(db, 'create_drawing', { input }) as { id: string };
+		db.exec('ALTER TABLE drawings DROP COLUMN locked;PRAGMA user_version=3');
+		db.close();
+		const upgraded = openDatabase(file);
+		expect(drawings(upgraded, 'list_drawings', { instrument: input.instrument })).toMatchObject({
+			drawings: [{ locked: false }]
+		});
+		drawings(upgraded, 'update_drawing', { id: saved.id, input: { locked: true } });
+		upgraded.close();
+		const reopened = openDatabase(file);
+		try {
+			expect(drawings(reopened, 'list_drawings', { instrument: input.instrument })).toMatchObject({
+				drawings: [{ locked: true }]
+			});
+		} finally {
+			reopened.close();
+		}
+	} finally {
+		rmSync(dir, { recursive: true });
+	}
+});
+
+it('defaults legacy Lock All Drawings preferences safely and persists the toggle', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'lock-prefs-'));
+	const file = join(dir, 'preferences.json');
+	try {
+		const legacy = { ...DEFAULT_DESKTOP_PREFERENCES } as Partial<
+			typeof DEFAULT_DESKTOP_PREFERENCES
+		>;
+		delete legacy.lockAllDrawings;
+		savePreferences(file, legacy);
+		expect(loadPreferences(file).preferences.lockAllDrawings).toBe(false);
+		savePreferences(file, { ...DEFAULT_DESKTOP_PREFERENCES, lockAllDrawings: true });
+		expect(loadPreferences(file).preferences.lockAllDrawings).toBe(true);
+		savePreferences(file, { ...DEFAULT_DESKTOP_PREFERENCES, lockAllDrawings: 'bad' });
+		expect(loadPreferences(file).preferences.lockAllDrawings).toBe(false);
+	} finally {
+		rmSync(dir, { recursive: true });
 	}
 });

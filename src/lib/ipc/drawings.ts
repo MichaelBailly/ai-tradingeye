@@ -24,6 +24,7 @@ function isDrawingPoint(value: unknown): boolean {
 function isDrawing(value: unknown): value is Drawing {
 	if (!isRecord(value)) return false;
 	return (
+		typeof value.locked === 'boolean' &&
 		typeof value.id === 'string' &&
 		value.id.length > 0 &&
 		typeof value.instrument === 'string' &&

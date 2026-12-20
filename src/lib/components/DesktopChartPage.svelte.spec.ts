@@ -412,6 +412,7 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 	it('loads Drawings independently of Candles via IPC, preserves them across Timeframes, and isolates per Instrument', async () => {
 		const btcDrawings: Drawing[] = [
 			{
+				locked: false,
 				id: 'btc-rect',
 				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
@@ -424,6 +425,7 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 				updatedAt: 1704153600000
 			},
 			{
+				locked: false,
 				id: 'btc-ray',
 				instrument: 'KRAKEN:BTC/USD',
 				type: 'ray',
@@ -436,6 +438,7 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 				updatedAt: 1704153601000
 			},
 			{
+				locked: false,
 				id: 'btc-fib',
 				instrument: 'KRAKEN:BTC/USD',
 				type: 'fibonacci_retracement',
@@ -517,6 +520,7 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 	it('surfaces visible Drawing load error and recovers on Retry without blocking Candles', async () => {
 		let drawingAttempts = 0;
 		const btcDrawing: Drawing = {
+			locked: false,
 			id: 'btc-rect',
 			instrument: 'KRAKEN:BTC/USD',
 			type: 'rectangle',

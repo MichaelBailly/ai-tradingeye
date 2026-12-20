@@ -61,6 +61,7 @@ describe('CandlestickChart.svelte', () => {
 			const candles = makeSampleCandles();
 			const controller = new ChartController();
 			const source: RectangleDrawing = {
+				locked: false,
 				id: 'rectangle-copy-source',
 				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
@@ -1150,6 +1151,7 @@ describe('CandlestickChart.svelte', () => {
 			// 3) Extreme off-range Rectangle that must NOT alter Auto Price Scale
 			const drawings: RectangleDrawing[] = [
 				{
+					locked: false,
 					id: 'rect-main',
 					instrument: 'KRAKEN:BTC/USD',
 					type: 'rectangle',
@@ -1168,6 +1170,7 @@ describe('CandlestickChart.svelte', () => {
 					updatedAt: 1
 				},
 				{
+					locked: false,
 					id: 'rect-narrow',
 					instrument: 'KRAKEN:BTC/USD',
 					type: 'rectangle',
@@ -1186,6 +1189,7 @@ describe('CandlestickChart.svelte', () => {
 					updatedAt: 2
 				},
 				{
+					locked: false,
 					id: 'rect-extreme',
 					instrument: 'KRAKEN:BTC/USD',
 					type: 'rectangle',
@@ -1415,6 +1419,7 @@ describe('CandlestickChart.svelte', () => {
 			// Place rect-a so its north edge passes right across bullish candle #30's body
 			// so handle 'n' sits directly on top of candle #30 (verifying handles render on top of Candles)
 			const rectA: RectangleDrawing = {
+				locked: false,
 				id: 'rect-a',
 				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
@@ -1435,6 +1440,7 @@ describe('CandlestickChart.svelte', () => {
 
 			// Overlapping topmost rect-b whose left border sits inside rect-a's interior
 			const rectB: RectangleDrawing = {
+				locked: false,
 				id: 'rect-b',
 				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
@@ -1697,6 +1703,7 @@ describe('CandlestickChart.svelte', () => {
 			const controller = new ChartController();
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
+				locked: false,
 				id: 'rect-resize',
 				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
@@ -1873,6 +1880,7 @@ describe('CandlestickChart.svelte', () => {
 			const controller = new ChartController();
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
+				locked: false,
 				id: 'rect-toolbar-pos',
 				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
@@ -1957,6 +1965,7 @@ describe('CandlestickChart.svelte', () => {
 			const controller = new ChartController();
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
+				locked: false,
 				id: 'rect-style-1',
 				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
@@ -2115,6 +2124,7 @@ describe('CandlestickChart.svelte', () => {
 			const controller1 = new ChartController();
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
+				locked: false,
 				id: 'rect-sticky-src',
 				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
@@ -2265,6 +2275,7 @@ describe('CandlestickChart.svelte', () => {
 			const controller = new ChartController();
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
+				locked: false,
 				id: 'rect-settings-trigger',
 				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
@@ -2388,6 +2399,7 @@ describe('CandlestickChart.svelte', () => {
 			const controller = new ChartController();
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
+				locked: false,
 				id: 'rect-settings-style',
 				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
@@ -2520,6 +2532,7 @@ describe('CandlestickChart.svelte', () => {
 			const initialTime1 = 1704067200 + 10 * 86400; // 2024-01-11 00:00 UTC
 			const initialTime2 = 1704067200 + 20 * 86400; // 2024-01-21 00:00 UTC
 			const rectDrawing: RectangleDrawing = {
+				locked: false,
 				id: 'rect-settings-coords',
 				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
@@ -2681,6 +2694,7 @@ describe('CandlestickChart.svelte', () => {
 			const controller = new ChartController();
 			const c30 = candles[30];
 			const rectBottom: RectangleDrawing = {
+				locked: false,
 				id: 'rect-unselected-bottom',
 				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
@@ -2699,6 +2713,7 @@ describe('CandlestickChart.svelte', () => {
 				updatedAt: 1
 			};
 			const rectTop: RectangleDrawing = {
+				locked: false,
 				id: 'rect-unselected-top',
 				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
@@ -2802,6 +2817,7 @@ describe('CandlestickChart.svelte', () => {
 			const initialTime1 = 1704067200 + 10 * 86400;
 			const initialTime2 = 1704067200 + 20 * 86400;
 			const rectDrawing: RectangleDrawing = {
+				locked: false,
 				id: 'rect-preserve-coords',
 				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
@@ -2968,6 +2984,7 @@ describe('CandlestickChart.svelte', () => {
 		}));
 
 		const stockDrawing: Drawing = {
+			locked: false,
 			id: 'stock-rect-1',
 			instrument: 'NASDAQ:AAPL',
 			type: 'rectangle',

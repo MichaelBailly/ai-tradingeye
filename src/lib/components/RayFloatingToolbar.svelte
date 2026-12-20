@@ -1,15 +1,28 @@
 <script lang="ts">
+	import DrawingLockControl from './DrawingLockControl.svelte';
 	import SettingsGearIcon from './SettingsGearIcon.svelte';
 	import type { DrawingGeometry } from '#lib/chart/drawings.ts';
 
 	interface Props {
+		locked?: boolean;
+		lockAllDrawings?: boolean;
+		onToggleLock?: () => void;
 		geometry: DrawingGeometry;
 		plotWidth: number;
 		plotHeight: number;
 		onDelete: () => void;
 		onOpenSettings: () => void;
 	}
-	let { geometry, plotWidth, plotHeight, onDelete, onOpenSettings }: Props = $props();
+	let {
+		locked = false,
+		lockAllDrawings = false,
+		onToggleLock = () => {},
+		geometry,
+		plotWidth,
+		plotHeight,
+		onDelete,
+		onOpenSettings
+	}: Props = $props();
 	let toolbarWidth = $state(90);
 	let toolbarHeight = $state(34);
 	const position = $derived.by(() => {
@@ -56,6 +69,7 @@
 		<SettingsGearIcon />
 	</button>
 	<button
+		disabled={locked}
 		type="button"
 		aria-label="Delete Ray"
 		class="shrink-0 rounded px-2 py-1 hover:bg-[#ef5350]/20 hover:text-[#ef5350]"
@@ -63,4 +77,5 @@
 	>
 		Delete
 	</button>
+	<DrawingLockControl {locked} {lockAllDrawings} onToggle={onToggleLock} />
 </div>

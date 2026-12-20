@@ -286,6 +286,7 @@ it.each([false, true])(
 		try {
 			const controller = new ChartController();
 			const drawing: Drawing = {
+				locked: false,
 				id: 'saved',
 				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
@@ -452,6 +453,7 @@ it('drags the divider to both limits while preserving Drawings, volume and share
 				activeTool: 'rectangle',
 				drawings: [
 					{
+						locked: false,
 						id: 'saved',
 						createdAt: 0,
 						updatedAt: 0,

@@ -20,6 +20,7 @@ function setup() {
 		}))
 	);
 	const drawing: RayDrawing = {
+		locked: false,
 		id: 'ray',
 		instrument: 'KRAKEN:BTC/USD',
 		type: 'ray',

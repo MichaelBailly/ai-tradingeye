@@ -19,6 +19,7 @@ describe('Drawing geometry and hit-testing', () => {
 			}))
 		);
 		const bottom: Drawing = {
+			locked: false,
 			id: 'bottom',
 			instrument: 'KRAKEN:BTC/USD',
 			type: 'rectangle',

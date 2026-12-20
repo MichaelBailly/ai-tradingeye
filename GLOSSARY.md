@@ -73,7 +73,7 @@ A **Drawing** aid that captures the nearest visible open, high, low, or close of
 _Avoid_: Price lock, Candle lock
 
 **Drawing Copy**:
-An independent **Drawing** initially reproducing another **Drawing**'s geometry and complete settings, with no ongoing link to its source.
+An independent **Drawing** initially reproducing another **Drawing**'s geometry and complete settings, with no ongoing link to its source. Each copy starts with its individual **Drawing Lock** off.
 _Avoid_: Drawing Template, linked Drawing, clone
 
 **Drawing Template**:
@@ -159,3 +159,11 @@ _Avoid_: Fib line
 **Fibonacci Band**:
 The colored region between two adjacent active **Fibonacci Levels** in numeric ratio order, belonging to the level with the lower ratio regardless of drawing direction or Reverse.
 _Avoid_: Fib zone
+
+**Drawing Lock**:
+A remembered per-**Drawing** read-only state that protects its geometry, settings, and deletion across **Timeframes** and app restarts.
+_Avoid_: Position lock, frozen Drawing
+
+**Lock All Drawings**:
+A remembered chart-wide read-only overlay across **Instruments** and **Timeframes**. It preserves individual **Drawing Lock** states and still permits creating **Drawings** and **Drawing Copies**.
+_Avoid_: Bulk lock, unlock all

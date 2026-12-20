@@ -13,8 +13,10 @@
 		type,
 		style,
 		onApply,
+		readOnly = false,
 		collection = createIpcDrawingTemplateCollection()
 	}: {
+		readOnly?: boolean;
 		type: T;
 		style: DrawingStyleByType[T];
 		onApply: (template: DrawingTemplate<T>) => void;
@@ -167,7 +169,7 @@
 	}
 
 	function apply() {
-		if (selected && !blocked) onApply(structuredClone(selected));
+		if (selected && !blocked && !readOnly) onApply(structuredClone(selected));
 	}
 </script>
 
@@ -210,7 +212,7 @@
 			<button
 				type="button"
 				onclick={apply}
-				disabled={!selected || blocked}
+				disabled={!selected || blocked || readOnly}
 				class="shrink-0 rounded bg-[#2962ff] px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-[#1e53e5] disabled:cursor-not-allowed disabled:opacity-40"
 			>
 				Apply template

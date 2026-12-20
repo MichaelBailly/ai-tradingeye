@@ -1,9 +1,12 @@
 <script lang="ts">
+	import LockIcon from './LockIcon.svelte';
 	import { DEFAULT_MAGNET_MODE, type MagnetMode } from '#lib/chart/magnet.ts';
 	import type { DrawingTool } from '#lib/types/drawings.ts';
 	import { shouldSuppressChartShortcuts } from '#lib/utils/keyboard.ts';
 
 	interface Props {
+		lockAllDrawings?: boolean;
+		onLockAllDrawingsChange?: (locked: boolean) => void;
 		magnetMode?: MagnetMode;
 		onMagnetModeChange?: (mode: MagnetMode) => void;
 		activeTool: DrawingTool;
@@ -11,6 +14,8 @@
 	}
 
 	let {
+		lockAllDrawings = false,
+		onLockAllDrawingsChange,
 		activeTool,
 		onSelect,
 		magnetMode = DEFAULT_MAGNET_MODE,
@@ -249,4 +254,18 @@
 			</div>
 		{/if}
 	</div>
+	<button
+		type="button"
+		aria-label="Lock All Drawings"
+		aria-pressed={lockAllDrawings}
+		title="Lock All Drawings"
+		data-suppress-chart-shortcuts="true"
+		onpointerdown={(e) => e.stopPropagation()}
+		onmousedown={(e) => e.stopPropagation()}
+		onwheel={(e) => e.stopPropagation()}
+		onclick={() => onLockAllDrawingsChange?.(!lockAllDrawings)}
+		class="flex h-8 w-8 items-center justify-center rounded hover:bg-[#2a2e39] {lockAllDrawings
+			? 'bg-[#2962ff] text-white'
+			: 'text-[#787b86]'}"><LockIcon locked={lockAllDrawings} /></button
+	>
 </div>

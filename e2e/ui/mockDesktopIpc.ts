@@ -358,6 +358,7 @@ export async function installMockDesktopIpc(
 								? persisted.preferences.drawingDefaults.ray
 								: persisted.preferences.drawingDefaults.rectangle;
 					const created = {
+						locked: false,
 						id,
 						instrument: input.instrument,
 						type: input.type,
@@ -374,6 +375,7 @@ export async function installMockDesktopIpc(
 				if (cmd === 'update_drawing') {
 					const id = asString(args.id);
 					const patch = args.input as {
+						locked?: boolean;
 						points?: Drawing['points'];
 						style?: Record<string, unknown>;
 					};
@@ -382,6 +384,7 @@ export async function installMockDesktopIpc(
 					const existing = persisted.drawings[idx];
 					const updated = {
 						...existing,
+						locked: patch.locked ?? existing.locked,
 						points: patch.points ?? existing.points,
 						style: patch.style ? { ...existing.style, ...patch.style } : existing.style,
 						updatedAt: Date.now()
