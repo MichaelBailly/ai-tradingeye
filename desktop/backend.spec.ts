@@ -246,3 +246,14 @@ it.each(['cancel', 'reset'])('stops active archive requests on %s', async (mode)
 	else await backend.command('cancel_history', { jobId: 'cancel' });
 	await result;
 });
+
+it('normalizes SQLite failures in market commands to storage_failure', async () => {
+	const { backend, db } = setup();
+	db.exec('DROP TABLE candles; DROP TABLE instruments');
+	await expect(
+		backend.command('load_candles', { instrument: 'KRAKEN:BTC/USD', timeframe: '1D' })
+	).rejects.toMatchObject({ code: 'storage_failure' });
+	await expect(backend.command('list_instruments', {})).rejects.toMatchObject({
+		code: 'storage_failure'
+	});
+});

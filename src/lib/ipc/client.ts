@@ -90,11 +90,15 @@ export async function invokeDesktopCommand<K extends keyof DesktopCommands>(
 	}
 }
 
+function bindInvoke(invoke: DesktopInvoke) {
+	return <K extends keyof DesktopCommands>(command: K, args: DesktopCommands[K]['args']) =>
+		invokeDesktopCommand(command, args, invoke);
+}
+
 export function createIpcDrawingPersistence(
 	invoke: DesktopInvoke = electronInvoke
 ): DrawingPersistence & { load(instrument: string): Promise<Drawing[]> } {
-	const call = <K extends keyof DesktopCommands>(command: K, args: DesktopCommands[K]['args']) =>
-		invokeDesktopCommand(command, args, invoke);
+	const call = bindInvoke(invoke);
 	return {
 		load: async (instrument) => (await call('list_drawings', { instrument })).drawings,
 		create: (input) => call('create_drawing', { input }),
@@ -107,8 +111,7 @@ export function createIpcDrawingPersistence(
 export function createIpcDrawingTemplateCollection(
 	invoke: DesktopInvoke = electronInvoke
 ): DrawingTemplateCollection {
-	const call = <K extends keyof DesktopCommands>(command: K, args: DesktopCommands[K]['args']) =>
-		invokeDesktopCommand(command, args, invoke);
+	const call = bindInvoke(invoke);
 	// The collection preserves Drawing type across mutations. IPC returns the full discriminated union.
 	return {
 		list: async <T extends DrawingType>(type: T) =>
@@ -134,8 +137,7 @@ export function createIpcDrawingTemplateCollection(
 	};
 }
 export function createIpcMarketData(invoke: DesktopInvoke = electronInvoke): MarketDataTransport {
-	const call = <K extends keyof DesktopCommands>(command: K, args: DesktopCommands[K]['args']) =>
-		invokeDesktopCommand(command, args, invoke);
+	const call = bindInvoke(invoke);
 	return {
 		loadCandles: (selection) => call('load_candles', selection),
 		listInstruments: (_signal, query) =>
@@ -164,8 +166,7 @@ export interface ProviderSettingsClient {
 export function createIpcProviderSettings(
 	invoke: DesktopInvoke = electronInvoke
 ): ProviderSettingsClient {
-	const call = <K extends keyof DesktopCommands>(command: K, args: DesktopCommands[K]['args']) =>
-		invokeDesktopCommand(command, args, invoke);
+	const call = bindInvoke(invoke);
 	return {
 		getConfiguration: () => call('get_provider_configuration', {}),
 		testConfiguration: (input) => call('test_provider_configuration', { input }),

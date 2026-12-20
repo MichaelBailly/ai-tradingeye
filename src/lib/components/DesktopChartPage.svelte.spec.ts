@@ -103,7 +103,6 @@ function createSpyDrawingPersistence(): {
 function createMockLiveClient(callbacks: LiveClientCallbacks) {
 	return createIpcLiveClient({
 		...callbacks,
-		createChannel: () => ({ onmessage: null }),
 		invoke: (cmd: string, args?: Record<string, unknown>) => {
 			if (cmd === 'subscribe_live') {
 				return Promise.resolve({ subscription: args!.subscription }) as never;
@@ -812,7 +811,6 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 			createLiveClient: (callbacks: LiveClientCallbacks) =>
 				createIpcLiveClient({
 					...callbacks,
-					createChannel: () => ({ onmessage: null }),
 					invoke: invoke as never
 				})
 		});
@@ -1115,7 +1113,6 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 			createLiveClient: (callbacks: LiveClientCallbacks) =>
 				createIpcLiveClient({
 					...callbacks,
-					createChannel: () => ({ onmessage: null }),
 					invoke: invoke as never
 				})
 		});
@@ -1284,7 +1281,6 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 			createLiveClient: (callbacks: LiveClientCallbacks) =>
 				createIpcLiveClient({
 					...callbacks,
-					createChannel: () => ({ onmessage: null }),
 					invoke: invoke as never
 				})
 		});
@@ -1406,7 +1402,6 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 			createLiveClient: (callbacks: LiveClientCallbacks) =>
 				createIpcLiveClient({
 					...callbacks,
-					createChannel: () => ({ onmessage: null }),
 					invoke: invoke as never
 				})
 		});
@@ -1480,7 +1475,6 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 			createLiveClient: (callbacks: LiveClientCallbacks) =>
 				createIpcLiveClient({
 					...callbacks,
-					createChannel: () => ({ onmessage: null }),
 					invoke: invoke as never
 				})
 		});
@@ -1564,7 +1558,6 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 			createLiveClient: (callbacks: LiveClientCallbacks) =>
 				createIpcLiveClient({
 					...callbacks,
-					createChannel: () => ({ onmessage: null }),
 					invoke: invoke as never
 				})
 		});
@@ -1647,7 +1640,6 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 			createLiveClient: (callbacks: LiveClientCallbacks) =>
 				createIpcLiveClient({
 					...callbacks,
-					createChannel: () => ({ onmessage: null }),
 					invoke: invoke as never
 				})
 		});

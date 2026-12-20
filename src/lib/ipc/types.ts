@@ -142,8 +142,6 @@ export interface LiveChannelLike<T = LiveFrame> {
 	onmessage: ((message: T) => void) | null;
 }
 
-export type LiveChannelFactory = () => LiveChannelLike<LiveFrame>;
-
 export interface DesktopCommands {
 	load_preferences: { args: Record<string, never>; result: LoadPreferencesResult };
 	save_preferences: { args: { preferences: DesktopPreferences }; result: null };
@@ -184,6 +182,7 @@ export interface DesktopCommands {
 	unsubscribe_live: { args: { subscription: LiveToken }; result: null };
 	ack_live: { args: { subscription: LiveToken; sequence: number }; result: LiveHealth };
 }
+// User edits must drain on close. Background archive/cache work is cancelled on disposal.
 export const WRITE_COMMANDS: ReadonlySet<keyof DesktopCommands> = new Set([
 	'save_preferences',
 	'apply_provider_configuration',
@@ -194,8 +193,7 @@ export const WRITE_COMMANDS: ReadonlySet<keyof DesktopCommands> = new Set([
 	'create_drawing_template',
 	'rename_drawing_template',
 	'overwrite_drawing_template',
-	'delete_drawing_template',
-	'backfill_history'
+	'delete_drawing_template'
 ]);
 export type DesktopHandlers = {
 	[K in keyof DesktopCommands]: (

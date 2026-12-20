@@ -76,6 +76,18 @@ function execute<T>(db: DatabaseSync, operation: () => T): T {
 }
 
 export function createDrawings(db: DatabaseSync) {
+	function currentTemplate(id: string, revision: number) {
+		const current = template(
+			required(db.prepare('SELECT * FROM drawing_templates WHERE id=?').get(id))
+		);
+		if (revision !== current.revision)
+			throw new DesktopIpcError(
+				'template_revision_conflict',
+				'Template has changed. Refresh and retry.'
+			);
+		return current;
+	}
+
 	return {
 		listDrawings: (args: DesktopCommands['list_drawings']['args']) =>
 			execute(db, () => {
@@ -195,14 +207,7 @@ export function createDrawings(db: DatabaseSync) {
 				const now = Date.now();
 				const { id } = args;
 
-				const current = template(
-					required(db.prepare('SELECT * FROM drawing_templates WHERE id=?').get(id))
-				);
-				if (args.revision !== current.revision)
-					throw new DesktopIpcError(
-						'template_revision_conflict',
-						'Template has changed. Refresh and retry.'
-					);
+				const current = currentTemplate(id, args.revision);
 
 				const { style } = checked(
 					validateCreateDrawingTemplateInput({
@@ -225,14 +230,7 @@ export function createDrawings(db: DatabaseSync) {
 			execute(db, () => {
 				const { id } = args;
 
-				const current = template(
-					required(db.prepare('SELECT * FROM drawing_templates WHERE id=?').get(id))
-				);
-				if (args.revision !== current.revision)
-					throw new DesktopIpcError(
-						'template_revision_conflict',
-						'Template has changed. Refresh and retry.'
-					);
+				const current = currentTemplate(id, args.revision);
 				db.prepare('DELETE FROM drawing_templates WHERE id=? AND revision=?').run(
 					id,
 					current.revision

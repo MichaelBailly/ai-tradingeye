@@ -99,7 +99,6 @@ function createHarness(overrides?: {
 
 	const client = createIpcLiveClient({
 		invoke,
-		createChannel: () => ({ onmessage: null }),
 		createTokenId: () => `token-${++idCounter}`,
 		onUpdate: (batch) => {
 			updates.push(batch);
@@ -420,8 +419,7 @@ describe('createIpcLiveClient', () => {
 							if (cmd === 'ack_live') return Promise.resolve({ state: 'active' } as T);
 							if (cmd === 'unsubscribe_live') return Promise.resolve(null as T);
 							return Promise.reject(new Error(`Unexpected command ${cmd}`));
-						},
-						createChannel: () => ({ onmessage: null })
+						}
 					})
 			}
 		);

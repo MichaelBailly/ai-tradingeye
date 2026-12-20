@@ -10,8 +10,6 @@ import {
 } from '#lib/types/market.ts';
 import { DesktopIpcError, invokeDesktopCommand, isRecord } from './client.ts';
 import type {
-	LiveChannelFactory,
-	LiveChannelLike,
 	LiveFrame,
 	LiveHealth,
 	LiveRecord,
@@ -63,7 +61,6 @@ export interface LiveRecoveryEvent {
 
 export interface IpcLiveClientOptions extends LiveClientCallbacks {
 	invoke?: DesktopInvoke;
-	createChannel?: LiveChannelFactory;
 	onFrame?: (handler: (frame: LiveFrame) => void) => () => void;
 	createTokenId?: () => string;
 	idleAckIntervalMs?: number;
@@ -88,19 +85,6 @@ export function isLiveToken(value: unknown): value is LiveToken {
 		Number.isSafeInteger(value.generation) &&
 		value.generation >= 1
 	);
-}
-
-export function isLiveHealth(value: unknown): value is LiveHealth {
-	if (!isRecord(value) || typeof value.state !== 'string') return false;
-	if (value.state === 'active' || value.state === 'expired') return true;
-	if (value.state === 'resync_required') {
-		return (
-			value.reason === 'overflow' ||
-			value.reason === 'ack_timeout' ||
-			value.reason === 'delivery_failure'
-		);
-	}
-	return false;
 }
 
 export function isValidLiveOhlcUpdate(
@@ -162,10 +146,6 @@ function defaultCreateTokenId(): string {
 	return `live-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-function defaultCreateChannel(): LiveChannelLike<LiveFrame> {
-	return { onmessage: null };
-}
-
 export function subscribeLiveIpc(
 	args: { subscription: LiveToken; instrument: string; timeframe: Timeframe },
 	invokeFn: DesktopInvoke = electronInvoke
@@ -191,7 +171,6 @@ export async function unsubscribeLiveIpc(
  */
 export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClient {
 	const invokeFn = options.invoke ?? electronInvoke;
-	const createChannel = options.createChannel ?? defaultCreateChannel;
 	const createTokenId = options.createTokenId ?? defaultCreateTokenId;
 	const idleAckIntervalMs = options.idleAckIntervalMs ?? LIVE_IPC_BUDGETS.idleAckIntervalMs;
 	const observationDeadlineMs =
@@ -203,7 +182,6 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 	let activeToken: LiveToken | null = null;
 	let activeInstrument: string | null = null;
 	let activeTimeframe: Timeframe | null = null;
-	let activeChannel: LiveChannelLike<LiveFrame> | null = null;
 	let removeFrameListener: (() => void) | undefined;
 	let registrationConfirmed = false;
 	let lastAppliedSequence = 0;
@@ -260,13 +238,9 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 		}
 	}
 
-	function detachChannel(): void {
+	function detachFrameListener(): void {
 		removeFrameListener?.();
 		removeFrameListener = undefined;
-		if (activeChannel) {
-			activeChannel.onmessage = null;
-			activeChannel = null;
-		}
 	}
 
 	function bestEffortUnsubscribe(token: LiveToken): void {
@@ -305,7 +279,7 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 		const timeframe = activeTimeframe;
 
 		clearTimers();
-		detachChannel();
+		detachFrameListener();
 		activeToken = null;
 		registrationConfirmed = false;
 		pendingAckSequence = null;
@@ -349,7 +323,7 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 		const targetTimeframe = activeTimeframe;
 		const delay = Math.min(maxBackoffMs, initialBackoffMs * 2 ** (consecutiveFailures - 1));
 		clearTimers();
-		detachChannel();
+		detachFrameListener();
 		activeToken = null;
 		registrationConfirmed = false;
 		setBridgeHealth({
@@ -544,16 +518,9 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 		lastAppliedSequence = 0;
 		pendingAckSequence = null;
 
-		const channel = createChannel();
-		activeChannel = channel;
-		// Install onmessage and record token BEFORE invoking subscribe_live
-		// so synchronous/immediate Electron replay before resolve is handled.
-		channel.onmessage = (frame) => {
-			handleFrame(token, frame);
-		};
-
+		// Listen before invoking subscribe_live so immediate replay is handled.
 		removeFrameListener = (options.onFrame ?? ((handler) => window.desktop.onFrame(handler)))(
-			(frame) => channel.onmessage?.(frame)
+			(frame) => handleFrame(token, frame)
 		);
 
 		setBridgeHealth({
@@ -625,7 +592,7 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 		const previous = activeToken;
 		generationCounter += 1;
 		clearTimers();
-		detachChannel();
+		detachFrameListener();
 		activeToken = null;
 		activeInstrument = null;
 		activeTimeframe = null;
@@ -645,7 +612,7 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 		const normalizedInstrument = normalizeInstrumentParam(instrument);
 		const previous = activeToken;
 		clearTimers();
-		detachChannel();
+		detachFrameListener();
 		activeToken = null;
 		registrationConfirmed = false;
 		lastAppliedSequence = 0;

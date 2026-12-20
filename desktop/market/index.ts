@@ -1,3 +1,4 @@
+import { isIpcError } from '#lib/ipc/client.ts';
 import type { DesktopCommands, DesktopHandlers } from '#lib/ipc/types.ts';
 import type { CandlesResponse } from '#lib/types/market.ts';
 import type { DatabaseSync } from 'node:sqlite';
@@ -202,11 +203,13 @@ export function createMarket(
 		try {
 			return await run();
 		} catch (error) {
+			if (isIpcError(error)) throw error;
+			// Let the backend normalize local storage failures; keep provider failures separate.
 			if (
 				error instanceof Error &&
 				'code' in error &&
 				typeof error.code === 'string' &&
-				['invalid_input', 'provider_unavailable', 'subscription_superseded'].includes(error.code)
+				(error.code.startsWith('ERR_SQLITE') || error.code === 'ERR_INVALID_STATE')
 			)
 				throw error;
 			if (error instanceof AlpacaApiError) {

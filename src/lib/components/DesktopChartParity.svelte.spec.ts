@@ -298,7 +298,6 @@ function createInMemoryDesktopBackend(initialPrefs?: DesktopPreferences) {
 	const createLiveClient = (callbacks: LiveClientCallbacks) =>
 		createIpcLiveClient({
 			...callbacks,
-			createChannel: () => ({ onmessage: null }),
 			invoke: invoke as never
 		});
 
