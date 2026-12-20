@@ -140,8 +140,8 @@ function renderChartBase(
 				const glowColor = isBullish ? bodyStyle.bullish : bodyStyle.bearish;
 				ctx.strokeStyle = glowColor;
 				ctx.shadowColor = glowColor;
-				ctx.shadowBlur = Math.min(12, viewport.candleStep * 0.8);
-				ctx.lineWidth = 3;
+				ctx.shadowBlur = Math.min(18, viewport.candleStep * 1.2);
+				ctx.lineWidth = 5;
 				ctx.beginPath();
 				ctx.moveTo(snapPixel(centerX), highPx);
 				ctx.lineTo(snapPixel(centerX), bodyTop);
