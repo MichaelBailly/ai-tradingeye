@@ -88,7 +88,9 @@
 	let activeSection = $state<SettingsSection>(getInitialSection());
 	let providersMounted = $state(getInitialSection() === 'providers');
 
-	const isAppearanceSection = $derived(activeSection === 'canvas' || activeSection === 'candles');
+	const isChartAppearanceSection = $derived(
+		activeSection === 'canvas' || activeSection === 'candles'
+	);
 	const verticalGridEnabled = $derived(
 		appearance.grid.mode === 'both' || appearance.grid.mode === 'vertical'
 	);
@@ -143,11 +145,11 @@
 	navGroups={NAV_GROUPS}
 	activeTab={activeSection}
 	onTabChange={handleSectionChange}
-	onReset={isAppearanceSection ? onReset : undefined}
+	onReset={isChartAppearanceSection ? onReset : undefined}
 	resetDisabled={appSkin.nightDrive}
 	{onClose}
 >
-	{#if appSkin.nightDrive && isAppearanceSection}
+	{#if appSkin.nightDrive && isChartAppearanceSection}
 		<p class="mb-3 text-xs text-[var(--ui-muted,#787b86)]">
 			Turn off Night Drive in App Skin to edit appearance.
 		</p>

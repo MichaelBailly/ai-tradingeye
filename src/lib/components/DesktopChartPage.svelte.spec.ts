@@ -1767,10 +1767,15 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 		await expect.element(page.getByTestId('kraken-provider-row')).toBeVisible();
 		expect(getConfiguration).toHaveBeenCalledTimes(1);
 
-		// Type unsaved Alpaca draft, switch to App Skin and Canvas, then back to Data Providers:
-		// draft is preserved and getConfiguration is NOT called again
+		// Type unsaved Alpaca draft and trigger test feedback, switch to App Skin and Canvas, then back to Data Providers:
+		// draft and feedback are preserved and getConfiguration is NOT called again
 		await page.getByTestId('alpaca-key-id-input').fill('PK_UNSAVED_DRAFT');
+		await page.getByTestId('alpaca-secret-key-input').fill('SK_UNSAVED_DRAFT');
 		await page.getByTestId('alpaca-mode-live').click();
+		await page.getByTestId('provider-test-btn').click();
+		await expect
+			.element(page.getByTestId('provider-settings-feedback'))
+			.toHaveAttribute('data-feedback-kind', 'success');
 
 		providersTab
 			.element()
@@ -1796,6 +1801,9 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 		await expect
 			.element(page.getByTestId('alpaca-mode-live'))
 			.toHaveAttribute('aria-pressed', 'true');
+		await expect
+			.element(page.getByTestId('provider-settings-feedback'))
+			.toHaveAttribute('data-feedback-kind', 'success');
 
 		// Closing dialog discards unsaved Alpaca draft; reopening via gear button starts on Canvas again
 		await page.getByRole('button', { name: 'Done', exact: true }).click();
