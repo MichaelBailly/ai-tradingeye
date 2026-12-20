@@ -1730,3 +1730,62 @@ it('remaps a currently selected temporary Drawing after returning to its Instrum
 	expect(get(editing).selectedDrawingId).toBe(rectangle.id);
 	expect(get(editing).drawings.map((d) => d.id)).toEqual([rectangle.id]);
 });
+
+it('flushes deferred settings and closes selection when switching Drawing tools', async () => {
+	const patches: UpdateDrawingInput[] = [];
+	const editing = createDrawingEditing({
+		instrument: rectangle.instrument,
+		drawings: [rectangle],
+		storage: null,
+		persistence: {
+			create: () => Promise.resolve(rectangle),
+			update: (_id, patch) => {
+				patches.push(patch);
+				return Promise.resolve({ ...rectangle, ...patch } as Drawing);
+			},
+			delete: () => Promise.resolve()
+		}
+	});
+	editing.select(rectangle.id);
+	editing.openSettings(rectangle.id);
+	editing.previewStyle(rectangle.id, { ...DEFAULT_RECTANGLE_STYLE, fillOpacity: 0.6 }, true);
+	editing.setActiveTool('ray');
+	await editing.drainPendingWrites();
+	expect(patches).toEqual([{ style: { ...DEFAULT_RECTANGLE_STYLE, fillOpacity: 0.6 } }]);
+	expect(get(editing)).toMatchObject({
+		selectedDrawingId: null,
+		settingsDrawingId: null,
+		activeTool: 'ray'
+	});
+});
+
+it('keeps paste offsets distinct when an older overlapping save fails', async () => {
+	const completions: { resolve: (drawing: Drawing) => void; reject: () => void }[] = [];
+	const editing = createDrawingEditing({
+		instrument: rectangle.instrument,
+		drawings: [rectangle],
+		storage: null,
+		persistence: {
+			create: () => new Promise((resolve, reject) => completions.push({ resolve, reject })),
+			update: () => Promise.resolve(),
+			delete: () => Promise.resolve()
+		}
+	});
+	editing.select(rectangle.id);
+	editing.copySelected();
+	const offsets: number[] = [];
+	const translate = (draft: DrawingDraft, offset: number) => {
+		offsets.push(offset);
+		return draft;
+	};
+	const first = editing.paste(translate);
+	const second = editing.paste(translate);
+	completions[1].resolve({ ...rectangle, id: 'second' });
+	await second;
+	completions[0].reject();
+	await first;
+	const third = editing.paste(translate);
+	completions[2].resolve({ ...rectangle, id: 'third' });
+	await third;
+	expect(offsets).toEqual([20, 40, 60]);
+});

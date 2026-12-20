@@ -291,7 +291,7 @@ export function createDrawingEditing(options: {
 	let drainingCount = 0;
 	let activeWrites = 0;
 	let clipboard: DrawingClipboardSnapshot | null = null;
-	let nextPasteOffset = 20;
+	let pasteOffsets = new Set<number>();
 	const idleWaiters = new Set<() => void>();
 	function notifyIfIdle() {
 		if (activeWrites === 0 && idleWaiters.size > 0) {
@@ -366,7 +366,11 @@ export function createDrawingEditing(options: {
 		state.dragDrawing = null;
 		state.dragPoints = null;
 		state.activeTool = tool;
-		if (tool !== 'pointer') state.selectedDrawingId = null;
+		if (tool !== 'pointer') {
+			flush();
+			state.selectedDrawingId = null;
+			state.settingsDrawingId = null;
+		}
 		publish();
 	}
 	function beginDrag(id: string) {
@@ -419,7 +423,7 @@ export function createDrawingEditing(options: {
 			instrument: state.instrument,
 			drawing: drawingDraft(visible(selected))
 		};
-		nextPasteOffset = 20;
+		pasteOffsets = new Set<number>();
 		return true;
 	}
 	function canPaste(): boolean {
@@ -430,7 +434,8 @@ export function createDrawingEditing(options: {
 	): Promise<string | null> {
 		const copied = clipboard;
 		if (!copied || copied.instrument !== state.instrument) return null;
-		const offset = nextPasteOffset;
+		const offsets = pasteOffsets;
+		const offset = Math.max(0, ...offsets) + 20;
 		let translated: DrawingDraft | null;
 		try {
 			translated = translate(structuredClone(copied.drawing), offset);
@@ -458,12 +463,12 @@ export function createDrawingEditing(options: {
 		const instrument = state.instrument;
 		const pasteSession = session;
 		const previousSelection = state.selectedDrawingId;
-		nextPasteOffset += 20;
+		offsets.add(offset);
 		const result = await create(drawingDraft(validated.value));
 		if (state.instrument !== instrument || session !== pasteSession) return null;
 		if (!result.ok) {
-			nextPasteOffset -= 20;
-			select(previousSelection);
+			offsets.delete(offset);
+			if (state.selectedDrawingId === null) select(previousSelection);
 			return null;
 		}
 		select(result.id);
