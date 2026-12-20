@@ -32,7 +32,7 @@
 </script>
 
 <div
-	class="inline-flex items-center rounded border border-[#2a2e39] bg-[#1e222d] p-0.5 text-xs"
+	class="inline-flex items-center rounded border border-[var(--ui-divider,#2a2e39)] bg-[var(--ui-surface,#1e222d)] p-0.5 text-xs"
 	role="group"
 	aria-label="Timezone display"
 	data-testid="timezone-toggle"
@@ -43,8 +43,8 @@
 		aria-pressed={value === 'local'}
 		onclick={() => select('local')}
 		class="rounded px-2 py-0.5 font-medium transition-colors {value === 'local'
-			? 'bg-[#2962ff]/25 text-[#5b9cf6]'
-			: 'text-[#787b86] hover:text-[#d1d4dc]'}"
+			? 'bg-[var(--ui-accent,#2962ff)]/25 text-[var(--ui-focus,#5b9cf6)]'
+			: 'text-[var(--ui-muted,#787b86)] hover:text-[var(--ui-text,#d1d4dc)]'}"
 	>
 		Local
 	</button>
@@ -54,8 +54,8 @@
 		aria-pressed={value === 'utc'}
 		onclick={() => select('utc')}
 		class="rounded px-2 py-0.5 font-medium transition-colors {value === 'utc'
-			? 'bg-[#2962ff]/25 text-[#5b9cf6]'
-			: 'text-[#787b86] hover:text-[#d1d4dc]'}"
+			? 'bg-[var(--ui-accent,#2962ff)]/25 text-[var(--ui-focus,#5b9cf6)]'
+			: 'text-[var(--ui-muted,#787b86)] hover:text-[var(--ui-text,#d1d4dc)]'}"
 	>
 		UTC
 	</button>

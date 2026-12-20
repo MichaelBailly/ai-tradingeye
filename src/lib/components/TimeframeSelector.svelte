@@ -41,7 +41,7 @@
 	role="group"
 	aria-label="Timeframe selector"
 	data-testid="timeframe-selector"
-	class="inline-flex items-center gap-0.5 rounded border border-[#2a2e39] bg-[#1e222d] p-0.5"
+	class="inline-flex items-center gap-0.5 rounded border border-[var(--ui-divider,#2a2e39)] bg-[var(--ui-surface,#1e222d)] p-0.5"
 >
 	{#each TIMEFRAMES as tf, index (tf)}
 		{@const isActive = tf === timeframe}
@@ -54,8 +54,8 @@
 			{disabled}
 			onclick={() => onSelect(tf)}
 			class="rounded px-2 py-0.5 text-xs font-medium transition-colors disabled:opacity-50 {isActive
-				? 'bg-[#2962ff] text-white'
-				: 'text-[#787b86] hover:bg-[#2a2e39] hover:text-[#d1d4dc]'}"
+				? 'bg-[var(--ui-accent,#2962ff)] text-white'
+				: 'text-[var(--ui-muted,#787b86)] hover:bg-[var(--ui-divider,#2a2e39)] hover:text-[var(--ui-text,#d1d4dc)]'}"
 		>
 			{tf}
 		</button>

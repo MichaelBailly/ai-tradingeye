@@ -73,11 +73,34 @@ export function drawVolumeOverlay(
 	viewportRange: ViewportIndexSlice,
 	viewport: Viewport,
 	layout: ChartLayout,
-	theme: ChartTheme
+	theme: ChartTheme,
+	neon = false
 ): void {
 	const bars = computeVolumeBars(candles, viewportRange, viewport, layout);
 	if (bars.length === 0) return;
 
+	if (neon) {
+		for (const bullish of [true, false]) {
+			const tint = bullish ? theme.bullish : theme.bearish;
+			const fade = ctx.createLinearGradient(
+				0,
+				layout.plotHeight * (1 - VOLUME_HEIGHT_RATIO),
+				0,
+				layout.plotHeight
+			);
+			fade.addColorStop(0, tint + '48');
+			fade.addColorStop(1, tint + '13');
+			ctx.fillStyle = fade;
+			ctx.beginPath();
+			for (const bar of bars)
+				if (bar.isBullish === bullish) ctx.rect(bar.x, bar.y, bar.width, bar.height);
+			ctx.fill();
+			ctx.fillStyle = tint + '59';
+			for (const bar of bars)
+				if (bar.isBullish === bullish) ctx.fillRect(bar.x, bar.y, bar.width, 1);
+		}
+		return;
+	}
 	for (const bar of bars) {
 		ctx.fillStyle = bar.isBullish ? theme.bullishVolume : theme.bearishVolume;
 		ctx.fillRect(bar.x, bar.y, bar.width, bar.height);

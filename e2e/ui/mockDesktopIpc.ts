@@ -659,6 +659,10 @@ export async function installMockDesktopIpc(
 			const w = window as unknown as Record<string, unknown>;
 			w.desktop = {
 				invoke: mockInvoke,
+				onWindowVisibility(fn) {
+					fn(true);
+					return () => {};
+				},
 				onFrame(fn: (frame: LiveFrame) => void) {
 					const handler = (value: unknown) => fn(value as LiveFrame);
 					frame = handler;

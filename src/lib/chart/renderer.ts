@@ -9,22 +9,14 @@ import { indexToX } from './timeScale';
 import { DEFAULT_CHART_THEME, type ChartRenderState, type ChartTheme } from './types';
 import { drawVolumeOverlay } from './volume';
 
-export function renderChart(
+function renderChartBase(
 	ctx: CanvasRenderingContext2D,
 	state: ChartRenderState,
-	theme: ChartTheme = DEFAULT_CHART_THEME
+	theme: ChartTheme = DEFAULT_CHART_THEME,
+	neon = false
 ): void {
-	const {
-		candles,
-		layout,
-		viewport,
-		viewportRange,
-		priceScale,
-		priceTicks,
-		timeTicks,
-		crosshair,
-		lastPrice
-	} = state;
+	const { candles, layout, viewport, viewportRange, priceScale, priceTicks, timeTicks, lastPrice } =
+		state;
 	const { width, height, plotWidth, plotHeight } = layout;
 
 	if (width <= 0 || height <= 0) return;
@@ -74,9 +66,9 @@ export function renderChart(
 	}
 
 	// 2b. Semi-transparent volume histogram in the bottom ~18% of the plot area
-	drawVolumeOverlay(ctx, candles, viewportRange, viewport, layout, theme);
+	drawVolumeOverlay(ctx, candles, viewportRange, viewport, layout, theme, neon);
 
-	drawBollinger(ctx, state);
+	drawBollinger(ctx, state, neon);
 
 	// 2b-2. Drawings and active draft preview rendered behind Candles
 	drawDrawings(ctx, state);
@@ -94,6 +86,12 @@ export function renderChart(
 		const borderStyle = theme.candles?.border ?? defaultCandlePart;
 		const wickStyle = theme.candles?.wick ?? defaultCandlePart;
 		const shouldDrawBorder = borderStyle.enabled && (!bodyStyle.enabled || bodyWidth >= 3);
+
+		// Keep halo width below the available Candle gap at dense zoom levels.
+		if (neon) {
+			ctx.save();
+			ctx.lineJoin = 'round';
+		}
 
 		for (let i = viewportRange.startIndex; i <= viewportRange.endIndex; i++) {
 			const candle = candles[i];
@@ -137,6 +135,18 @@ export function renderChart(
 			const highPx = Math.round(highY);
 			const lowPx = Math.round(lowY);
 
+			if (neon && bodyWidth >= 3) {
+				ctx.save();
+				ctx.strokeStyle = (isBullish ? bodyStyle.bullish : bodyStyle.bearish) + '38';
+				ctx.lineWidth = Math.min(5, Math.max(1, viewport.candleStep - bodyWidth));
+				ctx.beginPath();
+				ctx.moveTo(snapPixel(centerX), highPx);
+				ctx.lineTo(snapPixel(centerX), lowPx);
+				ctx.stroke();
+				ctx.strokeRect(bodyLeft + 0.5, bodyTop + 0.5, bodyWidth - 1, bodyHeight - 1);
+				ctx.restore();
+			}
+
 			// Split upper and lower wicks so disabling Body leaves a clean hollow interior
 			if (wickStyle.enabled) {
 				const wickX = snapPixel(centerX);
@@ -156,7 +166,14 @@ export function renderChart(
 
 			// Filled Body
 			if (bodyStyle.enabled) {
-				ctx.fillStyle = isBullish ? bodyStyle.bullish : bodyStyle.bearish;
+				// Leave a dark core inside the neon tube. Narrow Candles need their full color.
+				const bodyColor = isBullish ? bodyStyle.bullish : bodyStyle.bearish;
+				ctx.fillStyle =
+					neon && shouldDrawBorder && bodyHeight >= 3
+						? isBullish
+							? '#061c21'
+							: '#230c1c'
+						: bodyColor;
 				ctx.fillRect(bodyLeft, bodyTop, bodyWidth, bodyHeight);
 			}
 
@@ -173,6 +190,7 @@ export function renderChart(
 				}
 			}
 		}
+		if (neon) ctx.restore();
 	}
 
 	// 2d. Horizontal dashed last-price line across the plot area
@@ -193,10 +211,7 @@ export function renderChart(
 	ctx.lineTo(width, snapPixel(plotHeight));
 	ctx.stroke();
 
-	drawRsiPane(ctx, state, theme);
-
-	// The vertical guide spans both panes on their shared Time Scale.
-	drawCrosshairLines(ctx, crosshair, layout, theme);
+	drawRsiPane(ctx, state, theme, neon);
 
 	// 4. Price Scale labels (right gutter)
 	ctx.fillStyle = theme.axisText;
@@ -214,26 +229,13 @@ export function renderChart(
 	for (const tick of timeTicks) {
 		ctx.fillText(tick.label, tick.x, timeLabelY);
 	}
-
-	// 6. Colored last-price badge & live countdown on Price Scale
-	drawLastPriceBadge(ctx, lastPrice, layout, theme);
-
-	// 7. Crosshair axis pills (Price Scale & Time Scale)
-	drawCrosshairAxisPills(ctx, crosshair, layout, theme);
-	if (state.magnetTarget) {
-		ctx.save();
-		ctx.fillStyle = '#2962ff';
-		ctx.beginPath();
-		ctx.arc(state.magnetTarget.x, state.magnetTarget.y, 4, 0, Math.PI * 2);
-		ctx.fill();
-		ctx.restore();
-	}
 }
 
 function drawRsiPane(
 	ctx: CanvasRenderingContext2D,
 	state: ChartRenderState,
-	theme: ChartTheme
+	theme: ChartTheme,
+	neon: boolean
 ): void {
 	const { rsi, layout, viewport, viewportRange } = state;
 	const height = layout.rsiHeight ?? 0;
@@ -294,6 +296,21 @@ function drawRsiPane(
 	ctx.rect(0, top, layout.plotWidth, height);
 	ctx.clip();
 	ctx.lineWidth = 1.5;
+	if (neon) {
+		ctx.save();
+		ctx.lineJoin = 'round';
+		ctx.lineJoin = 'round';
+	}
+	function strokeTrace() {
+		if (neon) {
+			ctx.save();
+			ctx.globalAlpha = 0.16;
+			ctx.lineWidth = 5;
+			ctx.stroke();
+			ctx.restore();
+		}
+		ctx.stroke();
+	}
 	let activeStyle: 'line' | 'belowThreshold' | 'aboveThreshold' | null = null;
 	const traceY = (value: number) => Math.max(top + 1, Math.min(top + height - 1, yFor(value)));
 	// Include adjacent points for continuous strokes at the Viewport boundaries.
@@ -305,7 +322,7 @@ function drawRsiPane(
 		const from = rsi.values[i - 1];
 		const to = rsi.values[i];
 		if (from === null || to === null) {
-			if (activeStyle) ctx.stroke();
+			if (activeStyle) strokeTrace();
 			activeStyle = null;
 			continue;
 		}
@@ -324,8 +341,9 @@ function drawRsiPane(
 			const style =
 				middleValue < lower ? 'belowThreshold' : middleValue > upper ? 'aboveThreshold' : 'line';
 			if (style !== activeStyle) {
-				if (activeStyle) ctx.stroke();
+				if (activeStyle) strokeTrace();
 				ctx.strokeStyle = appearanceColor(rsi.appearance[style]);
+
 				ctx.beginPath();
 				ctx.moveTo(
 					indexToX(i - 1 + start, viewport, layout.plotWidth),
@@ -339,7 +357,24 @@ function drawRsiPane(
 			);
 		}
 	}
-	if (activeStyle) ctx.stroke();
+	if (activeStyle) strokeTrace();
+	if (neon) {
+		const latest = rsi.values.at(-1);
+		if (latest != null && viewportRange.endIndex >= rsi.values.length - 1) {
+			ctx.beginPath();
+			ctx.arc(
+				indexToX(rsi.values.length - 1, viewport, layout.plotWidth),
+				traceY(latest),
+				3,
+				0,
+				Math.PI * 2
+			);
+			ctx.fillStyle = '#ffffff';
+			ctx.fill();
+			ctx.stroke();
+		}
+		ctx.restore();
+	}
 	if (rsi.divergenceEnabled) {
 		ctx.strokeStyle = ctx.fillStyle = appearanceColor(rsi.appearance.divergence);
 		ctx.lineWidth = 2;
@@ -358,7 +393,11 @@ function drawRsiPane(
 			const halfLabel = ctx.measureText(pattern.label).width / 2 + 4;
 			const labelX = Math.max(halfLabel, Math.min(layout.plotWidth - halfLabel, (x1 + x2) / 2));
 			const labelY = Math.max(top + 10, Math.min(top + height - 10, (y1 + y2) / 2 - 12));
-			ctx.fillText(pattern.label, labelX, labelY);
+			const textX =
+				neon && labelY < top + 36 && layout.plotWidth > 320
+					? Math.max(144 + halfLabel, labelX)
+					: labelX;
+			ctx.fillText(pattern.label, textX, labelY);
 		}
 	}
 	if (rsi.failureSwingsEnabled) {
@@ -388,9 +427,127 @@ function drawRsiPane(
 					yFor(pattern.breakout.value) + (pattern.direction === 'bullish' ? -12 : 16)
 				)
 			);
-			ctx.fillText(pattern.label, labelX, labelY);
+			const textY =
+				neon && height >= 100 ? top + (pattern.direction === 'bullish' ? height - 12 : 12) : labelY;
+			ctx.fillText(pattern.label, labelX, textY);
 		}
 	}
 
 	ctx.restore();
+}
+
+function renderChartOverlays(
+	ctx: CanvasRenderingContext2D,
+	state: ChartRenderState,
+	theme: ChartTheme
+): void {
+	// Dynamic overlays do not require re-rasterizing the neon plot.
+	drawCrosshairLines(ctx, state.crosshair, state.layout, theme);
+	// Colored last-price badge & live countdown on Price Scale
+	drawLastPriceBadge(ctx, state.lastPrice, state.layout, theme);
+
+	// 7. Crosshair axis pills (Price Scale & Time Scale)
+	drawCrosshairAxisPills(ctx, state.crosshair, state.layout, theme);
+	if (state.magnetTarget) {
+		ctx.save();
+		ctx.fillStyle = '#2962ff';
+		ctx.beginPath();
+		ctx.arc(state.magnetTarget.x, state.magnetTarget.y, 4, 0, Math.PI * 2);
+		ctx.fill();
+		ctx.restore();
+	}
+}
+
+export function renderChart(
+	ctx: CanvasRenderingContext2D,
+	state: ChartRenderState,
+	theme: ChartTheme = DEFAULT_CHART_THEME,
+	neon = false
+): void {
+	renderChartBase(ctx, state, theme, neon);
+	renderChartOverlays(ctx, state, theme);
+}
+
+/** One bounded raster cache per mounted chart; the normal renderer stays unchanged. */
+export function createChartRenderer() {
+	let raster: OffscreenCanvas | null = null;
+	let key: readonly unknown[] = [];
+	function dispose() {
+		if (raster) {
+			raster.width = 0;
+			raster.height = 0;
+		}
+		raster = null;
+		key = [];
+	}
+	return {
+		dispose,
+		render(
+			ctx: CanvasRenderingContext2D,
+			state: ChartRenderState,
+			theme: ChartTheme,
+			neon: boolean
+		) {
+			if (!neon || typeof OffscreenCanvas === 'undefined') {
+				dispose();
+				renderChart(ctx, state, theme, neon);
+				return;
+			}
+			const transform = ctx.getTransform();
+			// Geometry is mutable inside the controller, so capture its scalar values.
+			// Arrays from the data/study engines are replaced on data/calculation updates.
+			const nextKey = [
+				theme,
+				ctx.canvas.width,
+				ctx.canvas.height,
+				transform.a,
+				transform.d,
+				state.candles,
+				state.candles.length,
+				state.candles.at(-1),
+				JSON.stringify([
+					state.layout,
+					state.viewport,
+					state.priceScale,
+					state.drawings,
+					state.draftDrawing
+				]),
+				state.timeframe,
+				state.timezone,
+				state.priceDecimals,
+				state.assetClass,
+				state.selectedDrawingId,
+				state.lockAllDrawings,
+				state.lastPrice?.price,
+				state.lastPrice?.isBullish,
+				state.bollinger?.values,
+				state.rsi?.values,
+				state.rsi?.appearance,
+				state.rsi?.thresholds.lower,
+				state.rsi?.thresholds.upper,
+				state.rsi?.divergences,
+				state.rsi?.failureSwings,
+				state.rsi?.divergenceEnabled,
+				state.rsi?.failureSwingsEnabled
+			];
+			if (!raster || nextKey.some((value, i) => value !== key[i])) {
+				raster ??= new OffscreenCanvas(ctx.canvas.width, ctx.canvas.height);
+				if (raster.width !== ctx.canvas.width) raster.width = ctx.canvas.width;
+				if (raster.height !== ctx.canvas.height) raster.height = ctx.canvas.height;
+				const base = raster.getContext('2d');
+				if (!base) {
+					renderChart(ctx, state, theme, neon);
+					return;
+				}
+				base.setTransform(transform);
+				renderChartBase(base as unknown as CanvasRenderingContext2D, state, theme, neon);
+				key = nextKey;
+			}
+			ctx.save();
+			ctx.resetTransform();
+			ctx.drawImage(raster, 0, 0);
+			ctx.restore();
+			renderChartOverlays(ctx, state, theme);
+		}
+	};
 }

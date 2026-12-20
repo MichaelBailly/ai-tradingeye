@@ -177,11 +177,11 @@
 		aria-haspopup="listbox"
 		aria-expanded={open}
 		onclick={() => (open ? closeSwitcher() : void openSwitcher())}
-		class="inline-flex items-center gap-2 rounded border border-transparent bg-[#1e222d] px-2.5 py-1 text-sm font-semibold tracking-tight text-white transition hover:border-[#363a45] hover:bg-[#2a2e39] focus:border-[#2962ff] focus:outline-none"
+		class="inline-flex items-center gap-2 rounded border border-transparent bg-[var(--ui-surface,#1e222d)] px-2.5 py-1 text-sm font-semibold tracking-tight text-white transition hover:border-[var(--ui-border,#363a45)] hover:bg-[var(--ui-divider,#2a2e39)] focus:border-[var(--ui-accent,#2962ff)] focus:outline-none"
 	>
 		<span data-testid="active-instrument">{activeInstrument}</span>
 		<kbd
-			class="rounded border border-[#363a45] bg-[#131722] px-1 py-0.5 font-mono text-[10px] font-normal text-[#787b86]"
+			class="rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-1 py-0.5 font-mono text-[10px] font-normal text-[var(--ui-muted,#787b86)]"
 		>
 			/
 		</kbd>
@@ -197,9 +197,9 @@
 			onpointerdown={(event) => event.stopPropagation()}
 			onmousedown={(event) => event.stopPropagation()}
 			onwheel={(event) => event.stopPropagation()}
-			class="absolute top-full left-0 z-50 mt-1.5 w-80 overflow-hidden rounded-md border border-[#2a2e39] bg-[#1e222d] shadow-2xl"
+			class="absolute top-full left-0 z-50 mt-1.5 w-80 overflow-hidden rounded-md border border-[var(--ui-divider,#2a2e39)] bg-[var(--ui-surface,#1e222d)] shadow-2xl"
 		>
-			<div class="border-b border-[#2a2e39] p-2">
+			<div class="border-b border-[var(--ui-divider,#2a2e39)] p-2">
 				<input
 					bind:this={inputEl}
 					bind:value={query}
@@ -214,14 +214,14 @@
 					oninput={() => {
 						highlightedIndex = 0;
 					}}
-					class="w-full rounded border border-[#363a45] bg-[#131722] px-2.5 py-1.5 text-xs text-white placeholder-[#787b86] focus:border-[#2962ff] focus:ring-0 focus:outline-none"
+					class="w-full rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2.5 py-1.5 text-xs text-white placeholder-[var(--ui-muted,#787b86)] focus:border-[var(--ui-accent,#2962ff)] focus:ring-0 focus:outline-none"
 				/>
 			</div>
 
 			<div
 				role="tablist"
 				aria-label="Market filter"
-				class="flex items-center gap-1 border-b border-[#2a2e39] px-2 py-1.5"
+				class="flex items-center gap-1 border-b border-[var(--ui-divider,#2a2e39)] px-2 py-1.5"
 			>
 				{#each MARKET_TABS as tab (tab.id)}
 					{@const isActive = activeMarket === tab.id}
@@ -239,10 +239,10 @@
 							highlightedIndex = 0;
 						}}
 						class="rounded px-2 py-1 text-[11px] font-medium transition {isDisabled
-							? 'cursor-not-allowed text-[#787b86]/50'
+							? 'cursor-not-allowed text-[var(--ui-muted,#787b86)]/50'
 							: isActive
-								? 'bg-[#2962ff] text-white'
-								: 'text-[#d1d4dc] hover:bg-[#2a2e39] hover:text-white'}"
+								? 'bg-[var(--ui-accent,#2962ff)] text-white'
+								: 'text-[var(--ui-text,#d1d4dc)] hover:bg-[var(--ui-divider,#2a2e39)] hover:text-white'}"
 					>
 						{tab.label}
 					</button>
@@ -252,7 +252,7 @@
 			{#if !usStocksAvailable}
 				<div
 					data-testid="us-stocks-config-hint"
-					class="flex items-center justify-between gap-2 border-b border-[#2a2e39] bg-[#131722]/70 px-2.5 py-1.5 text-[11px] text-[#787b86]"
+					class="flex items-center justify-between gap-2 border-b border-[var(--ui-divider,#2a2e39)] bg-[var(--ui-canvas,#131722)]/70 px-2.5 py-1.5 text-[11px] text-[var(--ui-muted,#787b86)]"
 				>
 					<span>{usStocksUnavailableReason}</span>
 					{#if onConfigureAlpaca}
@@ -263,7 +263,7 @@
 								closeSwitcher();
 								onConfigureAlpaca();
 							}}
-							class="shrink-0 rounded border border-[#363a45] bg-[#1e222d] px-2 py-0.5 text-[11px] font-medium text-[#d1d4dc] hover:border-[#2962ff] hover:text-white"
+							class="shrink-0 rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-surface,#1e222d)] px-2 py-0.5 text-[11px] font-medium text-[var(--ui-text,#d1d4dc)] hover:border-[var(--ui-accent,#2962ff)] hover:text-white"
 						>
 							Configure
 						</button>
@@ -273,16 +273,20 @@
 
 			{#if stale}
 				<div
-					class="border-b border-[#2a2e39] bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-300"
+					class="border-b border-[var(--ui-divider,#2a2e39)] bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-300"
 				>
 					Showing cached instrument list (upstream unreachable)
 				</div>
 			{/if}
 
 			{#if loading && instruments.length === 0}
-				<div class="px-3 py-6 text-center text-xs text-[#787b86]">Loading instruments...</div>
+				<div class="px-3 py-6 text-center text-xs text-[var(--ui-muted,#787b86)]">
+					Loading instruments...
+				</div>
 			{:else if filteredInstruments.length === 0}
-				<div class="px-3 py-6 text-center text-xs text-[#787b86]">No matching instruments</div>
+				<div class="px-3 py-6 text-center text-xs text-[var(--ui-muted,#787b86)]">
+					No matching instruments
+				</div>
 			{:else}
 				<ul
 					bind:this={listEl}
@@ -306,23 +310,24 @@
 									highlightedIndex = index;
 								}}
 								class="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition {isHighlighted
-									? 'bg-[#2962ff]/25 text-white'
-									: 'text-[#d1d4dc] hover:bg-[#2a2e39]'}"
+									? 'bg-[var(--ui-accent,#2962ff)]/25 text-white'
+									: 'text-[var(--ui-text,#d1d4dc)] hover:bg-[var(--ui-divider,#2a2e39)]'}"
 							>
 								<span class="min-w-0 flex-1">
 									<span class="flex items-center gap-1.5 font-medium">
 										<span class="truncate">{instrument.symbol}</span>
 										{#if isSelected}
-											<span class="h-1.5 w-1.5 shrink-0 rounded-full bg-[#2962ff]"></span>
+											<span class="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--ui-accent,#2962ff)]"
+											></span>
 										{/if}
 									</span>
 									{#if showCompanyName}
-										<span class="block truncate text-[11px] text-[#787b86]">
+										<span class="block truncate text-[11px] text-[var(--ui-muted,#787b86)]">
 											{instrument.displayName}
 										</span>
 									{/if}
 								</span>
-								<span class="shrink-0 font-mono text-[10px] text-[#787b86]">
+								<span class="shrink-0 font-mono text-[10px] text-[var(--ui-muted,#787b86)]">
 									{instrument.exchange}
 								</span>
 							</button>

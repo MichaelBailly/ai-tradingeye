@@ -76,7 +76,7 @@
 	onReset={handleReset}
 	{onClose}
 >
-	<div class="mb-4 flex items-center justify-between text-xs text-[#787b86]">
+	<div class="mb-4 flex items-center justify-between text-xs text-[var(--ui-muted,#787b86)]">
 		<span>{locked ? 'Drawing locked — read-only' : 'Drawing Lock'}</span>
 		<DrawingLockControl {locked} {lockAllDrawings} onToggle={onToggleLock} />
 	</div>
@@ -92,7 +92,7 @@
 			<section aria-labelledby="settings-style-heading" class="space-y-3">
 				<h3
 					id="settings-style-heading"
-					class="text-[11px] font-semibold tracking-wider text-[#787b86] uppercase"
+					class="text-[11px] font-semibold tracking-wider text-[var(--ui-muted,#787b86)] uppercase"
 				>
 					Style
 				</h3>
@@ -121,7 +121,7 @@
 					<div
 						class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 sm:grid-cols-[132px_1fr]"
 					>
-						<span class="text-xs text-[#d1d4dc]">Border width</span>
+						<span class="text-xs text-[var(--ui-text,#d1d4dc)]">Border width</span>
 						<SegmentedControl
 							label="Border width"
 							options={BORDER_WIDTH_OPTIONS}
@@ -150,7 +150,7 @@
 				</div>
 			</section>
 
-			<hr class="border-[#2a2e39]" />
+			<hr class="border-[var(--ui-divider,#2a2e39)]" />
 
 			<DrawingCoordinatesForm
 				drawingId={drawing.id}

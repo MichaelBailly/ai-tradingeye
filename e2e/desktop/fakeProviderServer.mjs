@@ -242,7 +242,7 @@ function buildAlpacaBars(symbol, timeframe) {
  * Deterministic local fake Data Provider server (REST + Kraken WS v2 + Alpaca WS v2) for isolated desktop E2E runs.
  * Binds to 127.0.0.1:0 so parallel runs never collide and zero public network calls occur.
  */
-export async function startFakeProviderServer() {
+export async function startFakeProviderServer({ denseCandles = false } = {}) {
 	const wsClients = new Set();
 	let totalConnections = 0;
 	let krakenOhlcRequests = 0;
@@ -350,7 +350,27 @@ export async function startFakeProviderServer() {
 			res.end(
 				JSON.stringify({
 					error: [],
-					result: buildKrakenOhlc(pair, interval, krakenExtraDailyRow)
+					result: denseCandles
+						? (() => {
+								const step = interval * 60;
+								const last = Math.floor(Date.now() / 1000 / step) * step;
+								const rows = Array.from({ length: 720 }, (_, i) => {
+									const open = 42000 + Math.sin(i / 9) * 1800 + i * 5;
+									const close = open + Math.sin(i * 2.3) * 350;
+									return [
+										last - (719 - i) * step,
+										String(open),
+										String(Math.max(open, close) + 200),
+										String(Math.min(open, close) - 200),
+										String(close),
+										String(close),
+										String(50 + (i % 53) * 5),
+										100
+									];
+								});
+								return { [pair]: rows, last };
+							})()
+						: buildKrakenOhlc(pair, interval, krakenExtraDailyRow)
 				})
 			);
 			return;

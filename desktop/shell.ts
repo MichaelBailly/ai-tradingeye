@@ -86,6 +86,17 @@ export function start(options: Options = {}) {
 				service?.reset();
 			}
 		});
+		// Native visibility also covers minimized windows when Chromium's visibility
+		// state is held visible by debugging/profiling facilities.
+		const publishVisibility = () =>
+			web.send('window-visibility', win.isVisible() && !win.isMinimized());
+		win.on('show', publishVisibility);
+		win.on('hide', publishVisibility);
+		win.on('minimize', publishVisibility);
+		win.on('restore', publishVisibility);
+		ipcMain.on('window-visibility-listener', (event) => {
+			if (event.senderFrame === web.mainFrame) publishVisibility();
+		});
 		ipcMain.on('close-listener', (event, enabled: boolean) => {
 			if (event.senderFrame === web.mainFrame) ready = enabled;
 		});

@@ -107,7 +107,7 @@
 		data-testid={modalTestId}
 		data-drawing-id={drawingId}
 		data-suppress-chart-shortcuts="true"
-		class="flex max-h-full w-full flex-col overflow-hidden rounded-lg border border-[#363a45] bg-[#1e222d] text-xs text-[#d1d4dc] shadow-2xl {size ===
+		class="flex max-h-full w-full flex-col overflow-hidden rounded-lg border border-[var(--ui-border,#363a45)] bg-[var(--ui-surface,#1e222d)] text-xs text-[var(--ui-text,#d1d4dc)] shadow-2xl {size ===
 		'md'
 			? 'max-w-[440px]'
 			: 'max-w-[380px]'}"
@@ -118,7 +118,7 @@
 		onwheel={stopPropagation}
 	>
 		<header
-			class="flex shrink-0 items-center justify-between border-b border-[#2a2e39] px-4 py-2.5"
+			class="flex shrink-0 items-center justify-between border-b border-[var(--ui-divider,#2a2e39)] px-4 py-2.5"
 		>
 			<h2 id={titleId} class="text-sm font-semibold text-white">
 				{title}
@@ -129,7 +129,7 @@
 				aria-label={closeLabel}
 				title="Close"
 				onclick={onClose}
-				class="flex h-6 w-6 items-center justify-center rounded text-[#787b86] transition-colors hover:bg-[#2a2e39] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5b9cf6]"
+				class="flex h-6 w-6 items-center justify-center rounded text-[var(--ui-muted,#787b86)] transition-colors hover:bg-[var(--ui-divider,#2a2e39)] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-focus,#5b9cf6)]"
 			>
 				<CloseIcon />
 			</button>
@@ -139,7 +139,7 @@
 			<div
 				role="tablist"
 				aria-label="{title} sections"
-				class="flex shrink-0 gap-1 border-b border-[#2a2e39] px-4"
+				class="flex shrink-0 gap-1 border-b border-[var(--ui-divider,#2a2e39)] px-4"
 			>
 				{#each tabs as tab, index (tab.id)}
 					{@const isSelected = activeTab === tab.id}
@@ -152,9 +152,9 @@
 						tabindex={isSelected ? 0 : -1}
 						onclick={() => onTabChange?.(tab.id)}
 						onkeydown={(event) => handleTabKeydown(event, index)}
-						class="-mb-px border-b-2 px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#5b9cf6] {isSelected
-							? 'border-[#2962ff] text-white'
-							: 'border-transparent text-[#787b86] hover:text-[#d1d4dc]'}"
+						class="-mb-px border-b-2 px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--ui-focus,#5b9cf6)] {isSelected
+							? 'border-[var(--ui-accent,#2962ff)] text-white'
+							: 'border-transparent text-[var(--ui-muted,#787b86)] hover:text-[var(--ui-text,#d1d4dc)]'}"
 					>
 						{tab.label}
 					</button>
@@ -167,7 +167,7 @@
 		</div>
 
 		<footer
-			class="flex shrink-0 items-center justify-between gap-2 border-t border-[#2a2e39] px-4 py-2.5"
+			class="flex shrink-0 items-center justify-between gap-2 border-t border-[var(--ui-divider,#2a2e39)] px-4 py-2.5"
 		>
 			<div>
 				{#if onReset}
@@ -175,7 +175,7 @@
 						type="button"
 						onclick={onReset}
 						disabled={resetDisabled}
-						class="rounded border border-[#363a45] bg-[#131722] px-2.5 py-1 text-xs font-medium text-[#b2b5be] transition-colors hover:border-[#4b5162] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5b9cf6]"
+						class="rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2.5 py-1 text-xs font-medium text-[var(--ui-secondary,#b2b5be)] transition-colors hover:border-[var(--ui-border-hover,#4b5162)] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-focus,#5b9cf6)]"
 					>
 						Reset defaults
 					</button>
@@ -184,7 +184,7 @@
 			<button
 				type="button"
 				onclick={onClose}
-				class="rounded bg-[#2962ff] px-3 py-1 text-xs font-medium text-white transition-colors hover:bg-[#1e53e5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5b9cf6]"
+				class="rounded bg-[var(--ui-accent,#2962ff)] px-3 py-1 text-xs font-medium text-white transition-colors hover:bg-[var(--ui-accent-hover,#1e53e5)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-focus,#5b9cf6)]"
 			>
 				Done
 			</button>

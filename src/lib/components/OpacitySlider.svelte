@@ -95,7 +95,7 @@
 			inputmode="decimal"
 			data-escape-cancel
 			aria-label="{label} percentage"
-			class="w-10 rounded bg-[#131722] text-right font-mono text-[#d1d4dc] outline-1 outline-[#2962ff]"
+			class="w-10 rounded bg-[var(--ui-canvas,#131722)] text-right font-mono text-[var(--ui-text,#d1d4dc)] outline-1 outline-[var(--ui-accent,#2962ff)]"
 			bind:value={draft}
 			{@attach (node: HTMLInputElement) => {
 				node.focus();
@@ -110,7 +110,7 @@
 			{disabled}
 			data-testid={valueTestId}
 			aria-label="Edit {label} percentage"
-			class="w-10 shrink-0 rounded text-right font-mono text-[#d1d4dc] hover:bg-[#2a2e39] focus-visible:outline-[#2962ff]"
+			class="w-10 shrink-0 rounded text-right font-mono text-[var(--ui-text,#d1d4dc)] hover:bg-[var(--ui-divider,#2a2e39)] focus-visible:outline-[var(--ui-accent,#2962ff)]"
 			onclick={() => (draft = String(percent))}
 		>
 			{percent}%

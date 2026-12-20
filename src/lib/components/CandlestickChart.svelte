@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { NIGHT_DRIVE_CHART, NIGHT_DRIVE_RSI } from '#lib/skin/appearance.ts';
 	import { DEFAULT_MAGNET_MODE, type MagnetMode } from '#lib/chart/magnet.ts';
 	import RaySettingsModal from './RaySettingsModal.svelte';
 	import RayFloatingToolbar from './RayFloatingToolbar.svelte';
@@ -32,7 +33,7 @@
 		type PriceScalePreferences
 	} from '#lib/chart/preferences.ts';
 	import { formatPrice } from '#lib/chart/priceScale.ts';
-	import { renderChart } from '#lib/chart/renderer.ts';
+	import { createChartRenderer } from '#lib/chart/renderer.ts';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import type { ChartRenderState, PriceScaleMode } from '#lib/chart/types.ts';
 	import type {
@@ -69,6 +70,7 @@
 		stale?: boolean;
 		showCountdown?: boolean;
 		chartAppearance?: ChartAppearance;
+		nightDrive?: boolean;
 		indicatorSettings: ReturnType<typeof createIndicatorSettings>;
 		rsiPaneHeight?: number;
 		onRsiPaneHeightChange?: (fraction: number) => void;
@@ -91,6 +93,7 @@
 		stale = false,
 		showCountdown = true,
 		chartAppearance = DEFAULT_CHART_APPEARANCE,
+		nightDrive = false,
 		indicatorSettings,
 		rsiPaneHeight = undefined,
 		onRsiPaneHeightChange = undefined,
@@ -139,9 +142,10 @@
 	);
 	const settingsRay = $derived(settingsDrawing?.type === 'ray' ? settingsDrawing : null);
 	let plotBounds = $state<{ width: number; height: number }>({ width: 0, height: 0 });
-	const chartTheme = $derived(deriveChartTheme(chartAppearance));
-	const effectiveTopBg = $derived(getEffectiveTopBackgroundColor(chartAppearance));
-	const effectiveBottomBg = $derived(getEffectiveBottomBackgroundColor(chartAppearance));
+	const effectiveAppearance = $derived(nightDrive ? NIGHT_DRIVE_CHART : chartAppearance);
+	const chartTheme = $derived(deriveChartTheme(effectiveAppearance));
+	const effectiveTopBg = $derived(getEffectiveTopBackgroundColor(effectiveAppearance));
+	const effectiveBottomBg = $derived(getEffectiveBottomBackgroundColor(effectiveAppearance));
 	const containerBackground = $derived(
 		chartTheme.backgroundGradient
 			? `linear-gradient(to bottom, ${chartTheme.backgroundGradient.top}, ${chartTheme.backgroundGradient.bottom})`
@@ -345,6 +349,7 @@
 		const canvas = canvasEl;
 		if (!container || !canvas) return;
 
+		const renderer = createChartRenderer();
 		let cssWidth = 0;
 		let cssHeight = 0;
 		let dpr = Math.max(1, window.devicePixelRatio || 1);
@@ -422,7 +427,15 @@
 				const ctx = canvas.getContext('2d');
 				if (ctx) {
 					ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-					renderChart(ctx, controller.getRenderState(), chartTheme);
+					const state = controller.getRenderState();
+					renderer.render(
+						ctx,
+						nightDrive && state.rsi
+							? { ...state, rsi: { ...state.rsi, appearance: NIGHT_DRIVE_RSI } }
+							: state,
+						chartTheme,
+						nightDrive
+					);
 				}
 			}
 
@@ -470,6 +483,7 @@
 			detachInteractions();
 			unsubscribe();
 			observer.disconnect();
+			renderer.dispose();
 			if (rafId !== null) {
 				cancelAnimationFrame(rafId);
 			}
@@ -594,7 +608,7 @@
 	{#if bollinger.enabled}
 		<div
 			data-testid="bollinger-readout"
-			class="pointer-events-none absolute top-9 left-3 z-10 flex flex-wrap items-center gap-2 text-xs text-[#b2b5be]"
+			class="pointer-events-none absolute top-9 left-3 z-10 flex flex-wrap items-center gap-2 text-xs text-[var(--ui-secondary,#b2b5be)]"
 			data-suppress-chart-shortcuts="true"
 		>
 			<span>Bollinger Bands ({bollinger.length}, {bollinger.multiplier})</span>
@@ -619,7 +633,7 @@
 				aria-label="Bollinger Bands settings"
 				title="Bollinger Bands settings"
 				aria-haspopup="dialog"
-				class="pointer-events-auto inline-flex h-6 w-6 items-center justify-center rounded text-[#787b86] transition-colors hover:bg-[#2a2e39] hover:text-[#d1d4dc]"
+				class="pointer-events-auto inline-flex h-6 w-6 items-center justify-center rounded text-[var(--ui-muted,#787b86)] transition-colors hover:bg-[var(--ui-divider,#2a2e39)] hover:text-[var(--ui-text,#d1d4dc)]"
 				onclick={() => {
 					handleCloseSettings();
 					rsiSettingsOpen = false;
@@ -673,7 +687,7 @@
 				title="RSI Settings"
 				aria-haspopup="dialog"
 				data-suppress-chart-shortcuts="true"
-				class="pointer-events-auto ml-1 inline-flex h-6 w-6 items-center justify-center rounded text-[#787b86] hover:bg-[#2a2e39] hover:text-[#d1d4dc]"
+				class="pointer-events-auto ml-1 inline-flex h-6 w-6 items-center justify-center rounded text-[var(--ui-muted,#787b86)] hover:bg-[var(--ui-divider,#2a2e39)] hover:text-[var(--ui-text,#d1d4dc)]"
 				onclick={() => {
 					handleCloseSettings();
 					bollingerSettingsOpen = false;
@@ -748,6 +762,7 @@
 
 	{#if rsi.enabled && rsiSettingsOpen}
 		<RsiSettingsModal
+			appearanceDisabled={nightDrive}
 			length={rsi.length}
 			swingStrength={rsi.swingStrength}
 			maxPatternSpan={rsi.maxPatternSpan}
@@ -872,7 +887,7 @@
 
 	<div
 		style:background-color={effectiveBottomBg}
-		class="price-scale-controls absolute right-0 bottom-0 z-10 flex h-[28px] min-w-[76px] items-center justify-center gap-1 border-t border-l border-[#2a2e39] px-1"
+		class="price-scale-controls absolute right-0 bottom-0 z-10 flex h-[28px] min-w-[76px] items-center justify-center gap-1 border-t border-l border-[var(--ui-divider,#2a2e39)] px-1"
 		role="group"
 		aria-label="Price Scale controls"
 	>
@@ -883,8 +898,8 @@
 			title="Toggle auto-fit Price Scale"
 			onclick={handleToggleAuto}
 			class="rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors {autoFit
-				? 'bg-[#2962ff]/25 text-[#5b9cf6]'
-				: 'text-[#787b86] hover:bg-[#1e222d] hover:text-[#d1d4dc]'}"
+				? 'bg-[var(--ui-accent,#2962ff)]/25 text-[var(--ui-focus,#5b9cf6)]'
+				: 'text-[var(--ui-muted,#787b86)] hover:bg-[var(--ui-surface,#1e222d)] hover:text-[var(--ui-text,#d1d4dc)]'}"
 		>
 			Auto
 		</button>
@@ -896,8 +911,8 @@
 			onclick={handleToggleLog}
 			class="rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors {priceScaleMode ===
 			'log'
-				? 'bg-[#2962ff]/25 text-[#5b9cf6]'
-				: 'text-[#787b86] hover:bg-[#1e222d] hover:text-[#d1d4dc]'}"
+				? 'bg-[var(--ui-accent,#2962ff)]/25 text-[var(--ui-focus,#5b9cf6)]'
+				: 'text-[var(--ui-muted,#787b86)] hover:bg-[var(--ui-surface,#1e222d)] hover:text-[var(--ui-text,#d1d4dc)]'}"
 		>
 			Log
 		</button>

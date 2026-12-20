@@ -60,6 +60,13 @@ function preferences(raw: unknown) {
 		throw new DesktopIpcError('invalid_input', 'Invalid chart settings.');
 	return {
 		...prefs,
+		appSkin: {
+			nightDrive: isRecord(raw.appSkin) && raw.appSkin.nightDrive === true,
+			animateEffects:
+				isRecord(raw.appSkin) && typeof raw.appSkin.animateEffects === 'boolean'
+					? raw.appSkin.animateEffects
+					: null
+		},
 		chartAppearance: normalizeChartAppearance(prefs.chartAppearance),
 		drawingDefaults: {
 			rectangle: rectangle.value,

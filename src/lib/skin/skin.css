@@ -1,0 +1,39 @@
+[data-app-skin='night-drive'] {
+	--ui-canvas: #03040b;
+	--ui-surface: #161126;
+	--ui-divider: #30223f;
+	--ui-border: #402a55;
+	--ui-border-hover: #8851ab;
+	--ui-text: #e6e2fc;
+	--ui-muted: #a298b8;
+	--ui-secondary: #c6b8db;
+	--ui-accent: #7142b8;
+	--ui-accent-hover: #8851c9;
+	--ui-focus: #00edd5;
+	color: var(--ui-text);
+}
+[data-app-skin='night-drive'] > header {
+	background: linear-gradient(115deg, #16132d 47%, #191334 73%, #17102b 90%);
+	box-shadow: inset 0 -1px #ff237c;
+}
+[data-app-skin='night-drive']
+	:is([role='toolbar'], [data-testid='timeframe-selector'])
+	button[aria-pressed='true'] {
+	background: #00edd5;
+	color: #110f1b;
+}
+[data-app-skin='night-drive'] [data-testid='rsi-readout'] {
+	color: #d3a4ff;
+}
+[data-app-skin='night-drive'] [data-testid='bollinger-readout'] {
+	color: #c9c4db;
+}
+[data-app-skin='night-drive'] [data-testid='bollinger-readout'] span:nth-child(2) {
+	color: #c084ff;
+}
+[data-app-skin='night-drive'] [data-testid='bollinger-readout'] span:nth-child(3) {
+	color: #ffc575;
+}
+[data-app-skin='night-drive'] [data-testid='bollinger-readout'] span:nth-child(4) {
+	color: #59afff;
+}

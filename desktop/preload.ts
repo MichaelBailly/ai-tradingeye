@@ -18,6 +18,12 @@ contextBridge.exposeInMainWorld('desktop', {
 			ipcRenderer.off('frame', listener);
 		};
 	},
+	onWindowVisibility(callback: (visible: boolean) => void) {
+		const listener = (_: Electron.IpcRendererEvent, visible: boolean) => callback(visible);
+		ipcRenderer.on('window-visibility', listener);
+		ipcRenderer.send('window-visibility-listener');
+		return () => ipcRenderer.off('window-visibility', listener);
+	},
 	onClose(callback: () => void) {
 		const listener = () => callback();
 		ipcRenderer.on('closing', listener);
