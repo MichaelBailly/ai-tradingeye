@@ -366,9 +366,9 @@ describe('DesktopChartPage feature-parity acceptance', () => {
 		expect(canvas.width).toBeGreaterThan(0);
 		expect(canvas.height).toBeGreaterThan(0);
 
-		// Open Chart Settings from header gear button
-		await page.getByTestId('chart-settings-btn').click();
-		await expect.element(page.getByTestId('chart-settings-modal')).toBeVisible();
+		// Open Settings from header gear button
+		await page.getByTestId('settings-btn').click();
+		await expect.element(page.getByTestId('settings-modal')).toBeVisible();
 
 		// Switch background to solid custom color (#223344)
 		setColorInput(
@@ -394,12 +394,12 @@ describe('DesktopChartPage feature-parity acceptance', () => {
 
 		// Close modal with Escape and remount to confirm desktop preference persistence
 		await userEvent.keyboard('{Escape}');
-		await expect.element(page.getByTestId('chart-settings-modal')).not.toBeInTheDocument();
+		await expect.element(page.getByTestId('settings-modal')).not.toBeInTheDocument();
 		await rendered.unmount();
 
 		const remounted = await mountDesktop(backend);
-		await page.getByTestId('chart-settings-btn').click();
-		await expect.element(page.getByTestId('chart-settings-modal')).toBeVisible();
+		await page.getByTestId('settings-btn').click();
+		await expect.element(page.getByTestId('settings-modal')).toBeVisible();
 		await page.getByRole('tab', { name: 'Candles' }).click();
 		await expect.element(page.getByTestId('candle-body-enabled')).not.toBeChecked();
 

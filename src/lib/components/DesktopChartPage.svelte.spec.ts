@@ -290,8 +290,9 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 
 		// No dialog restored open, no drawing tool active, no initial save triggered
 		await expect
-			.element(page.getByTestId('chart-settings-btn'))
+			.element(page.getByTestId('settings-btn'))
 			.toHaveAttribute('aria-expanded', 'false');
+		await expect.element(page.getByTestId('provider-settings-btn')).not.toBeInTheDocument();
 		expect(savePreferences).not.toHaveBeenCalled();
 	});
 
@@ -639,10 +640,13 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 
 		await expect.element(page.getByTestId('configure-alpaca-to-continue-btn')).toBeVisible();
 		await page.getByTestId('configure-alpaca-to-continue-btn').click();
-		await expect.element(page.getByTestId('provider-settings-modal')).toBeVisible();
+		await expect.element(page.getByTestId('settings-modal')).toBeVisible();
+		await expect
+			.element(page.getByRole('tab', { name: 'Data Providers', exact: true }))
+			.toHaveAttribute('aria-selected', 'true');
 
-		await page.getByTestId('provider-settings-close-btn').click();
-		await expect.element(page.getByTestId('provider-settings-modal')).not.toBeInTheDocument();
+		await page.getByTestId('settings-close-btn').click();
+		await expect.element(page.getByTestId('settings-modal')).not.toBeInTheDocument();
 
 		// Switch back to Kraken BTC/USD — Kraken remains usable
 		await page.getByTestId('switch-to-kraken-btn').click();
@@ -1003,10 +1007,10 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 			);
 		});
 
-		// Close Indicators menu, then open Chart Settings and change background mode to gradient
+		// Close Indicators menu, then open Settings and change background mode to gradient
 		await page.getByRole('button', { name: 'Indicators' }).click();
-		await page.getByTestId('chart-settings-btn').click();
-		await expect.element(page.getByTestId('chart-settings-modal')).toBeVisible();
+		await page.getByTestId('settings-btn').click();
+		await expect.element(page.getByTestId('settings-modal')).toBeVisible();
 		await page.getByTestId('chart-bg-mode-gradient').click();
 		await vi.waitFor(() => {
 			expect(savePreferences).toHaveBeenLastCalledWith(
@@ -1291,8 +1295,9 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 		await expect.element(root).toHaveAttribute('data-drawing-count', '1');
 		expect(subscribes).toHaveLength(1);
 
-		// Open Provider Settings and switch feed delayed_sip -> iex
-		await page.getByTestId('provider-settings-btn').click();
+		// Open Settings -> Data Providers and switch feed delayed_sip -> iex
+		await page.getByTestId('settings-btn').click();
+		await page.getByRole('tab', { name: 'Data Providers', exact: true }).click();
 		await page.getByTestId('alpaca-feed-iex').click();
 		await page.getByTestId('provider-save-btn').click();
 
@@ -1309,7 +1314,7 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 		// Clear credentials -> disconnects live, retains cached Candles (195) & Drawings (1), shows Configure Alpaca to continue
 		await page.getByTestId('provider-clear-btn').click();
 		await page.getByTestId('provider-clear-confirm-btn').click();
-		await page.getByTestId('provider-settings-close-btn').click();
+		await page.getByTestId('settings-close-btn').click();
 
 		await expect.element(root).toHaveAttribute('data-loaded-instrument', 'NASDAQ:AAPL');
 		await expect.element(root).toHaveAttribute('data-candle-count', '1');
@@ -1317,6 +1322,12 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 		await expect.element(root).toHaveAttribute('data-drawing-count', '1');
 		await expect.element(root).toHaveAttribute('data-stale', 'true');
 		await expect.element(page.getByTestId('configure-alpaca-to-continue-btn')).toBeVisible();
+		await page.getByTestId('configure-alpaca-to-continue-btn').click();
+		await expect.element(page.getByTestId('settings-modal')).toBeVisible();
+		await expect
+			.element(page.getByRole('tab', { name: 'Data Providers', exact: true }))
+			.toHaveAttribute('aria-selected', 'true');
+		await page.getByTestId('settings-close-btn').click();
 		expect(unsubscribes).toContainEqual(subscribes[1].token);
 		expect(btcLoadCalls).toBe(0);
 	});
@@ -1412,12 +1423,13 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 		expect(subscribes).toHaveLength(1);
 		expect(btcLoadCalls).toBe(1);
 
-		await page.getByTestId('provider-settings-btn').click();
+		await page.getByTestId('settings-btn').click();
+		await page.getByRole('tab', { name: 'Data Providers', exact: true }).click();
 		await page.getByTestId('alpaca-feed-iex').click();
 		await page.getByTestId('provider-save-btn').click();
 		await page.getByTestId('provider-clear-btn').click();
 		await page.getByTestId('provider-clear-confirm-btn').click();
-		await page.getByTestId('provider-settings-close-btn').click();
+		await page.getByTestId('settings-close-btn').click();
 
 		// Kraken session was NEVER unsubscribed or reloaded, and its Drawing remains intact
 		expect(subscribes).toHaveLength(1);
@@ -1654,6 +1666,259 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 		await page.getByTestId('close-guard-quit-anyway').click();
 		await vi.waitFor(() => {
 			expect(destroyWindow).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	it('unifies Settings into one header gear button with grouped sidebar navigation, scoped Reset defaults, Night Drive isolation, lazy Data Providers loading, draft preservation, and deep-linking', async () => {
+		await page.viewport(1280, 900);
+		const invoke = vi.fn((cmd: string) => {
+			if (cmd === 'load_candles') {
+				return Promise.resolve({
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1D',
+					candles: BTC_CANDLES,
+					stale: false
+				});
+			}
+			if (cmd === 'list_instruments') {
+				return Promise.resolve({
+					instruments: CATALOG,
+					stale: false,
+					syncedAt: 1000,
+					providers: {
+						kraken: { available: true },
+						alpaca: {
+							available: false,
+							reason: 'Configure Alpaca in Provider Settings to enable US Stocks'
+						}
+					}
+				});
+			}
+			return Promise.reject(new Error(`Unexpected IPC command: ${cmd}`));
+		});
+
+		const getConfiguration = vi.fn().mockResolvedValue({
+			alpaca: { configured: false, feed: 'delayed_sip' as const, paper: true }
+		});
+		const providerSettings = {
+			getConfiguration,
+			testConfiguration: vi.fn().mockResolvedValue({ valid: true as const }),
+			applyConfiguration: vi.fn().mockResolvedValue({
+				alpaca: { configured: true, feed: 'delayed_sip' as const, paper: true }
+			}),
+			clearCredentials: vi.fn().mockResolvedValue({
+				alpaca: { configured: false, feed: 'delayed_sip' as const, paper: true }
+			})
+		};
+
+		const { persistence } = createSpyDrawingPersistence();
+		const { loadPreferences, savePreferences } = createDefaultPrefsMocks();
+
+		await render(DesktopChartPage, {
+			transport: createIpcMarketData(invoke as never),
+			drawingPersistence: persistence,
+			providerSettings,
+			loadPreferences,
+			savePreferences,
+			saveDebounceMs: 0,
+			createLiveClient: createMockLiveClient
+		});
+
+		// Single Settings gear button, no standalone Alpaca header button
+		await expect.element(page.getByTestId('provider-settings-btn')).not.toBeInTheDocument();
+		const settingsBtn = page.getByTestId('settings-btn');
+		await expect.element(settingsBtn).toHaveAttribute('aria-label', 'Settings');
+		await expect.element(settingsBtn).toHaveAttribute('title', 'Settings');
+
+		// Opening via header button defaults to Canvas and does NOT eagerly load provider settings
+		await settingsBtn.click();
+		await expect.element(page.getByTestId('settings-modal')).toBeVisible();
+		await expect
+			.element(page.getByRole('heading', { name: 'Settings', exact: true }))
+			.toBeVisible();
+		const canvasTab = page.getByRole('tab', { name: 'Canvas', exact: true });
+		const candlesTab = page.getByRole('tab', { name: 'Candles', exact: true });
+		const skinTab = page.getByRole('tab', { name: 'App Skin', exact: true });
+		const providersTab = page.getByRole('tab', { name: 'Data Providers', exact: true });
+
+		await expect.element(canvasTab).toHaveAttribute('aria-selected', 'true');
+		await expect.element(page.getByText('Appearance', { exact: true })).toBeVisible();
+		await expect.element(page.getByText('Market Data', { exact: true })).toBeVisible();
+		await expect
+			.element(page.getByRole('button', { name: 'Reset defaults', exact: true }))
+			.toBeVisible();
+		expect(getConfiguration).not.toHaveBeenCalled();
+
+		// Keyboard navigation across grouped sidebar: ArrowDown, End, Home, ArrowUp
+		(canvasTab.element() as HTMLButtonElement).focus();
+		canvasTab
+			.element()
+			.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+		await expect.element(candlesTab).toHaveAttribute('aria-selected', 'true');
+		await expect
+			.element(page.getByRole('button', { name: 'Reset defaults', exact: true }))
+			.toBeVisible();
+
+		candlesTab.element().dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+		await expect.element(providersTab).toHaveAttribute('aria-selected', 'true');
+		await expect
+			.element(page.getByRole('button', { name: 'Reset defaults', exact: true }))
+			.not.toBeInTheDocument();
+		await expect.element(page.getByTestId('kraken-provider-row')).toBeVisible();
+		expect(getConfiguration).toHaveBeenCalledTimes(1);
+
+		// Type unsaved Alpaca draft, switch to App Skin and Canvas, then back to Data Providers:
+		// draft is preserved and getConfiguration is NOT called again
+		await page.getByTestId('alpaca-key-id-input').fill('PK_UNSAVED_DRAFT');
+		await page.getByTestId('alpaca-mode-live').click();
+
+		providersTab
+			.element()
+			.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+		await expect.element(skinTab).toHaveAttribute('aria-selected', 'true');
+		await expect
+			.element(page.getByRole('button', { name: 'Reset defaults', exact: true }))
+			.not.toBeInTheDocument();
+
+		// Enable Night Drive: disables Canvas, Candles, and Reset defaults, but leaves Data Providers editable
+		await page.getByRole('checkbox', { name: 'Night Drive', exact: true }).click();
+		skinTab.element().dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+		await expect.element(canvasTab).toHaveAttribute('aria-selected', 'true');
+		await expect
+			.element(page.getByRole('button', { name: 'Reset defaults', exact: true }))
+			.toBeDisabled();
+		await expect.element(page.getByTestId('chart-bg-solid-color')).toBeDisabled();
+
+		await providersTab.click();
+		expect(getConfiguration).toHaveBeenCalledTimes(1);
+		await expect.element(page.getByTestId('alpaca-key-id-input')).toBeEnabled();
+		await expect.element(page.getByTestId('alpaca-key-id-input')).toHaveValue('PK_UNSAVED_DRAFT');
+		await expect
+			.element(page.getByTestId('alpaca-mode-live'))
+			.toHaveAttribute('aria-pressed', 'true');
+
+		// Closing dialog discards unsaved Alpaca draft; reopening via gear button starts on Canvas again
+		await page.getByRole('button', { name: 'Done', exact: true }).click();
+		await expect.element(page.getByTestId('settings-modal')).not.toBeInTheDocument();
+
+		// Deep-link from Instrument Switcher -> US Stocks unavailable -> Configure opens directly on Data Providers
+		await page.getByTestId('instrument-switcher-trigger').click();
+		await page.getByRole('button', { name: 'Configure', exact: true }).click();
+		await expect.element(page.getByTestId('settings-modal')).toBeVisible();
+		await expect.element(providersTab).toHaveAttribute('aria-selected', 'true');
+		await expect.element(page.getByTestId('alpaca-key-id-input')).toHaveValue('');
+		expect(getConfiguration).toHaveBeenCalledTimes(2);
+	});
+
+	it('allows non-blocking Settings close during in-flight Alpaca apply and still refreshes instruments and reconnects when it settles', async () => {
+		await page.viewport(1280, 900);
+		let resolveApply!: (value: {
+			alpaca: { configured: boolean; feed: 'iex'; paper: boolean };
+		}) => void;
+		let listInstrumentCalls = 0;
+		const subscribes: LiveToken[] = [];
+
+		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
+			if (cmd === 'load_candles') {
+				return Promise.resolve({
+					instrument: 'NASDAQ:AAPL',
+					timeframe: '1D',
+					candles: [
+						{
+							openTime: 1704067200,
+							open: 180,
+							high: 185,
+							low: 179,
+							close: 184,
+							volume: 1000,
+							isClosed: true
+						}
+					],
+					stale: false
+				});
+			}
+			if (cmd === 'list_instruments') {
+				listInstrumentCalls += 1;
+				return Promise.resolve({
+					instruments: CATALOG,
+					stale: false,
+					syncedAt: 1000,
+					providers: { kraken: { available: true }, alpaca: { available: true } }
+				});
+			}
+			if (cmd === 'subscribe_live') {
+				const token = args!.subscription as LiveToken;
+				subscribes.push(token);
+				return Promise.resolve({ subscription: token });
+			}
+			if (cmd === 'ack_live') return Promise.resolve({ state: 'active' });
+			if (cmd === 'unsubscribe_live') return Promise.resolve(null);
+			return Promise.reject(new Error(`Unexpected IPC command: ${cmd}`));
+		});
+
+		const providerSettings = {
+			getConfiguration: vi.fn().mockResolvedValue({
+				alpaca: { configured: true, feed: 'delayed_sip' as const, paper: true }
+			}),
+			testConfiguration: vi.fn().mockResolvedValue({ valid: true as const }),
+			applyConfiguration: vi.fn(
+				() =>
+					new Promise<{ alpaca: { configured: boolean; feed: 'iex'; paper: boolean } }>(
+						(resolve) => {
+							resolveApply = resolve;
+						}
+					)
+			),
+			clearCredentials: vi.fn().mockResolvedValue({
+				alpaca: { configured: false, feed: 'delayed_sip' as const, paper: true }
+			})
+		};
+
+		const restored = cloneDesktopPreferences(DEFAULT_DESKTOP_PREFERENCES);
+		restored.instrument = 'NASDAQ:AAPL';
+		const loadPreferences = vi.fn<() => Promise<LoadPreferencesResult>>().mockResolvedValue({
+			preferences: restored,
+			warning: null
+		});
+		const savePreferences = vi
+			.fn<(preferences: DesktopPreferences) => Promise<void>>()
+			.mockResolvedValue();
+		const { persistence } = createSpyDrawingPersistence();
+
+		await render(DesktopChartPage, {
+			transport: createIpcMarketData(invoke as never),
+			drawingPersistence: persistence,
+			providerSettings,
+			loadPreferences,
+			savePreferences,
+			saveDebounceMs: 0,
+			createLiveClient: (callbacks: LiveClientCallbacks) =>
+				createIpcLiveClient({
+					...callbacks,
+					invoke: invoke as never
+				})
+		});
+
+		await expect
+			.element(page.getByTestId('desktop-chart-page'))
+			.toHaveAttribute('data-loaded-instrument', 'NASDAQ:AAPL');
+		expect(subscribes).toHaveLength(1);
+
+		await page.getByTestId('settings-btn').click();
+		await page.getByRole('tab', { name: 'Data Providers', exact: true }).click();
+		await page.getByTestId('alpaca-feed-iex').click();
+		await page.getByTestId('provider-save-btn').click();
+
+		// Close immediately while applyConfiguration is still in flight
+		await page.getByTestId('settings-close-btn').click();
+		await expect.element(page.getByTestId('settings-modal')).not.toBeInTheDocument();
+
+		// Settle the write in the background -> workspace still refreshes instruments & reconnects
+		const callsBefore = listInstrumentCalls;
+		resolveApply({ alpaca: { configured: true, feed: 'iex', paper: true } });
+		await vi.waitFor(() => {
+			expect(listInstrumentCalls).toBeGreaterThan(callsBefore);
+			expect(subscribes).toHaveLength(2);
 		});
 	});
 });

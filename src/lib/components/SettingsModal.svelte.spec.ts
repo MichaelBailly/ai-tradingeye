@@ -1,10 +1,12 @@
+import { get } from 'svelte/store';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { describe, expect, it, vi } from 'vitest';
+import { createChartAppearanceSettings } from '#lib/chart/appearance.ts';
 import type { ProviderSettingsClient } from '#lib/ipc/client.ts';
 import { DesktopIpcError } from '#lib/ipc/client.ts';
 import type { ProviderConfiguration } from '#lib/ipc/types.ts';
-import ProviderSettingsModal from './ProviderSettingsModal.svelte';
+import SettingsModal from './SettingsModal.svelte';
 
 function createMockClient(overrides: Partial<ProviderSettingsClient> = {}): ProviderSettingsClient {
 	return {
@@ -22,15 +24,39 @@ function createMockClient(overrides: Partial<ProviderSettingsClient> = {}): Prov
 	};
 }
 
-describe('ProviderSettingsModal', () => {
-	it('defaults to delayed_sip and paper mode and explains unencrypted local SQLite storage', async () => {
+function createAppearanceProps() {
+	const store = createChartAppearanceSettings(null);
+	return {
+		appearance: get(store),
+		actions: store
+	};
+}
+
+describe('SettingsModal (Data Providers async flows)', () => {
+	it('shows Kraken built-in row, defaults Alpaca to delayed_sip and paper mode, and explains unencrypted local SQLite storage without redundant Kraken footnote', async () => {
 		const client = createMockClient();
-		await render(ProviderSettingsModal, {
+		await render(SettingsModal, {
+			...createAppearanceProps(),
 			providerSettings: client,
+			initialSection: 'providers',
 			onClose: vi.fn()
 		});
 
-		await expect.element(page.getByTestId('provider-settings-modal')).toBeVisible();
+		await expect.element(page.getByTestId('settings-modal')).toBeVisible();
+		await expect
+			.element(page.getByRole('heading', { name: 'Settings', exact: true }))
+			.toBeVisible();
+		await expect.element(page.getByTestId('kraken-provider-row')).toBeVisible();
+		await expect
+			.element(page.getByTestId('kraken-provider-row').getByText('Kraken', { exact: true }))
+			.toBeVisible();
+		await expect
+			.element(
+				page
+					.getByTestId('kraken-provider-row')
+					.getByText('Built-in — no configuration required', { exact: true })
+			)
+			.toBeVisible();
 		await expect
 			.element(page.getByTestId('alpaca-configured-status'))
 			.toHaveTextContent('Not configured');
@@ -42,6 +68,9 @@ describe('ProviderSettingsModal', () => {
 			.toHaveAttribute('aria-pressed', 'true');
 		await expect.element(page.getByTestId('alpaca-storage-notice')).toBeVisible();
 		await expect.element(page.getByText('unencrypted locally in SQLite')).toBeVisible();
+		expect(page.getByTestId('alpaca-storage-notice').element().textContent).not.toContain(
+			'Kraken requires no configuration'
+		);
 	});
 
 	it('tests draft credentials without mutating saved state and surfaces auth/feed failures', async () => {
@@ -57,8 +86,10 @@ describe('ProviderSettingsModal', () => {
 		const applyMock = vi.fn();
 		const client = createMockClient({ testConfiguration: testMock, applyConfiguration: applyMock });
 
-		await render(ProviderSettingsModal, {
+		await render(SettingsModal, {
+			...createAppearanceProps(),
 			providerSettings: client,
+			initialSection: 'providers',
 			onClose: vi.fn()
 		});
 
@@ -102,10 +133,12 @@ describe('ProviderSettingsModal', () => {
 			clearCredentials: clearMock
 		});
 
-		await render(ProviderSettingsModal, {
+		await render(SettingsModal, {
+			...createAppearanceProps(),
 			providerSettings: client,
-			onConfigurationApplied: onApplied,
-			onCredentialsCleared: onCleared,
+			initialSection: 'providers',
+			onProviderConfigurationApplied: onApplied,
+			onProviderCredentialsCleared: onCleared,
 			onClose: vi.fn()
 		});
 
@@ -170,13 +203,15 @@ describe('ProviderSettingsModal', () => {
 			testConfiguration: slowTest
 		});
 
-		const initialConfiguration: ProviderConfiguration = {
+		const initialProviderConfiguration: ProviderConfiguration = {
 			alpaca: { configured: true, feed: 'delayed_sip', paper: true }
 		};
 
-		await render(ProviderSettingsModal, {
+		await render(SettingsModal, {
+			...createAppearanceProps(),
 			providerSettings: client,
-			initialConfiguration,
+			initialSection: 'providers',
+			initialProviderConfiguration,
 			onClose: vi.fn()
 		});
 
@@ -200,12 +235,14 @@ describe('ProviderSettingsModal', () => {
 		const onApplied = vi.fn();
 		const client = createMockClient({ applyConfiguration: slowApply });
 
-		await render(ProviderSettingsModal, {
+		await render(SettingsModal, {
+			...createAppearanceProps(),
 			providerSettings: client,
-			initialConfiguration: {
+			initialSection: 'providers',
+			initialProviderConfiguration: {
 				alpaca: { configured: true, feed: 'delayed_sip', paper: true }
 			},
-			onConfigurationApplied: onApplied,
+			onProviderConfigurationApplied: onApplied,
 			onClose: vi.fn()
 		});
 
@@ -235,12 +272,14 @@ describe('ProviderSettingsModal', () => {
 			getConfiguration: getMock
 		});
 
-		await render(ProviderSettingsModal, {
+		await render(SettingsModal, {
+			...createAppearanceProps(),
 			providerSettings: client,
-			initialConfiguration: {
+			initialSection: 'providers',
+			initialProviderConfiguration: {
 				alpaca: { configured: true, feed: 'delayed_sip', paper: true }
 			},
-			onConfigurationApplied: onApplied,
+			onProviderConfigurationApplied: onApplied,
 			onClose: vi.fn()
 		});
 

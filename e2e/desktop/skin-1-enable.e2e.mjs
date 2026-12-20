@@ -9,7 +9,7 @@ const baselinePath = join(process.env.TRADINGEYE_E2E_CONFIG_DIR, 'skin-baseline.
 
 // A legacy store without an explicit animation choice follows reduced motion.
 await browser.emulateReducedMotion(true);
-await $('[data-testid="chart-settings-btn"]').click();
+await $('[data-testid="settings-btn"]').click();
 await $('button=App Skin').click();
 assert.equal(await browser.execute((el) => el.checked, $('[aria-label="Animate effects"]')), false);
 await browser.emulateReducedMotion(false);
@@ -20,7 +20,7 @@ await browser.waitUntil(
 assert.equal(await browser.execute((el) => el.checked, $('[aria-label="Animate effects"]')), true);
 await $('button=Done').click();
 // Edit distinctive retained appearances through the real Settings Dialogs.
-await $('[data-testid="chart-settings-btn"]').click();
+await $('[data-testid="settings-btn"]').click();
 const background = $('[aria-label="Background color"]');
 await browser.execute((el) => {
 	el.value = '#122334';
@@ -54,7 +54,7 @@ const shellColor = await browser.execute(
 	() =>
 		getComputedStyle(document.querySelector('[data-testid="desktop-chart-page"]')).backgroundColor
 );
-await $('[data-testid="chart-settings-btn"]').click();
+await $('[data-testid="settings-btn"]').click();
 await $('button=App Skin').click();
 const skin = $('[aria-label="Night Drive"]');
 assert.equal(await browser.execute((el) => el.checked, skin), false);
