@@ -81,10 +81,11 @@ function initialReport(options, fixture) {
 	};
 }
 
-function compatibilityFor(fixture) {
+function compatibilityFor(fixture, options) {
 	const stableFixture = { ...fixture };
 	delete stableFixture.interruptAt;
 	return {
+		mode: options.diagnostic ? 'diagnostic' : 'acceptance',
 		fixture: createHash('sha256').update(JSON.stringify(stableFixture)).digest('hex'),
 		configuration: fixture.configuration ?? {},
 		runtime: fixture.environment ?? {},
@@ -159,13 +160,36 @@ export function evaluateProfileConditions(conditions) {
 			}
 		}
 
-		const p95 = condition.metrics?.frameIntervalP95Ms;
+		const interactiveP95 = condition.metrics?.interactive?.p95;
+		const liveP95 = condition.metrics?.live?.p95;
+		const p95 =
+			condition.metrics?.frameIntervalP95Ms ??
+			Math.max(
+				Number.isFinite(interactiveP95) ? interactiveP95 : Number.NEGATIVE_INFINITY,
+				Number.isFinite(liveP95) ? liveP95 : Number.NEGATIVE_INFINITY
+			);
 		verdicts.frameInterval = {
 			status: Number.isFinite(p95) ? (p95 <= FRAME_INTERVAL_LIMIT_MS ? 'pass' : 'fail') : 'invalid',
 			value: p95,
 			threshold: FRAME_INTERVAL_LIMIT_MS,
 			unit: 'milliseconds'
 		};
+		if (interactiveP95 !== undefined) {
+			verdicts.interactiveFrameInterval = {
+				status: interactiveP95 <= FRAME_INTERVAL_LIMIT_MS ? 'pass' : 'fail',
+				value: interactiveP95,
+				threshold: FRAME_INTERVAL_LIMIT_MS,
+				unit: 'milliseconds'
+			};
+		}
+		if (liveP95 !== undefined) {
+			verdicts.liveFrameInterval = {
+				status: liveP95 <= FRAME_INTERVAL_LIMIT_MS ? 'pass' : 'fail',
+				value: liveP95,
+				threshold: FRAME_INTERVAL_LIMIT_MS,
+				unit: 'milliseconds'
+			};
+		}
 		const longTasks = condition.metrics?.longTasksOver50Ms;
 		const attribution = condition.metrics?.longTaskAttribution;
 		verdicts.longTasks =
@@ -229,7 +253,7 @@ function saveCheckpoint(output, report) {
 export async function runFixtureProfile(options) {
 	const fixture = JSON.parse(readFileSync(options.fixture, 'utf8'));
 	const report = initialReport(options, fixture);
-	report.compatibility = compatibilityFor(fixture);
+	report.compatibility = compatibilityFor(fixture, options);
 	let checkpoint;
 	if (options.resume) {
 		const checkpointPath = `${options.output}.checkpoint.json`;

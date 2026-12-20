@@ -168,6 +168,39 @@ it('rejects invalid process accounting even when CPU values are present', () => 
 	expect(parsed.stages.soak.status).toBe('blocked');
 });
 
+it('reports separate interactive and live frame-interval verdicts', () => {
+	const fixture = {
+		...passingFixture,
+		conditions: passingFixture.conditions.map((condition, index) =>
+			index === 1
+				? {
+						...condition,
+						metrics: {
+							...condition.metrics,
+							interactive: { p95: 34 },
+							live: { p95: 16 }
+						}
+					}
+				: condition
+		)
+	};
+
+	const { result, report } = runFixture(fixture);
+
+	expect(result.status).toBe(1);
+	const parsed = parseReport(report);
+	expect(parsed.conditions[1]?.verdicts?.interactiveFrameInterval).toMatchObject({
+		status: 'fail',
+		value: 34,
+		threshold: 33
+	});
+	expect(parsed.conditions[1]?.verdicts?.liveFrameInterval).toMatchObject({
+		status: 'pass',
+		value: 16,
+		threshold: 33
+	});
+});
+
 const passingFixture = {
 	preflight: { checks: [{ id: 'dependencies', status: 'pass' }] },
 	conditions: ['normal', 'static', 'animated'].map((name, index) => ({
@@ -210,6 +243,17 @@ it('marks a diagnostic run as incomplete for acceptance without starting the soa
 	});
 	expect(parsed.stages.soak.status).toBe('skipped-diagnostic');
 	expect(parsed.soak).toBeUndefined();
+});
+
+it('does not reuse acceptance evidence for a diagnostic resume', () => {
+	const first = runFixture(passingFixture);
+	expect(first.result.status).toBe(0);
+
+	const resumed = runFixture(passingFixture, ['--diagnostic', '--resume'], first.directory);
+	expect(resumed.result.status).toBe(0);
+	const report = parseReport(resumed.report);
+	expect(report.reusedStages ?? []).toEqual([]);
+	expect(report.stages.soak.status).toBe('skipped-diagnostic');
 });
 
 it('invalidates completed measurements when resume compatibility changes', () => {
