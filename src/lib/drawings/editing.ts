@@ -367,9 +367,9 @@ export function createDrawingEditing(options: {
 		state.dragPoints = null;
 		state.activeTool = tool;
 		if (tool !== 'pointer') {
-			flush();
 			state.selectedDrawingId = null;
 			state.settingsDrawingId = null;
+			flush();
 		}
 		publish();
 	}
