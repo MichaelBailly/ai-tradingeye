@@ -1,10 +1,12 @@
 <script lang="ts">
 	// Throwaway question: which of three ?variant= skins keeps / dense and legible?
+	import { prefersReducedMotion } from 'svelte/motion';
 	import DesktopChartPage from '#lib/components/DesktopChartPage.svelte';
 	import PrototypeSwitcher from '#lib/components/PrototypeSwitcher.svelte';
 	import { skins, transport, preferencesFor } from './groovePrototype.ts';
 	import './groovePrototype.css';
 	let { variant }: { variant: string } = $props();
+	let moving = $derived(!prefersReducedMotion.current);
 	const names = { A: 'Night Drive', B: 'Acid Circuit', C: 'Tape Deck' };
 	const key = $derived(variant === 'B' || variant === 'C' ? variant : 'A');
 	const palette = $derived(skins[key]);
@@ -13,7 +15,7 @@
 </script>
 
 <div
-	class="groove"
+	class={['groove', { moving }]}
 	data-skin={key}
 	style:--up={palette[0]}
 	style:--down={palette[1]}
@@ -59,6 +61,16 @@
 	</div>
 	{#if key === 'A'}
 		<div class="horizon" aria-hidden="true"><i></i></div>
+	{:else if key === 'C'}
+		<div class="meters" aria-hidden="true">
+			{#each [0, 1] as channel (channel)}
+				<div>
+					{#each Array(20).keys() as i (i)}
+						<i style:animation-delay={-(i * 0.13 + channel * 0.3) + 's'}></i>
+					{/each}
+				</div>
+			{/each}
+		</div>
 	{/if}
-	<PrototypeSwitcher {names} current={key} />
+	<PrototypeSwitcher bind:moving {names} current={key} />
 </div>

@@ -2,7 +2,11 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 
-	let { names, current }: { names: Record<string, string>; current: string } = $props();
+	let {
+		names,
+		current,
+		moving = $bindable()
+	}: { moving: boolean; names: Record<string, string>; current: string } = $props();
 
 	function cycle(step: number) {
 		const keys = Object.keys(names);
@@ -38,6 +42,16 @@
 	<button aria-label="Previous skin" onclick={() => cycle(-1)}>←</button>
 	<span aria-live="polite">{current} / {names[current]}</span>
 	<button aria-label="Next skin" onclick={() => cycle(1)}>→</button>
+	<button
+		class="motion"
+		aria-label={moving ? 'Pause motion' : 'Play motion'}
+		title={moving ? 'Pause motion' : 'Play motion'}
+		onclick={() => (moving = !moving)}
+	>
+		<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+			<path d={moving ? 'M3 2h4v12H3zM9 2h4v12H9z' : 'M4 2l10 6-10 6z'} />
+		</svg>
+	</button>
 </nav>
 
 <style>
@@ -66,5 +80,14 @@
 	}
 	button:hover {
 		background: #ccc8ec;
+	}
+	.motion {
+		display: grid;
+		place-items: center;
+		height: 24px;
+		width: 28px;
+		margin-right: 2px;
+		color: #332368;
+		background: #ded8f8;
 	}
 </style>

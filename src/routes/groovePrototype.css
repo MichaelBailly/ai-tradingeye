@@ -288,3 +288,135 @@
 body:has(.groove) devframes-dock-embedded {
 	display: none !important;
 }
+
+/* Keep the beat in the controls so it cannot be confused with market activity. */
+.groove.moving .identity svg {
+	animation: groove-heart 2s ease-out infinite;
+}
+.groove.moving .identity {
+	animation: groove-neon 4s ease-in-out infinite alternate;
+}
+@keyframes groove-heart {
+	0%,
+	22%,
+	48%,
+	100% {
+		transform: scale(1);
+		filter: drop-shadow(0 0 1px currentColor);
+	}
+	10%,
+	32% {
+		transform: scale(1.13);
+		filter: drop-shadow(0 0 5px currentColor);
+	}
+}
+@keyframes groove-neon {
+	from {
+		text-shadow: 0 0 2px transparent;
+	}
+	to {
+		text-shadow: 0 0 10px var(--up);
+	}
+}
+.groove.moving .horizon:after {
+	animation: groove-highway 1s linear infinite;
+}
+@keyframes groove-highway {
+	to {
+		background-position:
+			0 6px,
+			0 0;
+	}
+}
+.groove.moving .horizon:before {
+	content: '';
+	position: absolute;
+	inset: 0;
+	background: radial-gradient(ellipse 96px 46px at 50% 80%, #ff46b998, transparent);
+	animation: groove-sunset 4s ease-in-out infinite alternate;
+}
+@keyframes groove-sunset {
+	from {
+		opacity: 0.25;
+		scale: 0.8;
+	}
+	to {
+		opacity: 1;
+		scale: 1.35;
+	}
+}
+.groove.moving[data-skin='B'] header:before {
+	mask-image: linear-gradient(90deg, #0002 32%, black 50%, #0002 68%);
+	mask-size: 220% 100%;
+	animation: groove-scan 2.4s ease-in-out infinite alternate;
+}
+@keyframes groove-scan {
+	from {
+		mask-position: 100% 0;
+	}
+	to {
+		mask-position: 0 0;
+	}
+}
+.meters {
+	position: absolute;
+	inset: 5px 25% auto;
+	display: flex;
+	justify-content: space-between;
+	pointer-events: none;
+}
+.meters div {
+	display: flex;
+	align-items: end;
+	gap: 2px;
+	height: 21px;
+}
+.meters i {
+	width: 4px;
+	height: 100%;
+	background: repeating-linear-gradient(to top, var(--up) 0 2px, transparent 2px 3px);
+	clip-path: inset(43% 0 0);
+}
+.meters i:nth-child(3n) {
+	clip-path: inset(14% 0 0);
+	background: repeating-linear-gradient(to top, var(--down) 0 2px, transparent 2px 3px);
+}
+.meters i:nth-child(4n) {
+	clip-path: inset(71% 0 0);
+}
+.moving .meters i {
+	animation: groove-eq 1.5s steps(4) infinite;
+}
+@keyframes groove-eq {
+	0%,
+	100% {
+		clip-path: inset(71% 0 0);
+	}
+	16% {
+		clip-path: inset(0 0 0);
+	}
+	48% {
+		clip-path: inset(57% 0 0);
+	}
+	66% {
+		clip-path: inset(14% 0 0);
+	}
+}
+@media (max-width: 1250px) {
+	.meters {
+		display: none;
+	}
+}
+@media (max-width: 1250px) {
+	.groove.moving [data-testid='timeframe-selector'] {
+		animation: groove-halo 2s ease-in-out infinite alternate;
+	}
+}
+@keyframes groove-halo {
+	from {
+		box-shadow: 0 0 2px var(--edge);
+	}
+	to {
+		box-shadow: 0 0 10px color-mix(in srgb, var(--up), transparent 55%);
+	}
+}
