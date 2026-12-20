@@ -33,7 +33,7 @@
 		type PriceScalePreferences
 	} from '#lib/chart/preferences.ts';
 	import { formatPrice } from '#lib/chart/priceScale.ts';
-	import { renderChart } from '#lib/chart/renderer.ts';
+	import { createChartRenderer } from '#lib/chart/renderer.ts';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import type { ChartRenderState, PriceScaleMode } from '#lib/chart/types.ts';
 	import type {
@@ -349,6 +349,7 @@
 		const canvas = canvasEl;
 		if (!container || !canvas) return;
 
+		const renderer = createChartRenderer();
 		let cssWidth = 0;
 		let cssHeight = 0;
 		let dpr = Math.max(1, window.devicePixelRatio || 1);
@@ -427,7 +428,7 @@
 				if (ctx) {
 					ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 					const state = controller.getRenderState();
-					renderChart(
+					renderer.render(
 						ctx,
 						nightDrive && state.rsi
 							? { ...state, rsi: { ...state.rsi, appearance: NIGHT_DRIVE_RSI } }
@@ -482,6 +483,7 @@
 			detachInteractions();
 			unsubscribe();
 			observer.disconnect();
+			renderer.dispose();
 			if (rafId !== null) {
 				cancelAnimationFrame(rafId);
 			}

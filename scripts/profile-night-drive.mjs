@@ -47,6 +47,14 @@ try {
 		env
 	});
 	const page = await app.firstWindow();
+	const cdp = await page.context().newCDPSession(page);
+	await cdp.send('Emulation.setDeviceMetricsOverride', {
+		width: 1280,
+		height: 800,
+		deviceScaleFactor: 1,
+		mobile: false
+	});
+	await page.reload();
 	page.setDefaultTimeout(15000);
 	await page.locator('canvas').waitFor();
 	await page.getByRole('button', { name: /^Indicators/ }).click();
@@ -65,7 +73,6 @@ try {
 		height: innerHeight
 	}));
 	results.environment.electron = await app.evaluate(() => process.versions.electron);
-	const cdp = await page.context().newCDPSession(page);
 	await cdp.send('Performance.enable');
 	async function settings(skin, motion) {
 		await page.getByRole('button', { name: 'Chart Settings', exact: true }).click();
@@ -125,6 +132,10 @@ try {
 		['animated', true, true]
 	]) {
 		await settings(skin, motion);
+		await page.mouse.move(600, 300);
+		await page.mouse.wheel(0, 300);
+		await delay(1000);
+		await page.mouse.move(10, 790);
 		await delay(5000);
 		const before = await metrics();
 		const begin = performance.now();

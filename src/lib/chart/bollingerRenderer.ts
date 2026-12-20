@@ -18,51 +18,33 @@ export function drawBollinger(
 	const visible = (price: number) =>
 		Number.isFinite(price) && (priceScale.mode !== 'log' || price > 0);
 	if (neon) ctx.save();
-
-	if (neon) {
-		// Eight low-opacity steps approximate the edge-to-center gradient with only
-		// sixteen solid fills, avoiding hundreds of separate gradient raster jobs.
-		for (const edge of ['upper', 'lower'] as const) {
-			for (let strip = 0; strip < 8; strip++) {
-				ctx.fillStyle =
-					edge === 'upper'
-						? `rgba(174,96,255,${0.02 + strip * 0.022})`
-						: `rgba(39,140,255,${0.02 + strip * 0.022})`;
-				ctx.beginPath();
-				for (let i = start + 1; i <= end; i++) {
-					const a = bollinger.values[i - 1];
-					const b = bollinger.values[i];
-					if (!a || !b || !visible(a.lower) || !visible(b.lower)) continue;
-					const aCenter = (y(a.upper) + y(a.lower)) / 2;
-					const bCenter = (y(b.upper) + y(b.lower)) / 2;
-					const aSpan = y(a[edge]) - aCenter;
-					const bSpan = y(b[edge]) - bCenter;
-					ctx.moveTo(x(i - 1), aCenter + (aSpan * strip) / 8);
-					ctx.lineTo(x(i), bCenter + (bSpan * strip) / 8);
-					ctx.lineTo(x(i), bCenter + (bSpan * (strip + 1)) / 8);
-					ctx.lineTo(x(i - 1), aCenter + (aSpan * (strip + 1)) / 8);
-					ctx.closePath();
-				}
-				ctx.fill();
-			}
+	ctx.fillStyle = 'rgba(66, 133, 244, 0.10)';
+	// Separate quadrilaterals leave gaps at every unavailable or nonpositive lower band.
+	for (let i = start + 1; i <= end; i++) {
+		const a = bollinger.values[i - 1];
+		const b = bollinger.values[i];
+		if (!a || !b || !visible(a.lower) || !visible(b.lower)) continue;
+		if (neon) {
+			// Fade each edge toward the middle, following the channel as it changes width.
+			const wash = ctx.createLinearGradient(
+				0,
+				(y(a.upper) + y(b.upper)) / 2,
+				0,
+				(y(a.lower) + y(b.lower)) / 2
+			);
+			wash.addColorStop(0, '#ae60ff30');
+			wash.addColorStop(0.5, '#6848fc06');
+			wash.addColorStop(1, '#278cff30');
+			ctx.fillStyle = wash;
 		}
-	} else {
-		ctx.fillStyle = 'rgba(66, 133, 244, 0.10)';
-		// Separate quadrilaterals leave gaps at unavailable or nonpositive lower bands.
-		for (let i = start + 1; i <= end; i++) {
-			const a = bollinger.values[i - 1];
-			const b = bollinger.values[i];
-			if (!a || !b || !visible(a.lower) || !visible(b.lower)) continue;
-			ctx.beginPath();
-			ctx.moveTo(x(i - 1), y(a.upper));
-			ctx.lineTo(x(i), y(b.upper));
-			ctx.lineTo(x(i), y(b.lower));
-			ctx.lineTo(x(i - 1), y(a.lower));
-			ctx.closePath();
-			ctx.fill();
-		}
+		ctx.beginPath();
+		ctx.moveTo(x(i - 1), y(a.upper));
+		ctx.lineTo(x(i), y(b.upper));
+		ctx.lineTo(x(i), y(b.lower));
+		ctx.lineTo(x(i - 1), y(a.lower));
+		ctx.closePath();
+		ctx.fill();
 	}
-
 	ctx.lineWidth = 1;
 	for (const band of ['upper', 'middle', 'lower'] as const) {
 		if (neon) {

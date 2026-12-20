@@ -9,23 +9,14 @@ import { indexToX } from './timeScale';
 import { DEFAULT_CHART_THEME, type ChartRenderState, type ChartTheme } from './types';
 import { drawVolumeOverlay } from './volume';
 
-export function renderChart(
+function renderChartBase(
 	ctx: CanvasRenderingContext2D,
 	state: ChartRenderState,
 	theme: ChartTheme = DEFAULT_CHART_THEME,
 	neon = false
 ): void {
-	const {
-		candles,
-		layout,
-		viewport,
-		viewportRange,
-		priceScale,
-		priceTicks,
-		timeTicks,
-		crosshair,
-		lastPrice
-	} = state;
+	const { candles, layout, viewport, viewportRange, priceScale, priceTicks, timeTicks, lastPrice } =
+		state;
 	const { width, height, plotWidth, plotHeight } = layout;
 
 	if (width <= 0 || height <= 0) return;
@@ -222,9 +213,6 @@ export function renderChart(
 
 	drawRsiPane(ctx, state, theme, neon);
 
-	// The vertical guide spans both panes on their shared Time Scale.
-	drawCrosshairLines(ctx, crosshair, layout, theme);
-
 	// 4. Price Scale labels (right gutter)
 	ctx.fillStyle = theme.axisText;
 	ctx.font = `${theme.fontSize}px ${theme.fontFamily}`;
@@ -240,20 +228,6 @@ export function renderChart(
 	const timeLabelY = plotHeight + (layout.rsiHeight ?? 0) + layout.timeScaleHeight / 2;
 	for (const tick of timeTicks) {
 		ctx.fillText(tick.label, tick.x, timeLabelY);
-	}
-
-	// 6. Colored last-price badge & live countdown on Price Scale
-	drawLastPriceBadge(ctx, lastPrice, layout, theme);
-
-	// 7. Crosshair axis pills (Price Scale & Time Scale)
-	drawCrosshairAxisPills(ctx, crosshair, layout, theme);
-	if (state.magnetTarget) {
-		ctx.save();
-		ctx.fillStyle = '#2962ff';
-		ctx.beginPath();
-		ctx.arc(state.magnetTarget.x, state.magnetTarget.y, 4, 0, Math.PI * 2);
-		ctx.fill();
-		ctx.restore();
 	}
 }
 
@@ -460,4 +434,120 @@ function drawRsiPane(
 	}
 
 	ctx.restore();
+}
+
+function renderChartOverlays(
+	ctx: CanvasRenderingContext2D,
+	state: ChartRenderState,
+	theme: ChartTheme
+): void {
+	// Dynamic overlays do not require re-rasterizing the neon plot.
+	drawCrosshairLines(ctx, state.crosshair, state.layout, theme);
+	// Colored last-price badge & live countdown on Price Scale
+	drawLastPriceBadge(ctx, state.lastPrice, state.layout, theme);
+
+	// 7. Crosshair axis pills (Price Scale & Time Scale)
+	drawCrosshairAxisPills(ctx, state.crosshair, state.layout, theme);
+	if (state.magnetTarget) {
+		ctx.save();
+		ctx.fillStyle = '#2962ff';
+		ctx.beginPath();
+		ctx.arc(state.magnetTarget.x, state.magnetTarget.y, 4, 0, Math.PI * 2);
+		ctx.fill();
+		ctx.restore();
+	}
+}
+
+export function renderChart(
+	ctx: CanvasRenderingContext2D,
+	state: ChartRenderState,
+	theme: ChartTheme = DEFAULT_CHART_THEME,
+	neon = false
+): void {
+	renderChartBase(ctx, state, theme, neon);
+	renderChartOverlays(ctx, state, theme);
+}
+
+/** One bounded raster cache per mounted chart; the normal renderer stays unchanged. */
+export function createChartRenderer() {
+	let raster: OffscreenCanvas | null = null;
+	let key: readonly unknown[] = [];
+	function dispose() {
+		if (raster) {
+			raster.width = 0;
+			raster.height = 0;
+		}
+		raster = null;
+		key = [];
+	}
+	return {
+		dispose,
+		render(
+			ctx: CanvasRenderingContext2D,
+			state: ChartRenderState,
+			theme: ChartTheme,
+			neon: boolean
+		) {
+			if (!neon || typeof OffscreenCanvas === 'undefined') {
+				dispose();
+				renderChart(ctx, state, theme, neon);
+				return;
+			}
+			const transform = ctx.getTransform();
+			// Geometry is mutable inside the controller, so capture its scalar values.
+			// Arrays from the data/study engines are replaced on data/calculation updates.
+			const nextKey = [
+				theme,
+				ctx.canvas.width,
+				ctx.canvas.height,
+				transform.a,
+				transform.d,
+				state.candles,
+				state.candles.length,
+				state.candles.at(-1),
+				JSON.stringify([
+					state.layout,
+					state.viewport,
+					state.priceScale,
+					state.drawings,
+					state.draftDrawing
+				]),
+				state.timeframe,
+				state.timezone,
+				state.priceDecimals,
+				state.assetClass,
+				state.selectedDrawingId,
+				state.lockAllDrawings,
+				state.lastPrice?.price,
+				state.lastPrice?.isBullish,
+				state.bollinger?.values,
+				state.rsi?.values,
+				state.rsi?.appearance,
+				state.rsi?.thresholds.lower,
+				state.rsi?.thresholds.upper,
+				state.rsi?.divergences,
+				state.rsi?.failureSwings,
+				state.rsi?.divergenceEnabled,
+				state.rsi?.failureSwingsEnabled
+			];
+			if (!raster || nextKey.some((value, i) => value !== key[i])) {
+				raster ??= new OffscreenCanvas(ctx.canvas.width, ctx.canvas.height);
+				if (raster.width !== ctx.canvas.width) raster.width = ctx.canvas.width;
+				if (raster.height !== ctx.canvas.height) raster.height = ctx.canvas.height;
+				const base = raster.getContext('2d');
+				if (!base) {
+					renderChart(ctx, state, theme, neon);
+					return;
+				}
+				base.setTransform(transform);
+				renderChartBase(base as unknown as CanvasRenderingContext2D, state, theme, neon);
+				key = nextKey;
+			}
+			ctx.save();
+			ctx.resetTransform();
+			ctx.drawImage(raster, 0, 0);
+			ctx.restore();
+			renderChartOverlays(ctx, state, theme);
+		}
+	};
 }

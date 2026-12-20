@@ -1479,311 +1479,317 @@ describe('CandlestickChart.svelte', () => {
 		}
 	});
 
-	it('hit-tests border vs unselected interior, renders 8 handles on top of Candles, moves, deselects, and deletes', async () => {
-		const host = document.createElement('div');
-		host.style.width = '900px';
-		host.style.height = '500px';
-		document.body.appendChild(host);
+	it.each([false, true])(
+		'hit-tests, layers, moves and deletes Drawings with Night Drive=%s',
+		async (nightDrive) => {
+			const host = document.createElement('div');
+			host.style.width = '900px';
+			host.style.height = '500px';
+			document.body.appendChild(host);
 
-		try {
-			const candles = makeSampleCandles();
-			const controller = new ChartController(controllerEditing({ instrument: '' }));
-			const candle30 = candles[30];
-			const candleMidPrice = (candle30.open + candle30.close) / 2;
+			try {
+				const candles = makeSampleCandles();
+				const controller = new ChartController(controllerEditing({ instrument: '' }));
+				const candle30 = candles[30];
+				const candleMidPrice = (candle30.open + candle30.close) / 2;
 
-			// Place rect-a so its north edge passes right across bullish candle #30's body
-			// so handle 'n' sits directly on top of candle #30 (verifying handles render on top of Candles)
-			const rectA: RectangleDrawing = {
-				locked: false,
-				id: 'rect-a',
-				instrument: 'KRAKEN:BTC/USD',
-				type: 'rectangle',
-				points: [
-					{ time: candles[24].openTime, price: candleMidPrice },
-					{ time: candles[36].openTime, price: candleMidPrice - 1200 }
-				],
-				style: {
-					borderColor: '#2962ff',
-					borderOpacity: 1,
-					borderWidth: 2,
-					fillColor: '#2962ff',
-					fillOpacity: 0.25
-				},
-				createdAt: 1,
-				updatedAt: 1
-			};
-
-			// Overlapping topmost rect-b whose left border sits inside rect-a's interior
-			const rectB: RectangleDrawing = {
-				locked: false,
-				id: 'rect-b',
-				instrument: 'KRAKEN:BTC/USD',
-				type: 'rectangle',
-				points: [
-					{ time: candles[32].openTime, price: candleMidPrice + 500 },
-					{ time: candles[37].openTime, price: candleMidPrice - 500 }
-				],
-				style: {
-					borderColor: '#ff9800',
-					borderOpacity: 1,
-					borderWidth: 2,
-					fillColor: '#ff9800',
-					fillOpacity: 0.2
-				},
-				createdAt: 2,
-				updatedAt: 2
-			};
-
-			const updates: Array<{
-				id: string;
-				points: [{ time: number; price: number }, { time: number; price: number }];
-			}> = [];
-			const deletes: string[] = [];
-
-			await render(CandlestickChart, {
-				target: host,
-				props: {
+				// Place rect-a so its north edge passes right across bullish candle #30's body
+				// so handle 'n' sits directly on top of candle #30 (verifying handles render on top of Candles)
+				const rectA: RectangleDrawing = {
+					locked: false,
+					id: 'rect-a',
 					instrument: 'KRAKEN:BTC/USD',
-					timeframe: '1D',
-					candles,
-					controller,
-					editing: (() => {
-						const editing = testDrawingEditing({
-							instrument: 'KRAKEN:BTC/USD',
-							drawings: [rectA, rectB],
-							persistence: {
-								update: (id, patch) => {
-									if (patch.points) {
-										((
-											id: string,
-											points: [{ time: number; price: number }, { time: number; price: number }]
-										) => updates.push({ id, points }))(id, patch.points);
+					type: 'rectangle',
+					points: [
+						{ time: candles[24].openTime, price: candleMidPrice },
+						{ time: candles[36].openTime, price: candleMidPrice - 1200 }
+					],
+					style: {
+						borderColor: '#2962ff',
+						borderOpacity: 1,
+						borderWidth: 2,
+						fillColor: '#2962ff',
+						fillOpacity: 0.25
+					},
+					createdAt: 1,
+					updatedAt: 1
+				};
+
+				// Overlapping topmost rect-b whose left border sits inside rect-a's interior
+				const rectB: RectangleDrawing = {
+					locked: false,
+					id: 'rect-b',
+					instrument: 'KRAKEN:BTC/USD',
+					type: 'rectangle',
+					points: [
+						{ time: candles[32].openTime, price: candleMidPrice + 500 },
+						{ time: candles[37].openTime, price: candleMidPrice - 500 }
+					],
+					style: {
+						borderColor: '#ff9800',
+						borderOpacity: 1,
+						borderWidth: 2,
+						fillColor: '#ff9800',
+						fillOpacity: 0.2
+					},
+					createdAt: 2,
+					updatedAt: 2
+				};
+
+				const updates: Array<{
+					id: string;
+					points: [{ time: number; price: number }, { time: number; price: number }];
+				}> = [];
+				const deletes: string[] = [];
+
+				await render(CandlestickChart, {
+					target: host,
+					props: {
+						nightDrive,
+						instrument: 'KRAKEN:BTC/USD',
+						timeframe: '1D',
+						candles,
+						controller,
+						editing: (() => {
+							const editing = testDrawingEditing({
+								instrument: 'KRAKEN:BTC/USD',
+								drawings: [rectA, rectB],
+								persistence: {
+									update: (id, patch) => {
+										if (patch.points) {
+											((
+												id: string,
+												points: [{ time: number; price: number }, { time: number; price: number }]
+											) => updates.push({ id, points }))(id, patch.points);
+										}
+										const current = get(editing).drawings.find((d) => d.id === id)!;
+										return Promise.resolve({ ...current, ...patch } as Drawing);
+									},
+									delete: (id) => {
+										((id: string) => deletes.push(id))(id);
+										return Promise.resolve();
 									}
-									const current = get(editing).drawings.find((d) => d.id === id)!;
-									return Promise.resolve({ ...current, ...patch } as Drawing);
-								},
-								delete: (id) => {
-									((id: string) => deletes.push(id))(id);
-									return Promise.resolve();
 								}
-							}
-						});
-						return editing;
-					})(),
-					indicatorSettings: testIndicatorSettings()
-				}
-			});
-			await nextPaint();
+							});
+							return editing;
+						})(),
+						indicatorSettings: testIndicatorSettings()
+					}
+				});
+				await nextPaint();
 
-			const canvas = host.querySelector('canvas')!;
-			const rect = canvas.getBoundingClientRect();
-			const ctx = canvas.getContext('2d')!;
-			const dpr = Math.max(1, window.devicePixelRatio || 1);
+				const canvas = host.querySelector('canvas')!;
+				const rect = canvas.getBoundingClientRect();
+				const ctx = canvas.getContext('2d')!;
+				const dpr = Math.max(1, window.devicePixelRatio || 1);
 
-			const samplePixel = (cssX: number, cssY: number) => {
-				const data = ctx.getImageData(Math.round(cssX * dpr), Math.round(cssY * dpr), 1, 1).data;
-				return { r: data[0], g: data[1], b: data[2] };
-			};
+				const samplePixel = (cssX: number, cssY: number) => {
+					const data = ctx.getImageData(Math.round(cssX * dpr), Math.round(cssY * dpr), 1, 1).data;
+					return { r: data[0], g: data[1], b: data[2] };
+				};
 
-			const geomA = controller.getDrawingGeometry('rect-a')!;
-			expect(geomA).not.toBeNull();
+				const geomA = controller.getDrawingGeometry('rect-a')!;
+				expect(geomA).not.toBeNull();
 
-			// 1. Dragging inside UNSELECTED rect-a interior pans Viewport normally and does NOT select or move rect-a
-			const interiorX = (geomA.left + geomA.right) / 2 - 20;
-			const interiorY = (geomA.top + geomA.bottom) / 2;
-			const rightIndexBeforePan = controller.getRenderState().viewport.rightIndex;
+				// 1. Dragging inside UNSELECTED rect-a interior pans Viewport normally and does NOT select or move rect-a
+				const interiorX = (geomA.left + geomA.right) / 2 - 20;
+				const interiorY = (geomA.top + geomA.bottom) / 2;
+				const rightIndexBeforePan = controller.getRenderState().viewport.rightIndex;
 
-			canvas.dispatchEvent(
-				new PointerEvent('pointerdown', {
-					pointerId: 10,
-					button: 0,
-					clientX: rect.left + interiorX,
-					clientY: rect.top + interiorY,
-					bubbles: true
-				})
-			);
-			canvas.dispatchEvent(
-				new PointerEvent('pointermove', {
-					pointerId: 10,
-					clientX: rect.left + interiorX - 40,
-					clientY: rect.top + interiorY,
-					bubbles: true
-				})
-			);
-			canvas.dispatchEvent(
-				new PointerEvent('pointerup', {
-					pointerId: 10,
-					clientX: rect.left + interiorX - 40,
-					clientY: rect.top + interiorY,
-					bubbles: true
-				})
-			);
-			await nextPaint();
+				canvas.dispatchEvent(
+					new PointerEvent('pointerdown', {
+						pointerId: 10,
+						button: 0,
+						clientX: rect.left + interiorX,
+						clientY: rect.top + interiorY,
+						bubbles: true
+					})
+				);
+				canvas.dispatchEvent(
+					new PointerEvent('pointermove', {
+						pointerId: 10,
+						clientX: rect.left + interiorX - 40,
+						clientY: rect.top + interiorY,
+						bubbles: true
+					})
+				);
+				canvas.dispatchEvent(
+					new PointerEvent('pointerup', {
+						pointerId: 10,
+						clientX: rect.left + interiorX - 40,
+						clientY: rect.top + interiorY,
+						bubbles: true
+					})
+				);
+				await nextPaint();
 
-			expect(controller.getSelectedDrawingId()).toBeNull();
-			expect(controller.getRenderState().viewport.rightIndex).toBeGreaterThan(rightIndexBeforePan);
-			expect(updates).toHaveLength(0);
+				expect(controller.getSelectedDrawingId()).toBeNull();
+				expect(controller.getRenderState().viewport.rightIndex).toBeGreaterThan(
+					rightIndexBeforePan
+				);
+				expect(updates).toHaveLength(0);
 
-			// Reset viewport for predictable coordinates
-			controller.resetViewport();
-			await nextPaint();
-			const geomAFresh = controller.getDrawingGeometry('rect-a')!;
+				// Reset viewport for predictable coordinates
+				controller.resetViewport();
+				await nextPaint();
+				const geomAFresh = controller.getDrawingGeometry('rect-a')!;
 
-			// 2. Clicking rect-a's left border selects rect-a (without firing a PATCH update)
-			canvas.dispatchEvent(
-				new PointerEvent('pointerdown', {
-					pointerId: 11,
-					button: 0,
-					clientX: rect.left + geomAFresh.left,
-					clientY: rect.top + (geomAFresh.top + geomAFresh.bottom) / 2,
-					bubbles: true
-				})
-			);
-			canvas.dispatchEvent(
-				new PointerEvent('pointerup', {
-					pointerId: 11,
-					clientX: rect.left + geomAFresh.left,
-					clientY: rect.top + (geomAFresh.top + geomAFresh.bottom) / 2,
-					bubbles: true
-				})
-			);
-			await nextPaint();
+				// 2. Clicking rect-a's left border selects rect-a (without firing a PATCH update)
+				canvas.dispatchEvent(
+					new PointerEvent('pointerdown', {
+						pointerId: 11,
+						button: 0,
+						clientX: rect.left + geomAFresh.left,
+						clientY: rect.top + (geomAFresh.top + geomAFresh.bottom) / 2,
+						bubbles: true
+					})
+				);
+				canvas.dispatchEvent(
+					new PointerEvent('pointerup', {
+						pointerId: 11,
+						clientX: rect.left + geomAFresh.left,
+						clientY: rect.top + (geomAFresh.top + geomAFresh.bottom) / 2,
+						bubbles: true
+					})
+				);
+				await nextPaint();
 
-			expect(controller.getSelectedDrawingId()).toBe('rect-a');
-			expect(updates).toHaveLength(0);
+				expect(controller.getSelectedDrawingId()).toBe('rect-a');
+				expect(updates).toHaveLength(0);
 
-			// 3. Handle 'n' (midpoint of top edge of rect-a, at candle #30 center X and candleMidPrice Y)
-			// must render crisp white handle fill ON TOP of bullish candle #30
-			const northHandleX = (geomAFresh.left + geomAFresh.right) / 2;
-			const northHandleY = geomAFresh.top;
-			const handlePixel = samplePixel(northHandleX, northHandleY);
-			expect(handlePixel.r).toBeGreaterThan(220);
-			expect(handlePixel.g).toBeGreaterThan(220);
-			expect(handlePixel.b).toBeGreaterThan(220);
+				// 3. Handle 'n' (midpoint of top edge of rect-a, at candle #30 center X and candleMidPrice Y)
+				// must render crisp white handle fill ON TOP of bullish candle #30
+				const northHandleX = (geomAFresh.left + geomAFresh.right) / 2;
+				const northHandleY = geomAFresh.top;
+				const handlePixel = samplePixel(northHandleX, northHandleY);
+				expect(handlePixel.r).toBeGreaterThan(220);
+				expect(handlePixel.g).toBeGreaterThan(220);
+				expect(handlePixel.b).toBeGreaterThan(220);
 
-			// 4. Reverse z-order: clicking rect-b's left border (which lies inside selected rect-a's interior) selects rect-b
-			const geomB = controller.getDrawingGeometry('rect-b')!;
-			const overlapY = (geomAFresh.top + geomB.bottom) / 2;
-			canvas.dispatchEvent(
-				new PointerEvent('pointerdown', {
-					pointerId: 12,
-					button: 0,
-					clientX: rect.left + geomB.left,
-					clientY: rect.top + overlapY,
-					bubbles: true
-				})
-			);
-			canvas.dispatchEvent(
-				new PointerEvent('pointerup', {
-					pointerId: 12,
-					clientX: rect.left + geomB.left,
-					clientY: rect.top + overlapY,
-					bubbles: true
-				})
-			);
-			await nextPaint();
-			expect(controller.getSelectedDrawingId()).toBe('rect-b');
+				// 4. Reverse z-order: clicking rect-b's left border (which lies inside selected rect-a's interior) selects rect-b
+				const geomB = controller.getDrawingGeometry('rect-b')!;
+				const overlapY = (geomAFresh.top + geomB.bottom) / 2;
+				canvas.dispatchEvent(
+					new PointerEvent('pointerdown', {
+						pointerId: 12,
+						button: 0,
+						clientX: rect.left + geomB.left,
+						clientY: rect.top + overlapY,
+						bubbles: true
+					})
+				);
+				canvas.dispatchEvent(
+					new PointerEvent('pointerup', {
+						pointerId: 12,
+						clientX: rect.left + geomB.left,
+						clientY: rect.top + overlapY,
+						bubbles: true
+					})
+				);
+				await nextPaint();
+				expect(controller.getSelectedDrawingId()).toBe('rect-b');
 
-			// 5. Dragging inside ALREADY-SELECTED rect-b's interior moves rect-b and persists on pointerup
-			const geomBBeforeMove = controller.getDrawingGeometry('rect-b')!;
-			const moveStartX = (geomBBeforeMove.left + geomBBeforeMove.right) / 2;
-			const moveStartY =
-				geomBBeforeMove.top + (geomBBeforeMove.bottom - geomBBeforeMove.top) * 0.25;
-			const stepPx = controller.getRenderState().viewport.candleStep;
+				// 5. Dragging inside ALREADY-SELECTED rect-b's interior moves rect-b and persists on pointerup
+				const geomBBeforeMove = controller.getDrawingGeometry('rect-b')!;
+				const moveStartX = (geomBBeforeMove.left + geomBBeforeMove.right) / 2;
+				const moveStartY =
+					geomBBeforeMove.top + (geomBBeforeMove.bottom - geomBBeforeMove.top) * 0.25;
+				const stepPx = controller.getRenderState().viewport.candleStep;
 
-			canvas.dispatchEvent(
-				new PointerEvent('pointerdown', {
-					pointerId: 13,
-					button: 0,
-					clientX: rect.left + moveStartX,
-					clientY: rect.top + moveStartY,
-					bubbles: true
-				})
-			);
-			canvas.dispatchEvent(
-				new PointerEvent('pointermove', {
-					pointerId: 13,
-					clientX: rect.left + moveStartX + stepPx * 2,
-					clientY: rect.top + moveStartY - 30,
-					bubbles: true
-				})
-			);
-			canvas.dispatchEvent(
-				new PointerEvent('pointerup', {
-					pointerId: 13,
-					clientX: rect.left + moveStartX + stepPx * 2,
-					clientY: rect.top + moveStartY - 30,
-					bubbles: true
-				})
-			);
-			await nextPaint();
+				canvas.dispatchEvent(
+					new PointerEvent('pointerdown', {
+						pointerId: 13,
+						button: 0,
+						clientX: rect.left + moveStartX,
+						clientY: rect.top + moveStartY,
+						bubbles: true
+					})
+				);
+				canvas.dispatchEvent(
+					new PointerEvent('pointermove', {
+						pointerId: 13,
+						clientX: rect.left + moveStartX + stepPx * 2,
+						clientY: rect.top + moveStartY - 30,
+						bubbles: true
+					})
+				);
+				canvas.dispatchEvent(
+					new PointerEvent('pointerup', {
+						pointerId: 13,
+						clientX: rect.left + moveStartX + stepPx * 2,
+						clientY: rect.top + moveStartY - 30,
+						bubbles: true
+					})
+				);
+				await nextPaint();
 
-			expect(updates).toHaveLength(1);
-			expect(updates[0].id).toBe('rect-b');
-			expect(updates[0].points[0].time).toBe(candles[34].openTime);
-			expect(updates[0].points[1].time).toBe(candles[39].openTime);
-			expect(updates[0].points[0].price).toBeGreaterThan(rectB.points[0].price);
+				expect(updates).toHaveLength(1);
+				expect(updates[0].id).toBe('rect-b');
+				expect(updates[0].points[0].time).toBe(candles[34].openTime);
+				expect(updates[0].points[1].time).toBe(candles[39].openTime);
+				expect(updates[0].points[0].price).toBeGreaterThan(rectB.points[0].price);
 
-			// 6. Escape deselects active Rectangle
-			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-			await nextPaint();
-			expect(controller.getSelectedDrawingId()).toBeNull();
+				// 6. Escape deselects active Rectangle
+				window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+				await nextPaint();
+				expect(controller.getSelectedDrawingId()).toBeNull();
 
-			// 7. Re-select rect-a, click empty chart space -> deselects
-			canvas.dispatchEvent(
-				new PointerEvent('pointerdown', {
-					pointerId: 14,
-					button: 0,
-					clientX: rect.left + geomAFresh.left,
-					clientY: rect.top + (geomAFresh.top + geomAFresh.bottom) / 2,
-					bubbles: true
-				})
-			);
-			canvas.dispatchEvent(
-				new PointerEvent('pointerup', {
-					pointerId: 14,
-					clientX: rect.left + geomAFresh.left,
-					clientY: rect.top + (geomAFresh.top + geomAFresh.bottom) / 2,
-					bubbles: true
-				})
-			);
-			expect(controller.getSelectedDrawingId()).toBe('rect-a');
+				// 7. Re-select rect-a, click empty chart space -> deselects
+				canvas.dispatchEvent(
+					new PointerEvent('pointerdown', {
+						pointerId: 14,
+						button: 0,
+						clientX: rect.left + geomAFresh.left,
+						clientY: rect.top + (geomAFresh.top + geomAFresh.bottom) / 2,
+						bubbles: true
+					})
+				);
+				canvas.dispatchEvent(
+					new PointerEvent('pointerup', {
+						pointerId: 14,
+						clientX: rect.left + geomAFresh.left,
+						clientY: rect.top + (geomAFresh.top + geomAFresh.bottom) / 2,
+						bubbles: true
+					})
+				);
+				expect(controller.getSelectedDrawingId()).toBe('rect-a');
 
-			canvas.dispatchEvent(
-				new PointerEvent('pointerdown', {
-					pointerId: 15,
-					button: 0,
-					clientX: rect.left + 20,
-					clientY: rect.top + 20,
-					bubbles: true
-				})
-			);
-			canvas.dispatchEvent(
-				new PointerEvent('pointerup', {
-					pointerId: 15,
-					clientX: rect.left + 20,
-					clientY: rect.top + 20,
-					bubbles: true
-				})
-			);
-			expect(controller.getSelectedDrawingId()).toBeNull();
+				canvas.dispatchEvent(
+					new PointerEvent('pointerdown', {
+						pointerId: 15,
+						button: 0,
+						clientX: rect.left + 20,
+						clientY: rect.top + 20,
+						bubbles: true
+					})
+				);
+				canvas.dispatchEvent(
+					new PointerEvent('pointerup', {
+						pointerId: 15,
+						clientX: rect.left + 20,
+						clientY: rect.top + 20,
+						bubbles: true
+					})
+				);
+				expect(controller.getSelectedDrawingId()).toBeNull();
 
-			// 8. Select rect-a again; Backspace inside editable input is suppressed; Delete on window deletes it
-			controller.setSelectedDrawingId('rect-a');
-			const input = document.createElement('input');
-			host.appendChild(input);
-			input.focus();
-			input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
-			expect(deletes).toHaveLength(0);
-			expect(controller.getSelectedDrawingId()).toBe('rect-a');
+				// 8. Select rect-a again; Backspace inside editable input is suppressed; Delete on window deletes it
+				controller.setSelectedDrawingId('rect-a');
+				const input = document.createElement('input');
+				host.appendChild(input);
+				input.focus();
+				input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
+				expect(deletes).toHaveLength(0);
+				expect(controller.getSelectedDrawingId()).toBe('rect-a');
 
-			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
-			expect(deletes).toEqual(['rect-a']);
-			expect(controller.getSelectedDrawingId()).toBeNull();
-		} finally {
-			host.remove();
+				window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+				expect(deletes).toEqual(['rect-a']);
+				expect(controller.getSelectedDrawingId()).toBeNull();
+			} finally {
+				host.remove();
+			}
 		}
-	});
+	);
 
 	it('resizes via 8 handles including flipping past opposite edge, future-slot snapping, and log-scale clamping', async () => {
 		const host = document.createElement('div');
