@@ -16,6 +16,7 @@
 		"build": "bun run build:desktop && electron-builder --dir",
 		"build:appimage": "bun run build:desktop && electron-builder --linux AppImage",
 		"dev:frontend": "vite dev",
+		"prototype": "vite dev --port 5187 --strictPort --open /?variant=A",
 		"build:frontend": "vite build",
 		"sync": "svelte-kit sync",
 		"prepare": "svelte-kit sync",
