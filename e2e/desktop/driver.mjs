@@ -29,6 +29,17 @@ export function $(selector, root = page) {
 	};
 }
 export const browser = {
+	hide: () => application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide()),
+	emulateReducedMotion: (value) =>
+		page.emulateMedia({ reducedMotion: value ? 'reduce' : 'no-preference' }),
+	minimize: () =>
+		application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].minimize()),
+	restore: () =>
+		application.evaluate(({ BrowserWindow }) => {
+			const win = BrowserWindow.getAllWindows()[0];
+			win.restore();
+			win.show();
+		}),
 	requestClose: () =>
 		application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close()),
 	async waitUntil(check, { timeout, timeoutMsg }) {
