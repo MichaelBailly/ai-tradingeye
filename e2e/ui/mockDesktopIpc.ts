@@ -721,6 +721,9 @@ export async function installMockDesktopIpc(
 				},
 				getTimestamps() {
 					return { currentHourOpenSec, currentDayOpenSec, currentMonthOpenSec };
+				},
+				getPersistedPreferences() {
+					return structuredClone(persisted.preferences);
 				}
 			};
 		},
