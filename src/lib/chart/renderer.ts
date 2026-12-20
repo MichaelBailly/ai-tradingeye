@@ -165,7 +165,14 @@ export function renderChart(
 
 			// Filled Body
 			if (bodyStyle.enabled) {
-				ctx.fillStyle = isBullish ? bodyStyle.bullish : bodyStyle.bearish;
+				// Leave a dark core inside the neon tube. Narrow Candles need their full color.
+				const bodyColor = isBullish ? bodyStyle.bullish : bodyStyle.bearish;
+				ctx.fillStyle =
+					neon && shouldDrawBorder && bodyHeight >= 3
+						? isBullish
+							? '#061c21'
+							: '#230c1c'
+						: bodyColor;
 				ctx.fillRect(bodyLeft, bodyTop, bodyWidth, bodyHeight);
 			}
 
