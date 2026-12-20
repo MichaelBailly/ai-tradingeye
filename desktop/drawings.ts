@@ -25,12 +25,14 @@ function drawing(row: Row): Drawing {
 		validateCreateDrawingInput({
 			instrument: row.instrument,
 			type: row.type,
+			locked: row.locked === 1,
 			points: JSON.parse(String(row.points)) as unknown,
 			style: JSON.parse(String(row.style)) as unknown
 		})
 	);
 	return {
 		...input,
+		locked: row.locked === 1,
 		id: String(row.id),
 		createdAt: Number(row.created_at),
 		updatedAt: Number(row.updated_at)
@@ -77,16 +79,23 @@ export function drawings(db: DatabaseSync, cmd: string, args: Record<string, unk
 				case 'create_drawing': {
 					const input = checked(validateCreateDrawingInput(args.input));
 					const key = crypto.randomUUID();
-					db.prepare('INSERT INTO drawings VALUES(?,?,?,?,?,?,?)').run(
+					db.prepare('INSERT INTO drawings VALUES(?,?,?,?,?,?,?,?)').run(
 						key,
 						input.instrument,
 						input.type,
 						JSON.stringify(input.points),
 						JSON.stringify(input.style),
 						now,
-						now
+						now,
+						Number(input.locked ?? false)
 					);
-					return { ...input, id: key, createdAt: now, updatedAt: now };
+					return {
+						...input,
+						locked: input.locked ?? false,
+						id: key,
+						createdAt: now,
+						updatedAt: now
+					};
 				}
 				case 'update_drawing': {
 					const existing = drawing(
@@ -96,10 +105,11 @@ export function drawings(db: DatabaseSync, cmd: string, args: Record<string, unk
 						existing,
 						checked(validateUpdateDrawingInput(args.input, existing))
 					);
-					db.prepare('UPDATE drawings SET points=?,style=?,updated_at=? WHERE id=?').run(
+					db.prepare('UPDATE drawings SET points=?,style=?,updated_at=?,locked=? WHERE id=?').run(
 						JSON.stringify(next.points),
 						JSON.stringify(next.style),
 						now,
+						Number(next.locked),
 						id
 					);
 					return { ...next, updatedAt: now };

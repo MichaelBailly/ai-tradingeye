@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DrawingLockControl from './DrawingLockControl.svelte';
 	import OpacitySlider from './OpacitySlider.svelte';
 	import {
 		createRectangleStyleHandlers,
@@ -9,6 +10,9 @@
 	import type { RectangleDrawing, RectangleStyle } from '#lib/types/drawings.ts';
 
 	interface Props {
+		locked?: boolean;
+		lockAllDrawings?: boolean;
+		onToggleLock?: () => void;
 		drawing: RectangleDrawing;
 		geometry: RectangleGeometry;
 		plotWidth: number;
@@ -20,6 +24,9 @@
 	}
 
 	let {
+		locked = false,
+		lockAllDrawings = false,
+		onToggleLock = () => {},
 		drawing,
 		geometry,
 		plotWidth,
@@ -84,6 +91,7 @@
 	<label class="flex items-center gap-1" title="Border color">
 		<span class="text-[10px] font-medium text-[#787b86]">Border</span>
 		<input
+			disabled={locked}
 			type="color"
 			data-testid="toolbar-border-color"
 			aria-label="Border color"
@@ -95,6 +103,7 @@
 	</label>
 
 	<OpacitySlider
+		disabled={locked}
 		compact
 		label="Border opacity"
 		color={drawing.style.borderColor}
@@ -110,6 +119,7 @@
 	<label class="flex items-center gap-1" title="Fill color">
 		<span class="text-[10px] font-medium text-[#787b86]">Fill</span>
 		<input
+			disabled={locked}
 			type="color"
 			data-testid="toolbar-fill-color"
 			aria-label="Fill color"
@@ -121,6 +131,7 @@
 	</label>
 
 	<OpacitySlider
+		disabled={locked}
 		compact
 		label="Fill opacity"
 		color={drawing.style.fillColor}
@@ -145,6 +156,7 @@
 	</button>
 
 	<button
+		disabled={locked}
 		type="button"
 		data-testid="toolbar-delete-btn"
 		aria-label="Delete rectangle"
@@ -166,6 +178,7 @@
 			<path d="M3 4.5h10M6 4.5V3h4v1.5M5 4.5l.5 8.5h5l.5-8.5" />
 		</svg>
 	</button>
+	<DrawingLockControl {locked} {lockAllDrawings} onToggle={onToggleLock} />
 </div>
 
 <style>

@@ -161,6 +161,10 @@ export class ChartController {
 		return this.model.clearCrosshair();
 	}
 
+	setLockAllDrawings(locked: boolean): void {
+		this.interaction.setLockAllDrawings(locked);
+	}
+
 	setMagnetMode(mode: MagnetMode): void {
 		this.interaction.setMagnetMode(mode);
 	}
@@ -324,6 +328,7 @@ export class ChartController {
 			selectedDrawingId: this.interaction.getSelectedDrawingId(),
 			activeTool: this.interaction.getActiveTool()
 		});
+		state.lockAllDrawings = this.interaction.lockAllDrawings;
 		const magnetTarget = this.interaction.getMagnetTarget(state);
 		return {
 			...state,

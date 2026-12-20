@@ -15,6 +15,7 @@ import {
 import { DesktopIpcError } from './startup.ts';
 
 const RECTANGLE: Drawing = {
+	locked: false,
 	id: 'rect-1',
 	instrument: 'KRAKEN:BTC/USD',
 	type: 'rectangle',
@@ -28,6 +29,7 @@ const RECTANGLE: Drawing = {
 };
 
 const RAY: Drawing = {
+	locked: false,
 	id: 'ray-1',
 	instrument: 'KRAKEN:BTC/USD',
 	type: 'ray',
@@ -41,6 +43,7 @@ const RAY: Drawing = {
 };
 
 const FIBONACCI: Drawing = {
+	locked: false,
 	id: 'fib-1',
 	instrument: 'KRAKEN:BTC/USD',
 	type: 'fibonacci_retracement',
@@ -122,6 +125,7 @@ describe('Desktop Drawings IPC adapter', () => {
 		await expect(
 			createDrawingIpc(
 				{
+					locked: false,
 					instrument: 'KRAKEN:BTC/USD',
 					type: 'ray',
 					points: RAY.points,

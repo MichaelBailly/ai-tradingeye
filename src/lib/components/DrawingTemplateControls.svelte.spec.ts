@@ -172,6 +172,7 @@ describe('DrawingTemplateControls with desktop IPC adapter', () => {
 			{ time: 1704240000, price: 44500 }
 		];
 		const drawing: RectangleDrawing = {
+			locked: false,
 			id: 'rect-1',
 			instrument: 'KRAKEN:BTC/USD',
 			type: 'rectangle',

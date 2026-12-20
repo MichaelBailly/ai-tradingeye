@@ -539,6 +539,9 @@
 			</div>
 		{/if}
 		<DrawingToolbar
+			lockAllDrawings={$preferencesManager.preferences.lockAllDrawings}
+			onLockAllDrawingsChange={(lockAllDrawings: boolean) =>
+				preferencesManager.update((current) => ({ ...current, lockAllDrawings }))}
 			magnetMode={$preferencesManager.preferences.magnetMode}
 			onMagnetModeChange={(magnetMode: MagnetMode) =>
 				preferencesManager.update((current) => ({ ...current, magnetMode }))}
@@ -622,6 +625,7 @@
 				</div>
 			{:else}
 				<CandlestickChart
+					lockAllDrawings={$preferencesManager.preferences.lockAllDrawings}
 					candles={$market.candles}
 					chartAppearance={$chartAppearance}
 					indicatorSettings={$settings}

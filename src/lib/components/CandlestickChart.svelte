@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { DEFAULT_MAGNET_MODE, type MagnetMode } from '#lib/chart/magnet.ts';
 	import RaySettingsModal from './RaySettingsModal.svelte';
 	import RayFloatingToolbar from './RayFloatingToolbar.svelte';
@@ -100,6 +101,7 @@
 		drawings?: Drawing[];
 		selectedDrawingId?: string | null;
 		magnetMode?: MagnetMode;
+		lockAllDrawings?: boolean;
 		activeTool?: DrawingTool;
 		defaultRectangleStyle?: RectangleStyle;
 		onActiveToolChange?: (tool: DrawingTool) => void;
@@ -144,6 +146,7 @@
 		drawings = [],
 		selectedDrawingId = undefined,
 		magnetMode = DEFAULT_MAGNET_MODE,
+		lockAllDrawings = false,
 		activeTool = 'pointer',
 		defaultRectangleStyle = undefined,
 		onActiveToolChange = undefined,
@@ -447,6 +450,13 @@
 	);
 
 	$effect(() => controller.setMagnetMode(magnetMode));
+	$effect(() => {
+		const locked = lockAllDrawings;
+		untrack(() => {
+			controller.setLockAllDrawings(locked);
+			editing.setLockAllDrawings(locked);
+		});
+	});
 	$effect(syncActiveTool);
 	function syncActiveTool() {
 		controller.setActiveTool(activeTool);
@@ -830,6 +840,9 @@
 
 	{#if selectedRectangle && selectedGeometry && plotBounds.width > 0 && plotBounds.height > 0}
 		<RectangleFloatingToolbar
+			locked={lockAllDrawings || selectedRectangle.locked}
+			{lockAllDrawings}
+			onToggleLock={() => void editing.toggleLock(selectedRectangle!.id)}
 			drawing={selectedRectangle}
 			geometry={selectedGeometry}
 			plotWidth={plotBounds.width}
@@ -860,6 +873,9 @@
 
 	{#if selectedFibonacci && selectedGeometry && plotBounds.width > 0 && plotBounds.height > 0}
 		<FibonacciFloatingToolbar
+			locked={lockAllDrawings || selectedFibonacci.locked}
+			{lockAllDrawings}
+			onToggleLock={() => void editing.toggleLock(selectedFibonacci!.id)}
 			onOpenSettings={() => {
 				if (selectedFibonacci) handleOpenSettings(selectedFibonacci.id);
 			}}
@@ -907,6 +923,9 @@
 
 	{#if selectedRay && selectedGeometry && plotBounds.width > 0 && plotBounds.height > 0}
 		<RayFloatingToolbar
+			locked={lockAllDrawings || selectedRay.locked}
+			{lockAllDrawings}
+			onToggleLock={() => void editing.toggleLock(selectedRay!.id)}
 			geometry={selectedGeometry}
 			plotWidth={plotBounds.width}
 			plotHeight={plotBounds.height}
@@ -921,6 +940,9 @@
 
 	{#if settingsRay}
 		<RaySettingsModal
+			locked={lockAllDrawings || settingsRay.locked}
+			{lockAllDrawings}
+			onToggleLock={() => void editing.toggleLock(settingsRay!.id)}
 			drawing={settingsRay}
 			{timezone}
 			{priceDecimals}
@@ -944,6 +966,9 @@
 
 	{#if settingsFibonacci}
 		<FibonacciSettingsModal
+			locked={lockAllDrawings || settingsFibonacci.locked}
+			{lockAllDrawings}
+			onToggleLock={() => void editing.toggleLock(settingsFibonacci!.id)}
 			drawing={settingsFibonacci}
 			{templateCollection}
 			onApplyTemplate={(template: DrawingTemplate<'fibonacci_retracement'>) => {
@@ -967,6 +992,9 @@
 
 	{#if settingsRectangle}
 		<RectangleSettingsModal
+			locked={lockAllDrawings || settingsRectangle.locked}
+			{lockAllDrawings}
+			onToggleLock={() => void editing.toggleLock(settingsRectangle!.id)}
 			drawing={settingsRectangle}
 			{templateCollection}
 			onApplyTemplate={(template: DrawingTemplate<'rectangle'>) => {

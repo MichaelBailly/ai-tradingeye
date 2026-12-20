@@ -21,6 +21,7 @@
 		activeTab?: string;
 		onTabChange?: (tabId: string) => void;
 		onReset?: () => void;
+		resetDisabled?: boolean;
 		onClose: () => void;
 		children: Snippet;
 	}
@@ -38,6 +39,7 @@
 		activeTab = undefined,
 		onTabChange = undefined,
 		onReset = undefined,
+		resetDisabled = false,
 		onClose,
 		children
 	}: Props = $props();
@@ -172,6 +174,7 @@
 					<button
 						type="button"
 						onclick={onReset}
+						disabled={resetDisabled}
 						class="rounded border border-[#363a45] bg-[#131722] px-2.5 py-1 text-xs font-medium text-[#b2b5be] transition-colors hover:border-[#4b5162] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5b9cf6]"
 					>
 						Reset defaults

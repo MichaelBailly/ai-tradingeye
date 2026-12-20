@@ -34,6 +34,7 @@ export const DEFAULT_RECTANGLE_STYLE: RectangleStyle = {
 };
 
 export interface RectangleDrawing {
+	locked: boolean;
 	id: string;
 	instrument: string;
 	type: 'rectangle';
@@ -94,6 +95,7 @@ export const DEFAULT_FIBONACCI_RETRACEMENT_STYLE: FibonacciRetracementStyle = {
 };
 
 export interface FibonacciRetracementDrawing {
+	locked: boolean;
 	id: string;
 	instrument: string;
 	type: 'fibonacci_retracement';
@@ -118,6 +120,7 @@ export const DEFAULT_RAY_STYLE: RayStyle = {
 };
 
 export interface RayDrawing {
+	locked: boolean;
 	id: string;
 	instrument: string;
 	type: 'ray';
@@ -147,15 +150,17 @@ export interface CreateRectangleInput {
 }
 
 export type CreateDrawingInput = {
-	[T in DrawingType]: Extract<DrawingDraft, { type: T }> & { instrument: string };
+	[T in DrawingType]: Extract<DrawingDraft, { type: T }> & { instrument: string; locked?: boolean };
 }[DrawingType];
 
 export interface UpdateRectangleInput {
+	locked?: boolean;
 	points?: RectanglePoints;
 	style?: RectangleStyle;
 }
 
 export interface UpdateDrawingInput {
+	locked?: boolean;
 	points?: Drawing['points'];
 	style?: Drawing['style'];
 }
@@ -374,6 +379,9 @@ export function validateCreateDrawingInput(raw: unknown): ValidationResult<Creat
 		};
 	}
 	const instrument = parsedInstrument.id;
+	if (raw.locked !== undefined && typeof raw.locked !== 'boolean')
+		return { ok: false, error: 'locked must be a boolean.' };
+	const locked = raw.locked ?? false;
 
 	switch (raw.type) {
 		case 'ray': {
@@ -383,7 +391,7 @@ export function validateCreateDrawingInput(raw: unknown): ValidationResult<Creat
 			if (!style.ok) return style;
 			return {
 				ok: true,
-				value: { instrument, type: raw.type, points: points.value, style: style.value }
+				value: { instrument, locked, type: raw.type, points: points.value, style: style.value }
 			};
 		}
 		case 'fibonacci_retracement': {
@@ -393,7 +401,7 @@ export function validateCreateDrawingInput(raw: unknown): ValidationResult<Creat
 			if (!style.ok) return style;
 			return {
 				ok: true,
-				value: { instrument, type: raw.type, points: points.value, style: style.value }
+				value: { instrument, locked, type: raw.type, points: points.value, style: style.value }
 			};
 		}
 		case 'rectangle': {
@@ -405,6 +413,7 @@ export function validateCreateDrawingInput(raw: unknown): ValidationResult<Creat
 				ok: true,
 				value: {
 					instrument,
+					locked,
 					type: 'rectangle',
 					points: points.value,
 					style: style.value
@@ -429,8 +438,11 @@ export function validateUpdateDrawingInput(
 
 	const hasPoints = raw.points !== undefined;
 	const hasStyle = raw.style !== undefined;
-	if (!hasPoints && !hasStyle) {
-		return { ok: false, error: 'At least one of "points" or "style" must be provided.' };
+	if (raw.locked !== undefined && typeof raw.locked !== 'boolean')
+		return { ok: false, error: 'locked must be a boolean.' };
+	const locked = raw.locked ?? existing.locked;
+	if (!hasPoints && !hasStyle && raw.locked === undefined) {
+		return { ok: false, error: 'At least one of "points", "style" or "locked" must be provided.' };
 	}
 
 	switch (existing.type) {
@@ -439,7 +451,7 @@ export function validateUpdateDrawingInput(
 			if (!points.ok) return points;
 			const style = validateRayStyle(raw.style, existing.style);
 			if (!style.ok) return style;
-			return { ok: true, value: { points: points.value, style: style.value } };
+			return { ok: true, value: { points: points.value, style: style.value, locked } };
 		}
 		case 'fibonacci_retracement': {
 			const points =
@@ -449,7 +461,7 @@ export function validateUpdateDrawingInput(
 			if (!points.ok) return points;
 			const style = validateFibonacciRetracementStyle(raw.style, existing.style);
 			if (!style.ok) return style;
-			return { ok: true, value: { points: points.value, style: style.value } };
+			return { ok: true, value: { points: points.value, style: style.value, locked } };
 		}
 		case 'rectangle':
 			return validateUpdateRectangleInput(raw, existing);
@@ -461,6 +473,7 @@ function validateUpdateRectangleInput(
 	existing: RectangleDrawing
 ): ValidationResult<UpdateRectangleInput> {
 	const update: UpdateRectangleInput = {};
+	if (typeof raw.locked === 'boolean') update.locked = raw.locked;
 
 	if (raw.points !== undefined) {
 		const points = validateDrawingPoints(raw.points);
@@ -484,6 +497,7 @@ export function applyDrawingUpdate(drawing: Drawing, update: UpdateDrawingInput)
 			const style = validateRayStyle(update.style, drawing.style);
 			return {
 				...drawing,
+				locked: update.locked ?? drawing.locked,
 				points: update.points ? [{ ...update.points[0] }, { ...update.points[1] }] : drawing.points,
 				style: style.ok ? style.value : drawing.style
 			};
@@ -492,6 +506,7 @@ export function applyDrawingUpdate(drawing: Drawing, update: UpdateDrawingInput)
 			const style = validateFibonacciRetracementStyle(update.style, drawing.style);
 			return {
 				...drawing,
+				locked: update.locked ?? drawing.locked,
 				points: update.points ? [{ ...update.points[0] }, { ...update.points[1] }] : drawing.points,
 				style: style.ok ? style.value : drawing.style
 			};
@@ -500,6 +515,7 @@ export function applyDrawingUpdate(drawing: Drawing, update: UpdateDrawingInput)
 			const style = validateRectangleStyle(update.style, drawing.style);
 			return {
 				...drawing,
+				locked: update.locked ?? drawing.locked,
 				points: update.points ? [{ ...update.points[0] }, { ...update.points[1] }] : drawing.points,
 				style: style.ok ? style.value : drawing.style
 			};

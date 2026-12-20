@@ -49,6 +49,7 @@ export interface DrawingGeometry {
 }
 
 export interface DrawingProjectionContext {
+	lockAllDrawings?: boolean;
 	candles: readonly Candle[];
 	timeframe: Timeframe;
 	viewport: Viewport;
@@ -226,6 +227,7 @@ export function getDrawingHandles(
 	drawing: Drawing,
 	context: DrawingProjectionContext
 ): DrawingHandle[] {
+	if (drawing.locked || context.lockAllDrawings) return [];
 	switch (drawing.type) {
 		case 'ray': {
 			const geometry = resolveRayGeometry(drawing.points, context);
@@ -458,6 +460,7 @@ export function resizeDrawingPoints(
 }
 
 export interface HitTestDrawingsOptions {
+	lockAllDrawings?: boolean;
 	includeUnselectedInterior?: boolean;
 }
 
@@ -744,7 +747,10 @@ export function hitTestDrawings(
 	const selected = drawings.find((drawing) => drawing.id === selectedDrawingId);
 	// Selected handles outrank every Drawing body, including higher z-order Drawings.
 	if (selected) {
-		for (const handle of getDrawingHandles(selected, context)) {
+		for (const handle of getDrawingHandles(selected, {
+			...context,
+			lockAllDrawings: options?.lockAllDrawings ?? context.lockAllDrawings
+		})) {
 			if (Math.hypot(x - handle.x, y - handle.y) <= HANDLE_HIT_RADIUS_PX) {
 				return { kind: 'handle', drawingId: selected.id, handle: handle.id };
 			}
@@ -759,15 +765,16 @@ export function hitTestDrawings(
 		}
 	}
 
-	if (options?.includeUnselectedInterior) {
-		for (let i = drawings.length - 1; i >= 0; i--) {
-			const drawing = drawings[i];
-			if (isPointInDrawing(x, y, drawing, context)) {
-				return { kind: 'interior', drawingId: drawing.id };
-			}
-		}
-	} else if (selected && isPointInDrawing(x, y, selected, context)) {
-		return { kind: 'interior', drawingId: selected.id };
+	for (let i = drawings.length - 1; i >= 0; i--) {
+		const drawing = drawings[i];
+		const canHitInterior =
+			options?.includeUnselectedInterior ||
+			drawing.id === selectedDrawingId ||
+			drawing.locked ||
+			options?.lockAllDrawings ||
+			context.lockAllDrawings;
+		if (canHitInterior && isPointInDrawing(x, y, drawing, context))
+			return { kind: 'interior', drawingId: drawing.id };
 	}
 
 	return null;
@@ -902,6 +909,15 @@ export function drawSelectedDrawingOverlay(
 		case 'ray':
 		case 'fibonacci_retracement':
 			ctx.save();
+			if (selected.locked || state.lockAllDrawings) {
+				const geometry = resolveDrawingGeometry(selected, state);
+				if (geometry) {
+					ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+					ctx.lineWidth = 1;
+					ctx.setLineDash([4, 3]);
+					ctx.strokeRect(geometry.left, geometry.top, geometry.width, geometry.height);
+				}
+			}
 			ctx.fillStyle = '#ffffff';
 			ctx.strokeStyle = '#2962ff';
 			ctx.lineWidth = 1.5;
@@ -948,7 +964,7 @@ function drawRectangleSelectionOverlay(
 	ctx.setLineDash([]);
 
 	// 8 resize handles (4 corners + 4 edge midpoints)
-	const handles = getRectangleHandles(geom);
+	const handles = selected.locked || state.lockAllDrawings ? [] : getRectangleHandles(geom);
 	ctx.fillStyle = '#ffffff';
 	ctx.strokeStyle = '#2962ff';
 	ctx.lineWidth = 1.5;

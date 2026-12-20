@@ -42,6 +42,7 @@ function setup() {
 		}))
 	);
 	const drawing: FibonacciRetracementDrawing = {
+		locked: false,
 		id: 'fib',
 		instrument: 'KRAKEN:BTC/USD',
 		type: 'fibonacci_retracement',

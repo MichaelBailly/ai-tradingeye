@@ -68,6 +68,7 @@ describe('Chart settings panels normalization', () => {
 			fillOpacity: 0.75
 		};
 		const rectDrawing: RectangleDrawing = {
+			locked: false,
 			id: 'rect-focus-reset',
 			instrument: 'KRAKEN:BTC/USD',
 			type: 'rectangle',
@@ -137,6 +138,7 @@ describe('Chart settings panels normalization', () => {
 		const candles = makeCandles();
 		const controller = new ChartController();
 		const customFib: FibonacciRetracementDrawing = {
+			locked: false,
 			id: 'fib-temp-1',
 			instrument: 'KRAKEN:BTC/USD',
 			type: 'fibonacci_retracement',

@@ -160,6 +160,7 @@ function createInMemoryDesktopBackend(initialPrefs?: DesktopPreferences) {
 			const drawing: Drawing =
 				input.type === 'rectangle'
 					? {
+							locked: false,
 							id,
 							instrument: input.instrument,
 							type: 'rectangle',
@@ -173,6 +174,7 @@ function createInMemoryDesktopBackend(initialPrefs?: DesktopPreferences) {
 								id,
 								instrument: input.instrument,
 								type: 'ray',
+								locked: false,
 								points: input.points,
 								style: { ...DEFAULT_RAY_STYLE, ...input.style },
 								createdAt: now,
@@ -182,6 +184,7 @@ function createInMemoryDesktopBackend(initialPrefs?: DesktopPreferences) {
 								id,
 								instrument: input.instrument,
 								type: 'fibonacci_retracement',
+								locked: false,
 								points: input.points,
 								style: { ...DEFAULT_FIBONACCI_RETRACEMENT_STYLE, ...input.style },
 								createdAt: now,

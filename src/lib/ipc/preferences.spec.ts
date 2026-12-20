@@ -15,6 +15,7 @@ import type { DesktopPreferences } from './types.ts';
 
 function samplePreferences(): DesktopPreferences {
 	return {
+		lockAllDrawings: false,
 		instrument: DEFAULT_INSTRUMENT,
 		timeframe: DEFAULT_TIMEFRAME,
 		chartAppearance: DEFAULT_CHART_APPEARANCE,

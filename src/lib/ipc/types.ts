@@ -45,6 +45,7 @@ export interface DrawingDefaults {
 }
 
 export interface DesktopPreferences {
+	lockAllDrawings: boolean;
 	magnetMode: MagnetMode;
 	instrument: string;
 	timeframe: Timeframe;

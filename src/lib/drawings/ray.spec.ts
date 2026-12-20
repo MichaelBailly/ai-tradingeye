@@ -6,6 +6,7 @@ import { DEFAULT_RAY_STYLE, type RayDrawing } from '#lib/types/drawings.ts';
 
 it('applies independent Ray template settings and remembers defaults without changing anchors', async () => {
 	const drawing: RayDrawing = {
+		locked: false,
 		id: 'ray',
 		instrument: 'KRAKEN:BTC/USD',
 		type: 'ray',
@@ -60,6 +61,7 @@ it('rolls back a failed Ray field without losing subsequent independent style ed
 		)
 		.mockResolvedValue(undefined);
 	const drawing: RayDrawing = {
+		locked: false,
 		id: 'ray',
 		instrument: 'KRAKEN:BTC/USD',
 		type: 'ray',

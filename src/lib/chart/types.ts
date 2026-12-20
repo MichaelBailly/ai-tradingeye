@@ -90,6 +90,7 @@ export interface ChartRenderState {
 	assetClass?: AssetClass;
 	candles: readonly Candle[];
 	timeframe: Timeframe;
+	lockAllDrawings?: boolean;
 	drawings: readonly Drawing[];
 	draftDrawing: DrawingDraft | null;
 	selectedDrawingId: string | null;

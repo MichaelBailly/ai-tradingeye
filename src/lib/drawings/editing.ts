@@ -58,6 +58,7 @@ function drawingDraft(value: Drawing | CreateDrawingInput): DrawingDraft {
 }
 
 type DrawingIntent =
+	| { kind: 'locked'; locked: boolean }
 	| { kind: 'points'; index: 0 | 1; fields: Partial<DrawingPoint> }
 	| { kind: 'rayStyle'; fields: Partial<RayStyle> }
 	| { kind: 'rectangleStyle'; fields: Partial<RectangleStyle> }
@@ -162,6 +163,9 @@ function applyIntent(drawing: Drawing, intent: DrawingIntent[]): Drawing {
 					};
 	for (const change of intent) {
 		switch (change.kind) {
+			case 'locked':
+				result.locked = change.locked;
+				break;
 			case 'points':
 				Object.assign(result.points[change.index], change.fields);
 				break;
@@ -198,6 +202,7 @@ export function createDrawingEditing(options: {
 	scheduler?: { schedule(callback: () => void, delay: number): () => void };
 }) {
 	const state = {
+		lockAllDrawings: false,
 		instrument: options.instrument,
 		drawings: options.drawings ?? [],
 		selectedDrawingId: null as string | null,
@@ -391,7 +396,25 @@ export function createDrawingEditing(options: {
 			ray: { ...state.defaultRayStyle }
 		});
 	}
+	function isLocked(id: string) {
+		const drawing = state.drawings.find((d) => d.id === id);
+		return state.lockAllDrawings || !!(drawing && visible(drawing).locked);
+	}
+	function setLockAllDrawings(locked: boolean) {
+		if (state.lockAllDrawings === locked) return;
+		state.lockAllDrawings = locked;
+		publish();
+	}
+	function toggleLock(id: string) {
+		if (state.lockAllDrawings) return Promise.resolve();
+		flush();
+		const drawing = state.drawings.find((d) => d.id === id);
+		return drawing
+			? enqueue(id, [{ kind: 'locked', locked: !visible(drawing).locked }])
+			: Promise.resolve();
+	}
 	function previewStyle(id: string, style: Drawing['style'], deferSave = false) {
+		if (isLocked(id)) return;
 		if (!deferSave) rememberStyle(id, style);
 		if (pending && pending.id !== id) flush();
 		const drawing = state.drawings.find((d) => d.id === id);
@@ -407,6 +430,7 @@ export function createDrawingEditing(options: {
 		publish();
 	}
 	function commitStyle(id: string, style: Drawing['style'], replaceAll = false) {
+		if (isLocked(id)) return Promise.resolve();
 		rememberStyle(id, style);
 		if (pending && pending.id !== id) flush();
 		const drawing = state.drawings.find((d) => d.id === id);
@@ -432,6 +456,7 @@ export function createDrawingEditing(options: {
 		return commitStyle(id, structuredClone(template.style), true);
 	}
 	function commitPoints(id: string, points: Drawing['points']) {
+		if (isLocked(id)) return Promise.resolve();
 		flush();
 		const drawing = state.drawings.find((d) => d.id === id);
 		return drawing ? enqueue(id, pointIntent(visible(drawing).points, points)) : Promise.resolve();
@@ -461,7 +486,9 @@ export function createDrawingEditing(options: {
 		// The endpoint accepts whole style/points values. Materialize only the requested
 		// fields on confirmed state, so a failed earlier value cannot hitchhike on a save.
 		const patch: UpdateDrawingInput = {};
-		if (operation.intent.some((c) => c.kind !== 'points')) patch.style = intended.style;
+		if (operation.intent.some((c) => c.kind === 'locked')) patch.locked = intended.locked;
+		if (operation.intent.some((c) => c.kind !== 'points' && c.kind !== 'locked'))
+			patch.style = intended.style;
 		if (operation.intent.some((c) => c.kind === 'points')) patch.points = intended.points;
 		beginWrite();
 		try {
@@ -547,6 +574,7 @@ export function createDrawingEditing(options: {
 		}
 	}
 	function remove(id: string): Promise<void> {
+		if (isLocked(id)) return Promise.resolve();
 		if (pending?.id === id) {
 			cancelTimer?.();
 			cancelTimer = null;
@@ -601,7 +629,7 @@ export function createDrawingEditing(options: {
 		const instrument = state.instrument;
 		const id = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 		const now = Date.now();
-		const drawing = { ...draft, id, instrument, createdAt: now, updatedAt: now };
+		const drawing = { ...draft, locked: false, id, instrument, createdAt: now, updatedAt: now };
 		const saving: Updates = { instrument, confirmed: drawing, operations: [], creating: true };
 		updates.set(id, saving);
 		changed(id);
@@ -609,7 +637,7 @@ export function createDrawingEditing(options: {
 		publish();
 		beginWrite();
 		try {
-			const saved = await options.persistence.create({ ...draft, instrument });
+			const saved = await options.persistence.create({ ...draft, instrument, locked: false });
 			// Callback-only hosts supply their own list. Without a saved identity,
 			// keep intent local rather than passing a temporary ID to update transport.
 			if (!saved) return { ok: true as const, id };
@@ -699,6 +727,9 @@ export function createDrawingEditing(options: {
 
 	return {
 		subscribe: store.subscribe,
+		toggleLock,
+		setLockAllDrawings,
+		isLocked,
 		select,
 		create,
 		replace,

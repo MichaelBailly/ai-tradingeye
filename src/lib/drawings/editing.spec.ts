@@ -11,6 +11,7 @@ import {
 import { loadDefaultRectangleStyle, loadDefaultFibonacciStyle } from '#lib/chart/preferences.ts';
 
 const rectangle: Drawing = {
+	locked: false,
 	id: 'saved',
 	instrument: 'KRAKEN:BTC/USD',
 	type: 'rectangle',
@@ -1377,4 +1378,58 @@ it('preserves a Drawing clipboard and previous selection when paste fails or cha
 	expect(get(editing).selectedDrawingId).toBe(rectangle.id);
 	expect(await editing.paste(translate)).toBe('copy-1');
 	expect(offsets).toEqual([20, 20]);
+});
+
+it('protects locked Drawings and rolls back an optimistic Drawing Lock failure', async () => {
+	let fail!: (error: Error) => void;
+	const update = vi.fn(
+		() =>
+			new Promise<void>((_, reject) => {
+				fail = reject;
+			})
+	);
+	const remove = vi.fn(async () => {});
+	const editing = createDrawingEditing({
+		instrument: rectangle.instrument,
+		drawings: [rectangle],
+		storage: null,
+		persistence: { create: async () => {}, update, delete: remove }
+	});
+	const saving = editing.toggleLock(rectangle.id);
+	expect(get(editing).drawings[0].locked).toBe(true);
+	editing.previewStyle(rectangle.id, { ...rectangle.style, fillOpacity: 0.9 });
+	await editing.commitPoints(rectangle.id, [
+		{ time: 300, price: 30 },
+		{ time: 400, price: 40 }
+	]);
+	await editing.delete(rectangle.id);
+	expect(get(editing).drawings[0].style).toEqual(rectangle.style);
+	expect(remove).not.toHaveBeenCalled();
+	fail(new Error('disk full'));
+	await saving;
+	expect(get(editing).drawings[0].locked).toBe(false);
+	expect(get(editing).updateError).toContain('Unable to save');
+	editing.dispose();
+});
+
+it('keeps individual locks through global protection and creates unlocked Drawing Copies', async () => {
+	const input = { ...rectangle, locked: true };
+	const editing = createDrawingEditing({
+		instrument: rectangle.instrument,
+		drawings: [input],
+		storage: null,
+		persistence: { create: async () => {}, update: async () => {}, delete: async () => {} }
+	});
+	editing.select(input.id);
+	editing.setLockAllDrawings(true);
+	await editing.toggleLock(input.id);
+	expect(get(editing).drawings[0].locked).toBe(true);
+	expect(editing.copySelected()).toBe(true);
+	const id = await editing.paste((draft) => draft);
+	expect(get(editing).drawings.find((d) => d.id === id)?.locked).toBe(false);
+	expect(editing.isLocked(id!)).toBe(true);
+	editing.setLockAllDrawings(false);
+	expect(editing.isLocked(id!)).toBe(false);
+	expect(editing.isLocked(input.id)).toBe(true);
+	editing.dispose();
 });

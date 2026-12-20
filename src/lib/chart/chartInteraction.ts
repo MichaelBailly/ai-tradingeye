@@ -104,6 +104,18 @@ type DrawingDragState = DrawingMoveDragState | DrawingResizeDragState;
 /** DOM-independent gesture state. ChartController supplies navigation/projection operations. */
 export class ChartInteraction {
 	drawings: Drawing[] = [];
+	lockAllDrawings = false;
+	private pendingLockedClick: { id: string; x: number; y: number } | null = null;
+	isDrawingLocked(id: string) {
+		return this.lockAllDrawings || !!this.drawings.find((d) => d.id === id)?.locked;
+	}
+	setLockAllDrawings(locked: boolean) {
+		if (this.lockAllDrawings === locked) return;
+		this.cancelDrawingDrag();
+		this.lockAllDrawings = locked;
+		this.controller.markDirty();
+	}
+
 	private selectedDrawingId: string | null = null;
 	private activeDrawingDrag: DrawingDragState | null = null;
 	private activeTool: DrawingTool = 'pointer';
@@ -205,6 +217,16 @@ export class ChartInteraction {
 		drawings: Drawing[],
 		identityReplacement?: { temporaryId: string; savedId: string } | null
 	): void {
+		if (
+			this.activeDrawingDrag &&
+			drawings.some(
+				(d) => d.id === this.activeDrawingDrag?.drawingId && (d.locked || this.lockAllDrawings)
+			)
+		) {
+			this.activeDrawingDrag = null;
+			this.primaryPointerId = null;
+			this.dragZone = null;
+		}
 		const drag = this.activeDrawingDrag;
 		const previousId = drag?.drawingId;
 		if (identityReplacement) {
@@ -255,7 +277,7 @@ export class ChartInteraction {
 
 	private updateDrawing(drawingId: string, update: UpdateDrawingInput): boolean {
 		const index = this.drawings.findIndex((drawing) => drawing.id === drawingId);
-		if (index < 0) return false;
+		if (index < 0 || this.isDrawingLocked(drawingId)) return false;
 		const updated = this.drawings.slice();
 		updated[index] = applyDrawingUpdate(this.drawings[index], update);
 		this.drawings = updated;
@@ -289,7 +311,7 @@ export class ChartInteraction {
 			this.drawings,
 			this.selectedDrawingId,
 			this.getProjectionContext(),
-			options
+			{ ...options, lockAllDrawings: this.lockAllDrawings }
 		);
 	}
 
@@ -464,6 +486,10 @@ export class ChartInteraction {
 		if (zone !== 'plot') return false;
 		if (this.getActiveTool() !== 'pointer') return false;
 		const hit = this.hitTestDrawing(x, y);
+		if (hit && this.isDrawingLocked(hit.drawingId)) {
+			this.pendingLockedClick = { id: hit.drawingId, x, y };
+			return false;
+		}
 		if (hit?.kind === 'handle') {
 			this.startDrawingResize(hit.drawingId, hit.handle);
 			return true;
@@ -478,6 +504,19 @@ export class ChartInteraction {
 	}
 
 	private pointerMove(x: number, y: number, isPrimary: boolean): boolean {
+		if (this.pendingLockedClick && isPrimary) {
+			const pending = this.pendingLockedClick;
+			if (Math.hypot(x - pending.x, y - pending.y) < 4) return true;
+			this.pendingLockedClick = null;
+			this.controller.panByPixels(x - pending.x, y - pending.y);
+			this.pointers.set(this.primaryPointerId!, {
+				...this.pointers.get(this.primaryPointerId!)!,
+				x,
+				y
+			});
+			return true;
+		}
+
 		if (this.activeDrawingDrag && isPrimary) {
 			this.updateDrawingDrag(x, y);
 			return true;
@@ -486,6 +525,11 @@ export class ChartInteraction {
 	}
 
 	private pointerEnd(cancelled: boolean, effects: InteractionEffect[]): void {
+		if (this.pendingLockedClick) {
+			if (!cancelled) this.select(this.pendingLockedClick.id, effects);
+			this.pendingLockedClick = null;
+		}
+
 		if (this.activeDrawingDrag) {
 			if (cancelled) this.cancelDrawingDrag();
 			else {
@@ -501,6 +545,7 @@ export class ChartInteraction {
 	}
 
 	private cancelForPinch(): void {
+		this.pendingLockedClick = null;
 		this.cancelDrawingDrag();
 	}
 
@@ -516,6 +561,7 @@ export class ChartInteraction {
 		} else if (key === 'Delete' || key === 'Backspace') {
 			const drawingId = this.getSelectedDrawingId();
 			if (drawingId !== null) {
+				if (this.isDrawingLocked(drawingId)) return 'handled';
 				this.cancelDrawingDrag();
 				this.setSelectedDrawingId(null);
 				this.primaryPointerId = null;
@@ -550,6 +596,7 @@ export class ChartInteraction {
 		if (this.activeDrawingDrag?.kind === 'move') return 'grabbing';
 		if (hover && zone === 'plot' && this.getActiveTool() === 'pointer') {
 			const hit = this.hitTestDrawing(x, y);
+			if (hit && this.isDrawingLocked(hit.drawingId)) return null;
 			if (hit?.kind === 'handle') return getHandleCursor(hit.handle);
 			if (hit?.kind === 'border' || hit?.kind === 'interior') return 'move';
 		}

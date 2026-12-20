@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DrawingLockControl from './DrawingLockControl.svelte';
 	import SettingsGearIcon from './SettingsGearIcon.svelte';
 	import type { DrawingGeometry } from '#lib/chart/drawings.ts';
 	import type {
@@ -7,6 +8,9 @@
 	} from '#lib/types/drawings.ts';
 
 	interface Props {
+		locked?: boolean;
+		lockAllDrawings?: boolean;
+		onToggleLock?: () => void;
 		drawing: FibonacciRetracementDrawing;
 		geometry: DrawingGeometry;
 		plotWidth: number;
@@ -15,8 +19,18 @@
 		onDelete: () => void;
 		onOpenSettings: () => void;
 	}
-	let { drawing, geometry, plotWidth, plotHeight, onCommitStyle, onDelete, onOpenSettings }: Props =
-		$props();
+	let {
+		locked = false,
+		lockAllDrawings = false,
+		onToggleLock = () => {},
+		drawing,
+		geometry,
+		plotWidth,
+		plotHeight,
+		onCommitStyle,
+		onDelete,
+		onOpenSettings
+	}: Props = $props();
 	let toolbarWidth = $state(180);
 	let toolbarHeight = $state(34);
 	const position = $derived.by(() => {
@@ -54,6 +68,7 @@
 	onwheel={stopPropagation}
 >
 	<button
+		disabled={locked}
 		type="button"
 		aria-label="Extend Right"
 		aria-pressed={drawing.style.extendRight}
@@ -72,6 +87,7 @@
 		<SettingsGearIcon />
 	</button>
 	<button
+		disabled={locked}
 		type="button"
 		aria-label="Delete Fibonacci Retracement"
 		class="shrink-0 rounded px-2 py-1 hover:bg-[#ef5350]/20 hover:text-[#ef5350]"
@@ -79,4 +95,5 @@
 	>
 		Delete
 	</button>
+	<DrawingLockControl {locked} {lockAllDrawings} onToggle={onToggleLock} />
 </div>

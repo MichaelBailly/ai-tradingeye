@@ -530,6 +530,7 @@ describe('ChartController normalized interactions', () => {
 	it('reverts a Drawing move before pinch and keeps selection/settings/delete effects working', () => {
 		const controller = chart();
 		const drawing: RectangleDrawing = {
+			locked: false,
 			id: 'rectangle',
 			instrument: 'KRAKEN:BTC/USD',
 			type: 'rectangle',
@@ -586,6 +587,7 @@ describe('ChartController normalized interactions', () => {
 	it('deletes a selected Drawing once and discards an active preview before release', () => {
 		const controller = chart();
 		const drawing: RectangleDrawing = {
+			locked: false,
 			id: 'delete-me',
 			instrument: 'KRAKEN:BTC/USD',
 			type: 'rectangle',
@@ -647,6 +649,7 @@ describe('ChartController normalized interactions', () => {
 		});
 		controller.setDrawings([
 			{
+				locked: false,
 				id: 'rectangle',
 				instrument: 'KRAKEN:BTC/USD',
 				type: 'rectangle',
@@ -1016,6 +1019,7 @@ describe('Magnet Mode target eligibility', () => {
 		const effect = result.effects.find((effect) => effect.type === 'create-drawing');
 		if (effect?.type !== 'create-drawing') throw new Error('Expected captured Drawing');
 		const saved: Drawing = {
+			locked: false,
 			...effect.draft,
 			id: 'captured',
 			instrument: 'KRAKEN:BTC/USD',
@@ -1224,3 +1228,61 @@ describe('Magnet Mode Ray collision handling', () => {
 		});
 	});
 });
+
+it.each([false, true])(
+	'selects locked Drawings on click and pans on drag (global: %s)',
+	(global) => {
+		const controller = chart();
+		const drawing: RectangleDrawing = {
+			id: 'locked',
+			instrument: 'KRAKEN:BTC/USD',
+			type: 'rectangle',
+			locked: !global,
+			points: [pointAt(controller, 300, 200), pointAt(controller, 500, 300)],
+			style: { ...DEFAULT_RECTANGLE_STYLE },
+			createdAt: 1,
+			updatedAt: 1
+		};
+		controller.setDrawings([drawing]);
+		controller.setLockAllDrawings(global);
+		const geometry = controller.getDrawingGeometry(drawing.id)!;
+		const x = geometry.left,
+			y = geometry.top;
+		const down = () =>
+			controller.interact({
+				type: 'pointerdown',
+				pointerId: 1,
+				pointerType: 'mouse',
+				button: 0,
+				x,
+				y
+			});
+		const up = () => controller.interact({ type: 'pointerup', pointerId: 1, x, y });
+		expect(down().effects).not.toContainEqual({ type: 'select-drawing', drawingId: drawing.id });
+		expect(up().effects).toContainEqual({ type: 'select-drawing', drawingId: drawing.id });
+		expect(
+			controller.interact({ type: 'pointermove', pointerId: 1, pointerType: 'mouse', x, y }).cursor
+		).toBe('crosshair');
+		for (const key of ['Delete', 'Backspace']) {
+			expect(
+				controller
+					.interact({ type: 'keydown', key })
+					.effects.some((e) => e.type === 'delete-drawing')
+			).toBe(false);
+			expect(controller.getRenderState().selectedDrawingId).toBe(drawing.id);
+		}
+		const before = controller.getRenderState().viewport;
+		down();
+		controller.interact({
+			type: 'pointermove',
+			pointerId: 1,
+			pointerType: 'mouse',
+			x: x + 40,
+			y: y + 10
+		});
+		up();
+		expect(controller.getRenderState().viewport).not.toEqual(before);
+		expect(controller.getRenderState().drawings[0].points).toEqual(drawing.points);
+		expect(controller.getRenderState().selectedDrawingId).toBe(drawing.id);
+	}
+);

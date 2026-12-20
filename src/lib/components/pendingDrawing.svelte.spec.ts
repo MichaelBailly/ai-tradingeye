@@ -34,7 +34,7 @@ function setup() {
 		storage: null,
 		persistence: {
 			create: (input) => {
-				initial = { ...input, id: 'saved', createdAt: 1, updatedAt: 1 };
+				initial = { locked: false, ...input, id: 'saved', createdAt: 1, updatedAt: 1 };
 				return new Promise<Drawing>((resolve) => {
 					finish = resolve;
 				});
