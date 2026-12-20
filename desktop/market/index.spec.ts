@@ -5,7 +5,7 @@ import { createMarket } from './index.ts';
 
 const instrument = 'KRAKEN:BTC/USD';
 const subscription = { id: 'a', generation: 1 };
-const selection = { instrument, timeframe: '1W', subscription };
+const selection = { instrument, timeframe: '1W' as const, subscription };
 
 function setup() {
 	const db = openDatabase(':memory:');
@@ -54,39 +54,39 @@ afterEach(() => {
 
 it('limits delivery to one outstanding frame, preserving daily Kraken contributions to Monday weeks', async () => {
 	const { market, socket, send, push } = ctx;
-	await market.invoke('subscribe_live', selection);
+	await market.subscribeLive(selection);
 	socket.dispatchEvent(new Event('open'));
 	expect(JSON.parse(socket.send.mock.calls[0][0])).toMatchObject({ params: { interval: 1440 } });
 	push(40);
 	expect(send).toHaveBeenCalledTimes(1);
-	await market.invoke('ack_live', { subscription, sequence: 1 });
+	await market.ackLive({ subscription, sequence: 1 });
 	expect(send.mock.calls[1][0].records).toHaveLength(32);
 	expect(send.mock.calls[1][0].records[1]).toMatchObject({
 		kind: 'ohlc',
 		update: { timeframe: '1W', volumeMode: 'daily', volume: 11 }
 	});
-	await market.invoke('ack_live', { subscription, sequence: 2 });
+	await market.ackLive({ subscription, sequence: 2 });
 	expect(send.mock.calls[2][0].records).toHaveLength(9);
 });
 
 it('rejects obsolete tokens, ignores old unsubscribe and releases the active socket on reset', async () => {
 	const { market, socket } = ctx;
 	const next = { id: 'b', generation: 2 };
-	await market.invoke('subscribe_live', selection);
-	await market.invoke('subscribe_live', { ...selection, subscription: next });
-	await expect(market.invoke('subscribe_live', selection)).rejects.toMatchObject({
+	await market.subscribeLive(selection);
+	await market.subscribeLive({ ...selection, subscription: next });
+	await expect(market.subscribeLive(selection)).rejects.toMatchObject({
 		code: 'subscription_superseded'
 	});
-	await market.invoke('unsubscribe_live', { subscription });
-	expect(await market.invoke('ack_live', { subscription: next, sequence: 1 })).toEqual({
+	await market.unsubscribeLive({ subscription });
+	expect(await market.ackLive({ subscription: next, sequence: 1 })).toEqual({
 		state: 'active'
 	});
 	market.reset();
 	expect(socket.close).toHaveBeenCalledTimes(1);
-	expect(await market.invoke('ack_live', { subscription: next, sequence: 1 })).toEqual({
+	expect(await market.ackLive({ subscription: next, sequence: 1 })).toEqual({
 		state: 'expired'
 	});
-	await expect(market.invoke('subscribe_live', selection)).resolves.toEqual({ subscription });
+	await expect(market.subscribeLive(selection)).resolves.toEqual({ subscription });
 });
 
 it.each(['overflow', 'ack_timeout', 'delivery_failure'])(
@@ -97,10 +97,10 @@ it.each(['overflow', 'ack_timeout', 'delivery_failure'])(
 			send.mockImplementationOnce(() => {
 				throw Error('disposed');
 			});
-		await market.invoke('subscribe_live', selection);
+		await market.subscribeLive(selection);
 		if (reason === 'overflow') push(257);
 		if (reason === 'ack_timeout') vi.advanceTimersByTime(30000);
-		expect(await market.invoke('ack_live', { subscription, sequence: 1 })).toEqual({
+		expect(await market.ackLive({ subscription, sequence: 1 })).toEqual({
 			state: 'resync_required',
 			reason
 		});
@@ -108,10 +108,10 @@ it.each(['overflow', 'ack_timeout', 'delivery_failure'])(
 );
 
 it('expires abandoned subscriptions after the last acknowledged frame', async () => {
-	await ctx.market.invoke('subscribe_live', selection);
-	await ctx.market.invoke('ack_live', { subscription, sequence: 1 });
+	await ctx.market.subscribeLive(selection);
+	await ctx.market.ackLive({ subscription, sequence: 1 });
 	vi.advanceTimersByTime(60000);
-	expect(await ctx.market.invoke('ack_live', { subscription, sequence: 1 })).toEqual({
+	expect(await ctx.market.ackLive({ subscription, sequence: 1 })).toEqual({
 		state: 'expired'
 	});
 });
@@ -126,7 +126,7 @@ it('rolls up weeks from daily rows and includes a leading partial week only with
 			Response.json({ error: [], result: { XXBTZUSD: candles, last: monday + 8 * day } })
 		)
 	);
-	await expect(market.invoke('load_candles', selection)).resolves.toMatchObject({
+	await expect(market.loadCandles(selection)).resolves.toMatchObject({
 		candles: [{ openTime: monday + 7 * day, volume: 22 }]
 	});
 	db.prepare('INSERT INTO archive_coverage VALUES (?,?,?,?)').run(
@@ -135,7 +135,7 @@ it('rolls up weeks from daily rows and includes a leading partial week only with
 		monday,
 		monday + 7 * day
 	);
-	await expect(market.invoke('load_candles', selection)).resolves.toMatchObject({
+	await expect(market.loadCandles(selection)).resolves.toMatchObject({
 		candles: [{ openTime: monday, volume: 11 }]
 	});
 });
@@ -145,7 +145,7 @@ function bars(close: number) {
 		bars: { AAPL: [{ t: '2024-01-01T05:00:00Z', o: 20, h: 40, l: 10, c: close, v: 123 }] }
 	});
 }
-const stock = { instrument: 'NASDAQ:AAPL', timeframe: '1D' };
+const stock = { instrument: 'NASDAQ:AAPL', timeframe: '1D' as const };
 it('keeps cached stock data on failed split refresh, then replaces it after successful full history', async () => {
 	const { market, fetch } = ctx;
 	fetch
@@ -154,12 +154,12 @@ it('keeps cached stock data on failed split refresh, then replaces it after succ
 		.mockRejectedValueOnce(Error('failed'))
 		.mockResolvedValueOnce(bars(20))
 		.mockResolvedValueOnce(bars(20));
-	await market.invoke('load_candles', stock);
-	await expect(market.invoke('load_candles', stock)).resolves.toMatchObject({
+	await market.loadCandles(stock);
+	await expect(market.loadCandles(stock)).resolves.toMatchObject({
 		stale: true,
 		candles: [{ close: 40 }]
 	});
-	await expect(market.invoke('load_candles', stock)).resolves.toMatchObject({
+	await expect(market.loadCandles(stock)).resolves.toMatchObject({
 		stale: false,
 		candles: [{ close: 20 }]
 	});
@@ -170,7 +170,7 @@ it('rejects obsolete Alpaca reads after a settings reset even when transport ign
 	const { market, db, fetch } = ctx;
 	const pending = Promise.withResolvers<Response>();
 	fetch.mockReturnValueOnce(pending.promise);
-	const result = market.invoke('load_candles', stock);
+	const result = market.loadCandles(stock);
 	market.reconfigure();
 	pending.resolve(bars(20));
 	await expect(result).rejects.toMatchObject({ code: 'provider_failure' });
@@ -179,10 +179,10 @@ it('rejects obsolete Alpaca reads after a settings reset even when transport ign
 
 it('keeps Kraken live while applying Alpaca credentials', async () => {
 	const { market, socket } = ctx;
-	await market.invoke('subscribe_live', selection);
+	await market.subscribeLive(selection);
 	market.reconfigure();
 	expect(socket.close).not.toHaveBeenCalled();
-	expect(await market.invoke('ack_live', { subscription, sequence: 1 })).toEqual({
+	expect(await market.ackLive({ subscription, sequence: 1 })).toEqual({
 		state: 'active'
 	});
 });

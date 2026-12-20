@@ -3,8 +3,8 @@ import { render } from 'vitest-browser-svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { loadDefaultRectangleStyle } from '#lib/chart/preferences.ts';
 import { createDrawingEditing, type DrawingPersistence } from '#lib/drawings/editing.ts';
-import { createIpcDrawingTemplateCollection } from '#lib/ipc/drawingTemplates.ts';
-import { DesktopIpcError } from '#lib/ipc/startup.ts';
+import { createIpcDrawingTemplateCollection } from '#lib/ipc/client.ts';
+import { DesktopIpcError } from '#lib/ipc/client.ts';
 import {
 	DEFAULT_RECTANGLE_STYLE,
 	type Drawing,

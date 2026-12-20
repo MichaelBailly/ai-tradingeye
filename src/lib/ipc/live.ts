@@ -1,4 +1,4 @@
-import { invoke as electronInvoke } from './bridge.ts';
+import { electronInvoke } from './client.ts';
 import type { LiveClient, LiveClientCallbacks } from '#lib/live/client.ts';
 import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 import {
@@ -8,12 +8,7 @@ import {
 	type ConnectionStatus,
 	type Timeframe
 } from '#lib/types/market.ts';
-import {
-	DesktopIpcError,
-	invokeDesktopCommand,
-	invokeValidatedDesktopCommand,
-	isRecord
-} from './invoke.ts';
+import { DesktopIpcError, invokeDesktopCommand, isRecord } from './client.ts';
 import type {
 	LiveChannelFactory,
 	LiveChannelLike,
@@ -22,7 +17,6 @@ import type {
 	LiveRecord,
 	LiveResyncReason,
 	LiveToken,
-	SubscribeLiveResponse,
 	DesktopInvoke
 } from './types.ts';
 
@@ -70,6 +64,7 @@ export interface LiveRecoveryEvent {
 export interface IpcLiveClientOptions extends LiveClientCallbacks {
 	invoke?: DesktopInvoke;
 	createChannel?: LiveChannelFactory;
+	onFrame?: (handler: (frame: LiveFrame) => void) => () => void;
 	createTokenId?: () => string;
 	idleAckIntervalMs?: number;
 	observationDeadlineMs?: number;
@@ -160,10 +155,6 @@ function isValidLiveRecord(
 	return false;
 }
 
-function isSubscribeLiveResponse(value: unknown): value is SubscribeLiveResponse {
-	return isRecord(value) && isLiveToken(value.subscription);
-}
-
 function defaultCreateTokenId(): string {
 	if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
 		return crypto.randomUUID();
@@ -176,50 +167,23 @@ function defaultCreateChannel(): LiveChannelLike<LiveFrame> {
 }
 
 export function subscribeLiveIpc(
-	args: {
-		subscription: LiveToken;
-		instrument: string;
-		timeframe: Timeframe;
-		onEvent: LiveChannelLike<LiveFrame>;
-	},
+	args: { subscription: LiveToken; instrument: string; timeframe: Timeframe },
 	invokeFn: DesktopInvoke = electronInvoke
-): Promise<SubscribeLiveResponse> {
-	return invokeValidatedDesktopCommand(
-		'subscribe_live',
-		{
-			subscription: args.subscription,
-			instrument: args.instrument,
-			timeframe: args.timeframe,
-			onEvent: args.onEvent
-		},
-		isSubscribeLiveResponse,
-		'Invalid subscribe_live response payload received from desktop backend.',
-		invokeFn
-	);
+) {
+	return invokeDesktopCommand('subscribe_live', args, invokeFn);
 }
-
 export function ackLiveIpc(
 	subscription: LiveToken,
 	sequence: number,
 	invokeFn: DesktopInvoke = electronInvoke
-): Promise<LiveHealth> {
-	return invokeValidatedDesktopCommand(
-		'ack_live',
-		{
-			subscription,
-			sequence
-		},
-		isLiveHealth,
-		'Invalid ack_live response payload received from desktop backend.',
-		invokeFn
-	);
+) {
+	return invokeDesktopCommand('ack_live', { subscription, sequence }, invokeFn);
 }
-
 export async function unsubscribeLiveIpc(
 	subscription: LiveToken,
 	invokeFn: DesktopInvoke = electronInvoke
 ): Promise<void> {
-	await invokeDesktopCommand<null>('unsubscribe_live', { subscription }, invokeFn);
+	await invokeDesktopCommand('unsubscribe_live', { subscription }, invokeFn);
 }
 
 /**
@@ -240,6 +204,7 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 	let activeInstrument: string | null = null;
 	let activeTimeframe: Timeframe | null = null;
 	let activeChannel: LiveChannelLike<LiveFrame> | null = null;
+	let removeFrameListener: (() => void) | undefined;
 	let registrationConfirmed = false;
 	let lastAppliedSequence = 0;
 
@@ -296,6 +261,8 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 	}
 
 	function detachChannel(): void {
+		removeFrameListener?.();
+		removeFrameListener = undefined;
 		if (activeChannel) {
 			activeChannel.onmessage = null;
 			activeChannel = null;
@@ -585,6 +552,10 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 			handleFrame(token, frame);
 		};
 
+		removeFrameListener = (options.onFrame ?? ((handler) => window.desktop.onFrame(handler)))(
+			(frame) => channel.onmessage?.(frame)
+		);
+
 		setBridgeHealth({
 			state: 'connecting',
 			token,
@@ -604,8 +575,7 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 			{
 				subscription: token,
 				instrument,
-				timeframe,
-				onEvent: channel
+				timeframe
 			},
 			invokeFn
 		)

@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DesktopIpcError } from '#lib/ipc/startup.ts';
+import { DesktopIpcError } from '#lib/ipc/client.ts';
 import type { DesktopPreferences, LoadPreferencesResult } from '#lib/ipc/types.ts';
 import {
 	createDesktopPreferencesManager,

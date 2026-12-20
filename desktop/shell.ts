@@ -2,22 +2,13 @@ import { app, BrowserWindow, ipcMain, net, protocol } from 'electron';
 import { mkdirSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { openDatabase } from './database.ts';
-import { drawings } from './drawings.ts';
-import { providers, loadPreferences, savePreferences } from './settings.ts';
-import { createMarket } from './market/index.ts';
-import { isIpcError } from '#lib/ipc/invoke.ts';
-import type { ProviderConfigurationInput } from '#lib/ipc/types.ts';
-import { createArchive } from './archive.ts';
+import { createDesktopBackend, storageError, type DesktopBackendOptions } from './backend.ts';
+import type { DesktopCommands } from '#lib/ipc/types.ts';
 interface Options {
 	data?: string;
 	config?: string;
-	network?: Parameters<typeof createMarket>[3];
-	intercept?: (
-		cmd: string,
-		args: Record<string, unknown>,
-		run: () => Promise<unknown>
-	) => Promise<unknown>;
+	network?: DesktopBackendOptions['network'];
+	intercept?: DesktopBackendOptions['intercept'];
 }
 function backend(win: BrowserWindow, options: Options) {
 	const config = options.config ?? join(app.getPath('appData'), 'com.aitradingeye.desktop');
@@ -33,83 +24,15 @@ function backend(win: BrowserWindow, options: Options) {
 				: config);
 	mkdirSync(data, { recursive: true });
 	mkdirSync(config, { recursive: true });
-	const file = join(config, 'preferences.json');
-	const db = openDatabase(join(data, 'tradingeye.db'));
-	const provider = providers(db, options.network?.fetch ?? fetch);
-	const market = createMarket(
-		db,
-		provider.settings,
-		(frame) => {
+	return createDesktopBackend({
+		database: join(data, 'tradingeye.db'),
+		settingsFile: join(config, 'preferences.json'),
+		network: options.network,
+		intercept: options.intercept,
+		sendFrame(frame) {
 			if (!win.isDestroyed()) win.webContents.send('frame', frame);
-		},
-		options.network
-	);
-	const archive = createArchive(db, options.network?.fetch ?? fetch);
-	const writes = new Set<Promise<unknown>>();
-	async function invoke(cmd: string, args: Record<string, unknown>): Promise<unknown> {
-		switch (cmd) {
-			case 'get_startup_state':
-			case 'retry_startup':
-				return { state: 'ready' };
-			case 'prepare_shutdown':
-				await Promise.all(writes);
-				return { state: 'ready' };
-			case 'load_preferences':
-				return loadPreferences(file);
-			case 'save_preferences':
-				savePreferences(file, args.preferences);
-				return null;
-			case 'get_provider_configuration':
-				return provider.publicSettings();
-			case 'test_provider_configuration':
-				return provider.apply(args.input as ProviderConfigurationInput, true);
-			case 'apply_provider_configuration': {
-				const result = await provider.apply(args.input as ProviderConfigurationInput, false);
-				market.reconfigure();
-				return result;
-			}
-			case 'clear_provider_credentials': {
-				const cleared = provider.clear();
-				market.reconfigure();
-				return cleared;
-			}
-			case 'cancel_history':
-				archive.cancel(String(args.jobId));
-				return null;
-			case 'backfill_history':
-				await archive.run(String(args.jobId), String(args.instrument));
-				return market.invoke('load_candles', args);
-			case 'subscribe_live':
-			case 'unsubscribe_live':
-			case 'ack_live':
-			case 'list_instruments':
-			case 'load_candles':
-				return market.invoke(cmd, args);
-			default:
-				return drawings(db, cmd, args);
 		}
-	}
-	return {
-		async command(cmd: string, args: Record<string, unknown>) {
-			const run = () => invoke(cmd, args);
-			const task = options.intercept ? options.intercept(cmd, args, run) : run();
-			if (/^(save|create|update|delete|overwrite|rename|clear|apply)_/.test(cmd)) writes.add(task);
-			try {
-				return await task;
-			} finally {
-				writes.delete(task);
-			}
-		},
-		reset() {
-			archive.reset();
-			market.reset();
-		},
-		close() {
-			archive.reset();
-			market.dispose();
-			db.close();
-		}
-	};
+	});
 }
 export function start(options: Options = {}) {
 	protocol.registerSchemesAsPrivileged([
@@ -166,24 +89,26 @@ export function start(options: Options = {}) {
 		ipcMain.on('close-listener', (event, enabled: boolean) => {
 			if (event.senderFrame === web.mainFrame) ready = enabled;
 		});
-		ipcMain.handle('command', async (event, cmd: string, args: Record<string, unknown> = {}) => {
-			if (event.senderFrame !== web.mainFrame || web.getURL().split(/[?#]/)[0] !== url)
-				throw new Error('Untrusted page');
-			try {
-				service ??= backend(win, options);
-				const value = await service.command(cmd, args);
+		ipcMain.handle(
+			'command',
+			async <K extends keyof DesktopCommands>(
+				event: Electron.IpcMainInvokeEvent,
+				cmd: K,
+				args: DesktopCommands[K]['args']
+			) => {
+				if (event.senderFrame !== web.mainFrame || web.getURL().split(/[?#]/)[0] !== url)
+					throw new Error('Untrusted page');
+				try {
+					service ??= backend(win, options);
+					const value = await service.command(cmd, args);
 
-				return { value };
-			} catch (error) {
-				if (isIpcError(error)) return { error: { code: error.code, message: error.message } };
-				return {
-					error: {
-						code: 'storage_failure',
-						message: 'Unable to complete desktop operation. Check local storage.'
-					}
-				};
+					return { value };
+				} catch (error) {
+					const normalized = storageError(error);
+					return { error: { code: normalized.code, message: normalized.message } };
+				}
 			}
-		});
+		);
 		win.on('close', (event) => {
 			if (ready && !web.isCrashed()) {
 				event.preventDefault();

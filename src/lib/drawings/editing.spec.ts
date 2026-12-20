@@ -811,7 +811,7 @@ it.each([true, false])(
 );
 
 it('treats idempotent IPC deletion of an already absent Drawing as success', async () => {
-	const { createIpcDrawingPersistence } = await import('#lib/ipc/drawings.ts');
+	const { createIpcDrawingPersistence } = await import('#lib/ipc/client.ts');
 	const editing = createDrawingEditing({
 		instrument: rectangle.instrument,
 		drawings: [rectangle],

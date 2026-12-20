@@ -11,8 +11,8 @@ import {
 import {
 	loadPreferences as defaultLoadPreferences,
 	savePreferences as defaultSavePreferences
-} from '#lib/ipc/preferences.ts';
-import { normalizeIpcError } from '#lib/ipc/startup.ts';
+} from '#lib/ipc/client.ts';
+import { normalizeIpcError } from '#lib/ipc/client.ts';
 import type { DesktopPreferences, LoadPreferencesResult } from '#lib/ipc/types.ts';
 import {
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
@@ -197,6 +197,7 @@ export function createDesktopPreferencesManager(
 				return restored;
 			} catch (error) {
 				const normalized = normalizeIpcError(error);
+				if (normalized.code === 'storage_failure') throw error;
 				const defaults = cloneDesktopPreferences(DEFAULT_DESKTOP_PREFERENCES);
 				publish({
 					status: 'ready',

@@ -4,19 +4,20 @@ Electron runs the static SvelteKit SPA in a sandboxed Chromium renderer. Svelte 
 
 ## Process and module ownership
 
-| Boundary                 | Source                                                 | Responsibility                                                                          |
-| ------------------------ | ------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| Main entry and shell     | `desktop/main.ts`, `desktop/shell.ts`                  | Window, local protocol, trusted IPC dispatch, startup, shutdown, service lifetime       |
-| Persistence              | `desktop/database.ts`                                  | Single synchronous SQLite connection, ordered migrations, local transactions            |
-| Settings                 | `desktop/settings.ts`                                  | Versioned JSON preferences, validation, atomic replacement, SQLite provider credentials |
-| Drawings                 | `desktop/drawings.ts`                                  | Drawing and Drawing Template validation, CRUD and transactional conflicts               |
-| Market data              | `desktop/market/index.ts`, `desktop/market/providers/` | Provider routing, catalog, historical Candles, subscription ownership and recovery      |
-| Provider implementations | `desktop/market/kraken/`, `desktop/market/alpaca/`     | REST, WebSocket hubs, shared subscriptions, aggregation and market clock                |
-| Live delivery            | `desktop/market/delivery.ts`                           | Ordered frames, acknowledgements, queue budgets and lease                               |
-| Archive history          | `desktop/archive.ts`, `desktop/zip.ts`                 | Cancellable Kraken range reads, ZIP/CSV validation and manifest coverage                |
-| Preload                  | `desktop/preload.ts`                                   | Narrow `window.desktop` bridge through context isolation                                |
-| Renderer transport       | `src/lib/ipc/`                                         | Typed adapters, error handling, frame routing and token validation                      |
-| Renderer orchestration   | `src/lib/market/`, `src/lib/lifecycle/`                | Market Data Session, selection/recovery, preference and close coordination              |
+| Boundary                 | Source                                                 | Responsibility                                                                                    |
+| ------------------------ | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| Main entry and shell     | `desktop/main.ts`, `desktop/shell.ts`                  | Window, local protocol, trusted IPC forwarding, close guard and service lifetime                  |
+| Desktop Backend          | `desktop/backend.ts`                                   | Typed command dispatch, injected storage/network/frame sink, write draining and service lifecycle |
+| Persistence              | `desktop/database.ts`                                  | Single synchronous SQLite connection, ordered migrations, local transactions                      |
+| Settings                 | `desktop/settings.ts`                                  | Versioned JSON preferences, validation, atomic replacement, SQLite provider credentials           |
+| Drawings                 | `desktop/drawings.ts`                                  | Drawing and Drawing Template validation, CRUD and transactional conflicts                         |
+| Market data              | `desktop/market/index.ts`, `desktop/market/providers/` | Provider routing, catalog, historical Candles, subscription ownership and recovery                |
+| Provider implementations | `desktop/market/kraken/`, `desktop/market/alpaca/`     | REST, WebSocket hubs, shared subscriptions, aggregation and market clock                          |
+| Live delivery            | `desktop/market/delivery.ts`                           | Ordered frames, acknowledgements, queue budgets and lease                                         |
+| Archive history          | `desktop/archive.ts`, `desktop/zip.ts`                 | Cancellable Kraken range reads, ZIP/CSV validation and manifest coverage                          |
+| Preload                  | `desktop/preload.ts`                                   | Narrow `window.desktop` bridge through context isolation                                          |
+| Renderer transport       | `src/lib/ipc/`                                         | Shared command contract, consolidated Desktop Client, direct live-frame protocol                  |
+| Renderer orchestration   | `src/lib/market/`, `src/lib/lifecycle/`                | Market Data Session, selection/recovery, preference and close coordination                        |
 
 The main process owns external provider connections and local files. The renderer retains the Market Data Session and Drawing Editing boundaries. Main-process code shares TypeScript domain validators with the renderer through `#lib/*` imports. Synchronous database work can delay main-process events; transactions contain local work only.
 

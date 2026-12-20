@@ -2,10 +2,10 @@ import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { DrawingPersistence } from '#lib/drawings/editing.ts';
-import { createIpcDrawingPersistence } from '#lib/ipc/drawings.ts';
-import { createIpcLiveClient } from '#lib/ipc/live.ts';
-import { createIpcMarketData } from '#lib/ipc/market.ts';
-import { DesktopIpcError } from '#lib/ipc/startup.ts';
+import { createIpcDrawingPersistence } from '#lib/ipc/client.ts';
+import { createIpcLiveClient as realCreateIpcLiveClient } from '#lib/ipc/live.ts';
+import { createIpcMarketData } from '#lib/ipc/client.ts';
+import { DesktopIpcError } from '#lib/ipc/client.ts';
 import type {
 	DesktopPreferences,
 	LiveChannelLike,
@@ -104,12 +104,12 @@ function createMockLiveClient(callbacks: LiveClientCallbacks) {
 	return createIpcLiveClient({
 		...callbacks,
 		createChannel: () => ({ onmessage: null }),
-		invoke: (cmd, args) => {
+		invoke: (cmd: string, args?: Record<string, unknown>) => {
 			if (cmd === 'subscribe_live') {
 				return Promise.resolve({ subscription: args!.subscription }) as never;
 			}
 			if (cmd === 'ack_live') return Promise.resolve({ state: 'active' }) as never;
-			if (cmd === 'unsubscribe_live') return Promise.resolve(null) as never;
+			if (cmd === 'unsubscribe_live') return Promise.resolve(null);
 			return Promise.reject(new Error(`Unexpected live IPC command: ${cmd}`));
 		}
 	});
@@ -788,7 +788,7 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 			}
 			if (cmd === 'subscribe_live') {
 				liveToken = args!.subscription as LiveToken;
-				liveChannel = args!.onEvent as LiveChannelLike<LiveFrame>;
+				liveChannel = testChannel;
 				return Promise.resolve({ subscription: liveToken });
 			}
 			if (cmd === 'ack_live') {
@@ -1076,7 +1076,7 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 			}
 			if (cmd === 'subscribe_live') {
 				const token = args!.subscription as LiveToken;
-				const channel = args!.onEvent as LiveChannelLike<LiveFrame>;
+				const channel = testChannel;
 				subscribes.push({ token, channel });
 				return Promise.resolve({ subscription: token });
 			}
@@ -1222,7 +1222,7 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 			if (cmd === 'subscribe_live') {
 				const token = args!.subscription as LiveToken;
 				const instrument = typeof args?.instrument === 'string' ? args.instrument : '';
-				const channel = args!.onEvent as { onmessage: ((frame: LiveFrame) => void) | null };
+				const channel = testChannel;
 				subscribes.push({ token, instrument, channel });
 				return Promise.resolve({ subscription: token });
 			}
@@ -1660,4 +1660,47 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 			expect(destroyWindow).toHaveBeenCalledTimes(1);
 		});
 	});
+});
+
+let testChannel: { onmessage: ((frame: LiveFrame) => void) | null } = { onmessage: null };
+function createIpcLiveClient(options: Parameters<typeof realCreateIpcLiveClient>[0]) {
+	return realCreateIpcLiveClient({
+		...options,
+		createChannel: () => {
+			testChannel = { onmessage: null };
+			return testChannel;
+		},
+		onFrame: () => () => {}
+	});
+}
+
+it('blocks workspace on fatal storage failure and recovers via Retry', async () => {
+	const { loadPreferences, savePreferences } = createDefaultPrefsMocks();
+	loadPreferences.mockRejectedValueOnce(
+		new DesktopIpcError('storage_failure', 'Cannot open local storage.')
+	);
+	const { persistence } = createSpyDrawingPersistence();
+	await render(DesktopChartPage, {
+		loadPreferences,
+		savePreferences,
+		drawingPersistence: persistence,
+		createLiveClient: createMockLiveClient,
+		transport: {
+			loadCandles: () =>
+				Promise.resolve({
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1D',
+					candles: BTC_CANDLES,
+					stale: false
+				}),
+			listInstruments: () => Promise.resolve({ instruments: CATALOG, stale: false, syncedAt: null })
+		}
+	});
+	await expect
+		.element(page.getByTestId('desktop-boot-error-code'))
+		.toHaveTextContent('storage_failure');
+	await expect.element(page.getByTestId('desktop-chart-page')).not.toBeInTheDocument();
+	await page.getByRole('button', { name: 'Retry', exact: true }).click();
+	await expect.element(page.getByTestId('desktop-chart-page')).toBeVisible();
+	expect(loadPreferences).toHaveBeenCalledTimes(2);
 });

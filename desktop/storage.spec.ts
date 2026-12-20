@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { openDatabase, transaction } from './database.ts';
-import { drawings } from './drawings.ts';
+import { createDrawings } from './drawings.ts';
 import { DEFAULT_RECTANGLE_STYLE } from '#lib/types/drawings.ts';
 import { importHistory, dailyRows } from './zip.ts';
 it('rolls back writes, upgrades legacy weeks and refuses newer schemas', () => {
@@ -36,17 +36,19 @@ it('rolls back writes, upgrades legacy weeks and refuses newer schemas', () => {
 });
 it('enforces normalized names and revision predicates', () => {
 	const db = openDatabase(':memory:');
-	const input = { type: 'rectangle', name: ' Zone ', style: DEFAULT_RECTANGLE_STYLE };
-	const { id } = drawings(db, 'create_drawing_template', { input }) as { id: string };
-	expect(() =>
-		drawings(db, 'create_drawing_template', { input: { ...input, name: 'zone' } })
-	).toThrow(/already exists/);
-	expect(drawings(db, 'rename_drawing_template', { id, name: 'Demand' })).toMatchObject({
+	const input = { type: 'rectangle' as const, name: ' Zone ', style: DEFAULT_RECTANGLE_STYLE };
+	const { id } = createDrawings(db).createTemplate({ input }) as { id: string };
+	expect(() => createDrawings(db).createTemplate({ input: { ...input, name: 'zone' } })).toThrow(
+		/already exists/
+	);
+	expect(createDrawings(db).renameTemplate({ id, name: 'Demand' })).toMatchObject({
 		revision: 2
 	});
-	for (const command of ['overwrite_drawing_template', 'delete_drawing_template'])
-		expect(() => drawings(db, command, { id, revision: 1, style: input.style })).toThrow(/changed/);
-	expect(drawings(db, 'delete_drawing_template', { id, revision: 2 })).toBeNull();
+	for (const command of ['overwriteTemplate', 'deleteTemplate'] as const)
+		expect(() => createDrawings(db)[command]({ id, revision: 1, style: input.style })).toThrow(
+			/changed/
+		);
+	expect(createDrawings(db).deleteTemplate({ id, revision: 2 })).toBeNull();
 	db.close();
 });
 it('rejects invalid archive data', () => {
@@ -114,29 +116,29 @@ it('restores versioned preferences, excludes secrets and preserves the previous 
 it('round trips Drawing Lock and rejects invalid lock values', () => {
 	const db = openDatabase(':memory:');
 	try {
-		const input = {
+		const input: import('#lib/types/drawings.ts').CreateDrawingInput = {
 			instrument: 'KRAKEN:BTC/USD',
-			type: 'rectangle',
+			type: 'rectangle' as const,
 			points: [
 				{ time: 100, price: 10 },
 				{ time: 200, price: 20 }
 			],
 			style: DEFAULT_RECTANGLE_STYLE
 		};
-		const saved = drawings(db, 'create_drawing', { input }) as { id: string };
+		const saved = createDrawings(db).createDrawing({ input }) as { id: string };
 		expect(saved).toMatchObject({ locked: false });
-		expect(drawings(db, 'update_drawing', { id: saved.id, input: { locked: true } })).toMatchObject(
-			{ locked: true }
-		);
-		expect(drawings(db, 'list_drawings', { instrument: input.instrument })).toMatchObject({
+		expect(
+			createDrawings(db).updateDrawing({ id: saved.id, input: { locked: true } })
+		).toMatchObject({ locked: true });
+		expect(createDrawings(db).listDrawings({ instrument: input.instrument })).toMatchObject({
 			drawings: [{ locked: true }]
 		});
 		expect(() =>
-			drawings(db, 'update_drawing', { id: saved.id, input: { locked: 'yes' } })
+			createDrawings(db).updateDrawing({ id: saved.id, input: { locked: 'yes' as never } })
 		).toThrow(/boolean/);
-		expect(() => drawings(db, 'create_drawing', { input: { ...input, locked: 1 } })).toThrow(
-			/boolean/
-		);
+		expect(() =>
+			createDrawings(db).createDrawing({ input: { ...input, locked: 1 as never } })
+		).toThrow(/boolean/);
 	} finally {
 		db.close();
 	}
@@ -145,9 +147,9 @@ it('round trips Drawing Lock and rejects invalid lock values', () => {
 it('migrates existing Drawings as unlocked and preserves locks across database reopen', () => {
 	const dir = mkdtempSync(join(tmpdir(), 'drawing-lock-'));
 	const file = join(dir, 'test.db');
-	const input = {
+	const input: import('#lib/types/drawings.ts').CreateDrawingInput = {
 		instrument: 'KRAKEN:BTC/USD',
-		type: 'rectangle',
+		type: 'rectangle' as const,
 		points: [
 			{ time: 100, price: 10 },
 			{ time: 200, price: 20 }
@@ -156,20 +158,22 @@ it('migrates existing Drawings as unlocked and preserves locks across database r
 	};
 	try {
 		const db = openDatabase(file);
-		const saved = drawings(db, 'create_drawing', { input }) as { id: string };
+		const saved = createDrawings(db).createDrawing({ input }) as { id: string };
 		db.exec('ALTER TABLE drawings DROP COLUMN locked;PRAGMA user_version=3');
 		db.close();
 		const upgraded = openDatabase(file);
-		expect(drawings(upgraded, 'list_drawings', { instrument: input.instrument })).toMatchObject({
+		expect(createDrawings(upgraded).listDrawings({ instrument: input.instrument })).toMatchObject({
 			drawings: [{ locked: false }]
 		});
-		drawings(upgraded, 'update_drawing', { id: saved.id, input: { locked: true } });
+		createDrawings(upgraded).updateDrawing({ id: saved.id, input: { locked: true } });
 		upgraded.close();
 		const reopened = openDatabase(file);
 		try {
-			expect(drawings(reopened, 'list_drawings', { instrument: input.instrument })).toMatchObject({
-				drawings: [{ locked: true }]
-			});
+			expect(createDrawings(reopened).listDrawings({ instrument: input.instrument })).toMatchObject(
+				{
+					drawings: [{ locked: true }]
+				}
+			);
 		} finally {
 			reopened.close();
 		}

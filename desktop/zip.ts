@@ -3,7 +3,7 @@ import { crc32 } from 'node:zlib';
 import { RandomAccessReader, fromRandomAccessReaderPromise, type Entry } from 'yauzl';
 import type { DatabaseSync } from 'node:sqlite';
 import { transaction } from './database.ts';
-import { isRecord } from '#lib/ipc/invoke.ts';
+import { isRecord } from '#lib/ipc/client.ts';
 const article =
 	'https://support.kraken.com/articles/360047124832-downloadable-historical-ohlcvt-open-high-low-close-volume-trades-data';
 const MB = 1024 * 1024;

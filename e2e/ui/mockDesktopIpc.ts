@@ -1,3 +1,9 @@
+import type {
+	DesktopCommands,
+	DesktopHandlers,
+	DesktopBridge,
+	LiveFrame
+} from '../../src/lib/ipc/types.ts';
 import type { Page } from '@playwright/test';
 import type { DesktopPreferences, ProviderConfiguration } from '../../src/lib/ipc/types.ts';
 import {
@@ -15,7 +21,7 @@ import type {
 import type { DrawingTemplate } from '../../src/lib/types/drawingTemplates.ts';
 
 export interface MockDesktopOptions {
-	startupMode?: 'ready' | 'initializing_then_ready' | 'storage_failure_then_ready';
+	startupMode?: 'ready' | 'storage_failure_then_ready';
 	alpacaConfigured?: boolean;
 	alpacaFeed?: 'delayed_sip' | 'sip' | 'iex';
 	alpacaPaper?: boolean;
@@ -175,7 +181,7 @@ export async function installMockDesktopIpc(
 				}
 			}
 
-			const INSTRUMENTS = [
+			const INSTRUMENTS: import('../../src/lib/types/market.ts').Instrument[] = [
 				{
 					id: 'KRAKEN:BTC/USD',
 					provider: 'kraken',
@@ -291,7 +297,6 @@ export async function installMockDesktopIpc(
 
 			let close: (() => void) | undefined;
 			let frame: ((payload: unknown) => void) | undefined;
-			let startupCalls = 0;
 			let startupRetried = false;
 			let loadCandlesCalls = 0;
 			let finishHistory: (() => void) | null = null;
@@ -316,13 +321,10 @@ export async function installMockDesktopIpc(
 			): void {
 				frame?.({ subscription: sub.token, sequence, records });
 			}
-			function mockInvoke(cmd: string, args: Record<string, unknown> = {}): Promise<unknown> {
-				if (cmd === 'get_startup_state') {
-					startupCalls += 1;
-					if (opts.startupMode === 'initializing_then_ready' && startupCalls === 1) {
-						return Promise.resolve({ state: 'initializing' });
-					}
+			const handlers: DesktopHandlers = {
+				load_preferences: () => {
 					if (opts.startupMode === 'storage_failure_then_ready' && !startupRetried) {
+						startupRetried = true;
 						return Promise.reject(
 							makeIpcError(
 								'storage_failure',
@@ -330,31 +332,18 @@ export async function installMockDesktopIpc(
 							)
 						);
 					}
-					return Promise.resolve({ state: 'ready' });
-				}
 
-				if (cmd === 'retry_startup') {
-					if (opts.startupMode === 'storage_failure_then_ready' && !startupRetried) {
-						startupRetried = true;
-						return Promise.resolve({ state: 'initializing' });
-					}
-					return Promise.resolve({ state: 'ready' });
-				}
-
-				if (cmd === 'load_preferences') {
 					return Promise.resolve({
 						preferences: structuredClone(persisted.preferences),
 						warning: opts.preferencesLoadWarning ?? null
 					});
-				}
-
-				if (cmd === 'save_preferences') {
-					persisted.preferences = structuredClone(args.preferences as DesktopPreferences);
+				},
+				save_preferences: (args) => {
+					persisted.preferences = structuredClone(args.preferences);
 					savePersistedState();
 					return Promise.resolve(null);
-				}
-
-				if (cmd === 'list_instruments') {
+				},
+				list_instruments: (args) => {
 					const q = asString(args.query).trim().toLowerCase();
 					const alpacaAvailable = persisted.providerConfig.alpaca.configured;
 					const available = INSTRUMENTS.filter(
@@ -377,10 +366,9 @@ export async function installMockDesktopIpc(
 								: { available: false, reason: 'Configure Alpaca in settings to enable US Stocks' }
 						}
 					});
-				}
-
-				if (cmd === 'backfill_history') {
-					return new Promise((resolve) => {
+				},
+				backfill_history: (args) => {
+					return new Promise<DesktopCommands['backfill_history']['result']>((resolve) => {
 						finishHistory = () => {
 							const series = makeSeries(asString(args.instrument), asString(args.timeframe));
 							const older = { ...series[0], openTime: series[0].openTime - 86400, isClosed: true };
@@ -392,15 +380,15 @@ export async function installMockDesktopIpc(
 							});
 						};
 					});
-				}
-				if (cmd === 'cancel_history') {
+				},
+				cancel_history: () => {
 					finishHistory = null;
-					return Promise.resolve();
-				}
-				if (cmd === 'load_candles') {
+					return Promise.resolve(null);
+				},
+				load_candles: (args) => {
 					loadCandlesCalls += 1;
 					const instrument = asString(args.instrument, 'KRAKEN:BTC/USD');
-					const timeframe = asString(args.timeframe, '1D');
+					const timeframe = args.timeframe;
 					const isStock = !instrument.startsWith('KRAKEN:');
 					if (isStock && !persisted.providerConfig.alpaca.configured) {
 						return Promise.reject(
@@ -420,54 +408,48 @@ export async function installMockDesktopIpc(
 						stale,
 						error: stale ? 'Upstream temporarily unavailable; showing cached candles.' : undefined
 					});
-				}
-
-				if (cmd === 'list_drawings') {
+				},
+				list_drawings: (args) => {
 					const instrument = asString(args.instrument);
 					return Promise.resolve({
 						instrument,
 						drawings: persisted.drawings.filter((d) => d.instrument === instrument)
 					});
-				}
-
-				if (cmd === 'create_drawing') {
-					const input = args.input as CreateDrawingInput;
+				},
+				create_drawing: (args) => {
+					const input = args.input;
 					const id = `mock-drawing-${persisted.nextDrawingId++}`;
 					const created = buildCreatedDrawing(input, id, Date.now());
 					persisted.drawings.push(created);
 					savePersistedState();
 					return Promise.resolve(created);
-				}
-
-				if (cmd === 'update_drawing') {
+				},
+				update_drawing: (args) => {
 					const id = asString(args.id);
-					const patch = args.input as UpdateDrawingInput;
+					const patch = args.input;
 					const idx = persisted.drawings.findIndex((d) => d.id === id);
 					if (idx < 0) return Promise.reject(makeIpcError('not_found', 'Drawing not found.'));
 					const updated = buildUpdatedDrawing(persisted.drawings[idx], patch, Date.now());
 					persisted.drawings[idx] = updated;
 					savePersistedState();
 					return Promise.resolve(updated);
-				}
-
-				if (cmd === 'delete_drawing') {
+				},
+				delete_drawing: (args) => {
 					const id = asString(args.id);
 					persisted.drawings = persisted.drawings.filter((d) => d.id !== id);
 					savePersistedState();
 					return Promise.resolve(null);
-				}
-
-				if (cmd === 'list_drawing_templates') {
-					const type = asString(args.type);
+				},
+				list_drawing_templates: (args) => {
+					const type = args.type;
 					return Promise.resolve({
 						type,
 						templates: persisted.templates
 							.filter((t) => t.type === type)
 							.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()))
 					});
-				}
-
-				if (cmd === 'create_drawing_template') {
+				},
+				create_drawing_template: (args) => {
 					const input = args.input as {
 						type: DrawingTemplate['type'];
 						name: string;
@@ -498,9 +480,8 @@ export async function installMockDesktopIpc(
 					persisted.templates.push(created);
 					savePersistedState();
 					return Promise.resolve(created);
-				}
-
-				if (cmd === 'rename_drawing_template') {
+				},
+				rename_drawing_template: (args) => {
 					const id = asString(args.id);
 					const trimmed = asString(args.name).trim();
 					const idx = persisted.templates.findIndex((t) => t.id === id);
@@ -517,9 +498,8 @@ export async function installMockDesktopIpc(
 					persisted.templates[idx] = updated;
 					savePersistedState();
 					return Promise.resolve(updated);
-				}
-
-				if (cmd === 'overwrite_drawing_template') {
+				},
+				overwrite_drawing_template: (args) => {
 					const id = asString(args.id);
 					const revision = Number(args.revision);
 					const idx = persisted.templates.findIndex((t) => t.id === id);
@@ -534,16 +514,15 @@ export async function installMockDesktopIpc(
 					}
 					const updated = {
 						...existing,
-						style: structuredClone(args.style as DrawingTemplate['style']),
+						style: structuredClone(args.style),
 						revision: existing.revision + 1,
 						updatedAt: Date.now()
 					} as DrawingTemplate;
 					persisted.templates[idx] = updated;
 					savePersistedState();
 					return Promise.resolve(updated);
-				}
-
-				if (cmd === 'delete_drawing_template') {
+				},
+				delete_drawing_template: (args) => {
 					const id = asString(args.id);
 					const revision = Number(args.revision);
 					const idx = persisted.templates.findIndex((t) => t.id === id);
@@ -558,18 +537,12 @@ export async function installMockDesktopIpc(
 					persisted.templates.splice(idx, 1);
 					savePersistedState();
 					return Promise.resolve(null);
-				}
-
-				if (cmd === 'get_provider_configuration') {
+				},
+				get_provider_configuration: () => {
 					return Promise.resolve(structuredClone(persisted.providerConfig));
-				}
-
-				if (cmd === 'test_provider_configuration' || cmd === 'apply_provider_configuration') {
-					const input = args.input as {
-						credentials: { keyId: string; secretKey: string } | null;
-						feed: 'delayed_sip' | 'sip' | 'iex';
-						paper: boolean;
-					};
+				},
+				test_provider_configuration: (args) => {
+					const input = args.input;
 					if (input.credentials?.keyId === 'PK_BAD_KEY') {
 						return Promise.reject(
 							makeIpcError(
@@ -586,17 +559,34 @@ export async function installMockDesktopIpc(
 							)
 						);
 					}
-					if (cmd === 'test_provider_configuration') {
-						return Promise.resolve({ valid: true });
+					return Promise.resolve({ valid: true as const });
+				},
+				apply_provider_configuration: (args) => {
+					const input = args.input;
+					if (input.credentials?.keyId === 'PK_BAD_KEY') {
+						return Promise.reject(
+							makeIpcError(
+								'provider_authentication_failed',
+								'Alpaca authentication failed. Verify your API key and secret.'
+							)
+						);
 					}
+					if (input.feed === 'sip') {
+						return Promise.reject(
+							makeIpcError(
+								'provider_feed_access_denied',
+								'Alpaca SIP feed access denied for this account.'
+							)
+						);
+					}
+
 					persisted.providerConfig = {
 						alpaca: { configured: true, feed: input.feed, paper: input.paper }
 					};
 					savePersistedState();
 					return Promise.resolve(structuredClone(persisted.providerConfig));
-				}
-
-				if (cmd === 'clear_provider_credentials') {
+				},
+				clear_provider_credentials: () => {
 					persisted.providerConfig = {
 						alpaca: {
 							configured: false,
@@ -606,10 +596,9 @@ export async function installMockDesktopIpc(
 					};
 					savePersistedState();
 					return Promise.resolve(structuredClone(persisted.providerConfig));
-				}
-
-				if (cmd === 'subscribe_live') {
-					const token = args.subscription as { id: string; generation: number };
+				},
+				subscribe_live: (args) => {
+					const token = args.subscription;
 					const instrument = asString(args.instrument);
 					const timeframe = asString(args.timeframe);
 					const sub = {
@@ -628,23 +617,20 @@ export async function installMockDesktopIpc(
 						emitToChannel(sub, 1, [{ kind: 'status', status: initialStatus }]);
 					});
 					return Promise.resolve({ subscription: token });
-				}
-
-				if (cmd === 'ack_live') {
-					const token = args.subscription as { id: string; generation: number };
+				},
+				ack_live: (args) => {
+					const token = args.subscription;
 					const seq = Number(args.sequence);
 					const sub = liveSubscriptions.find((s) => s.token.id === token.id);
 					if (sub) sub.ackedSequences.push(seq);
 					return Promise.resolve({ state: 'active' });
-				}
-
-				if (cmd === 'unsubscribe_live') {
-					const token = args.subscription as { id: string; generation: number };
+				},
+				unsubscribe_live: (args) => {
+					const token = args.subscription;
 					unsubscribedTokens.push(token);
 					return Promise.resolve(null);
-				}
-
-				if (cmd === 'prepare_shutdown') {
+				},
+				prepare_shutdown: () => {
 					prepareShutdownCalls += 1;
 					if (prepareShutdownMode === 'timeout_then_ready' && prepareShutdownCalls === 1) {
 						return Promise.resolve({
@@ -662,15 +648,23 @@ export async function installMockDesktopIpc(
 					}
 					return Promise.resolve({ state: 'ready' });
 				}
-
-				return Promise.reject(makeIpcError('internal', `Unhandled mock IPC command: ${cmd}`));
+			};
+			async function mockInvoke<K extends keyof DesktopCommands>(
+				cmd: K,
+				args: DesktopCommands[K]['args']
+			): Promise<DesktopCommands[K]['result']> {
+				return handlers[cmd](args);
 			}
 
 			const w = window as unknown as Record<string, unknown>;
 			w.desktop = {
 				invoke: mockInvoke,
-				onFrame(fn: typeof frame) {
-					frame = fn;
+				onFrame(fn: (frame: LiveFrame) => void) {
+					const handler = (value: unknown) => fn(value as LiveFrame);
+					frame = handler;
+					return () => {
+						if (frame === handler) frame = undefined;
+					};
 				},
 				onClose(fn: typeof close) {
 					close = fn;
@@ -681,7 +675,7 @@ export async function installMockDesktopIpc(
 				destroy() {
 					windowDestroyed = true;
 				}
-			};
+			} satisfies DesktopBridge;
 			w.__MOCK_DESKTOP__ = {
 				finishHistory() {
 					if (!finishHistory) throw new Error('No archive job');

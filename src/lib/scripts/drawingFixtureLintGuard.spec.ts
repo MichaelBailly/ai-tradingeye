@@ -88,7 +88,7 @@ describe('Drawing fixture ESLint guard', () => {
 	it('does not apply outside the scoped fixture/mock files', () => {
 		const messages = lintFixtureSnippet(
 			'const d = { id: "1" } as Drawing;',
-			'src/lib/ipc/drawings.ts'
+			'src/lib/ipc/client.ts'
 		);
 		expect(messages).toEqual([]);
 	});

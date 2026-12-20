@@ -18,8 +18,8 @@
 	import { createDrawingEditing, type DrawingPersistence } from '#lib/drawings/editing.ts';
 	import type { DrawingTemplateCollection } from '#lib/drawings/templates.ts';
 	import { createIndicatorSettings } from '#lib/indicators/settings.ts';
-	import type { ProviderSettingsClient } from '#lib/ipc/providerSettings.ts';
-	import { prepareShutdown as defaultPrepareShutdown } from '#lib/ipc/shutdown.ts';
+	import type { ProviderSettingsClient } from '#lib/ipc/client.ts';
+	import { prepareShutdown as defaultPrepareShutdown } from '#lib/ipc/client.ts';
 	import type { DesktopPreferences, PrepareShutdownResult } from '#lib/ipc/types.ts';
 	import {
 		createPendingWriteTracker,

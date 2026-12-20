@@ -1,8 +1,8 @@
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { describe, expect, it, vi } from 'vitest';
-import type { ProviderSettingsClient } from '#lib/ipc/providerSettings.ts';
-import { DesktopIpcError } from '#lib/ipc/startup.ts';
+import type { ProviderSettingsClient } from '#lib/ipc/client.ts';
+import { DesktopIpcError } from '#lib/ipc/client.ts';
 import type { ProviderConfiguration } from '#lib/ipc/types.ts';
 import ProviderSettingsModal from './ProviderSettingsModal.svelte';
 

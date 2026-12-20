@@ -1,3 +1,4 @@
+import type { DesktopCommands } from '#lib/ipc/types.ts';
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
 import {
 	applyDrawingUpdate,
@@ -12,7 +13,7 @@ import {
 	isDrawingType
 } from '#lib/types/drawingTemplates.ts';
 import { isValidInstrumentId } from '#lib/types/market.ts';
-import { DesktopIpcError } from '#lib/ipc/invoke.ts';
+import { DesktopIpcError } from '#lib/ipc/client.ts';
 import { transaction } from './database.ts';
 
 function checked<T>(result: ValidationResult<T>) {
@@ -58,143 +59,9 @@ function required(row: Row | undefined) {
 	if (!row) throw new DesktopIpcError('not_found', 'Item no longer exists.');
 	return row;
 }
-export function drawings(db: DatabaseSync, cmd: string, args: Record<string, unknown>) {
+function execute<T>(db: DatabaseSync, operation: () => T): T {
 	try {
-		return transaction(db, () => {
-			const now = Date.now();
-			const id = typeof args.id === 'string' ? args.id : '';
-			const invalid = new DesktopIpcError('invalid_input', 'Invalid drawing request.');
-			switch (cmd) {
-				case 'list_drawings': {
-					const { instrument } = args;
-					if (typeof instrument !== 'string' || !isValidInstrumentId(instrument)) throw invalid;
-					return {
-						instrument,
-						drawings: db
-							.prepare('SELECT * FROM drawings WHERE instrument=? ORDER BY created_at,id')
-							.all(instrument)
-							.map(drawing)
-					};
-				}
-				case 'create_drawing': {
-					const input = checked(validateCreateDrawingInput(args.input));
-					const key = crypto.randomUUID();
-					db.prepare('INSERT INTO drawings VALUES(?,?,?,?,?,?,?,?)').run(
-						key,
-						input.instrument,
-						input.type,
-						JSON.stringify(input.points),
-						JSON.stringify(input.style),
-						now,
-						now,
-						Number(input.locked ?? false)
-					);
-					return {
-						...input,
-						locked: input.locked ?? false,
-						id: key,
-						createdAt: now,
-						updatedAt: now
-					};
-				}
-				case 'update_drawing': {
-					const existing = drawing(
-						required(db.prepare('SELECT * FROM drawings WHERE id=?').get(id))
-					);
-					const next = applyDrawingUpdate(
-						existing,
-						checked(validateUpdateDrawingInput(args.input, existing))
-					);
-					db.prepare('UPDATE drawings SET points=?,style=?,updated_at=?,locked=? WHERE id=?').run(
-						JSON.stringify(next.points),
-						JSON.stringify(next.style),
-						now,
-						Number(next.locked),
-						id
-					);
-					return { ...next, updatedAt: now };
-				}
-				case 'delete_drawing':
-					required(db.prepare('DELETE FROM drawings WHERE id=? RETURNING id').get(id));
-					return null;
-				case 'list_drawing_templates': {
-					if (!isDrawingType(args.type)) throw invalid;
-					return {
-						type: args.type,
-						templates: db
-							.prepare('SELECT * FROM drawing_templates WHERE type=? ORDER BY normalized_name,id')
-							.all(args.type)
-							.map(template)
-					};
-				}
-				case 'create_drawing_template': {
-					const { type, name, style } = checked(validateCreateDrawingTemplateInput(args.input));
-					return template(
-						required(
-							db
-								.prepare('INSERT INTO drawing_templates VALUES(?,?,?,?,?,?,?,1) RETURNING *')
-								.get(
-									crypto.randomUUID(),
-									type,
-									name,
-									name.toLowerCase(),
-									JSON.stringify(style),
-									now,
-									now
-								)
-						)
-					);
-				}
-				case 'rename_drawing_template': {
-					const name = checked(validateDrawingTemplateName(args.name));
-					return template(
-						required(
-							db
-								.prepare(
-									'UPDATE drawing_templates SET name=?,normalized_name=?,updated_at=?,revision=revision+1 WHERE id=? RETURNING *'
-								)
-								.get(name, name.toLowerCase(), now, id)
-						)
-					);
-				}
-				case 'overwrite_drawing_template':
-				case 'delete_drawing_template': {
-					const current = template(
-						required(db.prepare('SELECT * FROM drawing_templates WHERE id=?').get(id))
-					);
-					if (args.revision !== current.revision)
-						throw new DesktopIpcError(
-							'template_revision_conflict',
-							'Template has changed. Refresh and retry.'
-						);
-					if (cmd === 'delete_drawing_template') {
-						db.prepare('DELETE FROM drawing_templates WHERE id=? AND revision=?').run(
-							id,
-							current.revision
-						);
-						return null;
-					}
-					const { style } = checked(
-						validateCreateDrawingTemplateInput({
-							type: current.type,
-							name: current.name,
-							style: args.style
-						})
-					);
-					return template(
-						required(
-							db
-								.prepare(
-									'UPDATE drawing_templates SET style=?,updated_at=?,revision=revision+1 WHERE id=? AND revision=? RETURNING *'
-								)
-								.get(JSON.stringify(style), now, id, current.revision)
-						)
-					);
-				}
-				default:
-					throw invalid;
-			}
-		});
+		return transaction(db, operation);
 	} catch (error) {
 		if (
 			error instanceof Error &&
@@ -206,4 +73,171 @@ export function drawings(db: DatabaseSync, cmd: string, args: Record<string, unk
 			);
 		throw error;
 	}
+}
+
+export function createDrawings(db: DatabaseSync) {
+	return {
+		listDrawings: (args: DesktopCommands['list_drawings']['args']) =>
+			execute(db, () => {
+				const invalid = new DesktopIpcError('invalid_input', 'Invalid drawing request.');
+
+				const { instrument } = args;
+				if (typeof instrument !== 'string' || !isValidInstrumentId(instrument)) throw invalid;
+				return {
+					instrument,
+					drawings: db
+						.prepare('SELECT * FROM drawings WHERE instrument=? ORDER BY created_at,id')
+						.all(instrument)
+						.map(drawing)
+				};
+			}),
+		createDrawing: (args: DesktopCommands['create_drawing']['args']) =>
+			execute(db, () => {
+				const now = Date.now();
+
+				const input = checked(validateCreateDrawingInput(args.input));
+				const key = crypto.randomUUID();
+				db.prepare('INSERT INTO drawings VALUES(?,?,?,?,?,?,?,?)').run(
+					key,
+					input.instrument,
+					input.type,
+					JSON.stringify(input.points),
+					JSON.stringify(input.style),
+					now,
+					now,
+					Number(input.locked ?? false)
+				);
+				return {
+					...input,
+					locked: input.locked ?? false,
+					id: key,
+					createdAt: now,
+					updatedAt: now
+				};
+			}),
+		updateDrawing: (args: DesktopCommands['update_drawing']['args']) =>
+			execute(db, () => {
+				const now = Date.now();
+				const { id } = args;
+
+				const existing = drawing(required(db.prepare('SELECT * FROM drawings WHERE id=?').get(id)));
+				const next = applyDrawingUpdate(
+					existing,
+					checked(validateUpdateDrawingInput(args.input, existing))
+				);
+				db.prepare('UPDATE drawings SET points=?,style=?,updated_at=?,locked=? WHERE id=?').run(
+					JSON.stringify(next.points),
+					JSON.stringify(next.style),
+					now,
+					Number(next.locked),
+					id
+				);
+				return { ...next, updatedAt: now };
+			}),
+		deleteDrawing: (args: DesktopCommands['delete_drawing']['args']) =>
+			execute(db, () => {
+				const { id } = args;
+				required(db.prepare('DELETE FROM drawings WHERE id=? RETURNING id').get(id));
+				return null;
+			}),
+		listTemplates: (args: DesktopCommands['list_drawing_templates']['args']) =>
+			execute(db, () => {
+				const invalid = new DesktopIpcError('invalid_input', 'Invalid drawing request.');
+
+				if (!isDrawingType(args.type)) throw invalid;
+				return {
+					type: args.type,
+					templates: db
+						.prepare('SELECT * FROM drawing_templates WHERE type=? ORDER BY normalized_name,id')
+						.all(args.type)
+						.map(template)
+				};
+			}),
+		createTemplate: (args: DesktopCommands['create_drawing_template']['args']) =>
+			execute(db, () => {
+				const now = Date.now();
+
+				const { type, name, style } = checked(validateCreateDrawingTemplateInput(args.input));
+				return template(
+					required(
+						db
+							.prepare('INSERT INTO drawing_templates VALUES(?,?,?,?,?,?,?,1) RETURNING *')
+							.get(
+								crypto.randomUUID(),
+								type,
+								name,
+								name.toLowerCase(),
+								JSON.stringify(style),
+								now,
+								now
+							)
+					)
+				);
+			}),
+		renameTemplate: (args: DesktopCommands['rename_drawing_template']['args']) =>
+			execute(db, () => {
+				const now = Date.now();
+				const { id } = args;
+
+				const name = checked(validateDrawingTemplateName(args.name));
+				return template(
+					required(
+						db
+							.prepare(
+								'UPDATE drawing_templates SET name=?,normalized_name=?,updated_at=?,revision=revision+1 WHERE id=? RETURNING *'
+							)
+							.get(name, name.toLowerCase(), now, id)
+					)
+				);
+			}),
+		overwriteTemplate: (args: DesktopCommands['overwrite_drawing_template']['args']) =>
+			execute(db, () => {
+				const now = Date.now();
+				const { id } = args;
+
+				const current = template(
+					required(db.prepare('SELECT * FROM drawing_templates WHERE id=?').get(id))
+				);
+				if (args.revision !== current.revision)
+					throw new DesktopIpcError(
+						'template_revision_conflict',
+						'Template has changed. Refresh and retry.'
+					);
+
+				const { style } = checked(
+					validateCreateDrawingTemplateInput({
+						type: current.type,
+						name: current.name,
+						style: args.style
+					})
+				);
+				return template(
+					required(
+						db
+							.prepare(
+								'UPDATE drawing_templates SET style=?,updated_at=?,revision=revision+1 WHERE id=? AND revision=? RETURNING *'
+							)
+							.get(JSON.stringify(style), now, id, current.revision)
+					)
+				);
+			}),
+		deleteTemplate: (args: DesktopCommands['delete_drawing_template']['args']) =>
+			execute(db, () => {
+				const { id } = args;
+
+				const current = template(
+					required(db.prepare('SELECT * FROM drawing_templates WHERE id=?').get(id))
+				);
+				if (args.revision !== current.revision)
+					throw new DesktopIpcError(
+						'template_revision_conflict',
+						'Template has changed. Refresh and retry.'
+					);
+				db.prepare('DELETE FROM drawing_templates WHERE id=? AND revision=?').run(
+					id,
+					current.revision
+				);
+				return null;
+			})
+	};
 }

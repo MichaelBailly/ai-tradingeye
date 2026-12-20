@@ -5,11 +5,11 @@ import { render } from 'vitest-browser-svelte';
 import type { DrawingPersistence } from '#lib/drawings/editing.ts';
 import type { DrawingTemplateCollection } from '#lib/drawings/templates.ts';
 import { buildDrawingFromCreateInput, buildUpdatedDrawing } from '#lib/ipc/drawingFixtures.ts';
-import { createIpcDrawingPersistence } from '#lib/ipc/drawings.ts';
-import { createIpcDrawingTemplateCollection } from '#lib/ipc/drawingTemplates.ts';
-import { createIpcLiveClient } from '#lib/ipc/live.ts';
-import { createIpcMarketData } from '#lib/ipc/market.ts';
-import { DesktopIpcError } from '#lib/ipc/startup.ts';
+import { createIpcDrawingPersistence } from '#lib/ipc/client.ts';
+import { createIpcDrawingTemplateCollection } from '#lib/ipc/client.ts';
+import { createIpcLiveClient as realCreateIpcLiveClient } from '#lib/ipc/live.ts';
+import { createIpcMarketData } from '#lib/ipc/client.ts';
+import { DesktopIpcError } from '#lib/ipc/client.ts';
 import type {
 	DesktopPreferences,
 	LiveChannelLike,
@@ -265,7 +265,7 @@ function createInMemoryDesktopBackend(initialPrefs?: DesktopPreferences) {
 		}
 		if (cmd === 'subscribe_live') {
 			liveToken = args!.subscription as LiveToken;
-			liveChannel = args!.onEvent as LiveChannelLike<LiveFrame>;
+			liveChannel = testChannel;
 			return Promise.resolve({ subscription: liveToken });
 		}
 		if (cmd === 'ack_live') {
@@ -570,3 +570,15 @@ describe('DesktopChartPage feature-parity acceptance', () => {
 		await rendered.unmount();
 	});
 });
+
+let testChannel: { onmessage: ((frame: LiveFrame) => void) | null } = { onmessage: null };
+function createIpcLiveClient(options: Parameters<typeof realCreateIpcLiveClient>[0]) {
+	return realCreateIpcLiveClient({
+		...options,
+		createChannel: () => {
+			testChannel = { onmessage: null };
+			return testChannel;
+		},
+		onFrame: () => () => {}
+	});
+}
