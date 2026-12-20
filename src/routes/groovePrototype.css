@@ -420,3 +420,7 @@ body:has(.groove) devframes-dock-embedded {
 		box-shadow: 0 0 10px color-mix(in srgb, var(--up), transparent 55%);
 	}
 }
+.groove[data-skin='A'] [data-testid='rsi-readout'] {
+	color: var(--accent);
+	text-shadow: 0 0 7px #aa54ff99;
+}

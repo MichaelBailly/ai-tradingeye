@@ -4,7 +4,7 @@ import type { MarketDataTransport } from '#lib/market/session.ts';
 import { cloneDesktopPreferences, DEFAULT_DESKTOP_PREFERENCES } from '#lib/preferences/desktop.ts';
 
 export const skins = {
-	A: ['#00edd5', '#ff237c', '#03040b', '#0d071a', '#b285ff', '#402a55'],
+	A: ['#00edd5', '#ff237c', '#03040b', '#0d071a', '#d3a4ff', '#402a55'],
 	B: ['#c5ff2c', '#ff6148', '#090e0c', '#0c1511', '#78fff1', '#354331'],
 	C: ['#ffbd5b', '#ab89ff', '#221419', '#100e1d', '#ff785a', '#5a3746']
 };
@@ -38,7 +38,18 @@ export function preferencesFor(key: keyof typeof skins) {
 		appearance: {
 			...rsi.appearance,
 			line: { color: line, transparency: 0 },
-			shade: { color: line, transparency: 94 }
+			shade: { color: line, transparency: key === 'A' ? 97 : 94 },
+			...(key === 'A'
+				? {
+						belowThreshold: { color: bullish, transparency: 0 },
+						aboveThreshold: { color: bearish, transparency: 0 },
+						lowerGuide: { color: bullish, transparency: 70 },
+						upperGuide: { color: bearish, transparency: 70 },
+						centerGuide: { color: line, transparency: 82 },
+						divergence: { color: '#78baff', transparency: 0 },
+						failureSwing: { color: '#ffbe73', transparency: 0 }
+					}
+				: {})
 		}
 	};
 	preferences.rsiPaneHeight = 0.21;
