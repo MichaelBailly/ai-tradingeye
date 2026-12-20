@@ -48,10 +48,13 @@ console.log(
 	const statusBadge = await $('[data-testid="connection-status"]');
 	await statusBadge.waitForExist({ timeout: 20_000 });
 
-	// Configure Alpaca credentials via Provider Settings modal (default delayed_sip + Paper)
-	const providerBtn = await $('[data-testid="provider-settings-btn"]');
-	await providerBtn.waitForClickable({ timeout: 15_000 });
-	await providerBtn.click();
+	// Configure Alpaca credentials via Settings -> Data Providers (default delayed_sip + Paper)
+	const settingsBtn = await $('[data-testid="settings-btn"]');
+	await settingsBtn.waitForClickable({ timeout: 15_000 });
+	await settingsBtn.click();
+	const dataProvidersTab = await $('button=Data Providers');
+	await dataProvidersTab.waitForClickable({ timeout: 10_000 });
+	await dataProvidersTab.click();
 
 	const keyInput = await $('[data-testid="alpaca-key-id-input"]');
 	await keyInput.waitForExist({ timeout: 10_000 });
@@ -210,7 +213,8 @@ console.log(
 		nextCloseOffsetMs: 3_600_000
 	});
 
-	await providerBtn.click();
+	await settingsBtn.click();
+	await (await $('button=Data Providers')).click();
 	const iexBtn = await $('button=IEX');
 	await iexBtn.waitForClickable({ timeout: 10_000 });
 	await iexBtn.click();

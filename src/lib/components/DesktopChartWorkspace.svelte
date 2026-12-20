@@ -7,14 +7,13 @@
 	import type { PriceScalePreferences } from '#lib/chart/preferences.ts';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import CandlestickChart from '#lib/components/CandlestickChart.svelte';
-	import ChartSettingsModal from '#lib/components/ChartSettingsModal.svelte';
 	import CloseGuardDialog from '#lib/components/CloseGuardDialog.svelte';
 	import ConnectionStatusBadge from '#lib/components/ConnectionStatusBadge.svelte';
 	import DrawingToolbar from '#lib/components/DrawingToolbar.svelte';
 	import IndicatorsMenu from '#lib/components/IndicatorsMenu.svelte';
 	import InstrumentSwitcher from '#lib/components/InstrumentSwitcher.svelte';
-	import ProviderSettingsModal from '#lib/components/ProviderSettingsModal.svelte';
 	import SettingsGearIcon from '#lib/components/SettingsGearIcon.svelte';
+	import SettingsModal from '#lib/components/SettingsModal.svelte';
 	import TimeframeSelector from '#lib/components/TimeframeSelector.svelte';
 	import TimezoneToggle from '#lib/components/TimezoneToggle.svelte';
 	import { createDrawingEditing, type DrawingPersistence } from '#lib/drawings/editing.ts';
@@ -75,10 +74,12 @@
 		onOpenProviderSettings
 	}: Props = $props();
 
+	type SettingsSection = 'canvas' | 'candles' | 'skin' | 'providers';
+
 	let switcherRef: { openMenu: () => Promise<void> } | undefined = $state();
 	let timezone = $state<TimezoneMode>(getInitialPreferences().timezone);
-	let chartSettingsOpen = $state(false);
-	let providerSettingsOpen = $state(false);
+	let settingsOpen = $state(false);
+	let settingsInitialSection = $state<SettingsSection>('canvas');
 
 	function getInitialPreferences(): DesktopPreferences {
 		return initialPreferences;
@@ -287,11 +288,16 @@
 		preferencesManager.update((current) => ({ ...current, priceScale }));
 	}
 
+	function openSettings(section: SettingsSection = 'canvas'): void {
+		settingsInitialSection = section;
+		settingsOpen = true;
+	}
+
 	function openProviderSettings(): void {
 		if (onOpenProviderSettings) {
 			onOpenProviderSettings();
 		} else {
-			providerSettingsOpen = true;
+			openSettings('providers');
 		}
 	}
 
@@ -377,35 +383,19 @@
 		<div class="flex items-center gap-2 text-xs">
 			<button
 				type="button"
-				data-testid="provider-settings-btn"
-				aria-label="Provider Settings"
-				title="Configure Alpaca Market Data"
+				data-testid="settings-btn"
+				aria-label="Settings"
+				title="Settings"
 				aria-haspopup="dialog"
-				aria-expanded={providerSettingsOpen}
+				aria-expanded={settingsOpen}
 				onclick={() => {
-					if (onOpenProviderSettings) {
-						onOpenProviderSettings();
+					if (settingsOpen) {
+						settingsOpen = false;
 					} else {
-						providerSettingsOpen = !providerSettingsOpen;
+						openSettings('canvas');
 					}
 				}}
-				class="inline-flex h-7 items-center rounded border px-2 text-xs font-medium transition-colors focus-visible:border-[var(--ui-accent,#2962ff)] focus-visible:outline-none {providerSettingsOpen
-					? 'border-[var(--ui-accent,#2962ff)] bg-[var(--ui-divider,#2a2e39)] text-white'
-					: 'border-[var(--ui-divider,#2a2e39)] bg-[var(--ui-surface,#1e222d)] text-[var(--ui-text,#d1d4dc)] hover:border-[var(--ui-border,#363a45)] hover:bg-[var(--ui-divider,#2a2e39)] hover:text-white'}"
-			>
-				Alpaca
-			</button>
-			<button
-				type="button"
-				data-testid="chart-settings-btn"
-				aria-label="Chart Settings"
-				title="Chart Settings"
-				aria-haspopup="dialog"
-				aria-expanded={chartSettingsOpen}
-				onclick={() => {
-					chartSettingsOpen = !chartSettingsOpen;
-				}}
-				class="inline-flex h-7 w-7 items-center justify-center rounded border transition-colors focus-visible:border-[var(--ui-accent,#2962ff)] focus-visible:outline-none {chartSettingsOpen
+				class="inline-flex h-7 w-7 items-center justify-center rounded border transition-colors focus-visible:border-[var(--ui-accent,#2962ff)] focus-visible:outline-none {settingsOpen
 					? 'border-[var(--ui-accent,#2962ff)] bg-[var(--ui-divider,#2a2e39)] text-white'
 					: 'border-[var(--ui-divider,#2a2e39)] bg-[var(--ui-surface,#1e222d)] text-[var(--ui-text,#d1d4dc)] hover:border-[var(--ui-border,#363a45)] hover:bg-[var(--ui-divider,#2a2e39)] hover:text-white'}"
 			>
@@ -672,27 +662,20 @@
 		</div>
 	</footer>
 
-	{#if chartSettingsOpen}
-		<ChartSettingsModal
+	{#if settingsOpen}
+		<SettingsModal
 			appearance={$chartAppearance}
 			appSkin={$preferencesManager.preferences.appSkin}
 			onAppSkinChange={(appSkin: AppSkinPreferences) =>
 				preferencesManager.update((current) => ({ ...current, appSkin }))}
 			actions={chartAppearance}
+			providerSettings={trackedProviderSettings}
+			initialSection={settingsInitialSection}
+			onProviderConfigurationApplied={handleProviderConfigurationApplied}
+			onProviderCredentialsCleared={handleProviderCredentialsCleared}
 			onReset={chartAppearance.reset}
 			onClose={() => {
-				chartSettingsOpen = false;
-			}}
-		/>
-	{/if}
-
-	{#if providerSettingsOpen}
-		<ProviderSettingsModal
-			providerSettings={trackedProviderSettings}
-			onConfigurationApplied={handleProviderConfigurationApplied}
-			onCredentialsCleared={handleProviderCredentialsCleared}
-			onClose={() => {
-				providerSettingsOpen = false;
+				settingsOpen = false;
 			}}
 		/>
 	{/if}

@@ -7,7 +7,7 @@ const animations = () =>
 				.getAnimations()
 				.filter((a) => a.playState === 'running' && !(a instanceof CSSTransition)).length
 	);
-await $('[data-testid="chart-settings-btn"]').click();
+await $('[data-testid="settings-btn"]').click();
 await $('button=App Skin').click();
 await $('[aria-label="Night Drive"]').click();
 await $('[aria-label="Animate effects"]').click();
@@ -34,7 +34,7 @@ assert.equal(
 	'Restore starts a fresh schedule without replaying missed beats'
 );
 for (let i = 0; i < 4; i++) {
-	await $('[data-testid="chart-settings-btn"]').click();
+	await $('[data-testid="settings-btn"]').click();
 	await $('button=App Skin').click();
 	await $('[aria-label="Night Drive"]').click();
 	assert.equal(await animations(), 0);
@@ -46,7 +46,7 @@ await browser.waitUntil(async () => (await animations()) > 0, {
 	timeoutMsg: 'A single schedule resumes after repeated toggles'
 });
 assert.equal(await animations(), 1);
-await $('[data-testid="chart-settings-btn"]').click();
+await $('[data-testid="settings-btn"]').click();
 await $('button=App Skin').click();
 await $('[aria-label="Animate effects"]').click();
 await $('button=Done').click();
@@ -59,7 +59,7 @@ assert.equal(background, 'rgb(3, 4, 11)');
 await browser.pause(13000);
 assert.equal(await animations(), 0, 'Paused motion stays stopped across a complete circuit period');
 // Leave the shared harness preference store ready for unrelated scenarios.
-await $('[data-testid="chart-settings-btn"]').click();
+await $('[data-testid="settings-btn"]').click();
 await $('button=App Skin').click();
 await $('[aria-label="Night Drive"]').click();
 await $('button=Done').click();

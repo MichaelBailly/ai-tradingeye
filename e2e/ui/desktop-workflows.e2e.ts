@@ -321,9 +321,10 @@ test('configures Alpaca provider without leaking secrets, clears credentials whi
 	const chartPage = page.getByTestId('desktop-chart-page');
 	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
 
-	// Configure Alpaca via Provider Settings modal: rejected key error must not leak secrets
-	await page.getByTestId('provider-settings-btn').click();
-	await expect(page.getByTestId('provider-settings-modal')).toBeVisible();
+	// Configure Alpaca via Settings -> Data Providers: rejected key error must not leak secrets
+	await page.getByTestId('settings-btn').click();
+	await expect(page.getByTestId('settings-modal')).toBeVisible();
+	await page.getByRole('tab', { name: 'Data Providers', exact: true }).click();
 	await page.getByTestId('alpaca-key-id-input').fill('PK_BAD_KEY');
 	await page.getByTestId('alpaca-secret-key-input').fill('TOP_SECRET_VALUE');
 	await page.getByTestId('provider-save-btn').click();
@@ -347,7 +348,8 @@ test('configures Alpaca provider without leaking secrets, clears credentials whi
 	await page.locator('[data-testid="instrument-option"][data-instrument="NASDAQ:AAPL"]').click();
 	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'NASDAQ:AAPL');
 
-	await page.getByTestId('provider-settings-btn').click();
+	await page.getByTestId('settings-btn').click();
+	await page.getByRole('tab', { name: 'Data Providers', exact: true }).click();
 	await page.getByTestId('provider-clear-btn').click();
 	await page.getByTestId('provider-clear-confirm-btn').click();
 	await page.keyboard.press('Escape');
@@ -392,7 +394,7 @@ test('configures Alpaca provider without leaking secrets, clears credentials whi
 		.toBe(true);
 });
 
-test('all seven Settings Dialogs leave the chart undimmed while retaining modal controls', async ({
+test('all six Settings Dialogs leave the chart undimmed while retaining modal controls', async ({
 	page
 }) => {
 	await installMockDesktopIpc(page);
@@ -419,23 +421,20 @@ test('all seven Settings Dialogs leave the chart undimmed while retaining modal 
 		await expect(chartPage).toHaveAttribute('data-loaded-timeframe', '1D');
 	}
 
-	for (const openerId of ['chart-settings-btn', 'provider-settings-btn']) {
-		const opener = page.getByTestId(openerId);
-		await opener.click();
-		await checkDialog();
-		if (openerId === 'provider-settings-btn') {
-			await page.getByTestId('alpaca-key-id-input').fill('UNSAVED');
-		} else {
-			await page.getByTestId('chart-bg-mode-solid').click();
-			await page.getByLabel('Background color', { exact: true }).fill('#123456');
-			await expect(page.getByLabel('Background color', { exact: true })).toHaveValue('#123456');
-		}
-		await page.keyboard.press('Escape');
-		await expect(page.getByRole('dialog')).toHaveCount(0);
-		await expect(opener).toBeFocused();
-	}
+	const settingsOpener = page.getByTestId('settings-btn');
+	await settingsOpener.click();
+	await checkDialog();
+	await page.getByTestId('chart-bg-mode-solid').click();
+	await page.getByLabel('Background color', { exact: true }).fill('#123456');
+	await expect(page.getByLabel('Background color', { exact: true })).toHaveValue('#123456');
+	await page.getByRole('tab', { name: 'Data Providers', exact: true }).click();
+	await page.getByTestId('alpaca-key-id-input').fill('UNSAVED');
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(settingsOpener).toBeFocused();
 
-	await page.getByTestId('provider-settings-btn').click();
+	await settingsOpener.click();
+	await page.getByRole('tab', { name: 'Data Providers', exact: true }).click();
 	await expect(page.getByTestId('alpaca-key-id-input')).toHaveValue('');
 	await page.getByRole('dialog').getByRole('button', { name: /close/i }).click();
 	await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -510,7 +509,7 @@ test('transparent Settings barrier blocks chart zoom and dialog drags until dism
 		'data-loaded-timeframe',
 		'1D'
 	);
-	await page.getByTestId('chart-settings-btn').click();
+	await page.getByTestId('settings-btn').click();
 	const dialog = page.getByRole('dialog');
 	const canvas = await page.getByTestId('candlestick-canvas').boundingBox();
 	if (!canvas) throw new Error('Missing canvas');

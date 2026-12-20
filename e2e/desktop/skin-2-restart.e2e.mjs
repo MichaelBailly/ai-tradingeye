@@ -6,7 +6,7 @@ const config = process.env.TRADINGEYE_E2E_CONFIG_DIR;
 const baseline = JSON.parse(readFileSync(join(config, 'skin-baseline.json'), 'utf8'));
 const read = () => JSON.parse(readFileSync(join(config, 'preferences.json'), 'utf8')).preferences;
 await browser.emulateReducedMotion(false);
-await $('[data-testid="chart-settings-btn"]').click();
+await $('[data-testid="settings-btn"]').click();
 await $('button=App Skin').click();
 assert.equal(await browser.execute((el) => el.checked, $('[aria-label="Night Drive"]')), true);
 assert.equal(await browser.execute((el) => el.checked, $('[aria-label="Animate effects"]')), false);

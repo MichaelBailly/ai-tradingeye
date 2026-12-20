@@ -1,20 +1,29 @@
 <script lang="ts">
-	import type { AppSkinPreferences } from '#lib/ipc/types.ts';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import type {
 		CandlePart,
 		ChartAppearance,
 		ChartAppearanceActions
 	} from '#lib/chart/appearance.ts';
+	import type { ProviderSettingsClient } from '#lib/ipc/client.ts';
+	import type { AppSkinPreferences, ProviderConfiguration } from '#lib/ipc/types.ts';
 	import ColorSliderRow from './ColorSliderRow.svelte';
+	import DataProvidersPanel from './DataProvidersPanel.svelte';
 	import SegmentedControl from './SegmentedControl.svelte';
-	import SettingsDialog, { type SettingsTab } from './SettingsDialog.svelte';
+	import SettingsDialog, { type SettingsNavGroup } from './SettingsDialog.svelte';
+
+	type SettingsSection = 'canvas' | 'candles' | 'skin' | 'providers';
 
 	interface Props {
 		appearance: ChartAppearance;
 		appSkin?: AppSkinPreferences;
 		onAppSkinChange?: (skin: AppSkinPreferences) => void;
 		actions: ChartAppearanceActions;
+		providerSettings: ProviderSettingsClient;
+		initialSection?: SettingsSection;
+		initialProviderConfiguration?: ProviderConfiguration;
+		onProviderConfigurationApplied?: (config: ProviderConfiguration) => void;
+		onProviderCredentialsCleared?: (config: ProviderConfiguration) => void;
 		onReset?: () => void;
 		onClose: () => void;
 	}
@@ -22,16 +31,32 @@
 	let {
 		appearance,
 		actions,
+		providerSettings,
 		appSkin = { nightDrive: false, animateEffects: null },
 		onAppSkinChange,
+		initialSection = 'canvas',
+		initialProviderConfiguration = undefined,
+		onProviderConfigurationApplied = undefined,
+		onProviderCredentialsCleared = undefined,
 		onReset = undefined,
 		onClose
 	}: Props = $props();
 
-	const TABS: readonly SettingsTab[] = [
-		{ id: 'skin', label: 'App Skin' },
-		{ id: 'canvas', label: 'Canvas' },
-		{ id: 'candles', label: 'Candles' }
+	const NAV_GROUPS: readonly SettingsNavGroup[] = [
+		{
+			id: 'appearance',
+			label: 'Appearance',
+			items: [
+				{ id: 'canvas', label: 'Canvas' },
+				{ id: 'candles', label: 'Candles' },
+				{ id: 'skin', label: 'App Skin' }
+			]
+		},
+		{
+			id: 'market-data',
+			label: 'Market Data',
+			items: [{ id: 'providers', label: 'Data Providers' }]
+		}
 	];
 
 	const BACKGROUND_MODE_OPTIONS = [
@@ -56,13 +81,30 @@
 		{ id: 'wick', label: 'Wick' }
 	];
 
-	let activeTab = $state<'canvas' | 'candles' | 'skin'>('canvas');
+	function getInitialSection(): SettingsSection {
+		return initialSection;
+	}
+
+	let activeSection = $state<SettingsSection>(getInitialSection());
+	let providersMounted = $state(getInitialSection() === 'providers');
+
+	const isChartAppearanceSection = $derived(
+		activeSection === 'canvas' || activeSection === 'candles'
+	);
 	const verticalGridEnabled = $derived(
 		appearance.grid.mode === 'both' || appearance.grid.mode === 'vertical'
 	);
 	const horizontalGridEnabled = $derived(
 		appearance.grid.mode === 'both' || appearance.grid.mode === 'horizontal'
 	);
+
+	function handleSectionChange(sectionId: string): void {
+		const next = sectionId as SettingsSection;
+		activeSection = next;
+		if (next === 'providers') {
+			providersMounted = true;
+		}
+	}
 </script>
 
 {#snippet colorPickerRow(
@@ -93,58 +135,32 @@
 {/snippet}
 
 <SettingsDialog
-	title="Chart Settings"
-	titleId="chart-settings-title"
-	closeLabel="Close Chart Settings"
-	backdropTestId="chart-settings-backdrop"
-	modalTestId="chart-settings-modal"
-	size="md"
-	tabs={TABS}
-	{activeTab}
-	onTabChange={(tabId) => {
-		activeTab = tabId as 'canvas' | 'candles' | 'skin';
-	}}
-	{onReset}
-	resetDisabled={appSkin.nightDrive || activeTab === 'skin'}
+	title="Settings"
+	titleId="settings-dialog-title"
+	closeLabel="Close Settings"
+	closeTestId="settings-close-btn"
+	backdropTestId="settings-backdrop"
+	modalTestId="settings-modal"
+	size="lg"
+	navGroups={NAV_GROUPS}
+	activeTab={activeSection}
+	onTabChange={handleSectionChange}
+	onReset={isChartAppearanceSection ? onReset : undefined}
+	resetDisabled={appSkin.nightDrive}
 	{onClose}
 >
-	<div
-		role="tabpanel"
-		id="chart-settings-title-panel-skin"
-		aria-labelledby="chart-settings-title-tab-skin"
-		hidden={activeTab !== 'skin'}
-		class="space-y-4"
-	>
-		<label class="flex items-center gap-2"
-			><input
-				type="checkbox"
-				aria-label="Night Drive"
-				checked={appSkin.nightDrive}
-				onchange={(e) => onAppSkinChange?.({ ...appSkin, nightDrive: e.currentTarget.checked })}
-			/>Night Drive</label
-		>
-		<label class="flex items-center gap-2"
-			><input
-				type="checkbox"
-				aria-label="Animate effects"
-				checked={appSkin.animateEffects ?? !prefersReducedMotion.current}
-				onchange={(e) => onAppSkinChange?.({ ...appSkin, animateEffects: e.currentTarget.checked })}
-			/>Animate effects</label
-		>
-		<p>
-			Neon styling across the application. Your Chart Appearance and Indicator Appearance are
-			preserved.
-		</p>
-	</div>
-	{#if appSkin.nightDrive && activeTab !== 'skin'}<p class="mb-3">
+	{#if appSkin.nightDrive && isChartAppearanceSection}
+		<p class="mb-3 text-xs text-[var(--ui-muted,#787b86)]">
 			Turn off Night Drive in App Skin to edit appearance.
-		</p>{/if}
+		</p>
+	{/if}
+
 	<fieldset disabled={appSkin.nightDrive} class="min-w-0">
 		<div
 			role="tabpanel"
-			id="chart-settings-title-panel-canvas"
-			aria-labelledby="chart-settings-title-tab-canvas"
-			hidden={activeTab !== 'canvas'}
+			id="settings-dialog-title-panel-canvas"
+			aria-labelledby="settings-dialog-title-tab-canvas"
+			hidden={activeSection !== 'canvas'}
 			class="space-y-4"
 		>
 			<section class="space-y-3" aria-label="Background">
@@ -243,9 +259,9 @@
 
 		<div
 			role="tabpanel"
-			id="chart-settings-title-panel-candles"
-			aria-labelledby="chart-settings-title-tab-candles"
-			hidden={activeTab !== 'candles'}
+			id="settings-dialog-title-panel-candles"
+			aria-labelledby="settings-dialog-title-tab-candles"
+			hidden={activeSection !== 'candles'}
 			class="space-y-3"
 		>
 			<div
@@ -304,4 +320,51 @@
 			</div>
 		</div>
 	</fieldset>
+
+	<div
+		role="tabpanel"
+		id="settings-dialog-title-panel-skin"
+		aria-labelledby="settings-dialog-title-tab-skin"
+		hidden={activeSection !== 'skin'}
+		class="space-y-4"
+	>
+		<label class="flex items-center gap-2">
+			<input
+				type="checkbox"
+				aria-label="Night Drive"
+				checked={appSkin.nightDrive}
+				onchange={(e) => onAppSkinChange?.({ ...appSkin, nightDrive: e.currentTarget.checked })}
+			/>
+			Night Drive
+		</label>
+		<label class="flex items-center gap-2">
+			<input
+				type="checkbox"
+				aria-label="Animate effects"
+				checked={appSkin.animateEffects ?? !prefersReducedMotion.current}
+				onchange={(e) => onAppSkinChange?.({ ...appSkin, animateEffects: e.currentTarget.checked })}
+			/>
+			Animate effects
+		</label>
+		<p class="text-xs text-[var(--ui-muted,#787b86)]">
+			Neon styling across the application. Your Chart Appearance and Indicator Appearance are
+			preserved.
+		</p>
+	</div>
+
+	<div
+		role="tabpanel"
+		id="settings-dialog-title-panel-providers"
+		aria-labelledby="settings-dialog-title-tab-providers"
+		hidden={activeSection !== 'providers'}
+	>
+		{#if providersMounted}
+			<DataProvidersPanel
+				{providerSettings}
+				initialConfiguration={initialProviderConfiguration}
+				onConfigurationApplied={onProviderConfigurationApplied}
+				onCredentialsCleared={onProviderCredentialsCleared}
+			/>
+		{/if}
+	</div>
 </SettingsDialog>

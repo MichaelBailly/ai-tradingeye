@@ -8,7 +8,6 @@
 		ProviderConfigurationInput
 	} from '#lib/ipc/types.ts';
 	import SegmentedControl from './SegmentedControl.svelte';
-	import SettingsDialog from './SettingsDialog.svelte';
 	import SettingsField from './SettingsField.svelte';
 
 	interface Props {
@@ -16,7 +15,6 @@
 		initialConfiguration?: ProviderConfiguration;
 		onConfigurationApplied?: (config: ProviderConfiguration) => void;
 		onCredentialsCleared?: (config: ProviderConfiguration) => void;
-		onClose: () => void;
 	}
 
 	const DEFAULT_CONFIG: ProviderConfiguration = {
@@ -38,12 +36,19 @@
 		{ value: 'iex' as const, label: 'IEX', testId: 'alpaca-feed-iex' }
 	];
 
+	const DEFINITE_PRE_COMMIT_ERROR_CODES = new Set([
+		'invalid_input',
+		'provider_authentication_failed',
+		'provider_feed_access_denied',
+		'provider_failure',
+		'storage_failure'
+	]);
+
 	let {
 		providerSettings,
 		initialConfiguration = undefined,
 		onConfigurationApplied = undefined,
-		onCredentialsCleared = undefined,
-		onClose
+		onCredentialsCleared = undefined
 	}: Props = $props();
 
 	let savedConfig = $state<ProviderConfiguration>(DEFAULT_CONFIG);
@@ -159,14 +164,6 @@
 		}
 	}
 
-	const DEFINITE_PRE_COMMIT_ERROR_CODES = new Set([
-		'invalid_input',
-		'provider_authentication_failed',
-		'provider_feed_access_denied',
-		'provider_failure',
-		'storage_failure'
-	]);
-
 	async function reconcileUncertainOutcome(previous: ProviderConfiguration): Promise<void> {
 		try {
 			const current = await providerSettings.getConfiguration();
@@ -269,17 +266,33 @@
 	}
 </script>
 
-<SettingsDialog
-	title="Alpaca Market Data"
-	titleId="provider-settings-title"
-	closeLabel="Close Alpaca settings"
-	closeTestId="provider-settings-close-btn"
-	backdropTestId="provider-settings-backdrop"
-	modalTestId="provider-settings-modal"
-	size="md"
-	{onClose}
->
-	<div class="space-y-4">
+<div class="space-y-4">
+	<section
+		class="flex items-center justify-between gap-3 rounded border border-[var(--ui-divider,#2a2e39)] bg-[var(--ui-canvas,#131722)] px-3 py-2"
+		aria-label="Kraken Data Provider"
+		data-testid="kraken-provider-row"
+	>
+		<span class="text-xs font-medium text-white">Kraken</span>
+		<span class="text-[11px] text-[var(--ui-muted,#787b86)]">
+			Built-in — no configuration required
+		</span>
+	</section>
+
+	<section class="space-y-4 border-t border-[var(--ui-divider,#2a2e39)] pt-4" aria-label="Alpaca">
+		<div class="flex items-center justify-between gap-2">
+			<h3 class="text-xs font-semibold text-white">Alpaca</h3>
+			{#if !loading && !loadError}
+				<span
+					class="text-xs font-medium {savedConfig.alpaca.configured
+						? 'text-[#26a69a]'
+						: 'text-[var(--ui-muted,#787b86)]'}"
+					data-testid="alpaca-configured-status"
+				>
+					{savedConfig.alpaca.configured ? 'Configured' : 'Not configured'}
+				</span>
+			{/if}
+		</div>
+
 		{#if loading}
 			<p
 				class="text-xs text-[var(--ui-muted,#787b86)]"
@@ -305,28 +318,13 @@
 			</div>
 		{:else}
 			<div
-				class="flex items-center justify-between rounded border border-[var(--ui-divider,#2a2e39)] bg-[var(--ui-canvas,#131722)] px-3 py-2"
-				data-testid="alpaca-status-banner"
-			>
-				<span class="text-xs text-[var(--ui-muted,#787b86)]">Credentials status</span>
-				<span
-					class="text-xs font-medium {savedConfig.alpaca.configured
-						? 'text-[#26a69a]'
-						: 'text-[var(--ui-text,#d1d4dc)]'}"
-					data-testid="alpaca-configured-status"
-				>
-					{savedConfig.alpaca.configured ? 'Configured' : 'Not configured'}
-				</span>
-			</div>
-
-			<div
 				class="rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)]/80 px-3 py-2 text-[11px] leading-relaxed text-[var(--ui-muted,#787b86)]"
 				data-testid="alpaca-storage-notice"
 			>
 				Alpaca API credentials are stored <strong class="font-medium text-[var(--ui-text,#d1d4dc)]">
 					unencrypted locally in SQLite
 				</strong> on this device (no OS keyring or Stronghold). Saved keys are never sent back to the
-				UI or written to logs. Kraken requires no configuration.
+				UI or written to logs.
 			</div>
 
 			<div class="space-y-3">
@@ -483,5 +481,5 @@
 				</div>
 			{/if}
 		{/if}
-	</div>
-</SettingsDialog>
+	</section>
+</div>

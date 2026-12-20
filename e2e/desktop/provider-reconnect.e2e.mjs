@@ -64,9 +64,12 @@ console.log(
 		await statusBadge.waitForExist({ timeout: 20_000 });
 
 		// Ensure Alpaca is configured with delayed_sip and Paper mode
-		const providerBtn = await $('[data-testid="provider-settings-btn"]');
-		await providerBtn.waitForClickable({ timeout: 15_000 });
-		await providerBtn.click();
+		const settingsBtn = await $('[data-testid="settings-btn"]');
+		await settingsBtn.waitForClickable({ timeout: 15_000 });
+		await settingsBtn.click();
+		const dataProvidersTab = await $('button=Data Providers');
+		await dataProvidersTab.waitForClickable({ timeout: 10_000 });
+		await dataProvidersTab.click();
 
 		const keyInput = await $('[data-testid="alpaca-key-id-input"]');
 		await keyInput.waitForExist({ timeout: 10_000 });
@@ -104,7 +107,8 @@ console.log(
 
 		// 1. Validation failure (denied SIP feed) must expose visible error without leaking secrets
 		// and retain the working delayed_sip configuration.
-		await providerBtn.click();
+		await settingsBtn.click();
+		await (await $('button=Data Providers')).click();
 		await (await $('[data-testid="alpaca-feed-sip"]')).click();
 		await (await $('[data-testid="provider-save-btn"]')).click();
 		await browser.waitUntil(
@@ -193,7 +197,8 @@ console.log(
 
 		// 3. Clear credentials -> disconnects Alpaca WS, retains selected Stock + cached Candles,
 		// and surfaces "Configure Alpaca to continue" banner.
-		await providerBtn.click();
+		await settingsBtn.click();
+		await (await $('button=Data Providers')).click();
 		const clearBtn = await $('[data-testid="provider-clear-btn"]');
 		await clearBtn.waitForClickable({ timeout: 10_000 });
 		await clearBtn.click();
