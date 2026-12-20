@@ -48,7 +48,7 @@ When the Svelte MCP server is available in your session, use it for Svelte 5 / S
 
 - `list-sections`: Discover available Svelte 5 / SvelteKit documentation sections first when researching Svelte topics.
 - `get-documentation`: Fetch all relevant sections identified via `list-sections`.
-- `svelte-autofixer`: Run on Svelte components you write or edit until no issues or suggestions remain.
+- `svelte-autofixer`: Run on Svelte components you write or edit. Fix all errors. Review each distinct suggestion. Fix suggestions that identify a problem introduced by the change. Explain why any remaining suggestion requires no change.
 - `playground-link`: Only generate on explicit user request, and never for code written into project files.
 
 ## Agent Skills & Domain Docs
