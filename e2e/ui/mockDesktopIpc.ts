@@ -73,43 +73,24 @@ export async function installMockDesktopIpc(
 			}
 
 			function buildCreatedDrawing(input: CreateDrawingInput, id: string, now: number): Drawing {
-				const locked = input.locked ?? false;
+				const base = {
+					locked: input.locked ?? false,
+					id,
+					instrument: input.instrument,
+					points: [{ ...input.points[0] }, { ...input.points[1] }] satisfies Drawing['points'],
+					createdAt: now,
+					updatedAt: now
+				};
 				switch (input.type) {
 					case 'rectangle':
-						return {
-							locked,
-							id,
-							instrument: input.instrument,
-							type: 'rectangle',
-							points: input.points,
-							style: { ...persisted.preferences.drawingDefaults.rectangle, ...input.style },
-							createdAt: now,
-							updatedAt: now
-						};
+						return { ...base, type: 'rectangle', style: { ...input.style } };
 					case 'ray':
-						return {
-							locked,
-							id,
-							instrument: input.instrument,
-							type: 'ray',
-							points: input.points,
-							style: { ...persisted.preferences.drawingDefaults.ray, ...input.style },
-							createdAt: now,
-							updatedAt: now
-						};
+						return { ...base, type: 'ray', style: { ...input.style } };
 					case 'fibonacci_retracement':
 						return {
-							locked,
-							id,
-							instrument: input.instrument,
+							...base,
 							type: 'fibonacci_retracement',
-							points: input.points,
-							style: {
-								...persisted.preferences.drawingDefaults.fibonacciRetracement,
-								...input.style
-							},
-							createdAt: now,
-							updatedAt: now
+							style: structuredClone(input.style)
 						};
 				}
 			}

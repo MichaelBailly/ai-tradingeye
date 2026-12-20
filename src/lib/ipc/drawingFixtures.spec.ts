@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_DESKTOP_PREFERENCES } from '#lib/preferences/desktop.ts';
 import {
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	DEFAULT_RAY_STYLE,
@@ -22,8 +21,7 @@ describe('Drawing IPC fixture builders', () => {
 			},
 			{
 				id: 'rect-1',
-				now: 1704240000000,
-				defaults: DEFAULT_DESKTOP_PREFERENCES.drawingDefaults
+				now: 1704240000000
 			}
 		);
 

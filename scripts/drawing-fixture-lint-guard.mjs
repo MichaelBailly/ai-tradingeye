@@ -25,6 +25,11 @@ export const DRAWING_FIXTURE_GUARD_SELECTORS = [
 	{
 		selector: `:matches(TSAsExpression, TSTypeAssertion) > .typeAnnotation :not(TSIndexedAccessType) > TSTypeReference[typeName.name=${DRAWING_RESPONSE_TYPE_PATTERN}]`,
 		message: DRAWING_FIXTURE_GUARD_MESSAGE
+	},
+	{
+		selector:
+			':matches(TSAsExpression, TSTypeAssertion) TSIndexedAccessType[objectType.typeName.name="DrawingsResponse"]',
+		message: DRAWING_FIXTURE_GUARD_MESSAGE
 	}
 ];
 

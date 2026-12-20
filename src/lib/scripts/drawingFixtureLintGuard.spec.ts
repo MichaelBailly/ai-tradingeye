@@ -58,6 +58,10 @@ describe('Drawing fixture ESLint guard', () => {
 		[
 			'object wrapper assertion',
 			'const r = { instrument: "KRAKEN:BTC/USD", drawings: [{}] } as { instrument: string; drawings: Drawing[] };'
+		],
+		[
+			'indexed access into DrawingsResponse drawings',
+			'const list = [{ id: "1" }] as DrawingsResponse["drawings"];'
 		]
 	])('rejects prohibited fixture assertion: %s', (_label, code) => {
 		const messages = lintFixtureSnippet(code);

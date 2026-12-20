@@ -1,9 +1,5 @@
-import type { DrawingDefaults } from './types.ts';
 import {
 	applyDrawingUpdate,
-	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
-	DEFAULT_RAY_STYLE,
-	DEFAULT_RECTANGLE_STYLE,
 	type CreateDrawingInput,
 	type Drawing,
 	type UpdateDrawingInput
@@ -12,7 +8,6 @@ import {
 export interface CreateDrawingFixtureMeta {
 	id: string;
 	now: number;
-	defaults?: DrawingDefaults;
 }
 
 /**
@@ -23,50 +18,21 @@ export function buildDrawingFromCreateInput(
 	input: CreateDrawingInput,
 	meta: CreateDrawingFixtureMeta
 ): Drawing {
-	const locked = input.locked ?? false;
+	const base = {
+		locked: input.locked ?? false,
+		id: meta.id,
+		instrument: input.instrument,
+		points: [{ ...input.points[0] }, { ...input.points[1] }] satisfies Drawing['points'],
+		createdAt: meta.now,
+		updatedAt: meta.now
+	};
 	switch (input.type) {
 		case 'rectangle':
-			return {
-				locked,
-				id: meta.id,
-				instrument: input.instrument,
-				type: 'rectangle',
-				points: input.points,
-				style: {
-					...(meta.defaults?.rectangle ?? DEFAULT_RECTANGLE_STYLE),
-					...input.style
-				},
-				createdAt: meta.now,
-				updatedAt: meta.now
-			};
+			return { ...base, type: 'rectangle', style: { ...input.style } };
 		case 'ray':
-			return {
-				locked,
-				id: meta.id,
-				instrument: input.instrument,
-				type: 'ray',
-				points: input.points,
-				style: {
-					...(meta.defaults?.ray ?? DEFAULT_RAY_STYLE),
-					...input.style
-				},
-				createdAt: meta.now,
-				updatedAt: meta.now
-			};
+			return { ...base, type: 'ray', style: { ...input.style } };
 		case 'fibonacci_retracement':
-			return {
-				locked,
-				id: meta.id,
-				instrument: input.instrument,
-				type: 'fibonacci_retracement',
-				points: input.points,
-				style: {
-					...(meta.defaults?.fibonacciRetracement ?? DEFAULT_FIBONACCI_RETRACEMENT_STYLE),
-					...input.style
-				},
-				createdAt: meta.now,
-				updatedAt: meta.now
-			};
+			return { ...base, type: 'fibonacci_retracement', style: structuredClone(input.style) };
 	}
 }
 
