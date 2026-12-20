@@ -64,6 +64,10 @@ _Avoid_: X-axis, horizontal axis
 The remembered visual styling of the chart canvas — background, grid lines, and **Candles** — shared across all **Instruments** and **Timeframes**.
 _Avoid_: Chart theme, color scheme, skin
 
+**App Skin**:
+A coordinated visual treatment of the application’s controls, **Settings Dialogs**, and chart, including decorative effects. Enabling or disabling an App Skin preserves the underlying **Chart Appearance** and **Indicator Appearance**, **Indicator Parameters**, **Indicator Visibility**, and **Drawings**.
+_Avoid_: Chart Appearance, Chart theme
+
 **Drawing**:
 A user-created geometric annotation anchored to an **Instrument** by UTC timestamp and price, visible across all **Timeframes** of that **Instrument**.
 _Avoid_: Annotation, overlay, shape, object
