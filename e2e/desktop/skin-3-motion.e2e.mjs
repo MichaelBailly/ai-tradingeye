@@ -63,3 +63,14 @@ await $('[data-testid="chart-settings-btn"]').click();
 await $('button=App Skin').click();
 await $('[aria-label="Night Drive"]').click();
 await $('button=Done').click();
+// The next startup scenario expects the harness's default market selection.
+await $('button=1D').click();
+await $('[data-testid="instrument-switcher-trigger"]').click();
+await $('button*=BTC/USD').click();
+await browser.waitUntil(
+	async () =>
+		(await $('[data-testid="desktop-chart-page"]').getAttribute('data-loaded-instrument')) ===
+			'KRAKEN:BTC/USD' &&
+		(await $('[data-testid="desktop-chart-page"]').getAttribute('data-loaded-timeframe')) === '1D',
+	{ timeout: 15000, timeoutMsg: 'Restore default market selection after skin scenarios' }
+);
