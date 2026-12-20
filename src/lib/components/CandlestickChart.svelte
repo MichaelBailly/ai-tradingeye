@@ -108,6 +108,7 @@
 		onSelectedDrawingChange?: (drawingId: string | null) => void;
 		onCreateDrawing?: (draft: DrawingDraft) => void;
 		onUpdateDrawingPoints?: (drawingId: string, points: Drawing['points']) => void;
+		onUpdateDrawingLock?: (drawingId: string, locked: boolean) => void;
 		onUpdateDrawingStyle?: (drawingId: string, style: Drawing['style']) => void;
 		onDeleteDrawing?: (drawingId: string) => void;
 		onOpenSettings?: (drawingId: string) => void;
@@ -154,6 +155,7 @@
 		onCreateDrawing = undefined,
 		onUpdateDrawingPoints = undefined,
 		onUpdateDrawingStyle = undefined,
+		onUpdateDrawingLock = undefined,
 		onDeleteDrawing = undefined,
 		onOpenSettings = undefined,
 		controller = new ChartController()
@@ -224,6 +226,7 @@
 					update: (id, patch) => {
 						if (patch.points) onUpdateDrawingPoints?.(id, patch.points);
 						if (patch.style) onUpdateDrawingStyle?.(id, patch.style);
+						if (patch.locked !== undefined) onUpdateDrawingLock?.(id, patch.locked);
 						return Promise.resolve();
 					},
 					delete: (id) => {
@@ -842,7 +845,7 @@
 		<RectangleFloatingToolbar
 			locked={lockAllDrawings || selectedRectangle.locked}
 			{lockAllDrawings}
-			onToggleLock={() => void editing.toggleLock(selectedRectangle!.id)}
+			onToggleLock={() => void editing.toggleLock(selectedRectangle.id)}
 			drawing={selectedRectangle}
 			geometry={selectedGeometry}
 			plotWidth={plotBounds.width}
@@ -875,7 +878,7 @@
 		<FibonacciFloatingToolbar
 			locked={lockAllDrawings || selectedFibonacci.locked}
 			{lockAllDrawings}
-			onToggleLock={() => void editing.toggleLock(selectedFibonacci!.id)}
+			onToggleLock={() => void editing.toggleLock(selectedFibonacci.id)}
 			onOpenSettings={() => {
 				if (selectedFibonacci) handleOpenSettings(selectedFibonacci.id);
 			}}
@@ -925,7 +928,7 @@
 		<RayFloatingToolbar
 			locked={lockAllDrawings || selectedRay.locked}
 			{lockAllDrawings}
-			onToggleLock={() => void editing.toggleLock(selectedRay!.id)}
+			onToggleLock={() => void editing.toggleLock(selectedRay.id)}
 			geometry={selectedGeometry}
 			plotWidth={plotBounds.width}
 			plotHeight={plotBounds.height}
@@ -942,7 +945,7 @@
 		<RaySettingsModal
 			locked={lockAllDrawings || settingsRay.locked}
 			{lockAllDrawings}
-			onToggleLock={() => void editing.toggleLock(settingsRay!.id)}
+			onToggleLock={() => void editing.toggleLock(settingsRay.id)}
 			drawing={settingsRay}
 			{timezone}
 			{priceDecimals}
@@ -968,7 +971,7 @@
 		<FibonacciSettingsModal
 			locked={lockAllDrawings || settingsFibonacci.locked}
 			{lockAllDrawings}
-			onToggleLock={() => void editing.toggleLock(settingsFibonacci!.id)}
+			onToggleLock={() => void editing.toggleLock(settingsFibonacci.id)}
 			drawing={settingsFibonacci}
 			{templateCollection}
 			onApplyTemplate={(template: DrawingTemplate<'fibonacci_retracement'>) => {
@@ -994,7 +997,7 @@
 		<RectangleSettingsModal
 			locked={lockAllDrawings || settingsRectangle.locked}
 			{lockAllDrawings}
-			onToggleLock={() => void editing.toggleLock(settingsRectangle!.id)}
+			onToggleLock={() => void editing.toggleLock(settingsRectangle.id)}
 			drawing={settingsRectangle}
 			{templateCollection}
 			onApplyTemplate={(template: DrawingTemplate<'rectangle'>) => {

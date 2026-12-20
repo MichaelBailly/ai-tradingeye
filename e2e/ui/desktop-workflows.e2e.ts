@@ -582,3 +582,45 @@ test('remembers Magnet Mode independently from the active Drawing tool and leave
 	await page.getByTestId('tool-pointer').click();
 	await expect(page.getByRole('menu')).toHaveCount(0);
 });
+
+test('protects Drawings globally while allowing navigation, creation, and unlocked copies', async ({
+	page
+}) => {
+	await installMockDesktopIpc(page);
+	await page.goto('/');
+	const chart = page.getByTestId('desktop-chart-page');
+	await expect(chart).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+	await page.getByTestId('tool-rectangle').click();
+	await drawOnCanvas(page, 0.25, 0.3, 0.55, 0.55);
+	await expect(chart).toHaveAttribute('data-drawing-count', '1');
+	const canvas = page.getByTestId('candlestick-canvas');
+	const box = (await canvas.boundingBox())!;
+	await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.4);
+	const toolbar = page.getByTestId('rectangle-floating-toolbar');
+	await toolbar.getByRole('button', { name: 'Lock Drawing', exact: true }).click();
+	await page.keyboard.press('Delete');
+	await page.keyboard.press('Backspace');
+	await expect(toolbar.getByRole('button', { name: 'Delete rectangle' })).toBeDisabled();
+	await page.getByRole('button', { name: 'Lock All Drawings', exact: true }).click();
+	await expect(toolbar.getByRole('button', { name: 'Unlock Drawing', exact: true })).toBeDisabled();
+	await expect(
+		toolbar.getByRole('button', { name: 'Unlock Drawing', exact: true }).locator('..')
+	).toHaveAttribute('title', /left toolbar/);
+	await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.4);
+	await page.keyboard.press('Control+c');
+	await page.keyboard.press('Control+v');
+	await expect(chart).toHaveAttribute('data-drawing-count', '2');
+	await expect(toolbar.getByRole('button', { name: 'Delete rectangle' })).toBeDisabled();
+	await page.getByRole('button', { name: 'Lock All Drawings', exact: true }).click();
+	await expect(toolbar.getByRole('button', { name: 'Lock Drawing', exact: true })).toBeEnabled();
+	await expect(toolbar.getByRole('button', { name: 'Delete rectangle' })).toBeEnabled();
+	await page.getByRole('button', { name: 'Lock All Drawings', exact: true }).click();
+	await page.getByTestId('tool-ray').click();
+	await drawOnCanvas(page, 0.65, 0.65, 0.8, 0.4);
+	await expect(chart).toHaveAttribute('data-drawing-count', '3');
+	await page.reload();
+	await expect(
+		page.getByRole('button', { name: 'Lock All Drawings', exact: true })
+	).toHaveAttribute('aria-pressed', 'true');
+	await expect(chart).toHaveAttribute('data-drawing-count', '3');
+});
