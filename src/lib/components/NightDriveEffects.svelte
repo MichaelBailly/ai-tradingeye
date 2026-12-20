@@ -76,7 +76,7 @@
 						{ transform: 'scale(1.13)', offset: 0.6667, easing: 'ease-out' },
 						{ transform: 'scale(1)', offset: 1 }
 					],
-					{ duration: 960 }
+					{ duration: 960, easing: 'steps(24, end)' }
 				)
 			);
 			later(beat, 8000);

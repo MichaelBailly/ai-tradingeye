@@ -255,7 +255,14 @@ try {
 	await cdp.send('HeapProfiler.collectGarbage');
 	results.resourcesBefore = await cdp.send('Memory.getDOMCounters');
 	await settings(true, true);
-	await page.waitForTimeout(8500);
+	await page.waitForFunction(
+		() =>
+			document
+				.getAnimations()
+				.some((a) => a.playState === 'running' && !(a instanceof CSSTransition)),
+		undefined,
+		{ timeout: 15000 }
+	);
 	assert.ok(
 		await page.evaluate(() => document.getAnimations().some((a) => a.playState === 'running')),
 		'Eye should be active'
@@ -301,9 +308,17 @@ try {
 	const soakBefore = await metrics();
 	const soakStart = performance.now();
 	await traceStart();
-	await delay(180000);
+	const memorySamples = [];
+	for (let i = 0; i < 6; i++) {
+		await delay(30000);
+		memorySamples.push({
+			seconds: (performance.now() - soakStart) / 1000,
+			processes: await metrics()
+		});
+	}
 	const soakTrace = await traceStop();
 	results.soak = {
+		memorySamples,
 		seconds: (performance.now() - soakStart) / 1000,
 		before: soakBefore,
 		after: await metrics(),
