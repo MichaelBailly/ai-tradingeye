@@ -80,11 +80,11 @@ describe('createDesktopPreferencesManager', () => {
 		expect(save).not.toHaveBeenCalled();
 	});
 
-	it('falls back to default preferences with a non-blocking warning if load rejects', async () => {
+	it('falls back to default preferences with a non-blocking warning for non-storage load errors', async () => {
 		const load = vi
 			.fn<() => Promise<LoadPreferencesResult>>()
 			.mockRejectedValue(
-				new DesktopIpcError('storage_failure', 'Preferences could not be read from disk.')
+				new DesktopIpcError('internal', 'Preferences could not be read from disk.')
 			);
 		const save = vi.fn<(prefs: DesktopPreferences) => Promise<void>>().mockResolvedValue();
 

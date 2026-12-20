@@ -4,16 +4,8 @@
 	import DesktopChartWorkspace from '#lib/components/DesktopChartWorkspace.svelte';
 	import type { DrawingPersistence } from '#lib/drawings/editing.ts';
 	import type { DrawingTemplateCollection } from '#lib/drawings/templates.ts';
-	import { createIpcDrawingPersistence } from '#lib/ipc/client.ts';
-	import { createIpcDrawingTemplateCollection } from '#lib/ipc/client.ts';
+	import { createDesktopClient, type ProviderSettingsClient } from '#lib/ipc/client.ts';
 	import { createIpcLiveClient } from '#lib/ipc/live.ts';
-	import { createIpcMarketData } from '#lib/ipc/client.ts';
-	import {
-		loadPreferences as defaultLoadPreferences,
-		savePreferences as defaultSavePreferences
-	} from '#lib/ipc/client.ts';
-	import { createIpcProviderSettings, type ProviderSettingsClient } from '#lib/ipc/client.ts';
-	import { prepareShutdown as defaultPrepareShutdown } from '#lib/ipc/client.ts';
 	import type {
 		DesktopPreferences,
 		LoadPreferencesResult,
@@ -45,16 +37,17 @@
 		onOpenProviderSettings?: () => void;
 	}
 
+	const desktop = createDesktopClient();
 	let {
-		transport = createIpcMarketData(),
-		drawingPersistence = createIpcDrawingPersistence(),
-		drawingTemplates = createIpcDrawingTemplateCollection(),
-		providerSettings = createIpcProviderSettings(),
+		transport = desktop.market,
+		drawingPersistence = desktop.drawings,
+		drawingTemplates = desktop.drawingTemplates,
+		providerSettings = desktop.providerSettings,
 		createLiveClient = (callbacks) => createIpcLiveClient(callbacks),
-		loadPreferences = defaultLoadPreferences,
-		savePreferences = defaultSavePreferences,
+		loadPreferences = desktop.loadPreferences,
+		savePreferences = desktop.savePreferences,
 		saveDebounceMs = DEFAULT_PREFERENCES_SAVE_DEBOUNCE_MS,
-		prepareShutdown = defaultPrepareShutdown,
+		prepareShutdown = desktop.prepareShutdown,
 		windowCloseBridge = createDesktopWindowCloseBridge(),
 		shutdownDeadlineMs = DEFAULT_SHUTDOWN_DEADLINE_MS,
 		onOpenProviderSettings = undefined

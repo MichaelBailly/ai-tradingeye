@@ -1512,7 +1512,9 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 		let triggerClose: (() => void) | null = null;
 		const destroyWindow = vi.fn().mockResolvedValue(undefined);
 
-		const invoke = vi.fn((cmd: string) => {
+		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
+			if (cmd === 'subscribe_live') return Promise.resolve({ subscription: args!.subscription });
+			if (cmd === 'ack_live') return Promise.resolve({ state: 'active' });
 			if (cmd === 'load_candles') {
 				return Promise.resolve({
 					instrument: 'KRAKEN:BTC/USD',
@@ -1607,7 +1609,9 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 		let triggerClose: (() => void) | null = null;
 		const destroyWindow = vi.fn().mockResolvedValue(undefined);
 
-		const invoke = vi.fn((cmd: string) => {
+		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
+			if (cmd === 'subscribe_live') return Promise.resolve({ subscription: args!.subscription });
+			if (cmd === 'ack_live') return Promise.resolve({ state: 'active' });
 			if (cmd === 'load_candles') {
 				return Promise.resolve({
 					instrument: 'KRAKEN:BTC/USD',
@@ -1666,11 +1670,13 @@ let testChannel: { onmessage: ((frame: LiveFrame) => void) | null } = { onmessag
 function createIpcLiveClient(options: Parameters<typeof realCreateIpcLiveClient>[0]) {
 	return realCreateIpcLiveClient({
 		...options,
-		createChannel: () => {
-			testChannel = { onmessage: null };
-			return testChannel;
-		},
-		onFrame: () => () => {}
+		onFrame: (handler) => {
+			const channel = { onmessage: handler as ((frame: LiveFrame) => void) | null };
+			testChannel = channel;
+			return () => {
+				channel.onmessage = null;
+			};
+		}
 	});
 }
 

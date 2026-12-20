@@ -575,10 +575,12 @@ let testChannel: { onmessage: ((frame: LiveFrame) => void) | null } = { onmessag
 function createIpcLiveClient(options: Parameters<typeof realCreateIpcLiveClient>[0]) {
 	return realCreateIpcLiveClient({
 		...options,
-		createChannel: () => {
-			testChannel = { onmessage: null };
-			return testChannel;
-		},
-		onFrame: () => () => {}
+		onFrame: (handler) => {
+			const channel = { onmessage: handler as ((frame: LiveFrame) => void) | null };
+			testChannel = channel;
+			return () => {
+				channel.onmessage = null;
+			};
+		}
 	});
 }
