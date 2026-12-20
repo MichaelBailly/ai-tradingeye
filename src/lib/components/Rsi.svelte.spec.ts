@@ -1,3 +1,4 @@
+import { testDrawingEditing as controllerEditing } from './chartFixtures.test-support.ts';
 import { testDrawingEditing, testIndicatorSettings } from './chartFixtures.test-support.ts';
 import { get as getEditing } from 'svelte/store';
 import { DEFAULT_RSI_APPEARANCE } from '#lib/indicators/appearance.ts';
@@ -34,7 +35,7 @@ it('renders an optional RSI pane with latest provisional readout and restores fu
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.appendChild(host);
 	try {
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		const mounted = await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -87,7 +88,7 @@ it('pans horizontally from RSI without changing the Price Scale', async () => {
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.appendChild(host);
 	try {
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -145,7 +146,7 @@ it('zooms horizontally from RSI around the pointed Candle without changing the P
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.appendChild(host);
 	try {
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -188,7 +189,7 @@ it('adjusts the Price Scale without resizing the RSI Pane', async () => {
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.appendChild(host);
 	try {
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -248,7 +249,7 @@ it('rejects Drawing placement in the RSI Pane', async () => {
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.appendChild(host);
 	try {
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -297,7 +298,7 @@ it.each([false, true])(
 		host.style.cssText = 'width:900px;height:500px';
 		document.body.appendChild(host);
 		try {
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			const drawing: Drawing = {
 				locked: false,
 				id: 'saved',
@@ -423,7 +424,7 @@ it('resizes RSI by keyboard within 15–50% without changing navigation or the P
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.appendChild(host);
 	try {
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -473,7 +474,7 @@ it('drags the divider to both limits while preserving Drawings, volume and share
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.appendChild(host);
 	try {
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -580,7 +581,7 @@ it('restores global RSI height across remount, container resize, Pair/Timeframe 
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.appendChild(host);
 	try {
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		const mounted = await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -618,7 +619,7 @@ it('restores global RSI height across remount, container resize, Pair/Timeframe 
 		await paint();
 		expect(controller.getRenderState().layout.rsiHeight).toBe(234);
 		await mounted.unmount();
-		const restored = new ChartController();
+		const restored = new ChartController(controllerEditing({ instrument: '' }));
 		await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -648,7 +649,7 @@ it.each(['broken', 'null', '"0.4"', '{}', '[]', '0.14', '0.51', '1e999'])(
 		host.style.cssText = 'width:900px;height:500px';
 		document.body.appendChild(host);
 		try {
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -681,7 +682,7 @@ it('keeps RSI resizing usable when browser preference storage throws', async () 
 		throw new Error('Storage blocked');
 	});
 	try {
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -712,7 +713,7 @@ it('selects the same Candle in either pane, shows warmup gaps, and restores late
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.appendChild(host);
 	try {
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -767,7 +768,7 @@ it('paints a shared vertical crosshair after pan and zoom without a price guide 
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.appendChild(host);
 	try {
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -828,7 +829,7 @@ it('refreshes both readouts under a fixed pointer through live changes, rollover
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.appendChild(host);
 	try {
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		const mounted = await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -920,7 +921,7 @@ it('allows a new divider drag after RSI is disabled during an unfinished drag', 
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.appendChild(host);
 	try {
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		const mounted = await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -963,7 +964,7 @@ it('applies independent RSI appearance to Canvas without changing values or navi
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.appendChild(host);
 	try {
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		const mounted = await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -1099,7 +1100,7 @@ it('splits excursions at both thresholds and keeps exact-boundary segments neutr
 			low: close - 1,
 			isClosed: i < prices.length - 1
 		}));
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -1176,7 +1177,7 @@ it('keeps excursion styles independent, moves guides and shading, and repaints l
 			low: close - 1,
 			isClosed: i < 8
 		}));
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		const mounted = await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -1334,7 +1335,7 @@ it('paints divergence connectors and direction labels only inside RSI, retaining
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.appendChild(host);
 	try {
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		const settings = { ...DEFAULT_APPLIED_INDICATOR_SETTINGS, rsi: { enabled: true, length: 2 } };
 		const mounted = await render(CandlestickChart, {
 			target: host,
@@ -1490,7 +1491,7 @@ it('paints dashed failure-swing structure beside solid divergence, with independ
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.appendChild(host);
 	try {
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		// Make the trace transparent to observe actual connector gaps, without matching Canvas calls.
 		const appearance = {
 			...DEFAULT_RSI_APPEARANCE,
@@ -1695,7 +1696,7 @@ it('reconstructs both patterns from older loaded history after remount and live 
 	document.body.appendChild(host);
 	try {
 		for (let mount = 0; mount < 2; mount++) {
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			const mounted = await render(CandlestickChart, {
 				target: host,
 				props: {

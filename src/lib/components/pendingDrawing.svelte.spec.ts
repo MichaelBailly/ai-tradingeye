@@ -1,3 +1,4 @@
+import { testDrawingEditing as controllerEditing } from './chartFixtures.test-support.ts';
 import { testIndicatorSettings } from './chartFixtures.test-support.ts';
 import { expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
@@ -50,7 +51,7 @@ function setup() {
 			}
 		}
 	});
-	const controller = new ChartController();
+	const controller = new ChartController(controllerEditing({ instrument: '' }));
 	const host = document.createElement('div');
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.append(host);

@@ -1,3 +1,4 @@
+import { testDrawingEditing as controllerEditing } from './chartFixtures.test-support.ts';
 import { testDrawingEditing, testIndicatorSettings } from './chartFixtures.test-support.ts';
 import { get } from 'svelte/store';
 import { page } from 'vitest/browser';
@@ -61,7 +62,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			const source: RectangleDrawing = {
 				locked: false,
 				id: 'rectangle-copy-source',
@@ -249,7 +250,7 @@ describe('CandlestickChart.svelte', () => {
 		document.body.appendChild(host);
 
 		try {
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -330,7 +331,7 @@ describe('CandlestickChart.svelte', () => {
 		host.style.height = '500px';
 		document.body.appendChild(host);
 
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		const baseTime = 1704067200;
 		const dailyCandles: Candle[] = Array.from({ length: 150 }, (_, i) => ({
 			openTime: baseTime + i * 86400,
@@ -399,7 +400,7 @@ describe('CandlestickChart.svelte', () => {
 		const candles = makeSampleCandles();
 		const latest = candles[candles.length - 1];
 		const hoveredIndex = 20;
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 
 		try {
 			await render(CandlestickChart, {
@@ -480,7 +481,7 @@ describe('CandlestickChart.svelte', () => {
 		document.body.appendChild(host);
 
 		try {
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -628,7 +629,7 @@ describe('CandlestickChart.svelte', () => {
 		document.body.appendChild(input);
 
 		try {
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -692,7 +693,7 @@ describe('CandlestickChart.svelte', () => {
 		document.body.appendChild(host);
 
 		try {
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -810,7 +811,7 @@ describe('CandlestickChart.svelte', () => {
 		document.body.appendChild(host);
 
 		try {
-			const controller1 = new ChartController();
+			const controller1 = new ChartController(controllerEditing({ instrument: '' }));
 			const mounted1 = await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -841,7 +842,7 @@ describe('CandlestickChart.svelte', () => {
 			// Unmount and remount fresh instance (simulates page reload)
 			await mounted1.unmount();
 
-			const controller2 = new ChartController();
+			const controller2 = new ChartController(controllerEditing({ instrument: '' }));
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -943,7 +944,7 @@ describe('CandlestickChart.svelte', () => {
 
 		const candles = makeSampleCandles();
 		const formingIndex = candles.length - 1;
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 
 		try {
 			const screen = await render(CandlestickChart, {
@@ -1008,7 +1009,7 @@ describe('CandlestickChart.svelte', () => {
 		document.body.appendChild(host);
 
 		try {
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -1106,7 +1107,7 @@ describe('CandlestickChart.svelte', () => {
 		document.body.appendChild(host);
 
 		try {
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			const candles = makeSampleCandles();
 			await render(CandlestickChart, {
 				target: host,
@@ -1175,7 +1176,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const baseController = new ChartController();
+			const baseController = new ChartController(controllerEditing({ instrument: '' }));
 			const baseRes = await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -1258,7 +1259,7 @@ describe('CandlestickChart.svelte', () => {
 				}
 			];
 
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -1333,7 +1334,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			const created: Array<{
 				type: 'rectangle';
 				points: [{ time: number; price: number }, { time: number; price: number }];
@@ -1486,7 +1487,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			const candle30 = candles[30];
 			const candleMidPrice = (candle30.open + candle30.close) / 2;
 
@@ -1792,7 +1793,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
 				locked: false,
@@ -1984,7 +1985,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
 				locked: false,
@@ -2070,7 +2071,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
 				locked: false,
@@ -2257,7 +2258,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller1 = new ChartController();
+			const controller1 = new ChartController(controllerEditing({ instrument: '' }));
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
 				locked: false,
@@ -2329,7 +2330,7 @@ describe('CandlestickChart.svelte', () => {
 
 			// Remount fresh CandlestickChart with fresh ChartController in Rectangle tool mode
 			document.body.appendChild(host2);
-			const controller2 = new ChartController();
+			const controller2 = new ChartController(controllerEditing({ instrument: '' }));
 			const created: RectangleDraft[] = [];
 
 			await render(CandlestickChart, {
@@ -2427,7 +2428,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
 				locked: false,
@@ -2560,7 +2561,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
 				locked: false,
@@ -2706,7 +2707,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			// candles[0].openTime = 1704067200 (2024-01-01 00:00 UTC)
 			const initialTime1 = 1704067200 + 10 * 86400; // 2024-01-11 00:00 UTC
 			const initialTime2 = 1704067200 + 20 * 86400; // 2024-01-21 00:00 UTC
@@ -2880,7 +2881,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			const c30 = candles[30];
 			const rectBottom: RectangleDrawing = {
 				locked: false,
@@ -3006,7 +3007,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			const initialTime1 = 1704067200 + 10 * 86400;
 			const initialTime2 = 1704067200 + 20 * 86400;
 			const rectDrawing: RectangleDrawing = {
@@ -3092,7 +3093,7 @@ describe('CandlestickChart.svelte', () => {
 		const lastClose = candles[lastIndex].close;
 
 		try {
-			const controller1 = new ChartController();
+			const controller1 = new ChartController(controllerEditing({ instrument: '' }));
 			const mounted1 = await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -3122,7 +3123,7 @@ describe('CandlestickChart.svelte', () => {
 			// Unmount and remount fresh instance (simulates browser page refresh)
 			await mounted1.unmount();
 
-			const controller2 = new ChartController();
+			const controller2 = new ChartController(controllerEditing({ instrument: '' }));
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -3195,7 +3196,7 @@ describe('CandlestickChart.svelte', () => {
 		};
 
 		try {
-			const controller = new ChartController();
+			const controller = new ChartController(controllerEditing({ instrument: '' }));
 			const screen = await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -3247,7 +3248,7 @@ describe('Magnet Mode visible feedback', () => {
 		const host = document.createElement('div');
 		host.style.cssText = 'width:900px;height:500px';
 		document.body.append(host);
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		const candles = makeSampleCandles();
 		const created: DrawingDraft[] = [];
 		try {

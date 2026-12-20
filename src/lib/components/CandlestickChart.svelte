@@ -98,7 +98,7 @@
 		onPriceScaleChange = undefined,
 		timezone = 'local',
 		magnetMode = DEFAULT_MAGNET_MODE,
-		controller = new ChartController()
+		controller = new ChartController(editing)
 	}: Props = $props();
 
 	let containerEl: HTMLDivElement | undefined = $state();

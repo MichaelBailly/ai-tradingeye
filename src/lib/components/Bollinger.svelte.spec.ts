@@ -1,3 +1,4 @@
+import { testDrawingEditing as controllerEditing } from './chartFixtures.test-support.ts';
 import { testDrawingEditing, testIndicatorSettings } from './chartFixtures.test-support.ts';
 import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
 import '../../routes/layout.css';
@@ -48,7 +49,7 @@ it('follows shared hover, refreshes a stationary selection, and returns to lates
 	const host = document.createElement('div');
 	host.style.cssText = 'width:900px;height:500px';
 	document.body.appendChild(host);
-	const controller = new ChartController();
+	const controller = new ChartController(controllerEditing({ instrument: '' }));
 	const candles = [1, 3, 5].map((close, i) => ({
 		openTime: 1704067200 + i * 86400,
 		open: close,
@@ -151,7 +152,7 @@ it('applies valid settings immediately, retains last valid values and traps/rest
 import { drawBollinger } from '#lib/chart/bollingerRenderer.ts';
 
 it('leaves log line and fill gaps for nonpositive lower bands while drawing positive bands', () => {
-	const controller = new ChartController();
+	const controller = new ChartController(controllerEditing({ instrument: '' }));
 	controller.resize(500, 300);
 	controller.setCandles(
 		[1, 2, 3].map((close, i) => ({
@@ -194,7 +195,7 @@ it('leaves log line and fill gaps for nonpositive lower bands while drawing posi
 });
 
 it('propagates one replacement snapshot to both readouts, calculations and visibility', async () => {
-	const controller = new ChartController();
+	const controller = new ChartController(controllerEditing({ instrument: '' }));
 	const mounted = await render(CandlestickChart, {
 		target: testHost,
 		props: {

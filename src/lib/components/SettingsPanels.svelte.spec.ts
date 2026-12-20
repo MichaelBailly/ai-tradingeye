@@ -1,3 +1,4 @@
+import { testDrawingEditing as controllerEditing } from './chartFixtures.test-support.ts';
 import { testDrawingEditing, testIndicatorSettings } from './chartFixtures.test-support.ts';
 import { get } from 'svelte/store';
 import '../../routes/layout.css';
@@ -57,7 +58,7 @@ afterEach(() => {
 describe('Chart settings panels normalization', () => {
 	it('traps keyboard focus and restores opener focus on Rectangle settings modal, and resets style without changing coordinates', async () => {
 		const candles = makeCandles();
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		const customStyle = {
 			borderColor: '#ff5722',
 			borderOpacity: 0.6,
@@ -152,7 +153,7 @@ describe('Chart settings panels normalization', () => {
 
 	it('isolates pointer, wheel, dblclick, and shortcut events on Fibonacci settings, preserves drafts across tabs/style edits, and resets defaults', async () => {
 		const candles = makeCandles();
-		const controller = new ChartController();
+		const controller = new ChartController(controllerEditing({ instrument: '' }));
 		const customFib: FibonacciRetracementDrawing = {
 			locked: false,
 			id: 'fib-temp-1',
