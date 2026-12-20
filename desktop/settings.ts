@@ -7,7 +7,7 @@ import {
 	type ProviderConfigurationInput,
 	type DesktopPreferences
 } from '#lib/ipc/types.ts';
-import { DesktopIpcError, isRecord } from '#lib/ipc/invoke.ts';
+import { DesktopIpcError, isRecord } from '#lib/ipc/client.ts';
 import { isTimeframe, isValidInstrumentId } from '#lib/types/market.ts';
 import { normalizeChartAppearance } from '#lib/chart/appearance.ts';
 import { isValidAppliedRsiSettings } from '#lib/indicators/appliedSettings.ts';

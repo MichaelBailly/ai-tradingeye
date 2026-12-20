@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import type { ProviderSettingsClient } from '#lib/ipc/providerSettings.ts';
-	import { normalizeIpcError } from '#lib/ipc/startup.ts';
+	import type { ProviderSettingsClient } from '#lib/ipc/client.ts';
+	import { normalizeIpcError } from '#lib/ipc/client.ts';
 	import type {
 		AlpacaDataFeed,
 		ProviderConfiguration,

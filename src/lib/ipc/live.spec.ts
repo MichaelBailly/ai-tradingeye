@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-	createIpcLiveClient,
+	createIpcLiveClient as realCreateIpcLiveClient,
 	LIVE_IPC_BUDGETS,
 	type LiveBridgeHealth,
 	type LiveRecoveryEvent
@@ -63,20 +63,20 @@ function createHarness(overrides?: {
 	const autoSub = overrides?.autoResolveSubscribe ?? true;
 	const autoAck: LiveHealth | false = overrides?.autoResolveAck ?? { state: 'active' };
 
-	const invoke: DesktopInvoke = async <T>(cmd: string, args?: Record<string, unknown>) => {
+	const invoke: DesktopInvoke = async (cmd: string, args?: Record<string, unknown>) => {
 		if (cmd === 'subscribe_live') {
 			const call: SubscribeCall = {
 				subscription: args!.subscription as LiveToken,
 				instrument: args!.instrument as string,
 				timeframe: args!.timeframe as Timeframe,
-				onEvent: args!.onEvent as LiveChannelLike<LiveFrame>,
+				onEvent: testChannel,
 				deferred: createDeferred()
 			};
 			subscribes.push(call);
 			if (autoSub) {
 				call.deferred.resolve({ subscription: call.subscription });
 			}
-			return (await call.deferred.promise) as T;
+			return await call.deferred.promise;
 		}
 		if (cmd === 'ack_live') {
 			const call: AckCall = {
@@ -88,18 +88,17 @@ function createHarness(overrides?: {
 			if (autoAck !== false) {
 				call.deferred.resolve(autoAck);
 			}
-			return (await call.deferred.promise) as T;
+			return await call.deferred.promise;
 		}
 		if (cmd === 'unsubscribe_live') {
 			unsubscribes.push(args!.subscription as LiveToken);
-			return null as T;
+			return null;
 		}
 		throw new Error(`Unexpected command: ${cmd}`);
 	};
 
 	const client = createIpcLiveClient({
 		invoke,
-		createChannel: () => ({ onmessage: null }),
 		createTokenId: () => `token-${++idCounter}`,
 		onUpdate: (batch) => {
 			updates.push(batch);
@@ -400,7 +399,7 @@ describe('createIpcLiveClient', () => {
 						invoke: <T>(cmd: string, args?: Record<string, unknown>) => {
 							if (cmd === 'subscribe_live') {
 								const token = args!.subscription as LiveToken;
-								const channel = args!.onEvent as LiveChannelLike<LiveFrame>;
+								const channel = testChannel;
 								// Deterministic immediate replay of status + forming candle update
 								queueMicrotask(() => {
 									channel.onmessage?.({
@@ -420,8 +419,7 @@ describe('createIpcLiveClient', () => {
 							if (cmd === 'ack_live') return Promise.resolve({ state: 'active' } as T);
 							if (cmd === 'unsubscribe_live') return Promise.resolve(null as T);
 							return Promise.reject(new Error(`Unexpected command ${cmd}`));
-						},
-						createChannel: () => ({ onmessage: null })
+						}
 					})
 			}
 		);
@@ -531,3 +529,17 @@ describe('createIpcLiveClient', () => {
 		h.client.disconnect();
 	});
 });
+
+let testChannel: { onmessage: ((frame: LiveFrame) => void) | null } = { onmessage: null };
+function createIpcLiveClient(options: Parameters<typeof realCreateIpcLiveClient>[0]) {
+	return realCreateIpcLiveClient({
+		...options,
+		onFrame: (handler) => {
+			const channel = { onmessage: handler as ((frame: LiveFrame) => void) | null };
+			testChannel = channel;
+			return () => {
+				channel.onmessage = null;
+			};
+		}
+	});
+}

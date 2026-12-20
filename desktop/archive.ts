@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { DatabaseSync } from 'node:sqlite';
-import { DesktopIpcError } from '#lib/ipc/invoke.ts';
+import { DesktopIpcError } from '#lib/ipc/client.ts';
 import { parseInstrumentId } from '#lib/types/market.ts';
 import { importHistory } from './zip.ts';
 export function createArchive(db: DatabaseSync, request: typeof fetch) {

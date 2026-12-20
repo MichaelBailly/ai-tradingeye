@@ -7,7 +7,7 @@
 		type DrawingTemplate
 	} from '#lib/types/drawingTemplates.ts';
 	import type { DrawingTemplateCollection } from '#lib/drawings/templates.ts';
-	import { createIpcDrawingTemplateCollection } from '#lib/ipc/drawingTemplates.ts';
+	import { createIpcDrawingTemplateCollection } from '#lib/ipc/client.ts';
 
 	let {
 		type,

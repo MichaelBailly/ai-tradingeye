@@ -1,3 +1,6 @@
+import { isIpcError } from '#lib/ipc/client.ts';
+import type { DesktopCommands, DesktopHandlers } from '#lib/ipc/types.ts';
+import type { CandlesResponse } from '#lib/types/market.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { filterAndRankInstruments } from '#lib/instruments/ranking.ts';
 import { isTimeframe, parseInstrumentId } from '#lib/types/market.ts';
@@ -110,92 +113,125 @@ export function createMarket(
 		kraken?.dispose?.();
 		kraken = undefined;
 	}
-	async function invoke(command: string, args: Record<string, unknown> = {}) {
-		if (command === 'ack_live' || command === 'unsubscribe_live') {
-			const token = readToken(args.subscription);
-			if (
-				!active ||
-				active.subscription.id !== token.id ||
-				active.subscription.generation !== token.generation
-			)
-				return command === 'ack_live' ? { state: 'expired' } : null;
-			if (command === 'ack_live')
-				return active.ack(typeof args.sequence === 'number' ? args.sequence : NaN);
-			active.stop();
-			active = undefined;
-			return null;
-		}
+	function getServices() {
 		kraken ??= createKrakenLiveHub({ webSocketFactory: transport.krakenWebSocketFactory });
-		services ??= createServices(db, settings(), transport, kraken);
-		if (command === 'list_instruments') {
-			const data = await services.instruments.getInstruments();
-			return typeof args.query === 'string' && args.query.trim()
-				? { ...data, instruments: filterAndRankInstruments(data.instruments, args.query) }
-				: data;
-		}
-		if (command !== 'subscribe_live' && command !== 'load_candles')
-			fail('invalid_input', 'Unknown market command.');
-		const parsed = typeof args.instrument === 'string' ? parseInstrumentId(args.instrument) : null;
-		const timeframe = args.timeframe;
+		return (services ??= createServices(db, settings(), transport, kraken));
+	}
+	function selection(args: DesktopCommands['load_candles']['args']) {
+		const parsed = parseInstrumentId(args.instrument);
 		if (
 			!parsed ||
-			typeof timeframe !== 'string' ||
-			!isTimeframe(timeframe) ||
+			!isTimeframe(args.timeframe) ||
 			(parsed.exchange === 'KRAKEN' && !parsed.symbol.includes('/'))
 		)
 			fail('invalid_input', 'Invalid instrument or timeframe.');
-		const provider = services.registry.resolveInstrument(parsed.id);
-		if (!provider && command === 'load_candles') {
-			const candles = db
-				.prepare(
-					'SELECT open_time AS openTime,open,high,low,close,volume FROM candles WHERE instrument=? AND timeframe=? AND is_closed=1 ORDER BY open_time'
-				)
-				.all(parsed.id, timeframe);
-			if (candles.length)
-				return {
-					instrument: parsed.id,
-					timeframe,
-					candles: candles.map((row) => ({ ...row, isClosed: true })),
-					stale: true,
-					error: 'Configure Alpaca to continue.'
-				};
+		return parsed;
+	}
+	function current(token: LiveToken) {
+		readToken(token);
+		return (
+			active?.subscription.id === token.id && active.subscription.generation === token.generation
+		);
+	}
+	const handlers = {
+		async list_instruments(args) {
+			const data = await getServices().instruments.getInstruments();
+			return args.query?.trim()
+				? { ...data, instruments: filterAndRankInstruments(data.instruments, args.query) }
+				: data;
+		},
+		async load_candles(args): Promise<CandlesResponse> {
+			const parsed = selection(args);
+			const service = getServices();
+			if (!service.registry.resolveInstrument(parsed.id)) {
+				const candles = db
+					.prepare(
+						'SELECT open_time,open,high,low,close,volume FROM candles WHERE instrument=? AND timeframe=? AND is_closed=1 ORDER BY open_time'
+					)
+					.all(parsed.id, args.timeframe);
+				if (candles.length)
+					return {
+						instrument: parsed.id,
+						timeframe: args.timeframe,
+						candles: candles.map((row) => ({
+							openTime: Number(row.open_time),
+							open: Number(row.open),
+							high: Number(row.high),
+							low: Number(row.low),
+							close: Number(row.close),
+							volume: Number(row.volume),
+							isClosed: true
+						})),
+						stale: true,
+						error: 'Configure Alpaca to continue.'
+					};
+				fail('provider_unavailable', 'No provider available for this instrument.');
+			}
+			return service.candles.getCandles(args);
+		},
+		subscribe_live(args) {
+			const parsed = selection(args);
+			const provider = getServices().registry.resolveInstrument(parsed.id);
+			if (!provider) fail('provider_unavailable', 'No provider available for this instrument.');
+			const subscription = readToken(args.subscription);
+			if (subscription.generation <= generation)
+				fail('subscription_superseded', 'Subscription has been superseded.');
+			generation = subscription.generation;
+			active?.stop();
+			activeIsAlpaca = provider.provider === 'alpaca';
+			active = createDelivery(subscription, send);
+			active.start(provider.liveHub, parsed.id, args.timeframe);
+			return { subscription };
+		},
+		ack_live(args) {
+			return current(args.subscription)
+				? active!.ack(args.sequence)
+				: { state: 'expired' as const };
+		},
+		unsubscribe_live(args) {
+			if (current(args.subscription)) {
+				active?.stop();
+				active = undefined;
+			}
+			return null;
 		}
-		if (!provider) fail('provider_unavailable', 'No provider available for this instrument.');
-		if (command === 'load_candles')
-			return services.candles.getCandles({ instrument: parsed.id, timeframe });
-		const subscription = readToken(args.subscription);
-		if (subscription.generation <= generation)
-			fail('subscription_superseded', 'Subscription has been superseded.');
-		generation = subscription.generation;
-		active?.stop();
-		activeIsAlpaca = provider.provider === 'alpaca';
-		active = createDelivery(subscription, send);
-		active.start(provider.liveHub, parsed.id, timeframe);
-		return { subscription };
+	} satisfies Pick<
+		DesktopHandlers,
+		'list_instruments' | 'load_candles' | 'subscribe_live' | 'ack_live' | 'unsubscribe_live'
+	>;
+	async function attempt<T>(run: () => T | Promise<T>): Promise<T> {
+		try {
+			return await run();
+		} catch (error) {
+			if (isIpcError(error)) throw error;
+			// Let the backend normalize local storage failures; keep provider failures separate.
+			if (
+				error instanceof Error &&
+				'code' in error &&
+				typeof error.code === 'string' &&
+				(error.code.startsWith('ERR_SQLITE') || error.code === 'ERR_INVALID_STATE')
+			)
+				throw error;
+			if (error instanceof AlpacaApiError) {
+				if (error.status === 401)
+					fail('provider_authentication_failed', 'Alpaca authentication failed.');
+				if (error.status === 403) fail('provider_feed_access_denied', 'Alpaca feed access denied.');
+			}
+			fail('provider_failure', 'Could not load market data.');
+		}
 	}
 	return {
 		reconfigure,
 		reset,
 		dispose: reset,
-		async invoke(command: string, args?: Record<string, unknown>) {
-			try {
-				return await invoke(command, args);
-			} catch (error) {
-				if (
-					error instanceof Error &&
-					'code' in error &&
-					typeof error.code === 'string' &&
-					['invalid_input', 'provider_unavailable', 'subscription_superseded'].includes(error.code)
-				)
-					throw error;
-				if (error instanceof AlpacaApiError) {
-					if (error.status === 401)
-						fail('provider_authentication_failed', 'Alpaca authentication failed.');
-					if (error.status === 403)
-						fail('provider_feed_access_denied', 'Alpaca feed access denied.');
-				}
-				fail('provider_failure', 'Could not load market data.');
-			}
-		}
+		listInstruments: (args: DesktopCommands['list_instruments']['args']) =>
+			attempt(() => handlers.list_instruments(args)),
+		loadCandles: (args: DesktopCommands['load_candles']['args']) =>
+			attempt(() => handlers.load_candles(args)),
+		subscribeLive: (args: DesktopCommands['subscribe_live']['args']) =>
+			attempt(() => handlers.subscribe_live(args)),
+		ackLive: (args: DesktopCommands['ack_live']['args']) => attempt(() => handlers.ack_live(args)),
+		unsubscribeLive: (args: DesktopCommands['unsubscribe_live']['args']) =>
+			attempt(() => handlers.unsubscribe_live(args))
 	};
 }

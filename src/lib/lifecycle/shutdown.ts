@@ -1,7 +1,7 @@
 import { writable, type Readable } from 'svelte/store';
 import type { DrawingTemplateCollection } from '#lib/drawings/templates.ts';
-import type { ProviderSettingsClient } from '#lib/ipc/providerSettings.ts';
-import { DesktopIpcError, normalizeIpcError } from '#lib/ipc/startup.ts';
+import type { ProviderSettingsClient } from '#lib/ipc/client.ts';
+import { DesktopIpcError, normalizeIpcError } from '#lib/ipc/client.ts';
 import type { PrepareShutdownResult, ShutdownBlockReason } from '#lib/ipc/types.ts';
 
 export const DEFAULT_SHUTDOWN_DEADLINE_MS = 5_000;

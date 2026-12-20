@@ -1,3 +1,17 @@
+import type {
+	Drawing,
+	CreateDrawingInput,
+	UpdateDrawingInput,
+	DrawingsResponse,
+	DrawingType
+} from '#lib/types/drawings.ts';
+import type {
+	DrawingTemplate,
+	DrawingTemplatesResponse,
+	CreateDrawingTemplateInput,
+	DrawingStyleByType
+} from '#lib/types/drawingTemplates.ts';
+import type { CandlesResponse, InstrumentsResponse } from '#lib/types/market.ts';
 import type { MagnetMode } from '#lib/chart/magnet.ts';
 import type { ChartAppearance } from '#lib/chart/appearance.ts';
 import type {
@@ -30,8 +44,6 @@ export interface IpcError {
 	code: IpcErrorCode;
 	message: string;
 }
-
-export type StartupState = { state: 'initializing' } | { state: 'ready' };
 
 export interface IndicatorPreferences {
 	rsi: Required<RsiPreferences>;
@@ -96,7 +108,10 @@ export type ShutdownBlockReason = 'timeout' | 'write_failure';
 export type PrepareShutdownResult =
 	{ state: 'ready' } | { state: 'blocked'; reason: ShutdownBlockReason; message: string };
 
-export type DesktopInvoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+export type DesktopInvoke = <K extends keyof DesktopCommands>(
+	command: K,
+	args: DesktopCommands[K]['args']
+) => Promise<DesktopCommands[K]['result']>;
 
 export interface LiveToken {
 	id: string;
@@ -127,4 +142,72 @@ export interface LiveChannelLike<T = LiveFrame> {
 	onmessage: ((message: T) => void) | null;
 }
 
-export type LiveChannelFactory = () => LiveChannelLike<LiveFrame>;
+export interface DesktopCommands {
+	load_preferences: { args: Record<string, never>; result: LoadPreferencesResult };
+	save_preferences: { args: { preferences: DesktopPreferences }; result: null };
+	prepare_shutdown: { args: Record<string, never>; result: PrepareShutdownResult };
+	get_provider_configuration: { args: Record<string, never>; result: ProviderConfiguration };
+	test_provider_configuration: {
+		args: { input: ProviderConfigurationInput };
+		result: TestProviderConfigurationResult;
+	};
+	apply_provider_configuration: {
+		args: { input: ProviderConfigurationInput };
+		result: ProviderConfiguration;
+	};
+	clear_provider_credentials: { args: Record<string, never>; result: ProviderConfiguration };
+	list_drawings: { args: { instrument: string }; result: DrawingsResponse };
+	create_drawing: { args: { input: CreateDrawingInput }; result: Drawing };
+	update_drawing: { args: { id: string; input: UpdateDrawingInput }; result: Drawing };
+	delete_drawing: { args: { id: string }; result: null };
+	list_drawing_templates: { args: { type: DrawingType }; result: DrawingTemplatesResponse };
+	create_drawing_template: { args: { input: CreateDrawingTemplateInput }; result: DrawingTemplate };
+	rename_drawing_template: { args: { id: string; name: string }; result: DrawingTemplate };
+	overwrite_drawing_template: {
+		args: { id: string; revision: number; style: DrawingStyleByType[DrawingType] };
+		result: DrawingTemplate;
+	};
+	delete_drawing_template: { args: { id: string; revision: number }; result: null };
+	list_instruments: { args: { query?: string }; result: InstrumentsResponse };
+	load_candles: { args: { instrument: string; timeframe: Timeframe }; result: CandlesResponse };
+	backfill_history: {
+		args: { instrument: string; timeframe: Timeframe; jobId: string };
+		result: CandlesResponse;
+	};
+	cancel_history: { args: { jobId: string }; result: null };
+	subscribe_live: {
+		args: { instrument: string; timeframe: Timeframe; subscription: LiveToken };
+		result: SubscribeLiveResponse;
+	};
+	unsubscribe_live: { args: { subscription: LiveToken }; result: null };
+	ack_live: { args: { subscription: LiveToken; sequence: number }; result: LiveHealth };
+}
+// User edits must drain on close. Background archive/cache work is cancelled on disposal.
+export const WRITE_COMMANDS: ReadonlySet<keyof DesktopCommands> = new Set([
+	'save_preferences',
+	'apply_provider_configuration',
+	'clear_provider_credentials',
+	'create_drawing',
+	'update_drawing',
+	'delete_drawing',
+	'create_drawing_template',
+	'rename_drawing_template',
+	'overwrite_drawing_template',
+	'delete_drawing_template'
+]);
+export type DesktopHandlers = {
+	[K in keyof DesktopCommands]: (
+		args: DesktopCommands[K]['args']
+	) => DesktopCommands[K]['result'] | Promise<DesktopCommands[K]['result']>;
+};
+export interface DesktopBridge {
+	invoke: DesktopInvoke;
+	onFrame(handler: (frame: LiveFrame) => void): () => void;
+	onClose(handler: () => void): () => void;
+	destroy(): void;
+}
+declare global {
+	interface Window {
+		desktop: DesktopBridge;
+	}
+}

@@ -1,10 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { IpcError, LiveFrame } from '#lib/ipc/types.ts';
+import type { IpcError, LiveFrame, DesktopCommands, DesktopBridge } from '#lib/ipc/types.ts';
 contextBridge.exposeInMainWorld('desktop', {
-	async invoke(command: string, args?: Record<string, unknown>) {
+	async invoke<K extends keyof DesktopCommands>(command: K, args: DesktopCommands[K]['args']) {
 		const result = (await ipcRenderer.invoke('command', command, args)) as {
 			error?: IpcError;
-			value?: unknown;
+			value: DesktopCommands[K]['result'];
 		};
 		// Electron drops custom Error properties across contextBridge. Preserve the IPC code.
 		// eslint-disable-next-line @typescript-eslint/only-throw-error
@@ -12,7 +12,11 @@ contextBridge.exposeInMainWorld('desktop', {
 		return result.value;
 	},
 	onFrame(callback: (frame: LiveFrame) => void) {
-		ipcRenderer.on('frame', (_, frame: LiveFrame) => callback(frame));
+		const listener = (_: Electron.IpcRendererEvent, frame: LiveFrame) => callback(frame);
+		ipcRenderer.on('frame', listener);
+		return () => {
+			ipcRenderer.off('frame', listener);
+		};
 	},
 	onClose(callback: () => void) {
 		const listener = () => callback();
@@ -26,4 +30,4 @@ contextBridge.exposeInMainWorld('desktop', {
 	destroy() {
 		ipcRenderer.send('destroy');
 	}
-});
+} satisfies DesktopBridge);

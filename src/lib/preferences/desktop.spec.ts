@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DesktopIpcError } from '#lib/ipc/startup.ts';
+import { DesktopIpcError } from '#lib/ipc/client.ts';
 import type { DesktopPreferences, LoadPreferencesResult } from '#lib/ipc/types.ts';
 import {
 	createDesktopPreferencesManager,
@@ -80,11 +80,11 @@ describe('createDesktopPreferencesManager', () => {
 		expect(save).not.toHaveBeenCalled();
 	});
 
-	it('falls back to default preferences with a non-blocking warning if load rejects', async () => {
+	it('falls back to default preferences with a non-blocking warning for non-storage load errors', async () => {
 		const load = vi
 			.fn<() => Promise<LoadPreferencesResult>>()
 			.mockRejectedValue(
-				new DesktopIpcError('storage_failure', 'Preferences could not be read from disk.')
+				new DesktopIpcError('internal', 'Preferences could not be read from disk.')
 			);
 		const save = vi.fn<(prefs: DesktopPreferences) => Promise<void>>().mockResolvedValue();
 

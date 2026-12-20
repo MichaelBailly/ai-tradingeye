@@ -1,21 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { normalizeIpcError } from '#lib/ipc/client.ts';
 	import DesktopChartWorkspace from '#lib/components/DesktopChartWorkspace.svelte';
 	import type { DrawingPersistence } from '#lib/drawings/editing.ts';
 	import type { DrawingTemplateCollection } from '#lib/drawings/templates.ts';
-	import { createIpcDrawingPersistence } from '#lib/ipc/drawings.ts';
-	import { createIpcDrawingTemplateCollection } from '#lib/ipc/drawingTemplates.ts';
+	import { createDesktopClient, type ProviderSettingsClient } from '#lib/ipc/client.ts';
 	import { createIpcLiveClient } from '#lib/ipc/live.ts';
-	import { createIpcMarketData } from '#lib/ipc/market.ts';
-	import {
-		loadPreferences as defaultLoadPreferences,
-		savePreferences as defaultSavePreferences
-	} from '#lib/ipc/preferences.ts';
-	import {
-		createIpcProviderSettings,
-		type ProviderSettingsClient
-	} from '#lib/ipc/providerSettings.ts';
-	import { prepareShutdown as defaultPrepareShutdown } from '#lib/ipc/shutdown.ts';
 	import type {
 		DesktopPreferences,
 		LoadPreferencesResult,
@@ -47,16 +37,17 @@
 		onOpenProviderSettings?: () => void;
 	}
 
+	const desktop = createDesktopClient();
 	let {
-		transport = createIpcMarketData(),
-		drawingPersistence = createIpcDrawingPersistence(),
-		drawingTemplates = createIpcDrawingTemplateCollection(),
-		providerSettings = createIpcProviderSettings(),
+		transport = desktop.market,
+		drawingPersistence = desktop.drawings,
+		drawingTemplates = desktop.drawingTemplates,
+		providerSettings = desktop.providerSettings,
 		createLiveClient = (callbacks) => createIpcLiveClient(callbacks),
-		loadPreferences = defaultLoadPreferences,
-		savePreferences = defaultSavePreferences,
+		loadPreferences = desktop.loadPreferences,
+		savePreferences = desktop.savePreferences,
 		saveDebounceMs = DEFAULT_PREFERENCES_SAVE_DEBOUNCE_MS,
-		prepareShutdown = defaultPrepareShutdown,
+		prepareShutdown = desktop.prepareShutdown,
 		windowCloseBridge = createDesktopWindowCloseBridge(),
 		shutdownDeadlineMs = DEFAULT_SHUTDOWN_DEADLINE_MS,
 		onOpenProviderSettings = undefined
@@ -73,13 +64,20 @@
 	const preferencesManager = createManager();
 	let restoredPreferences = $state.raw<DesktopPreferences | null>(null);
 
+	let bootError = $state<import('#lib/ipc/types.ts').IpcError | null>(null);
+	let active = false;
+	async function boot() {
+		bootError = null;
+		try {
+			const loaded = await preferencesManager.load();
+			if (active) restoredPreferences = loaded;
+		} catch (error) {
+			if (active) bootError = normalizeIpcError(error);
+		}
+	}
 	onMount(() => {
-		let active = true;
-		void preferencesManager.load().then((loaded) => {
-			if (active) {
-				restoredPreferences = loaded;
-			}
-		});
+		active = true;
+		void boot();
 		return () => {
 			active = false;
 			preferencesManager.dispose();
@@ -101,6 +99,17 @@
 		{shutdownDeadlineMs}
 		{onOpenProviderSettings}
 	/>
+{:else if bootError}
+	<div
+		data-testid="desktop-boot-error"
+		role="alert"
+		class="flex h-screen flex-col items-center justify-center gap-4 bg-[#131722] text-[#d1d4dc]"
+	>
+		<p>Unable to open local storage</p>
+		<p data-testid="desktop-boot-error-code">{bootError.code}</p>
+		<p>{bootError.message}</p>
+		<button class="rounded bg-[#2962ff] px-4 py-2" onclick={() => void boot()}>Retry</button>
+	</div>
 {:else}
 	<div
 		class="flex h-screen w-screen items-center justify-center bg-[#131722] text-sm text-[#787b86]"

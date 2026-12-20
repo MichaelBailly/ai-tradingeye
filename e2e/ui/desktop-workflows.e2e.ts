@@ -17,15 +17,15 @@ async function drawOnCanvas(
 	await page.mouse.up();
 }
 
-test('gates chart behind desktop startup readiness and recovers from storage_failure on Retry', async ({
+test('gates chart behind initial Settings load and recovers from storage_failure on Retry', async ({
 	page
 }) => {
 	await installMockDesktopIpc(page, { startupMode: 'storage_failure_then_ready' });
 	await page.goto('/');
 
-	const shell = page.getByTestId('desktop-startup-shell');
-	await expect(shell).toHaveAttribute('data-startup-state', 'error');
-	await expect(page.getByTestId('desktop-startup-error-code')).toHaveText('storage_failure');
+	const shell = page.getByTestId('desktop-boot-error');
+	await expect(shell).toBeVisible();
+	await expect(page.getByTestId('desktop-boot-error-code')).toHaveText('storage_failure');
 	await expect(page.getByTestId('desktop-chart-page')).toHaveCount(0);
 
 	await page.getByRole('button', { name: 'Retry' }).click();
