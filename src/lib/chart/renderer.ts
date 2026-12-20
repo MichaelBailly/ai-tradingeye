@@ -7,7 +7,52 @@ import { drawLastPriceBadge, drawLastPriceLine } from './lastPrice';
 import { priceToY } from './priceScale';
 import { indexToX } from './timeScale';
 import { DEFAULT_CHART_THEME, type ChartRenderState, type ChartTheme } from './types';
+import { MIN_CANDLE_STEP_PX } from '#lib/chart/viewportModel.ts';
 import { drawVolumeOverlay } from './volume';
+
+const FULL_GLOW_STEP_PX = 18;
+
+// Blur one silhouette per color behind the sharp Candles. Expanding the bodies
+// lets the glow cross gaps even where a tall Candle meets a very short one.
+function drawCandleGlow(
+	ctx: CanvasRenderingContext2D,
+	state: ChartRenderState,
+	bodyWidth: number,
+	glow: number,
+	colors: Pick<ChartTheme, 'bullish' | 'bearish'>,
+	yFor: (price: number) => number
+) {
+	const { candles, viewportRange, viewport, layout } = state;
+	const bullish = new Path2D();
+	const bearish = new Path2D();
+	const spread = 2.5 * glow;
+	for (let i = viewportRange.startIndex; i <= viewportRange.endIndex; i++) {
+		const candle = candles[i];
+		if (!candle) continue;
+		const x = indexToX(i, viewport, layout.plotWidth);
+		const open = yFor(candle.open);
+		const close = yFor(candle.close);
+		const path = candle.close >= candle.open ? bullish : bearish;
+		const high = yFor(candle.high);
+		path.rect(x - glow / 2, high, glow, yFor(candle.low) - high);
+		path.rect(
+			x - bodyWidth / 2 - spread,
+			Math.min(open, close) - spread,
+			bodyWidth + 2 * spread,
+			Math.max(1, Math.abs(close - open)) + 2 * spread
+		);
+	}
+
+	ctx.save();
+	// Canvas filter radii use device pixels even when the context is scaled.
+	ctx.filter = `blur(${6.5 * glow * ctx.getTransform().a}px)`;
+	ctx.globalAlpha = 0.9 * Math.cbrt(glow);
+	ctx.fillStyle = colors.bullish;
+	ctx.fill(bullish);
+	ctx.fillStyle = colors.bearish;
+	ctx.fill(bearish);
+	ctx.restore();
+}
 
 function renderChartBase(
 	ctx: CanvasRenderingContext2D,
@@ -87,10 +132,19 @@ function renderChartBase(
 		const wickStyle = theme.candles?.wick ?? defaultCandlePart;
 		const shouldDrawBorder = borderStyle.enabled && (!bodyStyle.enabled || bodyWidth >= 3);
 
-		// Keep halo width below the available Candle gap at dense zoom levels.
+		const yFor = (price: number) =>
+			priceToY(price, priceScale.min, priceScale.max, plotHeight, priceScale.mode);
+		const glow = neon
+			? Math.min(
+					1,
+					(viewport.candleStep - MIN_CANDLE_STEP_PX) / (FULL_GLOW_STEP_PX - MIN_CANDLE_STEP_PX)
+				)
+			: 0;
+		const neonLineWidth = 1 + 0.6 * glow;
 		if (neon) {
 			ctx.save();
 			ctx.lineJoin = 'round';
+			if (glow > 0) drawCandleGlow(ctx, state, bodyWidth, glow, bodyStyle, yFor);
 		}
 
 		for (let i = viewportRange.startIndex; i <= viewportRange.endIndex; i++) {
@@ -98,34 +152,10 @@ function renderChartBase(
 			if (!candle) continue;
 
 			const centerX = indexToX(i, viewport, plotWidth);
-			const openY = priceToY(
-				candle.open,
-				priceScale.min,
-				priceScale.max,
-				plotHeight,
-				priceScale.mode
-			);
-			const closeY = priceToY(
-				candle.close,
-				priceScale.min,
-				priceScale.max,
-				plotHeight,
-				priceScale.mode
-			);
-			const highY = priceToY(
-				candle.high,
-				priceScale.min,
-				priceScale.max,
-				plotHeight,
-				priceScale.mode
-			);
-			const lowY = priceToY(
-				candle.low,
-				priceScale.min,
-				priceScale.max,
-				plotHeight,
-				priceScale.mode
-			);
+			const openY = yFor(candle.open);
+			const closeY = yFor(candle.close);
+			const highY = yFor(candle.high);
+			const lowY = yFor(candle.low);
 
 			const isBullish = candle.close >= candle.open;
 			const bodyLeft = Math.round(centerX - halfBody);
@@ -135,23 +165,11 @@ function renderChartBase(
 			const highPx = Math.round(highY);
 			const lowPx = Math.round(lowY);
 
-			if (neon && bodyWidth >= 3) {
-				ctx.save();
-				ctx.strokeStyle = (isBullish ? bodyStyle.bullish : bodyStyle.bearish) + '38';
-				ctx.lineWidth = Math.min(5, Math.max(1, viewport.candleStep - bodyWidth));
-				ctx.beginPath();
-				ctx.moveTo(snapPixel(centerX), highPx);
-				ctx.lineTo(snapPixel(centerX), lowPx);
-				ctx.stroke();
-				ctx.strokeRect(bodyLeft + 0.5, bodyTop + 0.5, bodyWidth - 1, bodyHeight - 1);
-				ctx.restore();
-			}
-
 			// Split upper and lower wicks so disabling Body leaves a clean hollow interior
 			if (wickStyle.enabled) {
 				const wickX = snapPixel(centerX);
 				ctx.strokeStyle = isBullish ? wickStyle.bullish : wickStyle.bearish;
-				ctx.lineWidth = 1;
+				ctx.lineWidth = neonLineWidth;
 				ctx.beginPath();
 				if (highPx < bodyTop) {
 					ctx.moveTo(wickX, highPx);
@@ -171,18 +189,18 @@ function renderChartBase(
 				ctx.fillStyle =
 					neon && shouldDrawBorder && bodyHeight >= 3
 						? isBullish
-							? '#061c21'
-							: '#230c1c'
+							? '#053c3d'
+							: '#400f27'
 						: bodyColor;
 				ctx.fillRect(bodyLeft, bodyTop, bodyWidth, bodyHeight);
 			}
 
-			// 1px pixel-aligned inner Border (steps aside over filled Body when bodyWidth < 3px)
+			// Pixel-aligned inner Border (steps aside over filled Body when bodyWidth < 3px)
 			if (shouldDrawBorder) {
 				const borderColor = isBullish ? borderStyle.bullish : borderStyle.bearish;
 				if (bodyWidth >= 2 && bodyHeight >= 2) {
 					ctx.strokeStyle = borderColor;
-					ctx.lineWidth = 1;
+					ctx.lineWidth = neonLineWidth;
 					ctx.strokeRect(bodyLeft + 0.5, bodyTop + 0.5, bodyWidth - 1, bodyHeight - 1);
 				} else {
 					ctx.fillStyle = borderColor;
