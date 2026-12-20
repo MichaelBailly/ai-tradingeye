@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import { DEFAULT_MAGNET_MODE, type MagnetMode } from '#lib/chart/magnet.ts';
 	import RaySettingsModal from './RaySettingsModal.svelte';
 	import RayFloatingToolbar from './RayFloatingToolbar.svelte';
@@ -11,14 +10,8 @@
 		getEffectiveTopBackgroundColor,
 		type ChartAppearance
 	} from '#lib/chart/appearance.ts';
-	import type { RsiThresholds } from '#lib/chart/rsi.ts';
-	import type { RsiAppearance, IndicatorElementAppearance } from '#lib/indicators/appearance.ts';
-	import { get } from 'svelte/store';
-	import {
-		DEFAULT_APPLIED_INDICATOR_SETTINGS,
-		type AppliedIndicatorSettings
-	} from '#lib/indicators/appliedSettings.ts';
-	import { createDrawingEditing, type DrawingEditing } from '#lib/drawings/editing.ts';
+	import type { createIndicatorSettings } from '#lib/indicators/settings.ts';
+	import type { DrawingEditing } from '#lib/drawings/editing.ts';
 	import type { DrawingTemplateCollection } from '#lib/drawings/templates.ts';
 	import {
 		MIN_RSI_PANE_HEIGHT,
@@ -44,7 +37,6 @@
 	import type { ChartRenderState, PriceScaleMode } from '#lib/chart/types.ts';
 	import type {
 		Drawing,
-		DrawingTool,
 		DrawingDraft,
 		FibonacciRetracementStyle,
 		RectangleStyle
@@ -66,7 +58,7 @@
 	} from '#lib/types/market.ts';
 
 	interface Props {
-		editing?: DrawingEditing;
+		editing: DrawingEditing;
 		templateCollection?: DrawingTemplateCollection;
 		candles: Candle[];
 		instrument: string;
@@ -77,46 +69,18 @@
 		stale?: boolean;
 		showCountdown?: boolean;
 		chartAppearance?: ChartAppearance;
-		indicatorSettings?: AppliedIndicatorSettings;
-		onBollingerLengthChange?: (length: number) => void;
-		onBollingerMultiplierChange?: (multiplier: number) => void;
-		onBollingerReset?: () => void;
-		onRsiSwingStrengthChange?: (value: number) => void;
-		onRsiMaxPatternSpanChange?: (value: number) => void;
-		onRsiDivergenceToggle?: () => void;
-		onRsiFailureSwingsToggle?: () => void;
-		onRsiThresholdsChange?: (thresholds: RsiThresholds) => void;
-		onRsiLengthChange?: (length: number) => void;
-		onRsiAppearanceChange?: (
-			element: keyof RsiAppearance,
-			appearance: IndicatorElementAppearance,
-			preview?: boolean
-		) => void;
-		onRsiReset?: () => void;
+		indicatorSettings: ReturnType<typeof createIndicatorSettings>;
 		rsiPaneHeight?: number;
 		onRsiPaneHeightChange?: (fraction: number) => void;
 		priceScalePreferences?: PriceScalePreferences;
 		onPriceScaleChange?: (preferences: PriceScalePreferences) => void;
 		timezone?: TimezoneMode;
-		drawings?: Drawing[];
-		selectedDrawingId?: string | null;
 		magnetMode?: MagnetMode;
-		lockAllDrawings?: boolean;
-		activeTool?: DrawingTool;
-		defaultRectangleStyle?: RectangleStyle;
-		onActiveToolChange?: (tool: DrawingTool) => void;
-		onSelectedDrawingChange?: (drawingId: string | null) => void;
-		onCreateDrawing?: (draft: DrawingDraft) => void;
-		onUpdateDrawingPoints?: (drawingId: string, points: Drawing['points']) => void;
-		onUpdateDrawingLock?: (drawingId: string, locked: boolean) => void;
-		onUpdateDrawingStyle?: (drawingId: string, style: Drawing['style']) => void;
-		onDeleteDrawing?: (drawingId: string) => void;
-		onOpenSettings?: (drawingId: string) => void;
 		controller?: ChartController;
 	}
 
 	let {
-		editing: providedEditing = undefined,
+		editing,
 		templateCollection = undefined,
 		candles,
 		instrument,
@@ -127,37 +91,13 @@
 		stale = false,
 		showCountdown = true,
 		chartAppearance = DEFAULT_CHART_APPEARANCE,
-		indicatorSettings = DEFAULT_APPLIED_INDICATOR_SETTINGS,
-		onBollingerLengthChange = undefined,
-		onBollingerMultiplierChange = undefined,
-		onBollingerReset = undefined,
-		onRsiSwingStrengthChange = undefined,
-		onRsiMaxPatternSpanChange = undefined,
-		onRsiDivergenceToggle = undefined,
-		onRsiFailureSwingsToggle = undefined,
-		onRsiThresholdsChange = undefined,
-		onRsiLengthChange = undefined,
-		onRsiAppearanceChange = undefined,
-		onRsiReset = undefined,
+		indicatorSettings,
 		rsiPaneHeight = undefined,
 		onRsiPaneHeightChange = undefined,
 		priceScalePreferences = undefined,
 		onPriceScaleChange = undefined,
 		timezone = 'local',
-		drawings = [],
-		selectedDrawingId = undefined,
 		magnetMode = DEFAULT_MAGNET_MODE,
-		lockAllDrawings = false,
-		activeTool = 'pointer',
-		defaultRectangleStyle = undefined,
-		onActiveToolChange = undefined,
-		onSelectedDrawingChange = undefined,
-		onCreateDrawing = undefined,
-		onUpdateDrawingPoints = undefined,
-		onUpdateDrawingStyle = undefined,
-		onUpdateDrawingLock = undefined,
-		onDeleteDrawing = undefined,
-		onOpenSettings = undefined,
 		controller = new ChartController()
 	}: Props = $props();
 
@@ -166,8 +106,8 @@
 	let autoFit = $state(true);
 	let bollingerSettingsOpen = $state(false);
 	let bollingerValue = $state<BollingerValue | null>(null);
-	const { rsi, bollinger } = $derived(indicatorSettings);
-	$effect(() => controller.applyIndicatorSettings(indicatorSettings));
+	const { rsi, bollinger } = $derived($indicatorSettings);
+	$effect(() => controller.applyIndicatorSettings($indicatorSettings));
 	let rsiSettingsOpen = $state(false);
 	let rsiReadout = $state('—');
 	let rsiInsufficient = $state(true);
@@ -187,56 +127,7 @@
 	);
 	const selectedRay = $derived(selectedDrawing?.type === 'ray' ? selectedDrawing : null);
 	let selectedGeometry = $state<DrawingGeometry | null>(null);
-	// Standalone hosts retain their callback contract through the same editing interface.
-	const editing = initializeEditing();
-	function initializeEditing() {
-		return (
-			providedEditing ??
-			createDrawingEditing({
-				instrument: '',
-				persistence: {
-					create: (input) => {
-						let draft: DrawingDraft;
-						switch (input.type) {
-							case 'rectangle':
-								draft = {
-									type: 'rectangle',
-									points: input.points,
-									style: input.style
-								};
-								break;
-							case 'ray':
-								draft = {
-									type: 'ray',
-									points: input.points,
-									style: input.style
-								};
-								break;
-							case 'fibonacci_retracement':
-								draft = {
-									type: 'fibonacci_retracement',
-									points: input.points,
-									style: input.style
-								};
-								break;
-						}
-						onCreateDrawing?.(draft);
-						return Promise.resolve();
-					},
-					update: (id, patch) => {
-						if (patch.points) onUpdateDrawingPoints?.(id, patch.points);
-						if (patch.style) onUpdateDrawingStyle?.(id, patch.style);
-						if (patch.locked !== undefined) onUpdateDrawingLock?.(id, patch.locked);
-						return Promise.resolve();
-					},
-					delete: (id) => {
-						onDeleteDrawing?.(id);
-						return Promise.resolve();
-					}
-				}
-			})
-		);
-	}
+	const lockAllDrawings = $derived($editing.lockAllDrawings);
 	const settingsDrawing = $derived(
 		$editing.drawings.find((d) => d.id === $editing.settingsDrawingId) ?? null
 	);
@@ -272,14 +163,12 @@
 		bollingerSettingsOpen = false;
 		rsiSettingsOpen = false;
 		editing.openSettings(id);
-		onOpenSettings?.(id);
 	}
 	function handleCloseSettings(): void {
 		editing.closeSettings();
 	}
 	function handleDeleteDrawing(id: string): void {
 		void editing.delete(id);
-		onSelectedDrawingChange?.(null);
 	}
 	function translateCopiedDrawing(snapshot: DrawingDraft, offset: number): DrawingDraft | null {
 		const state = controller.getRenderState();
@@ -433,37 +322,8 @@
 		controller.setTimezone(timezone);
 	}
 
-	$effect(() => {
-		if (!providedEditing) editing.replace(instrument, drawings);
-	});
-	$effect(() => {
-		if (selectedDrawingId !== undefined) editing.select(selectedDrawingId);
-	});
-	let syncingEditing = false;
-	$effect(() =>
-		editing.subscribe((state) => {
-			syncingEditing = true;
-			controller.setDefaultFibonacciStyle(state.defaultFibonacciStyle);
-			controller.setDefaultRayStyle(state.defaultRayStyle);
-			controller.setDefaultRectangleStyle(defaultRectangleStyle ?? state.defaultRectangleStyle);
-			controller.setDrawings(state.drawings, state.identityReplacement);
-			controller.setSelectedDrawingId(state.selectedDrawingId);
-			syncingEditing = false;
-		})
-	);
-
+	$effect(() => controller.setEditing(editing));
 	$effect(() => controller.setMagnetMode(magnetMode));
-	$effect(() => {
-		const locked = lockAllDrawings;
-		untrack(() => {
-			controller.setLockAllDrawings(locked);
-			editing.setLockAllDrawings(locked);
-		});
-	});
-	$effect(syncActiveTool);
-	function syncActiveTool() {
-		controller.setActiveTool(activeTool);
-	}
 
 	function captureContainer(element: HTMLDivElement) {
 		containerEl = element;
@@ -515,8 +375,6 @@
 			}
 
 			const selectedId = state.selectedDrawingId;
-			if (!syncingEditing && get(editing).selectedDrawingId !== selectedId)
-				editing.select(selectedId);
 
 			const found = state.drawings.find((drawing) => drawing.id === selectedId);
 			selectedDrawing = found ?? null;
@@ -586,25 +444,11 @@
 		});
 
 		const detachInteractions = attachChartInteractions(canvas, controller, {
-			onCreateDrawing: (draft) => {
-				void editing.create(draft);
-			},
-			onActiveToolChange: (tool) => onActiveToolChange?.(tool),
-			onSelectedDrawingChange: (id) => {
-				editing.select(id);
-				onSelectedDrawingChange?.(id);
-			},
-			onUpdateDrawingPoints: (id, points) => {
-				void editing.commitPoints(id, points);
-			},
-			onDeleteDrawing: (id) => handleDeleteDrawing(id),
 			onOpenSettings: (id) => handleOpenSettings(id),
 			onCopyDrawing: () => editing.copySelected(),
 			onPasteDrawing: () => {
 				if (!editing.canPaste()) return false;
-				void editing.paste(translateCopiedDrawing).then((id) => {
-					if (id !== null) onSelectedDrawingChange?.(id);
-				});
+				void editing.paste(translateCopiedDrawing);
 				return true;
 			}
 		});
@@ -790,9 +634,10 @@
 		<BollingerSettingsModal
 			length={bollinger.length}
 			multiplier={bollinger.multiplier}
-			onLengthChange={(length: number) => onBollingerLengthChange?.(length)}
-			onMultiplierChange={(multiplier: number) => onBollingerMultiplierChange?.(multiplier)}
-			onReset={onBollingerReset}
+			onLengthChange={(length: number) => indicatorSettings.setBollingerLength?.(length)}
+			onMultiplierChange={(multiplier: number) =>
+				indicatorSettings.setBollingerMultiplier?.(multiplier)}
+			onReset={indicatorSettings.resetBollinger}
 			onClose={() => {
 				bollingerSettingsOpen = false;
 			}}
@@ -908,16 +753,16 @@
 			maxPatternSpan={rsi.maxPatternSpan}
 			divergenceEnabled={rsi.divergenceEnabled}
 			failureSwingsEnabled={rsi.failureSwingsEnabled}
-			onSwingStrengthChange={onRsiSwingStrengthChange}
-			onMaxPatternSpanChange={onRsiMaxPatternSpanChange}
-			onDivergenceToggle={onRsiDivergenceToggle}
-			onFailureSwingsToggle={onRsiFailureSwingsToggle}
+			onSwingStrengthChange={indicatorSettings.setRsiSwingStrength}
+			onMaxPatternSpanChange={indicatorSettings.setRsiMaxPatternSpan}
+			onDivergenceToggle={indicatorSettings.toggleRsiDivergence}
+			onFailureSwingsToggle={indicatorSettings.toggleRsiFailureSwings}
 			thresholds={rsi.thresholds}
-			onThresholdsChange={onRsiThresholdsChange}
+			onThresholdsChange={indicatorSettings.setRsiThresholds}
 			appearance={rsi.appearance}
-			onAppearanceChange={onRsiAppearanceChange}
-			onLengthChange={(length: number) => onRsiLengthChange?.(length)}
-			onReset={onRsiReset}
+			onAppearanceChange={indicatorSettings.setRsiAppearance}
+			onLengthChange={(length: number) => indicatorSettings.setRsiLength?.(length)}
+			onReset={indicatorSettings.resetRsi}
 			onClose={() => {
 				rsiSettingsOpen = false;
 			}}

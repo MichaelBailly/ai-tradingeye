@@ -73,7 +73,6 @@
 	let timezone = $state<TimezoneMode>(getInitialPreferences().timezone);
 	let chartSettingsOpen = $state(false);
 	let providerSettingsOpen = $state(false);
-	let activeTool = $state<DrawingTool>('pointer');
 
 	function getInitialPreferences(): DesktopPreferences {
 		return initialPreferences;
@@ -128,6 +127,7 @@
 
 	const market = createInitialMarketSession();
 	const editing = createInitialDrawingEditing();
+	$effect(() => editing.setLockAllDrawings($preferencesManager.preferences.lockAllDrawings));
 	const writeTracker = createPendingWriteTracker();
 	const trackedDrawingTemplates = $derived(
 		trackDrawingTemplateWrites(drawingTemplates, writeTracker)
@@ -159,7 +159,7 @@
 			deadlineMs: shutdownDeadlineMs,
 			flushFrontendWrites: async () => {
 				// Discard any unfinished drawing tool gesture without persisting incomplete drafts.
-				activeTool = 'pointer';
+				editing.setActiveTool('pointer');
 				const [drawingsOutcome, preferencesOk, trackedOutcome] = await Promise.all([
 					editing.drainPendingWrites(),
 					preferencesManager.flush(),
@@ -263,7 +263,7 @@
 		});
 		preferencesManager.update((current) => ({ ...current, instrument, timeframe }));
 		if (instrumentChanged) {
-			activeTool = 'pointer';
+			editing.setActiveTool('pointer');
 			void editing.loadInstrument(instrument);
 		}
 	}
@@ -297,7 +297,7 @@
 			instrument: DEFAULT_INSTRUMENT,
 			timeframe
 		}));
-		activeTool = 'pointer';
+		editing.setActiveTool('pointer');
 		void editing.loadInstrument(DEFAULT_INSTRUMENT);
 	}
 
@@ -545,12 +545,9 @@
 			magnetMode={$preferencesManager.preferences.magnetMode}
 			onMagnetModeChange={(magnetMode: MagnetMode) =>
 				preferencesManager.update((current) => ({ ...current, magnetMode }))}
-			{activeTool}
+			activeTool={$editing.activeTool}
 			onSelect={(tool: DrawingTool) => {
-				activeTool = tool;
-				if (tool !== 'pointer') {
-					editing.select(null);
-				}
+				editing.setActiveTool(tool);
 			}}
 		/>
 		<div class="relative min-h-0 min-w-0 flex-1">
@@ -625,21 +622,9 @@
 				</div>
 			{:else}
 				<CandlestickChart
-					lockAllDrawings={$preferencesManager.preferences.lockAllDrawings}
 					candles={$market.candles}
 					chartAppearance={$chartAppearance}
-					indicatorSettings={$settings}
-					onBollingerLengthChange={settings.setBollingerLength}
-					onBollingerMultiplierChange={settings.setBollingerMultiplier}
-					onBollingerReset={settings.resetBollinger}
-					onRsiLengthChange={settings.setRsiLength}
-					onRsiSwingStrengthChange={settings.setRsiSwingStrength}
-					onRsiMaxPatternSpanChange={settings.setRsiMaxPatternSpan}
-					onRsiDivergenceToggle={settings.toggleRsiDivergence}
-					onRsiFailureSwingsToggle={settings.toggleRsiFailureSwings}
-					onRsiThresholdsChange={settings.setRsiThresholds}
-					onRsiAppearanceChange={settings.setRsiAppearance}
-					onRsiReset={settings.resetRsi}
+					indicatorSettings={settings}
 					rsiPaneHeight={restored.rsiPaneHeight}
 					onRsiPaneHeightChange={handleRsiPaneHeightChange}
 					magnetMode={$preferencesManager.preferences.magnetMode}
@@ -656,10 +641,6 @@
 					{timezone}
 					{editing}
 					templateCollection={trackedDrawingTemplates}
-					{activeTool}
-					onActiveToolChange={(tool: DrawingTool) => {
-						activeTool = tool;
-					}}
 				/>
 			{/if}
 		</div>
