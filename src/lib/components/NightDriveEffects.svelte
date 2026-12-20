@@ -3,18 +3,60 @@
 	let { animate }: { animate: boolean | null } = $props();
 	const moving = $derived(animate ?? !prefersReducedMotion.current);
 
+	const circuitPaths = [
+		[
+			[0, 8],
+			[78, 8],
+			[90, 20],
+			[145, 20],
+			[158, 7],
+			[224, 7],
+			[238, 21],
+			[312, 21],
+			[325, 8],
+			[480, 8]
+		],
+		[
+			[0, 33],
+			[64, 33],
+			[72, 25],
+			[161, 25],
+			[173, 13],
+			[214, 13],
+			[228, 27],
+			[331, 27],
+			[342, 16],
+			[480, 16]
+		],
+		[
+			[480, 34],
+			[402, 34],
+			[392, 24],
+			[350, 24],
+			[336, 38],
+			[207, 38],
+			[194, 25],
+			[178, 25],
+			[165, 38],
+			[0, 38]
+		]
+	];
 	function decorate(root: HTMLDivElement) {
 		if (!moving) return;
 		const eye = root.querySelector('.eye')!;
-		const signal = root.querySelector('.signal')!;
+		const signal = root.querySelector<HTMLElement>('.signal')!;
+		// Lifecycle bookkeeping, not rendered state.
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- Handles are nonreactive cleanup bookkeeping.
 		const timers = new Set<ReturnType<typeof setTimeout>>();
 		let animations: Animation[] = [];
 		let sequence = 0;
+		let windowVisible = true;
 		function cancel() {
 			timers.forEach(clearTimeout);
 			timers.clear();
 			animations.forEach((animation) => animation.cancel());
 			animations = [];
+			signal.style.opacity = '0';
 		}
 		function later(fn: () => void, ms: number) {
 			const timer = setTimeout(() => {
@@ -42,90 +84,72 @@
 
 		function pulse() {
 			animations = animations.filter((a) => a.playState === 'running');
-			const paths = [
-				[
-					[0, 8],
-					[78, 8],
-					[90, 20],
-					[145, 20],
-					[158, 7],
-					[224, 7],
-					[238, 21],
-					[312, 21],
-					[325, 8],
-					[480, 8]
-				],
-				[
-					[0, 33],
-					[64, 33],
-					[72, 25],
-					[161, 25],
-					[173, 13],
-					[214, 13],
-					[228, 27],
-					[331, 27],
-					[342, 16],
-					[480, 16]
-				],
-				[
-					[480, 34],
-					[402, 34],
-					[392, 24],
-					[350, 24],
-					[336, 38],
-					[207, 38],
-					[194, 25],
-					[178, 25],
-					[165, 38],
-					[0, 38]
-				]
-			];
-			const index = sequence++ % paths.length;
+
+			const index = sequence++ % circuitPaths.length;
 			const { width, height } = root.querySelector('.circuit')!.getBoundingClientRect();
-			(signal as HTMLElement).style.backgroundColor = ['#00edd5', '#d3a4ff', '#ff237c'][index];
-			const points = paths[index];
+			signal.style.backgroundColor = ['#00edd5', '#d3a4ff', '#ff237c'][index];
+			const points = circuitPaths[index];
 			const distances = [0];
 			for (let i = 1; i < points.length; i++)
 				distances.push(
 					distances[i - 1] +
 						Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1])
 				);
-			animations.push(
-				signal.animate(
-					points.map(([x, y], i) => ({
-						transform: `translate(${(x * width) / 480}px, ${(y * height) / 44}px)`,
-						offset: distances[i] / distances.at(-1)!,
-						opacity: i === 0 || i === points.length - 1 ? 0 : 1
-					})),
-					{ duration: 4000 }
-				)
-			);
+
+			// A bounded 10Hz signal avoids keeping full-window compositing at 60Hz.
+			// The eye retains its original smooth, brief double beat.
+			const start = performance.now();
+			function advance() {
+				const fraction = Math.min(1, (performance.now() - start) / 4000);
+				if (fraction >= 1) {
+					signal.style.opacity = '0';
+					return;
+				}
+				const distance = fraction * distances.at(-1)!;
+				let segment = 1;
+				while (segment < distances.length - 1 && distances[segment] < distance) segment++;
+				const ratio =
+					(distance - distances[segment - 1]) / (distances[segment] - distances[segment - 1]);
+				const x = points[segment - 1][0] + (points[segment][0] - points[segment - 1][0]) * ratio;
+				const y = points[segment - 1][1] + (points[segment][1] - points[segment - 1][1]) * ratio;
+				signal.style.transform = `translate(${(x * width) / 480}px, ${(y * height) / 44}px)`;
+				signal.style.opacity = String(Math.min(1, fraction * 10, (1 - fraction) * 10));
+				later(advance, 100);
+			}
+			advance();
 			later(pulse, 12000);
 		}
 
 		function resume() {
 			cancel();
-			if (!document.hidden) {
+			if (windowVisible && !document.hidden) {
 				later(beat, 8000);
 				later(pulse, 12000);
 			}
 		}
+		const stopWindowVisibility = window.desktop?.onWindowVisibility((visible) => {
+			windowVisible = visible;
+			resume();
+		});
 		document.addEventListener('visibilitychange', resume);
 		resume();
 		return () => {
 			cancel();
 			document.removeEventListener('visibilitychange', resume);
+			stopWindowVisibility?.();
 		};
 	}
 </script>
 
 <div class="decoration" aria-hidden="true" {@attach decorate}>
 	<svg class="circuit" viewBox="0 0 480 44" preserveAspectRatio="none" fill="none">
-		<path
-			d="M0 8H78L90 20H145L158 7H224L238 21H312L325 8H480 M0 33H64L72 25H161L173 13H214L228 27H331L342 16H480"
-			stroke="#00edd5"
-			opacity=".24"
-		/>
+		{#each circuitPaths as points, i (i)}
+			<path
+				d={points.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x} ${y}`).join(' ')}
+				stroke={['#00edd5', '#d3a4ff', '#ff237c'][i]}
+				opacity=".24"
+			/>
+		{/each}
 	</svg>
 	<div class="signal"></div>
 	<svg

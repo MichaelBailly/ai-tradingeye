@@ -13,6 +13,10 @@ await $('[data-testid="chart-settings-btn"]').click();
 await $('button=App Skin').click();
 assert.equal(await browser.execute((el) => el.checked, $('[aria-label="Animate effects"]')), false);
 await browser.emulateReducedMotion(false);
+await browser.waitUntil(
+	() => browser.execute((el) => el.checked, $('[aria-label="Animate effects"]')),
+	{ timeout: 5000, timeoutMsg: 'Initial motion choice should follow system preference' }
+);
 assert.equal(await browser.execute((el) => el.checked, $('[aria-label="Animate effects"]')), true);
 await $('button=Done').click();
 // Edit distinctive retained appearances through the real Settings Dialogs.

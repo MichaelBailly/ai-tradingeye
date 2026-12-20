@@ -1,7 +1,12 @@
 import { $, browser } from './driver.mjs';
 import assert from 'node:assert/strict';
 const animations = () =>
-	browser.execute(() => document.getAnimations().filter((a) => a.playState === 'running').length);
+	browser.execute(
+		() =>
+			document
+				.getAnimations()
+				.filter((a) => a.playState === 'running' && !(a instanceof CSSTransition)).length
+	);
 await $('[data-testid="chart-settings-btn"]').click();
 await $('button=App Skin').click();
 await $('[aria-label="Night Drive"]').click();
@@ -13,19 +18,16 @@ await browser.waitUntil(async () => (await animations()) > 0, {
 });
 await browser.minimize();
 await browser.pause(200);
-// Xvfb has no window manager to acknowledge native minimization; native hide
-// exercises Chromium's real hidden-document lifecycle on that runner.
-if (!(await browser.execute(() => document.hidden))) await browser.hide();
-await browser.waitUntil(() => browser.execute(() => document.hidden), {
+// Xvfb has no window manager to acknowledge native minimization.
+await browser.hide();
+await browser.waitUntil(async () => (await animations()) === 0, {
 	timeout: 5000,
-	timeoutMsg: 'Minimized window should be hidden'
+	timeoutMsg: 'Hidden window should cancel motion'
 });
 assert.equal(await animations(), 0);
 await browser.restore();
-await browser.waitUntil(() => browser.execute(() => !document.hidden), {
-	timeout: 5000,
-	timeoutMsg: 'Restored window should be visible'
-});
+await browser.pause(200);
+
 assert.equal(
 	await animations(),
 	0,

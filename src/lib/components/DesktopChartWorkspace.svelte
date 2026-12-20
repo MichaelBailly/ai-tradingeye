@@ -22,7 +22,11 @@
 	import { createIndicatorSettings } from '#lib/indicators/settings.ts';
 	import type { ProviderSettingsClient } from '#lib/ipc/client.ts';
 	import { prepareShutdown as defaultPrepareShutdown } from '#lib/ipc/client.ts';
-	import type { DesktopPreferences, PrepareShutdownResult } from '#lib/ipc/types.ts';
+	import type {
+		AppSkinPreferences,
+		DesktopPreferences,
+		PrepareShutdownResult
+	} from '#lib/ipc/types.ts';
 	import {
 		createPendingWriteTracker,
 		createShutdownCoordinator,
@@ -672,7 +676,7 @@
 		<ChartSettingsModal
 			appearance={$chartAppearance}
 			appSkin={$preferencesManager.preferences.appSkin}
-			onAppSkinChange={(appSkin) =>
+			onAppSkinChange={(appSkin: AppSkinPreferences) =>
 				preferencesManager.update((current) => ({ ...current, appSkin }))}
 			actions={chartAppearance}
 			onReset={chartAppearance.reset}

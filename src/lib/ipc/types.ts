@@ -208,6 +208,7 @@ export type DesktopHandlers = {
 	) => DesktopCommands[K]['result'] | Promise<DesktopCommands[K]['result']>;
 };
 export interface DesktopBridge {
+	onWindowVisibility(handler: (visible: boolean) => void): () => void;
 	invoke: DesktopInvoke;
 	onFrame(handler: (frame: LiveFrame) => void): () => void;
 	onClose(handler: () => void): () => void;

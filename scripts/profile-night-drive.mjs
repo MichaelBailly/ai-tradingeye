@@ -244,10 +244,10 @@ try {
 	await cdp.send('HeapProfiler.collectGarbage');
 	results.resourcesBefore = await cdp.send('Memory.getDOMCounters');
 	await settings(true, true);
-	await page.waitForTimeout(12500);
+	await page.waitForTimeout(8500);
 	assert.ok(
 		await page.evaluate(() => document.getAnimations().some((a) => a.playState === 'running')),
-		'Circuit should be active'
+		'Eye should be active'
 	);
 	await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].minimize());
 	await delay(500);
@@ -258,7 +258,10 @@ try {
 		await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
 		await delay(500);
 	}
-	assert.equal(await page.evaluate(() => document.hidden), true);
+	assert.equal(
+		await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()),
+		false
+	);
 	assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
 	results.lifecycle.push('Minimize cancels all decorative animations');
 	await traceStart();
