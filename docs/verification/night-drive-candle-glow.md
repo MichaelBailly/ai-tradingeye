@@ -9,6 +9,7 @@ Normal Chart Appearance and the dirty-driven raster cache are unchanged.
 
 `bun run verify` passed: 654 unit tests and 139 Chromium component tests. Independent
 Standards and Spec reviews found no actionable issues. The outdated halo comment was corrected.
+`PLAYWRIGHT_PORT=5199 bun run test:e2e` passed all 10 UI tests and the complete Electron suite.
 
 A diagnostic headless Chromium Canvas sample at 1280 × 800, DPR 1, with 240 visible
 Candles at 5-pixel spacing measured a median of 18.9 ms and p95 of 23.8 ms for the
