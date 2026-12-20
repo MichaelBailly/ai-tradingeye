@@ -90,39 +90,46 @@
 }
 .groove[data-skin='A'] header {
 	box-shadow: inset 0 -1px var(--down);
-	background: linear-gradient(115deg, #16132d 47%, #45134e 73%, #17102b 90%);
+	background: linear-gradient(115deg, #16132d 47%, #191334 73%, #17102b 90%);
 }
-.horizon {
+.circuit {
 	position: absolute;
-	top: 0;
-	left: calc(50% + 50px);
-	right: 165px;
-	height: 43px;
-	overflow: hidden;
 	pointer-events: none;
-	mask-image: linear-gradient(90deg, transparent, black 30% 70%, transparent);
+	top: 0;
+	left: max(688px, 51%);
+	width: calc(100% - max(688px, 51%) - 160px);
+	height: 43px;
+	color: var(--up);
+	mask-image: linear-gradient(90deg, transparent, black 12% 88%, transparent);
 }
-.horizon i {
-	display: block;
-	width: 60px;
-	height: 60px;
-	border-radius: 50%;
-	margin: 4px auto;
-	background: linear-gradient(#ffdf80, #ff438d 49%, #b310f6);
-	mask-image:
-		linear-gradient(black 24%, transparent 24%),
-		repeating-linear-gradient(black 0 3px, transparent 3px 5px);
+.circuit g:nth-child(2) {
+	color: var(--accent);
 }
-.horizon:after {
-	content: '';
-	position: absolute;
-	inset: 30px -20% -25px;
-	transform: perspective(45px) rotateX(60deg);
-	transform-origin: top;
-	background:
-		linear-gradient(#fb47cb 1px, transparent 1px),
-		linear-gradient(90deg, #fb47cb 1px, transparent 1px), #200f36;
-	background-size: 22px 6px;
+.circuit g:nth-child(3) {
+	color: var(--down);
+}
+.circuit .pulse {
+	opacity: 0;
+}
+.moving .circuit .pulse {
+	opacity: 1;
+	stroke-dasharray: 5 120;
+	stroke-dashoffset: 5;
+	filter: drop-shadow(0 0 3px currentColor);
+	animation: groove-signal 5s linear infinite;
+}
+.moving .circuit g:nth-child(2) .pulse {
+	animation-delay: -2.7s;
+	animation-duration: 7s;
+}
+.moving .circuit g:nth-child(3) .pulse {
+	animation-delay: -1s;
+	animation-duration: 6s;
+}
+@keyframes groove-signal {
+	to {
+		stroke-dashoffset: -120;
+	}
 }
 .groove[data-skin='B'] header {
 	padding-left: 12px;
@@ -206,7 +213,7 @@
 	clip-path: none;
 }
 @media (max-width: 1100px) {
-	.horizon,
+	.circuit,
 	.groove .identity {
 		display: none;
 	}
@@ -291,21 +298,21 @@ body:has(.groove) devframes-dock-embedded {
 
 /* Keep the beat in the controls so it cannot be confused with market activity. */
 .groove.moving .identity svg {
-	animation: groove-heart 2s ease-out infinite;
+	animation: groove-heart 8s ease-out infinite;
 }
 .groove.moving .identity {
 	animation: groove-neon 4s ease-in-out infinite alternate;
 }
 @keyframes groove-heart {
 	0%,
-	22%,
-	48%,
+	5.5%,
+	12%,
 	100% {
 		transform: scale(1);
 		filter: drop-shadow(0 0 1px currentColor);
 	}
-	10%,
-	32% {
+	2.5%,
+	8% {
 		transform: scale(1.13);
 		filter: drop-shadow(0 0 5px currentColor);
 	}
@@ -316,33 +323,6 @@ body:has(.groove) devframes-dock-embedded {
 	}
 	to {
 		text-shadow: 0 0 10px var(--up);
-	}
-}
-.groove.moving .horizon:after {
-	animation: groove-highway 1s linear infinite;
-}
-@keyframes groove-highway {
-	to {
-		background-position:
-			0 6px,
-			0 0;
-	}
-}
-.groove.moving .horizon:before {
-	content: '';
-	position: absolute;
-	inset: 0;
-	background: radial-gradient(ellipse 96px 46px at 50% 80%, #ff46b998, transparent);
-	animation: groove-sunset 4s ease-in-out infinite alternate;
-}
-@keyframes groove-sunset {
-	from {
-		opacity: 0.25;
-		scale: 0.8;
-	}
-	to {
-		opacity: 1;
-		scale: 1.35;
 	}
 }
 .groove.moving[data-skin='B'] header:before {

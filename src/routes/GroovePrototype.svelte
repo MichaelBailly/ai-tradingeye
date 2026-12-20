@@ -60,7 +60,26 @@
 		TradingEye
 	</div>
 	{#if key === 'A'}
-		<div class="horizon" aria-hidden="true"><i></i></div>
+		<svg
+			class="circuit"
+			aria-hidden="true"
+			viewBox="0 0 480 44"
+			preserveAspectRatio="none"
+			fill="none"
+		>
+			{#each ['M0 8H78L90 20H145L158 7H224L238 21H312L325 8H480', 'M0 33H64L72 25H161L173 13H214L228 27H331L342 16H480', 'M480 34H402L392 24H350L336 38H207L194 25H178L165 38H0'] as trace (trace)}
+				<g>
+					<path d={trace} stroke="currentColor" opacity=".42" />
+					<path class="pulse" d={trace} pathLength="100" stroke="currentColor" stroke-width="2" />
+				</g>
+			{/each}
+			<g stroke="var(--up)" opacity=".65">
+				<path d="M22 14H59L65 20H81M266 21L280 7H304M381 34H356M109 38L119 29H140" />
+				{#each [[81, 20], [304, 7], [356, 34], [140, 29], [90, 20], [238, 21], [350, 24], [402, 34], [173, 13]] as [x, y] (x)}
+					<circle cx={x} cy={y} r="2.2" fill="var(--base)" />
+				{/each}
+			</g>
+		</svg>
 	{:else if key === 'C'}
 		<div class="meters" aria-hidden="true">
 			{#each [0, 1] as channel (channel)}
