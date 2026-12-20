@@ -3,8 +3,11 @@ import {
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	DEFAULT_RAY_STYLE,
 	DEFAULT_RECTANGLE_STYLE,
-	type Drawing
+	type FibonacciRetracementDrawing,
+	type RayDrawing,
+	type RectangleDrawing
 } from '#lib/types/drawings.ts';
+import { buildUpdatedDrawing } from './drawingFixtures.ts';
 import {
 	createDrawingIpc,
 	createIpcDrawingPersistence,
@@ -14,7 +17,7 @@ import {
 } from './drawings.ts';
 import { DesktopIpcError } from './startup.ts';
 
-const RECTANGLE: Drawing = {
+const RECTANGLE: RectangleDrawing = {
 	locked: false,
 	id: 'rect-1',
 	instrument: 'KRAKEN:BTC/USD',
@@ -28,7 +31,7 @@ const RECTANGLE: Drawing = {
 	updatedAt: 1704240000000
 };
 
-const RAY: Drawing = {
+const RAY: RayDrawing = {
 	locked: false,
 	id: 'ray-1',
 	instrument: 'KRAKEN:BTC/USD',
@@ -42,7 +45,7 @@ const RAY: Drawing = {
 	updatedAt: 1704240001000
 };
 
-const FIBONACCI: Drawing = {
+const FIBONACCI: FibonacciRetracementDrawing = {
 	locked: false,
 	id: 'fib-1',
 	instrument: 'KRAKEN:BTC/USD',
@@ -76,11 +79,13 @@ describe('Desktop Drawings IPC adapter', () => {
 		const invoke = vi.fn((cmd: string) => {
 			if (cmd === 'create_drawing') return Promise.resolve(RECTANGLE);
 			if (cmd === 'update_drawing')
-				return Promise.resolve({
-					...RECTANGLE,
-					style: { ...RECTANGLE.style, borderWidth: 3 },
-					updatedAt: 1704240005000
-				});
+				return Promise.resolve(
+					buildUpdatedDrawing(
+						RECTANGLE,
+						{ style: { ...RECTANGLE.style, borderWidth: 3 } },
+						1704240005000
+					)
+				);
 			if (cmd === 'delete_drawing') return Promise.resolve(null);
 			return Promise.reject(new Error(`Unexpected cmd: ${cmd}`));
 		});

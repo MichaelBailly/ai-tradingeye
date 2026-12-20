@@ -618,6 +618,16 @@ test('protects Drawings globally while allowing navigation, creation, and unlock
 	await page.getByTestId('tool-ray').click();
 	await drawOnCanvas(page, 0.65, 0.65, 0.8, 0.4);
 	await expect(chart).toHaveAttribute('data-drawing-count', '3');
+	await expect
+		.poll(() =>
+			page.evaluate(() => {
+				const w = window as unknown as {
+					__MOCK_DESKTOP__: { getPersistedPreferences: () => { lockAllDrawings: boolean } };
+				};
+				return w.__MOCK_DESKTOP__.getPersistedPreferences().lockAllDrawings;
+			})
+		)
+		.toBe(true);
 	await page.reload();
 	await expect(
 		page.getByRole('button', { name: 'Lock All Drawings', exact: true })

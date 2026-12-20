@@ -5,6 +5,7 @@ import svelte from 'eslint-plugin-svelte';
 import { defineConfig, includeIgnoreFile } from 'eslint/config';
 import globals from 'globals';
 import ts from 'typescript-eslint';
+import { createDrawingFixtureLintGuardConfig } from './scripts/drawing-fixture-lint-guard.mjs';
 
 const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 
@@ -59,5 +60,6 @@ export default defineConfig(
 			'@typescript-eslint/no-unsafe-assignment': 'off',
 			'@typescript-eslint/no-unsafe-return': 'off'
 		}
-	}
+	},
+	createDrawingFixtureLintGuardConfig()
 );

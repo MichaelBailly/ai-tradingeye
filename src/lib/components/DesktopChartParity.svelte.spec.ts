@@ -4,6 +4,7 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { DrawingPersistence } from '#lib/drawings/editing.ts';
 import type { DrawingTemplateCollection } from '#lib/drawings/templates.ts';
+import { buildDrawingFromCreateInput, buildUpdatedDrawing } from '#lib/ipc/drawingFixtures.ts';
 import { createIpcDrawingPersistence } from '#lib/ipc/drawings.ts';
 import { createIpcDrawingTemplateCollection } from '#lib/ipc/drawingTemplates.ts';
 import { createIpcLiveClient } from '#lib/ipc/live.ts';
@@ -18,14 +19,11 @@ import type {
 } from '#lib/ipc/types.ts';
 import type { LiveClientCallbacks } from '#lib/live/client.ts';
 import { cloneDesktopPreferences, DEFAULT_DESKTOP_PREFERENCES } from '#lib/preferences/desktop.ts';
-import {
-	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
-	DEFAULT_RAY_STYLE,
-	DEFAULT_RECTANGLE_STYLE,
-	type CreateDrawingInput,
-	type Drawing,
-	type DrawingType,
-	type UpdateDrawingInput
+import type {
+	CreateDrawingInput,
+	Drawing,
+	DrawingType,
+	UpdateDrawingInput
 } from '#lib/types/drawings.ts';
 import type { CreateDrawingTemplateInput, DrawingTemplate } from '#lib/types/drawingTemplates.ts';
 import type { Candle, Instrument, Timeframe } from '#lib/types/market.ts';
@@ -156,40 +154,7 @@ function createInMemoryDesktopBackend(initialPrefs?: DesktopPreferences) {
 		if (cmd === 'create_drawing') {
 			const input = args!.input as CreateDrawingInput;
 			const id = `drawing-${nextDrawingSeq++}`;
-			const now = Date.now();
-			const drawing: Drawing =
-				input.type === 'rectangle'
-					? {
-							locked: false,
-							id,
-							instrument: input.instrument,
-							type: 'rectangle',
-							points: input.points,
-							style: { ...DEFAULT_RECTANGLE_STYLE, ...input.style },
-							createdAt: now,
-							updatedAt: now
-						}
-					: input.type === 'ray'
-						? {
-								id,
-								instrument: input.instrument,
-								type: 'ray',
-								locked: false,
-								points: input.points,
-								style: { ...DEFAULT_RAY_STYLE, ...input.style },
-								createdAt: now,
-								updatedAt: now
-							}
-						: {
-								id,
-								instrument: input.instrument,
-								type: 'fibonacci_retracement',
-								locked: false,
-								points: input.points,
-								style: { ...DEFAULT_FIBONACCI_RETRACEMENT_STYLE, ...input.style },
-								createdAt: now,
-								updatedAt: now
-							};
+			const drawing = buildDrawingFromCreateInput(input, { id, now: Date.now() });
 			drawings.set(id, drawing);
 			return Promise.resolve(drawing);
 		}
@@ -200,12 +165,7 @@ function createInMemoryDesktopBackend(initialPrefs?: DesktopPreferences) {
 			if (!existing) {
 				return Promise.reject(new DesktopIpcError('not_found', 'Drawing not found.'));
 			}
-			const updated = {
-				...existing,
-				points: patch.points ?? existing.points,
-				style: patch.style ? { ...existing.style, ...patch.style } : existing.style,
-				updatedAt: Date.now()
-			} as Drawing;
+			const updated = buildUpdatedDrawing(existing, patch, Date.now());
 			drawings.set(id, updated);
 			return Promise.resolve(updated);
 		}
