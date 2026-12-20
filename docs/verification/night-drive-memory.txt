@@ -1,0 +1,4 @@
+0 { documents: 3, nodes: 874, jsEventListeners: 70 }
+10 { documents: 3, nodes: 890, jsEventListeners: 70 }
+20 { documents: 3, nodes: 890, jsEventListeners: 70 }
+30 { documents: 3, nodes: 890, jsEventListeners: 70 }
