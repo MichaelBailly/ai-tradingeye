@@ -35,6 +35,8 @@
 		"build:main": "bun build desktop/main.ts desktop/preload.ts --target=node --format=cjs --external electron --outdir dist --entry-naming '[name].cjs'",
 		"build:desktop": "bun run build:main && bun run build:frontend",
 		"build:test": "bun build e2e/desktop/main.mjs --target=node --format=cjs --external electron --outfile build-desktop-test/main.cjs && bun build desktop/preload.ts --target=node --format=cjs --external electron --outfile build-desktop-test/preload.cjs",
+		"profile:night-drive": "node scripts/profile-night-drive.mjs",
+		"profile:night-drive:diagnostic": "node scripts/profile-night-drive.mjs --diagnostic",
 		"test:client": "vitest run --project client"
 	},
 	"devDependencies": {

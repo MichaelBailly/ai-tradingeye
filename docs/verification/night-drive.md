@@ -21,7 +21,7 @@ Run from the repository root:
 ```sh
 bun run build:frontend
 bun run build:test
-node scripts/profile-night-drive.mjs /tmp/night-drive-profile.json
+bun run profile:night-drive --output /tmp/night-drive-profile.json
 ```
 
 The runner uses the existing isolated Electron entry, real controls, and a deterministic 720-Candle Kraken fixture. Both Indicators and RSI patterns remain enabled. It warms each condition for five seconds, captures at least 60 seconds of stationary idle, then zooms from 10 px Candle slots to approximately 4.72 px slots (about 246 visible slots at this size), then exercises horizontal pan, vertical wheel zoom, and 50 real WebSocket updates separately. A full reload restores the initial Viewport between conditions. The reference window is 1280 × 800 at explicit device pixel ratio 1, set through DevTools device metrics before a full document reload. The native desktop DPR is 1.75; that higher-cost configuration was used in the preliminary investigations above. The runner records process cumulative CPU, browser trace paint footprints, interaction/live frame intervals, hidden/paused traces, repeated toggle resource counters, and a three-minute animated idle soak. CPU percentages are 100% per fully utilized logical core. Raw `rss` values are Electron working-set sizes in KiB. Browser/Tab/GPU/Utility are Electron's process categories; their CPU is reported separately and summed for incremental acceptance. The GPU process includes normal application compositing, rather than attributing all its cost to decoration.
@@ -57,7 +57,8 @@ The follow-up review of the performance and native-visibility changes found no a
 
 ## Accepted reference measurements
 
-Raw measurements: [process CPU, frames, traces and soak samples](night-drive-profile.json). Screenshot below uses the native DPR 1.75 and default zoom; the CPU reference uses DPR 1 and the documented dense zoom input.
+The [profiler guide](night-drive-profiler.md) documents staged preflight, diagnostic, budgets, resume
+and exit codes. Raw measurements: [process CPU, frames, traces and soak samples](night-drive-profile.json). Screenshot below uses the native DPR 1.75 and default zoom; the CPU reference uses DPR 1 and the documented dense zoom input.
 
 | Condition               | Main CPU | Renderer CPU | GPU CPU | Utility CPU | Total CPU | Increment over normal | Pan/zoom p95 | Live p95 |
 | ----------------------- | -------: | -----------: | ------: | ----------: | --------: | --------------------: | -----------: | -------: |
