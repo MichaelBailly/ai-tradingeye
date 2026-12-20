@@ -73,10 +73,11 @@ export function renderChart(
 		ctx.stroke();
 	}
 
+	const neon = Boolean(import.meta.env.DEV && ctx.canvas?.closest?.('.groove[data-skin="A"]'));
 	// 2b. Semi-transparent volume histogram in the bottom ~18% of the plot area
-	drawVolumeOverlay(ctx, candles, viewportRange, viewport, layout, theme);
+	drawVolumeOverlay(ctx, candles, viewportRange, viewport, layout, theme, neon);
 
-	drawBollinger(ctx, state);
+	drawBollinger(ctx, state, neon);
 
 	// 2b-2. Drawings and active draft preview rendered behind Candles
 	drawDrawings(ctx, state);
@@ -94,6 +95,12 @@ export function renderChart(
 		const borderStyle = theme.candles?.border ?? defaultCandlePart;
 		const wickStyle = theme.candles?.wick ?? defaultCandlePart;
 		const shouldDrawBorder = borderStyle.enabled && (!bodyStyle.enabled || bodyWidth >= 3);
+
+		// Night Drive prototype only. Tighten the halo as the gaps between Candles shrink.
+		if (neon) {
+			ctx.save();
+			ctx.shadowBlur = Math.min(10, bodyWidth * 0.95) * ctx.getTransform().a;
+		}
 
 		for (let i = viewportRange.startIndex; i <= viewportRange.endIndex; i++) {
 			const candle = candles[i];
@@ -137,6 +144,8 @@ export function renderChart(
 			const highPx = Math.round(highY);
 			const lowPx = Math.round(lowY);
 
+			if (neon) ctx.shadowColor = isBullish ? bodyStyle.bullish : bodyStyle.bearish;
+
 			// Split upper and lower wicks so disabling Body leaves a clean hollow interior
 			if (wickStyle.enabled) {
 				const wickX = snapPixel(centerX);
@@ -156,7 +165,14 @@ export function renderChart(
 
 			// Filled Body
 			if (bodyStyle.enabled) {
-				ctx.fillStyle = isBullish ? bodyStyle.bullish : bodyStyle.bearish;
+				// Leave a dark core inside the neon tube. Narrow Candles need their full color.
+				const bodyColor = isBullish ? bodyStyle.bullish : bodyStyle.bearish;
+				ctx.fillStyle =
+					neon && shouldDrawBorder && bodyHeight >= 3
+						? isBullish
+							? '#061c21'
+							: '#230c1c'
+						: bodyColor;
 				ctx.fillRect(bodyLeft, bodyTop, bodyWidth, bodyHeight);
 			}
 
@@ -173,6 +189,7 @@ export function renderChart(
 				}
 			}
 		}
+		if (neon) ctx.restore();
 	}
 
 	// 2d. Horizontal dashed last-price line across the plot area
@@ -193,7 +210,7 @@ export function renderChart(
 	ctx.lineTo(width, snapPixel(plotHeight));
 	ctx.stroke();
 
-	drawRsiPane(ctx, state, theme);
+	drawRsiPane(ctx, state, theme, neon);
 
 	// The vertical guide spans both panes on their shared Time Scale.
 	drawCrosshairLines(ctx, crosshair, layout, theme);
@@ -233,7 +250,8 @@ export function renderChart(
 function drawRsiPane(
 	ctx: CanvasRenderingContext2D,
 	state: ChartRenderState,
-	theme: ChartTheme
+	theme: ChartTheme,
+	neon: boolean
 ): void {
 	const { rsi, layout, viewport, viewportRange } = state;
 	const height = layout.rsiHeight ?? 0;
@@ -294,6 +312,11 @@ function drawRsiPane(
 	ctx.rect(0, top, layout.plotWidth, height);
 	ctx.clip();
 	ctx.lineWidth = 1.5;
+	if (neon) {
+		ctx.save();
+		ctx.shadowBlur = 6 * ctx.getTransform().a;
+		ctx.lineJoin = 'round';
+	}
 	let activeStyle: 'line' | 'belowThreshold' | 'aboveThreshold' | null = null;
 	const traceY = (value: number) => Math.max(top + 1, Math.min(top + height - 1, yFor(value)));
 	// Include adjacent points for continuous strokes at the Viewport boundaries.
@@ -326,6 +349,7 @@ function drawRsiPane(
 			if (style !== activeStyle) {
 				if (activeStyle) ctx.stroke();
 				ctx.strokeStyle = appearanceColor(rsi.appearance[style]);
+				if (neon) ctx.shadowColor = ctx.strokeStyle;
 				ctx.beginPath();
 				ctx.moveTo(
 					indexToX(i - 1 + start, viewport, layout.plotWidth),
@@ -340,6 +364,23 @@ function drawRsiPane(
 		}
 	}
 	if (activeStyle) ctx.stroke();
+	if (neon) {
+		const latest = rsi.values.at(-1);
+		if (latest != null && viewportRange.endIndex >= rsi.values.length - 1) {
+			ctx.beginPath();
+			ctx.arc(
+				indexToX(rsi.values.length - 1, viewport, layout.plotWidth),
+				traceY(latest),
+				3,
+				0,
+				Math.PI * 2
+			);
+			ctx.fillStyle = '#ffffff';
+			ctx.fill();
+			ctx.stroke();
+		}
+		ctx.restore();
+	}
 	if (rsi.divergenceEnabled) {
 		ctx.strokeStyle = ctx.fillStyle = appearanceColor(rsi.appearance.divergence);
 		ctx.lineWidth = 2;
@@ -358,7 +399,11 @@ function drawRsiPane(
 			const halfLabel = ctx.measureText(pattern.label).width / 2 + 4;
 			const labelX = Math.max(halfLabel, Math.min(layout.plotWidth - halfLabel, (x1 + x2) / 2));
 			const labelY = Math.max(top + 10, Math.min(top + height - 10, (y1 + y2) / 2 - 12));
-			ctx.fillText(pattern.label, labelX, labelY);
+			const textX =
+				neon && labelY < top + 36 && layout.plotWidth > 320
+					? Math.max(144 + halfLabel, labelX)
+					: labelX;
+			ctx.fillText(pattern.label, textX, labelY);
 		}
 	}
 	if (rsi.failureSwingsEnabled) {
@@ -388,7 +433,9 @@ function drawRsiPane(
 					yFor(pattern.breakout.value) + (pattern.direction === 'bullish' ? -12 : 16)
 				)
 			);
-			ctx.fillText(pattern.label, labelX, labelY);
+			const textY =
+				neon && height >= 100 ? top + (pattern.direction === 'bullish' ? height - 12 : 12) : labelY;
+			ctx.fillText(pattern.label, labelX, textY);
 		}
 	}
 
