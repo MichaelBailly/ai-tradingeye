@@ -9,14 +9,7 @@ import {
 	type Timeframe
 } from '#lib/types/market.ts';
 import { DesktopIpcError, invokeDesktopCommand, isRecord } from './client.ts';
-import type {
-	LiveFrame,
-	LiveHealth,
-	LiveRecord,
-	LiveResyncReason,
-	LiveToken,
-	DesktopInvoke
-} from './types.ts';
+import type { LiveFrame, LiveRecord, LiveResyncReason, LiveToken, DesktopInvoke } from './types.ts';
 
 export const LIVE_IPC_BUDGETS = {
 	maxFrameRecords: 32,
