@@ -1,10 +1,11 @@
+import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
 import { DEFAULT_RSI_APPEARANCE } from '#lib/indicators/appearance.ts';
 import type { AppliedIndicatorSettings } from '#lib/indicators/appliedSettings.ts';
 import { expect, it } from 'vitest';
 import { ChartController } from './controller';
 
 it('applies both Indicators together and retains hidden parameters across series changes', () => {
-	const controller = new ChartController();
+	const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 	controller.resize(900, 500);
 	controller.setCandles(
 		Array.from({ length: 5 }, (_, i) => ({
@@ -45,7 +46,7 @@ it('applies both Indicators together and retains hidden parameters across series
 });
 
 it('changes RSI Thresholds without replacing RSI, Bollinger Bands or Regular RSI Divergence results', () => {
-	const controller = new ChartController();
+	const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 	controller.setCandles(
 		[100, 102, 104, 102, 104, 103.5, 105.5, 106].map((close, i) => ({
 			openTime: 1704067200 + i * 86400,
@@ -76,7 +77,7 @@ it('changes RSI Thresholds without replacing RSI, Bollinger Bands or Regular RSI
 });
 
 function studyChart() {
-	const controller = new ChartController();
+	const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 	controller.resize(900, 500);
 	controller.setCandles(
 		[100, 102, 104, 102, 104, 103.5, 105.5, 106].map((close, i) => ({

@@ -1675,3 +1675,58 @@ it('ignores a paste completion after leaving and returning to its Instrument ses
 	expect(get(editing).selectedDrawingId).toBe(rectangle.id);
 	expect(editing.canPaste()).toBe(false);
 });
+
+it('commits drag geometry without publishing the cancelled geometry between preview and save', async () => {
+	const editing = createDrawingEditing({
+		instrument: rectangle.instrument,
+		drawings: [rectangle],
+		storage: null,
+		persistence: {
+			create: () => Promise.resolve(rectangle),
+			update: (_id, patch) => Promise.resolve({ ...rectangle, ...patch } as Drawing),
+			delete: () => Promise.resolve()
+		}
+	});
+	const points: Drawing['points'] = [
+		{ time: 100, price: 15 },
+		{ time: 200, price: 25 }
+	];
+	editing.beginDrag(rectangle.id);
+	editing.previewPoints(rectangle.id, points);
+	const observed: Drawing['points'][] = [];
+	const stop = editing.subscribe((state) => observed.push(state.drawings[0].points));
+	await editing.commitPoints(rectangle.id, points);
+	stop();
+	expect(observed.length).toBeGreaterThan(1);
+	expect(observed.every((value) => value[0].price === 15 && value[1].price === 25)).toBe(true);
+	expect(get(editing).dragDrawing).toBeNull();
+});
+
+it('remaps a currently selected temporary Drawing after returning to its Instrument', async () => {
+	let finish!: (value: Drawing) => void;
+	const editing = createDrawingEditing({
+		instrument: rectangle.instrument,
+		storage: null,
+		persistence: {
+			create: () =>
+				new Promise((resolve) => {
+					finish = resolve;
+				}),
+			update: () => Promise.resolve(),
+			delete: () => Promise.resolve()
+		}
+	});
+	const creating = editing.create({
+		type: rectangle.type,
+		points: rectangle.points,
+		style: rectangle.style
+	});
+	const temp = get(editing).drawings[0];
+	editing.replace('KRAKEN:ETH/USD', []);
+	editing.replace(rectangle.instrument, [temp]);
+	editing.select(temp.id);
+	finish(rectangle);
+	await creating;
+	expect(get(editing).selectedDrawingId).toBe(rectangle.id);
+	expect(get(editing).drawings.map((d) => d.id)).toEqual([rectangle.id]);
+});

@@ -1,5 +1,3 @@
-import { get } from 'svelte/store';
-import { applyDrawingUpdate } from '#lib/types/drawings.ts';
 import type { DrawingEditing } from '#lib/drawings/editing.ts';
 import type { MagnetMode } from '#lib/chart/magnet.ts';
 import { formatPrice } from '#lib/chart/priceScale.ts';
@@ -36,19 +34,34 @@ export {
 } from '#lib/chart/viewportModel.ts';
 
 export class ChartController {
-	private readonly interaction = new ChartInteraction(this, (type) =>
-		this.getDefaultDrawingStyle(type)
-	);
+	private readonly interaction: ChartInteraction;
+	constructor(editing: DrawingEditing) {
+		this.interaction = new ChartInteraction(
+			this,
+			(type) => this.getDefaultDrawingStyle(type),
+			editing
+		);
+		this.setEditing(editing);
+	}
 
 	private editingUnsubscribe: (() => void) | null = null;
 	setEditing(editing: DrawingEditing): () => void {
 		this.interaction.handle({ type: 'detach' });
 		this.editingUnsubscribe?.();
 		this.interaction.editing = editing;
+		let previousDefaults = '';
 		this.editingUnsubscribe = editing.subscribe((state) => {
-			this.setDefaultRectangleStyle(state.defaultRectangleStyle);
-			this.setDefaultRayStyle(state.defaultRayStyle);
-			this.setDefaultFibonacciStyle(state.defaultFibonacciStyle);
+			const defaults = JSON.stringify([
+				state.defaultRectangleStyle,
+				state.defaultRayStyle,
+				state.defaultFibonacciStyle
+			]);
+			if (defaults !== previousDefaults) {
+				previousDefaults = defaults;
+				this.setDefaultRectangleStyle(state.defaultRectangleStyle);
+				this.setDefaultRayStyle(state.defaultRayStyle);
+				this.setDefaultFibonacciStyle(state.defaultFibonacciStyle);
+			}
 			this.markDirty();
 		});
 		return () => {
@@ -71,19 +84,10 @@ export class ChartController {
 		try {
 			const result = this.interaction.handle(command);
 			for (const effect of result.effects) {
-				if (this.editingUnsubscribe && effect.type === 'create-drawing')
-					void this.interaction.editing.create(effect.draft);
-				if (effect.type === 'update-drawing') {
-					if (this.editingUnsubscribe)
-						void this.interaction.editing.commitPoints(effect.drawingId, effect.points);
-					else
-						this.interaction.setDrawings(
-							get(this.interaction.editing).drawings.map((d) =>
-								d.id === effect.drawingId ? applyDrawingUpdate(d, { points: effect.points }) : d
-							)
-						);
-				}
-				if (this.editingUnsubscribe && effect.type === 'delete-drawing')
+				if (effect.type === 'create-drawing') void this.interaction.editing.create(effect.draft);
+				if (effect.type === 'update-drawing')
+					void this.interaction.editing.commitPoints(effect.drawingId, effect.points);
+				if (effect.type === 'delete-drawing')
 					void this.interaction.editing.delete(effect.drawingId);
 			}
 			deliver?.(result);

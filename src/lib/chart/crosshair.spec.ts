@@ -1,3 +1,4 @@
+import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
 import { describe, expect, it } from 'vitest';
 import type { Candle } from '#lib/types/market.ts';
 import { ChartController } from './controller';
@@ -20,7 +21,7 @@ function makeCandles(count: number, startTime = 1705276800): Candle[] {
 
 describe('ChartController crosshair snapping and timezone formatting', () => {
 	it('snaps crosshair horizontally to the nearest Candle center while remaining free-floating vertically', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(900, 500);
 		const candles = makeCandles(60);
 		controller.setCandles(candles);
@@ -46,7 +47,7 @@ describe('ChartController crosshair snapping and timezone formatting', () => {
 	});
 
 	it('clears crosshair when pointer moves outside plot bounds or clearCrosshair is called', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(900, 500);
 		controller.setCandles(makeCandles(40));
 
@@ -67,7 +68,7 @@ describe('ChartController crosshair snapping and timezone formatting', () => {
 	});
 
 	it('updates crosshair and Time Scale formatting when timezone switches without mutating UTC Candle boundaries', () => {
-		const controller = new ChartController();
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(900, 500);
 		const candles = makeCandles(40, 1705276800);
 		const originalOpenTimes = candles.map((c) => c.openTime);

@@ -1,3 +1,4 @@
+import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { ChartController } from './controller';
 import { drawDrawings, getDrawingHandles, hitTestDrawings, resolveRayGeometry } from './drawings';
@@ -5,7 +6,7 @@ import { DEFAULT_RAY_STYLE, type RayDrawing } from '#lib/types/drawings.ts';
 
 const start = 1704067200;
 function setup() {
-	const controller = new ChartController();
+	const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 	controller.resize(1000, 600);
 	controller.setTimeframe('1D');
 	controller.setCandles(
@@ -161,7 +162,7 @@ describe('Ray projection and interaction', () => {
 		).toBe(false);
 	});
 
-	it('moves from the extension, restores coincident handle edits, reverses direction, and cancels edits', () => {
+	it('moves from the extension, restores coincident handle edits, reverses direction, and cancels edits', async () => {
 		const { controller, drawing } = setup();
 		const original = structuredClone(drawing.points);
 		const x1 = controller.indexToX(35),
@@ -173,6 +174,7 @@ describe('Ray projection and interaction', () => {
 			expect.arrayContaining([expect.objectContaining({ type: 'update-drawing' })])
 		);
 		expect(controller.getRenderState().drawings[0].points).not.toEqual(original);
+		await Promise.resolve();
 		controller.setDrawings([drawing]);
 		controller.setSelectedDrawingId('ray');
 		pointer(controller, 'pointerdown', x2, y);

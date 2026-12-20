@@ -1,5 +1,5 @@
 import { get } from 'svelte/store';
-import { createDrawingEditing, type DrawingEditing } from '#lib/drawings/editing.ts';
+import { type DrawingEditing } from '#lib/drawings/editing.ts';
 import {
 	DEFAULT_MAGNET_MODE,
 	resolveMagnetTarget,
@@ -107,15 +107,6 @@ type DrawingDragState = DrawingMoveDragState | DrawingResizeDragState;
 
 /** DOM-independent gesture state. ChartController supplies navigation/projection operations. */
 export class ChartInteraction {
-	editing: DrawingEditing = createDrawingEditing({
-		instrument: '',
-		storage: null,
-		persistence: {
-			create: async () => {},
-			update: async () => {},
-			delete: async () => {}
-		}
-	});
 	get drawings() {
 		return get(this.editing).drawings;
 	}
@@ -236,7 +227,8 @@ export class ChartInteraction {
 
 	constructor(
 		private readonly controller: ChartController,
-		private readonly defaultStyle: (type: Exclude<DrawingTool, 'pointer'>) => DrawingDraft['style']
+		private readonly defaultStyle: (type: Exclude<DrawingTool, 'pointer'>) => DrawingDraft['style'],
+		public editing: DrawingEditing
 	) {}
 
 	setDrawings(
@@ -275,10 +267,8 @@ export class ChartInteraction {
 		if (update.points) {
 			if (get(this.editing).dragDrawing)
 				return this.editing.previewPoints(drawingId, update.points);
-			this.editing.replace(
-				get(this.editing).instrument,
-				this.drawings.map((d) => (d.id === drawingId ? { ...d, points: update.points! } : d))
-			);
+			if (this.editing.isLocked(drawingId)) return false;
+			void this.editing.commitPoints(drawingId, update.points);
 			return true;
 		}
 		if (update.style) {
@@ -427,13 +417,14 @@ export class ChartInteraction {
 		this.activeDrawingDrag = null;
 		const preview = get(this.editing).dragDrawing;
 		const drawing = preview ? this.drawings.find((d) => d.id === preview.id) : null;
-		this.editing.cancelPreview();
 		if (
 			!drag?.changed ||
 			!drawing ||
 			(drawing.type === 'ray' && !validateRayPoints(drawing.points).ok)
-		)
+		) {
+			this.editing.cancelPreview();
 			return null;
+		}
 		return { id: drawing.id, points: drawing.points };
 	}
 	private cancelDrawingDrag(): boolean {
@@ -568,7 +559,6 @@ export class ChartInteraction {
 			if (drawingId !== null) {
 				if (this.isDrawingLocked(drawingId)) return 'handled';
 				this.cancelDrawingDrag();
-				this.setSelectedDrawingId(null);
 				this.primaryPointerId = null;
 				this.dragZone = null;
 				effects.push(

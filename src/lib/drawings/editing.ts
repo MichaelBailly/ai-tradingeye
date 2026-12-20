@@ -554,7 +554,17 @@ export function createDrawingEditing(options: {
 		if (isLocked(id)) return Promise.resolve();
 		flush();
 		const drawing = state.drawings.find((d) => d.id === id);
-		return drawing ? enqueue(id, pointIntent(visible(drawing).points, points)) : Promise.resolve();
+		if (state.dragDrawing?.id === id) {
+			state.dragDrawing = null;
+			state.dragPoints = null;
+		}
+		if (!drawing) {
+			publish();
+			return Promise.resolve();
+		}
+		const intent = pointIntent(visible(drawing).points, points);
+		if (!intent.length) publish();
+		return enqueue(id, intent);
 	}
 	function enqueue(
 		id: string,
@@ -801,7 +811,7 @@ export function createDrawingEditing(options: {
 				instrument,
 				list(instrument).map((d) => (d.id === id ? saved : d))
 			);
-			if (state.instrument === instrument && session === saving.session) {
+			if (state.instrument === instrument) {
 				if (state.selectedDrawingId === id) state.selectedDrawingId = saved.id;
 				if (state.settingsDrawingId === id) state.settingsDrawingId = saved.id;
 				state.identityReplacement = { temporaryId: id, savedId: saved.id };
@@ -826,12 +836,16 @@ export function createDrawingEditing(options: {
 				instrument,
 				list(instrument).filter((d) => d.id !== id)
 			);
-			if (state.instrument === instrument && session === saving.session) {
+			if (state.instrument === instrument) {
 				if (state.selectedDrawingId === id) state.selectedDrawingId = null;
 				if (state.settingsDrawingId === id) state.settingsDrawingId = null;
+				if (state.dragDrawing?.id === id) {
+					state.dragDrawing = null;
+					state.dragPoints = null;
+				}
 			}
 			deferredLoads.get(instrument)?.();
-			if (state.instrument === instrument)
+			if (state.instrument === instrument && session === saving.session)
 				reportError('creationError', 'Unable to create Drawing.');
 			recordDrainFailure('Unable to create Drawing.');
 			publish();
