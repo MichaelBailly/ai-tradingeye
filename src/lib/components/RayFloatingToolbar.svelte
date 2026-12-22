@@ -3,7 +3,10 @@
 		type FloatingToolbarProps
 	} from './FloatingDrawingToolbar.svelte';
 
-	let props: FloatingToolbarProps = $props();
+	interface Props extends FloatingToolbarProps {
+		onOpenSettings: () => void;
+	}
+	let { onOpenSettings, ...props }: Props = $props();
 </script>
 
-<FloatingDrawingToolbar name="Ray" kind="ray" {...props} />
+<FloatingDrawingToolbar name="Ray" kind="ray" {onOpenSettings} {...props} />
