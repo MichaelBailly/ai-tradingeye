@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { drawingLockLabel, drawingLockTooltip } from './drawingLockCopy.ts';
 	import LockIcon from './LockIcon.svelte';
 	let {
 		locked,
@@ -7,16 +8,10 @@
 	}: { locked: boolean; lockAllDrawings?: boolean; onToggle: () => void } = $props();
 </script>
 
-<span
-	title={lockAllDrawings
-		? 'All Drawings are locked in the left toolbar. Turn off Lock All Drawings to change this lock.'
-		: locked
-			? 'Unlock Drawing'
-			: 'Lock Drawing'}
->
+<span title={drawingLockTooltip(locked, lockAllDrawings)}>
 	<button
 		type="button"
-		aria-label={locked ? 'Unlock Drawing' : 'Lock Drawing'}
+		aria-label={drawingLockLabel(locked)}
 		aria-pressed={locked}
 		disabled={lockAllDrawings}
 		onclick={onToggle}

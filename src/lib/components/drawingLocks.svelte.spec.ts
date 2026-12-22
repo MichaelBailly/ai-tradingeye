@@ -9,6 +9,8 @@ import { get } from 'svelte/store';
 import { ChartController } from '#lib/chart/controller.ts';
 import { createDrawingEditing } from '#lib/drawings/editing.ts';
 import {
+	DRAWING_TYPES,
+	type DrawingType,
 	DEFAULT_RECTANGLE_STYLE,
 	DEFAULT_RAY_STYLE,
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
@@ -16,7 +18,7 @@ import {
 } from '#lib/types/drawings.ts';
 import CandlestickChart from './CandlestickChart.svelte';
 
-it.each(['rectangle', 'ray', 'fibonacci_retracement'] as const)(
+it.each(DRAWING_TYPES)(
 	'locks %s controls and permits inline unlock and template saving',
 	async (type) => {
 		const host = document.createElement('div');
@@ -42,12 +44,16 @@ it.each(['rectangle', 'ray', 'fibonacci_retracement'] as const)(
 			createdAt: 1,
 			updatedAt: 1
 		};
-		const drawing: Drawing =
-			type === 'rectangle'
-				? { ...base, type, style: { ...DEFAULT_RECTANGLE_STYLE } }
-				: type === 'ray'
-					? { ...base, type, style: { ...DEFAULT_RAY_STYLE } }
-					: { ...base, type, style: structuredClone(DEFAULT_FIBONACCI_RETRACEMENT_STYLE) };
+		const drawings = {
+			rectangle: { ...base, type: 'rectangle', style: { ...DEFAULT_RECTANGLE_STYLE } },
+			ray: { ...base, type: 'ray', style: { ...DEFAULT_RAY_STYLE } },
+			fibonacci_retracement: {
+				...base,
+				type: 'fibonacci_retracement',
+				style: structuredClone(DEFAULT_FIBONACCI_RETRACEMENT_STYLE)
+			}
+		} satisfies { [T in DrawingType]: Extract<Drawing, { type: T }> };
+		const drawing = drawings[type];
 		const editing = createDrawingEditing({
 			instrument: base.instrument,
 			drawings: [drawing],
