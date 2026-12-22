@@ -1,3 +1,4 @@
+import '../../routes/layout.css';
 import { testDrawingEditing as controllerEditing } from './chartFixtures.test-support.ts';
 import { testDrawingEditing, testIndicatorSettings } from './chartFixtures.test-support.ts';
 import { get } from 'svelte/store';
