@@ -5,11 +5,19 @@ import { join, resolve } from 'node:path';
 import { _electron } from 'playwright';
 import { startFakeProviderServer } from '../e2e/desktop/fakeProviderServer.mjs';
 import { setPage } from '../e2e/desktop/driver.mjs';
-if (process.platform === 'linux' && !process.env.DISPLAY) {
-	process.exit(
-		spawnSync('xvfb-run', ['-a', process.execPath, ...process.argv.slice(1)], { stdio: 'inherit' })
-			.status ?? 1
-	);
+const headed = process.env.HEADED === '1' || process.env.HEADED === 'true';
+if (process.platform === 'linux' && !headed && !process.env.TRADINGEYE_E2E_XVFB) {
+	const env = { ...process.env, TRADINGEYE_E2E_XVFB: '1', XDG_SESSION_TYPE: 'x11' };
+	delete env.WAYLAND_DISPLAY;
+	delete env.ELECTRON_OZONE_PLATFORM_HINT;
+	const result = spawnSync('xvfb-run', ['-a', process.execPath, ...process.argv.slice(1)], {
+		stdio: 'inherit',
+		env
+	});
+	if (result.error?.code !== 'ENOENT' || !process.env.DISPLAY) {
+		if (result.error) console.error(result.error);
+		process.exit(result.status ?? 1);
+	}
 }
 const root = mkdtempSync(join(tmpdir(), 'tradingeye-'));
 const fakeServer = await startFakeProviderServer();
