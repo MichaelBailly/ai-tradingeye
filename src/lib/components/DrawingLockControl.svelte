@@ -3,8 +3,14 @@
 	let {
 		locked,
 		lockAllDrawings = false,
+		toolbar = false,
 		onToggle
-	}: { locked: boolean; lockAllDrawings?: boolean; onToggle: () => void } = $props();
+	}: {
+		toolbar?: boolean;
+		locked: boolean;
+		lockAllDrawings?: boolean;
+		onToggle: () => void;
+	} = $props();
 </script>
 
 <span
@@ -20,8 +26,10 @@
 		aria-pressed={locked}
 		disabled={lockAllDrawings}
 		onclick={onToggle}
-		class="flex h-7 items-center gap-1 rounded px-2 text-xs text-[var(--ui-text,#d1d4dc)] hover:bg-[var(--ui-divider,#2a2e39)] disabled:opacity-50"
+		class={toolbar
+			? 'toolbar-action'
+			: 'flex h-7 items-center gap-1 rounded px-2 text-xs text-[var(--ui-text,#d1d4dc)] hover:bg-[var(--ui-divider,#2a2e39)] disabled:opacity-50'}
 	>
-		<LockIcon {locked} /><span>{locked ? 'Locked' : 'Lock'}</span>
+		<LockIcon {locked} />{#if !toolbar}<span>{locked ? 'Locked' : 'Lock'}</span>{/if}
 	</button>
 </span>
