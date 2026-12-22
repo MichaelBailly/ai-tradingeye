@@ -1,3 +1,7 @@
+import {
+	floatingToolbarGuard,
+	sharedToolbarGuard
+} from './scripts/floating-toolbar-lint-guard.mjs';
 import prettier from 'eslint-config-prettier';
 import path from 'node:path';
 import js from '@eslint/js';
@@ -61,5 +65,7 @@ export default defineConfig(
 			'@typescript-eslint/no-unsafe-return': 'off'
 		}
 	},
-	createDrawingFixtureLintGuardConfig()
+	createDrawingFixtureLintGuardConfig(),
+	floatingToolbarGuard(),
+	sharedToolbarGuard()
 );

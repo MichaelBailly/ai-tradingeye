@@ -9,6 +9,8 @@ import { get } from 'svelte/store';
 import { ChartController } from '#lib/chart/controller.ts';
 import { createDrawingEditing } from '#lib/drawings/editing.ts';
 import {
+	DRAWING_TYPES,
+	type DrawingType,
 	DEFAULT_RECTANGLE_STYLE,
 	DEFAULT_RAY_STYLE,
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
@@ -17,8 +19,8 @@ import {
 import RectangleFloatingToolbar from './RectangleFloatingToolbar.svelte';
 import CandlestickChart from './CandlestickChart.svelte';
 
-it.each(['rectangle', 'ray', 'fibonacci_retracement'] as const)(
-	'locks %s controls and permits inline unlock and template saving',
+it.each(DRAWING_TYPES)(
+	'enforces the %s toolbar contract and permits inline unlock and template saving',
 	async (type) => {
 		const host = document.createElement('div');
 		host.style.cssText = 'width:1000px;height:700px';
@@ -43,12 +45,16 @@ it.each(['rectangle', 'ray', 'fibonacci_retracement'] as const)(
 			createdAt: 1,
 			updatedAt: 1
 		};
-		const drawing: Drawing =
-			type === 'rectangle'
-				? { ...base, type, style: { ...DEFAULT_RECTANGLE_STYLE } }
-				: type === 'ray'
-					? { ...base, type, style: { ...DEFAULT_RAY_STYLE } }
-					: { ...base, type, style: structuredClone(DEFAULT_FIBONACCI_RETRACEMENT_STYLE) };
+		const drawings = {
+			rectangle: { ...base, type: 'rectangle', style: { ...DEFAULT_RECTANGLE_STYLE } },
+			ray: { ...base, type: 'ray', style: { ...DEFAULT_RAY_STYLE } },
+			fibonacci_retracement: {
+				...base,
+				type: 'fibonacci_retracement',
+				style: structuredClone(DEFAULT_FIBONACCI_RETRACEMENT_STYLE)
+			}
+		} satisfies { [T in DrawingType]: Extract<Drawing, { type: T }> };
+		const drawing = drawings[type];
 		const editing = createDrawingEditing({
 			instrument: base.instrument,
 			drawings: [drawing],
@@ -106,7 +112,26 @@ it.each(['rectangle', 'ray', 'fibonacci_retracement'] as const)(
 			const settings = page.getByTestId('toolbar-settings-btn');
 			await expect.element(settings).toBeVisible();
 			const toolbar = settings.element().closest('[role="toolbar"]')!;
-			const actions = Array.from(toolbar.querySelectorAll('button')).slice(-3);
+			const actions = Array.from(toolbar.querySelectorAll('button')).filter(
+				(button) => !button.closest('[data-testid="drawing-specific-controls"]')
+			);
+			expect(actions).toHaveLength(3);
+			expect(actions[1].getAttribute('aria-pressed')).toBe('false');
+			const wideWidth = toolbar.getBoundingClientRect().width;
+			host.style.width = '260px';
+			await expect.poll(() => toolbar.getBoundingClientRect().width).toBeLessThanOrEqual(184);
+			expect(toolbar.scrollWidth).toBe(toolbar.clientWidth);
+			const controls = toolbar.querySelector<HTMLElement>(
+				'[data-testid="drawing-specific-controls"]'
+			);
+			if (controls) {
+				const positions = actions.map((button) => button.getBoundingClientRect().left);
+				controls.scrollLeft = controls.scrollWidth;
+				expect(controls.scrollLeft).toBeGreaterThan(0);
+				expect(actions.map((button) => button.getBoundingClientRect().left)).toEqual(positions);
+			}
+			host.style.width = '1000px';
+			await expect.poll(() => toolbar.getBoundingClientRect().width).toBe(wideWidth);
 			expect(actions.map((button) => button.closest('[title]')?.getAttribute('title'))).toEqual([
 				'Settings',
 				'Lock Drawing',
