@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ToolbarAction from './ToolbarAction.svelte';
 	import FloatingDrawingToolbar, {
 		type FloatingToolbarProps
 	} from './FloatingDrawingToolbar.svelte';
@@ -16,14 +17,10 @@
 </script>
 
 <FloatingDrawingToolbar name="Fibonacci Retracement" kind="fibonacci" {...props}>
-	<button
+	<ToolbarAction
+		label="Extend Right"
 		disabled={props.locked}
-		type="button"
-		aria-label="Extend Right"
-		aria-pressed={drawing.style.extendRight}
-		class="toolbar-action px-2"
+		pressed={drawing.style.extendRight}
 		onclick={() => onCommitStyle({ ...drawing.style, extendRight: !drawing.style.extendRight })}
-	>
-		Extend Right
-	</button>
+	/>
 </FloatingDrawingToolbar>

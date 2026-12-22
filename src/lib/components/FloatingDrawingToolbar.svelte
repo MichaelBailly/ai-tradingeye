@@ -15,8 +15,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
-	import DrawingLockControl from './DrawingLockControl.svelte';
-	import SettingsGearIcon from './SettingsGearIcon.svelte';
+	import ToolbarAction from './ToolbarAction.svelte';
 	let {
 		name,
 		kind,
@@ -26,7 +25,7 @@
 		locked = false,
 		lockAllDrawings = false,
 		onToggleLock = () => {},
-		onOpenSettings,
+		onOpenSettings = () => {},
 		onDelete,
 		children
 	}: FloatingToolbarProps & { name: string; kind: string; children?: Snippet } = $props();
@@ -77,69 +76,29 @@
 		</div>
 		<span class="h-4 w-px shrink-0 bg-[var(--ui-divider,#2a2e39)]" aria-hidden="true"></span>
 	{/if}
-	<button
-		type="button"
-		class="toolbar-action"
-		data-testid="toolbar-settings-btn"
-		aria-label="{name} Settings"
-		title="Settings"
+	<ToolbarAction
+		icon="settings"
+		accessibleName="{name} Settings"
+		tooltip="Settings"
+		testId="toolbar-settings-btn"
 		onclick={onOpenSettings}
-	>
-		<SettingsGearIcon />
-	</button>
-	<DrawingLockControl toolbar {locked} {lockAllDrawings} onToggle={onToggleLock} />
-	<button
-		type="button"
-		class="toolbar-action delete"
-		data-testid="toolbar-delete-btn"
-		aria-label="Delete {name}"
-		title="Delete"
+	/>
+	<ToolbarAction
+		icon="lock"
+		accessibleName={locked ? 'Unlock Drawing' : 'Lock Drawing'}
+		tooltip={lockAllDrawings
+			? 'All Drawings are locked in the left toolbar. Turn off Lock All Drawings to change this lock.'
+			: undefined}
+		pressed={locked}
+		disabled={lockAllDrawings}
+		onclick={onToggleLock}
+	/>
+	<ToolbarAction
+		icon="delete"
+		accessibleName="Delete {name}"
+		tooltip="Delete"
+		testId="toolbar-delete-btn"
 		disabled={locked}
 		onclick={onDelete}
-	>
-		<svg
-			width="16"
-			height="16"
-			viewBox="0 0 16 16"
-			fill="none"
-			stroke="currentColor"
-			stroke-width="1.4"
-			stroke-linecap="round"
-			stroke-linejoin="round"
-			aria-hidden="true"
-		>
-			<path d="M3 4.5h10M6 4.5V3h4v1.5M5 4.5l.5 8.5h5l.5-8.5" />
-		</svg>
-	</button>
+	/>
 </div>
-
-<style>
-	[role='toolbar'] :global(.toolbar-action) {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		flex: none;
-		height: 28px;
-		min-width: 28px;
-		border-radius: 4px;
-		color: var(--ui-text, #d1d4dc);
-	}
-	[role='toolbar'] :global(.toolbar-action svg) {
-		width: 16px;
-		height: 16px;
-	}
-	[role='toolbar'] :global(.toolbar-action:enabled:where(:hover, :focus-visible)) {
-		background: var(--ui-divider, #2a2e39);
-	}
-	[role='toolbar'] :global(.toolbar-action[aria-pressed='true']) {
-		background: var(--ui-accent, #2962ff);
-		color: white;
-	}
-	[role='toolbar'] :global(.toolbar-action:disabled) {
-		opacity: 0.5;
-	}
-	[role='toolbar'] button.delete:enabled:is(:hover, :focus-visible) {
-		color: #ef5350;
-		background: #ef535033;
-	}
-</style>
