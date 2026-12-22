@@ -15,6 +15,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
+	import { drawingLockLabel, drawingLockTooltip } from './drawingLockCopy.ts';
 	import ToolbarAction from './ToolbarAction.svelte';
 	let {
 		name,
@@ -85,10 +86,8 @@
 	/>
 	<ToolbarAction
 		icon="lock"
-		accessibleName={locked ? 'Unlock Drawing' : 'Lock Drawing'}
-		tooltip={lockAllDrawings
-			? 'All Drawings are locked in the left toolbar. Turn off Lock All Drawings to change this lock.'
-			: undefined}
+		accessibleName={drawingLockLabel(locked)}
+		tooltip={drawingLockTooltip(locked, lockAllDrawings)}
 		pressed={locked}
 		disabled={lockAllDrawings}
 		onclick={onToggleLock}

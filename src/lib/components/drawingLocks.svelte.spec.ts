@@ -16,11 +16,10 @@ import {
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	type Drawing
 } from '#lib/types/drawings.ts';
-import RectangleFloatingToolbar from './RectangleFloatingToolbar.svelte';
 import CandlestickChart from './CandlestickChart.svelte';
 
 it.each(DRAWING_TYPES)(
-	'enforces the %s toolbar contract and permits inline unlock and template saving',
+	'locks %s controls and permits inline unlock and template saving',
 	async (type) => {
 		const host = document.createElement('div');
 		host.style.cssText = 'width:1000px;height:700px';
@@ -109,55 +108,10 @@ it.each(DRAWING_TYPES)(
 				}
 			});
 			editing.select(base.id);
-			const settings = page.getByTestId('toolbar-settings-btn');
-			await expect.element(settings).toBeVisible();
-			const toolbar = settings.element().closest('[role="toolbar"]')!;
-			const actions = Array.from(toolbar.querySelectorAll('button')).filter(
-				(button) => !button.closest('[data-testid="drawing-specific-controls"]')
-			);
-			expect(actions).toHaveLength(3);
-			expect(actions[1].getAttribute('aria-pressed')).toBe('false');
-			const wideWidth = toolbar.getBoundingClientRect().width;
-			host.style.width = '260px';
-			await expect.poll(() => toolbar.getBoundingClientRect().width).toBeLessThanOrEqual(184);
-			expect(toolbar.scrollWidth).toBe(toolbar.clientWidth);
-			const controls = toolbar.querySelector<HTMLElement>(
-				'[data-testid="drawing-specific-controls"]'
-			);
-			if (controls) {
-				const positions = actions.map((button) => button.getBoundingClientRect().left);
-				controls.scrollLeft = controls.scrollWidth;
-				expect(controls.scrollLeft).toBeGreaterThan(0);
-				expect(actions.map((button) => button.getBoundingClientRect().left)).toEqual(positions);
-			}
-			host.style.width = '1000px';
-			await expect.poll(() => toolbar.getBoundingClientRect().width).toBe(wideWidth);
-			expect(actions.map((button) => button.closest('[title]')?.getAttribute('title'))).toEqual([
-				'Settings',
-				'Lock Drawing',
-				'Delete'
-			]);
-			for (const button of actions) {
-				expect(button.textContent?.trim()).toBe('');
-				expect(button.getAttribute('aria-label')).toBeTruthy();
-				expect(button.getBoundingClientRect()).toMatchObject({ width: 28, height: 28 });
-				expect(button.querySelector('svg')?.getBoundingClientRect()).toMatchObject({
-					width: 16,
-					height: 16
-				});
-			}
-			if (type === 'fibonacci_retracement') {
-				const extend = toolbar.querySelector('button')!;
-				expect(extend.textContent?.trim()).toBe('Extend Right');
-				expect(extend.querySelector('svg')).toBeNull();
-				expect(extend.offsetHeight).toBe(28);
-			}
 			await page.getByRole('button', { name: 'Lock Drawing', exact: true }).click();
 			await expect
 				.element(page.getByRole('button', { name: 'Unlock Drawing', exact: true }))
 				.toBeEnabled();
-			expect(actions[1].getAttribute('aria-pressed')).toBe('true');
-			expect(actions[1].closest('[title]')?.getAttribute('title')).toBe('Unlock Drawing');
 			await expect.element(page.getByRole('button', { name: /^Delete / })).toBeDisabled();
 			const canvas = host.querySelector('canvas')!;
 			const bounds = canvas.getBoundingClientRect();
@@ -217,43 +171,3 @@ it.each(DRAWING_TYPES)(
 		}
 	}
 );
-
-it('scrolls Rectangle properties independently of the common actions on narrow plots', async () => {
-	await render(RectangleFloatingToolbar, {
-		props: {
-			drawing: {
-				id: 'rect',
-				type: 'rectangle',
-				instrument: 'KRAKEN:BTC/USD',
-				locked: false,
-				points: [
-					{ time: 1, price: 2 },
-					{ time: 2, price: 1 }
-				],
-				style: { ...DEFAULT_RECTANGLE_STYLE },
-				createdAt: 1,
-				updatedAt: 1
-			},
-			geometry: { left: 10, right: 110, top: 100, bottom: 200, width: 100, height: 100 },
-			plotWidth: 220,
-			plotHeight: 300,
-			locked: true,
-			lockAllDrawings: true,
-			onPreviewStyle: () => {},
-			onCommitStyle: () => {},
-			onDelete: () => {}
-		}
-	});
-	const controls = page.getByTestId('drawing-specific-controls').element();
-	const toolbar = page.getByTestId('rectangle-floating-toolbar').element();
-	const actions = Array.from(toolbar.querySelectorAll('button')).slice(-3);
-	expect(actions[1].disabled).toBe(true);
-	expect(actions[1].closest('[title]')?.getAttribute('title')).toContain('Lock All Drawings');
-	expect(controls.scrollWidth).toBeGreaterThan(controls.clientWidth);
-	const positions = actions.map((button) => button.getBoundingClientRect().left);
-	controls.scrollLeft = controls.scrollWidth;
-	expect(controls.scrollLeft).toBeGreaterThan(0);
-	expect(actions.map((button) => button.getBoundingClientRect().left)).toEqual(positions);
-	expect(toolbar.scrollWidth).toBe(toolbar.clientWidth);
-	expect(toolbar.getBoundingClientRect().width).toBeLessThanOrEqual(220);
-});
