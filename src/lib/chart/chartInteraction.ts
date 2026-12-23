@@ -757,6 +757,7 @@ export class ChartInteraction {
 				this.pointers.delete(command.pointerId);
 				if (this.pointers.size < 2) this.lastPinch = null;
 				if (command.pointerId === this.primaryPointerId || this.pointers.size === 0) {
+					let creation: DrawingDraft | null = null;
 					if (this.draft && command.pointerId === this.primaryPointerId) {
 						const point =
 							command.type === 'pointerup' ? this.pixelToDrawingPoint(command.x, command.y) : null;
@@ -764,7 +765,7 @@ export class ChartInteraction {
 						this.cancelPlacement();
 						if (committed && (committed.type !== 'ray' || validateRayPoints(committed.points).ok)) {
 							this.editing.setActiveTool('pointer');
-							void this.editing.create(committed);
+							creation = committed;
 						}
 					}
 					if (
@@ -778,7 +779,10 @@ export class ChartInteraction {
 					this.pointerEnd(command.type === 'pointercancel');
 					this.primaryPointerId = null;
 					this.dragZone = null;
-					return { cursor: this.cursor(zone, command), effects };
+					// Creating selects the Drawing, which would hit-test its new handle on release.
+					const cursor = this.cursor(zone, command);
+					if (creation) void this.editing.create(creation);
+					return { cursor, effects };
 				}
 				this.magnetPointer = null;
 				this.markDirty();

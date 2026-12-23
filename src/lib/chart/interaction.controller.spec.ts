@@ -540,6 +540,22 @@ describe('ChartController normalized interactions', () => {
 		}
 	);
 
+	it('keeps the crosshair on release when creating a Rectangle', () => {
+		const { controller, editing } = chart();
+		editing.setActiveTool('rectangle');
+		controller.interact({
+			type: 'pointerdown',
+			pointerId: 1,
+			pointerType: 'mouse',
+			button: 0,
+			x: 300,
+			y: 200
+		});
+		const release = controller.interact({ type: 'pointerup', pointerId: 1, x: 500, y: 300 });
+		expect(get(editing).drawings).toHaveLength(1);
+		expect(release.cursor).toBe('crosshair');
+	});
+
 	it('reads last-used styles directly from DrawingEditing into drafts and cancels them when the active tool changes', async () => {
 		const { controller, editing } = chart();
 		const seed: RectangleDrawing = {

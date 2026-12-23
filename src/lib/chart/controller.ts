@@ -8,7 +8,7 @@ import {
 } from '#lib/chart/chartInteraction.ts';
 import type { AppliedIndicatorSettings } from '#lib/indicators/appliedSettings.ts';
 import { IndicatorStudyEngine } from '#lib/chart/indicatorStudyEngine.ts';
-import type { Drawing, DrawingDraft } from '#lib/types/drawings.ts';
+import type { DrawingDraft } from '#lib/types/drawings.ts';
 import type { AssetClass, Candle, Timeframe } from '#lib/types/market.ts';
 import { indexToTimestamp, timestampToIndex, type DrawingGeometry } from '#lib/chart/drawings.ts';
 import { ViewportModel } from '#lib/chart/viewportModel.ts';
@@ -203,27 +203,7 @@ export class ChartController {
 		const firstPoint = points[0];
 		const secondPoint = points[1];
 		if (!firstPoint || !secondPoint) return null;
-		const translatedPoints: Drawing['points'] = [firstPoint, secondPoint];
-		switch (snapshot.type) {
-			case 'rectangle':
-				return {
-					type: 'rectangle',
-					points: translatedPoints,
-					style: { ...snapshot.style }
-				};
-			case 'ray':
-				return {
-					type: 'ray',
-					points: translatedPoints,
-					style: { ...snapshot.style }
-				};
-			case 'fibonacci_retracement':
-				return {
-					type: 'fibonacci_retracement',
-					points: translatedPoints,
-					style: structuredClone(snapshot.style)
-				};
-		}
+		return { ...structuredClone(snapshot), points: [firstPoint, secondPoint] };
 	}
 
 	resize(width: number, height: number): void {
