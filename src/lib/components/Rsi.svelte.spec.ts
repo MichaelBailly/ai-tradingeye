@@ -7,9 +7,56 @@ import { page } from 'vitest/browser';
 import { expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { ChartController } from '#lib/chart/controller.ts';
+import { priceToY } from '#lib/chart/priceScale.ts';
+import { indexToX, xToIndex } from '#lib/chart/timeScale.ts';
 import { DEFAULT_RECTANGLE_STYLE, type Drawing } from '#lib/types/drawings.ts';
 import type { Candle } from '#lib/types/market.ts';
 import CandlestickChart from './CandlestickChart.svelte';
+
+function slotX(controller: ChartController, index: number) {
+	const state = controller.getRenderState();
+	return indexToX(index, state.viewport, state.layout.plotWidth);
+}
+function slotAtX(controller: ChartController, x: number) {
+	const state = controller.getRenderState();
+	return xToIndex(x, state.viewport, state.layout.plotWidth);
+}
+function scaleY(controller: ChartController, price: number) {
+	const state = controller.getRenderState();
+	return priceToY(
+		price,
+		state.priceScale.min,
+		state.priceScale.max,
+		state.layout.plotHeight,
+		state.priceScale.mode
+	);
+}
+function panBySlots(controller: ChartController, deltaSlots: number) {
+	const step = controller.getRenderState().viewport.candleStep;
+	controller.interact({
+		type: 'wheel',
+		x: 200,
+		y: 50,
+		deltaX: deltaSlots * step,
+		deltaY: 0,
+		deltaMode: 0,
+		ctrlKey: false
+	});
+}
+function zoomAt(controller: ChartController, factor: number, anchorX: number) {
+	controller.interact({
+		type: 'wheel',
+		x: anchorX,
+		y: 50,
+		deltaX: 0,
+		deltaY: -Math.log(factor) / 0.0025,
+		deltaMode: 0,
+		ctrlKey: false
+	});
+	for (let i = 0; i < 120 && controller.stepAnimation(16); i++) {
+		// settle zoom animation
+	}
+}
 
 const visibleRsiSettings = {
 	...DEFAULT_APPLIED_INDICATOR_SETTINGS,
@@ -57,7 +104,7 @@ it('renders an optional RSI pane with latest provisional readout and restores fu
 		const dpr = devicePixelRatio;
 		// The bright-blue RSI trace at 100 and shaded middle band are visible in the lower pane.
 		const trace = ctx.getImageData(
-			Math.round(controller.indexToX(16) * dpr),
+			Math.round(slotX(controller, 16) * dpr),
 			Math.round(348 * dpr),
 			1,
 			1
@@ -163,7 +210,7 @@ it('zooms horizontally from RSI around the pointed Candle without changing the P
 		const rect = canvas.getBoundingClientRect();
 		controller.setAutoFit(false);
 		const before = controller.getRenderState();
-		const anchorBefore = controller.xToIndex(300);
+		const anchorBefore = slotAtX(controller, 300);
 		canvas.dispatchEvent(
 			new WheelEvent('wheel', {
 				deltaY: -100,
@@ -177,7 +224,7 @@ it('zooms horizontally from RSI around the pointed Candle without changing the P
 		expect(controller.getRenderState().viewport.candleStep).toBeGreaterThan(
 			before.viewport.candleStep
 		);
-		expect(controller.xToIndex(300)).toBeCloseTo(anchorBefore, 5);
+		expect(slotAtX(controller, 300)).toBeCloseTo(anchorBefore, 5);
 		expect(controller.getRenderState().priceScale).toEqual(before.priceScale);
 	} finally {
 		host.remove();
@@ -250,6 +297,7 @@ it('rejects Drawing placement in the RSI Pane', async () => {
 	document.body.appendChild(host);
 	try {
 		const controller = new ChartController(controllerEditing({ instrument: '' }));
+		const editing = testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] });
 		await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -257,7 +305,7 @@ it('rejects Drawing placement in the RSI Pane', async () => {
 				instrument: 'KRAKEN:BTC/USD',
 				timeframe: '1D',
 				controller,
-				editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+				editing,
 				indicatorSettings: testIndicatorSettings(visibleRsiSettings)
 			}
 		});
@@ -265,7 +313,7 @@ it('rejects Drawing placement in the RSI Pane', async () => {
 		const canvas = host.querySelector('canvas')!;
 		const rect = canvas.getBoundingClientRect();
 		controller.setAutoFit(false);
-		controller.setActiveTool('rectangle');
+		editing.setActiveTool('rectangle');
 		canvas.dispatchEvent(
 			new PointerEvent('pointerdown', {
 				pointerId: 2,
@@ -346,8 +394,8 @@ it.each([false, true])(
 			await paint();
 			const canvas = host.querySelector('canvas')!;
 			const rect = canvas.getBoundingClientRect();
-			const x = controller.indexToX(16);
-			const y = controller.priceToY(112.5);
+			const x = slotX(controller, 16);
+			const y = scaleY(controller, 112.5);
 			const pointer = (type: string, localX: number, localY: number) =>
 				canvas.dispatchEvent(
 					new PointerEvent(type, {
@@ -517,7 +565,7 @@ it('drags the divider to both limits while preserving Drawings, volume and share
 		await paint();
 		controller.setAutoFit(false);
 		const before = controller.getRenderState();
-		const candleX = controller.indexToX(16);
+		const candleX = slotX(controller, 16);
 		const divider = host.querySelector<HTMLElement>('[role="separator"]')!;
 		const rect = host.getBoundingClientRect();
 		const pointer = (type: string, y: number) =>
@@ -546,7 +594,7 @@ it('drags the divider to both limits while preserving Drawings, volume and share
 		expect(after.priceScale).toEqual(before.priceScale);
 		expect(after.drawings).toEqual(before.drawings);
 		expect(controller.getRenderState().draftDrawing).toBeNull();
-		expect(controller.indexToX(16)).toBe(candleX);
+		expect(slotX(controller, 16)).toBe(candleX);
 		const ctx = host.querySelector('canvas')!.getContext('2d')!;
 		const volume = ctx.getImageData(
 			Math.round(candleX * devicePixelRatio),
@@ -732,7 +780,7 @@ it('selects the same Candle in either pane, shows warmup gaps, and restores late
 		for (const y of [100, 400]) {
 			canvas.dispatchEvent(
 				new PointerEvent('pointermove', {
-					clientX: rect.left + controller.indexToX(15),
+					clientX: rect.left + slotX(controller, 15),
 					clientY: rect.top + y,
 					bubbles: true
 				})
@@ -746,7 +794,7 @@ it('selects the same Candle in either pane, shows warmup gaps, and restores late
 		}
 		canvas.dispatchEvent(
 			new PointerEvent('pointermove', {
-				clientX: rect.left + controller.indexToX(13),
+				clientX: rect.left + slotX(controller, 13),
 				clientY: rect.top + 400,
 				bubbles: true
 			})
@@ -781,14 +829,14 @@ it('paints a shared vertical crosshair after pan and zoom without a price guide 
 			}
 		});
 		await paint();
-		controller.panBySlots(-3);
-		controller.zoomAt(1.3, controller.indexToX(15));
+		panBySlots(controller, -3);
+		zoomAt(controller, 1.3, slotX(controller, 15));
 		await paint();
 		const canvas = host.querySelector('canvas')!;
 		const ctx = canvas.getContext('2d')!;
 		const rect = canvas.getBoundingClientRect();
 		const { layout } = controller.getRenderState();
-		const x = controller.indexToX(15);
+		const x = slotX(controller, 15);
 		const strip = (y: number, height: number) =>
 			Array.from(
 				ctx.getImageData(
@@ -846,7 +894,7 @@ it('refreshes both readouts under a fixed pointer through live changes, rollover
 		const rect = canvas.getBoundingClientRect();
 		canvas.dispatchEvent(
 			new PointerEvent('pointermove', {
-				clientX: rect.left + controller.indexToX(19),
+				clientX: rect.left + slotX(controller, 19),
 				clientY: rect.top + 400,
 				bubbles: true
 			})
@@ -868,7 +916,7 @@ it('refreshes both readouts under a fixed pointer through live changes, rollover
 		await expect.element(readout).toHaveTextContent('RSI (14) 93.37');
 		await expect.element(page.getByTestId('legend-close')).toHaveTextContent('118.00');
 		// Navigation must reselect the Candle under the stationary pointer for both legends.
-		controller.panBySlots(-1);
+		panBySlots(controller, -1);
 		await expect.element(readout).toHaveTextContent('RSI (14) 92.86');
 		await expect.element(page.getByTestId('legend-close')).toHaveTextContent('117.00');
 		await mounted.rerender({
@@ -1007,7 +1055,7 @@ it('applies independent RSI appearance to Canvas without changing values or navi
 		expect(pixel(2, 434)).toEqual([0, 0, 255]);
 		expect(pixel(2, 409)).toEqual([255, 255, 0]);
 		expect(pixel(2, 347)).toEqual([0, 255, 255]);
-		const trace = pixel(controller.indexToX(16), 348);
+		const trace = pixel(slotX(controller, 16), 348);
 		expect(trace[0]).toBeGreaterThan(180);
 		expect(trace[1]).toBeLessThan(80);
 		expect(trace[2]).toBeLessThan(40);
@@ -1019,7 +1067,7 @@ it('applies independent RSI appearance to Canvas without changing values or navi
 			upperGuide: { color: '#00ffff', transparency: 0 }
 		};
 		const samples = {
-			line: [controller.indexToX(16), 348],
+			line: [slotX(controller, 16), 348],
 			shade: [20, 410],
 			lowerGuide: [2, 434],
 			centerGuide: [2, 409],
@@ -1115,15 +1163,16 @@ it('splits excursions at both thresholds and keeps exact-boundary segments neutr
 				})
 			}
 		});
-		controller.zoomAt(6, controller.indexToX(5));
-		controller.panBySlots(
-			(controller.indexToX(5) - 400) / controller.getRenderState().viewport.candleStep
+		zoomAt(controller, 6, slotX(controller, 5));
+		panBySlots(
+			controller,
+			(slotX(controller, 5) - 400) / controller.getRenderState().viewport.candleStep
 		);
 		await paint();
 		const ctx = host.querySelector('canvas')!.getContext('2d')!;
 		const sample = (slot: number, value: number) => {
 			const { layout } = controller.getRenderState();
-			const x = controller.indexToX(slot);
+			const x = slotX(controller, slot);
 			const y = layout.plotHeight + (1 - value / 100) * layout.rsiHeight!;
 			const patch = ctx.getImageData(
 				Math.round(x * devicePixelRatio) - 1,
@@ -1209,7 +1258,7 @@ it('keeps excursion styles independent, moves guides and shading, and repaints l
 				)
 			);
 		};
-		const trace = (slot: number, value: number) => pixel(controller.indexToX(slot), yFor(value));
+		const trace = (slot: number, value: number) => pixel(slotX(controller, slot), yFor(value));
 		for (const color of [trace(1.5, 100), trace(3.5, 0), trace(7.5, 100)]) {
 			expect(color[0]).toBeLessThan(30);
 			expect(color[2]).toBeGreaterThan(150);
@@ -1276,8 +1325,8 @@ it('keeps excursion styles independent, moves guides and shading, and repaints l
 		await paint();
 		expect(trace(1.5, 100)[0]).toBeGreaterThan(150);
 		expect(trace(3.5, 0)[1]).toBeGreaterThan(150);
-		controller.panBySlots(-1);
-		controller.zoomAt(2, controller.indexToX(4));
+		panBySlots(controller, -1);
+		zoomAt(controller, 2, slotX(controller, 4));
 		controller.setRsiHeightFraction(0.35);
 		await paint();
 		expect(trace(1.5, 100)[0]).toBeGreaterThan(150);
@@ -1363,7 +1412,7 @@ it('paints divergence connectors and direction labels only inside RSI, retaining
 		const connectorPixels = () => {
 			const { layout } = controller.getRenderState();
 			return pixels(
-				controller.indexToX(4) - 2,
+				slotX(controller, 4) - 2,
 				layout.plotHeight + layout.rsiHeight! * 0.45 - 2,
 				5,
 				5
@@ -1376,7 +1425,7 @@ it('paints divergence connectors and direction labels only inside RSI, retaining
 		const priceBefore = pixels(0, 0, layout.width, layout.plotHeight);
 		// The label sits above the connector's middle and contains actual colored glyph pixels.
 		const labelBefore = pixels(
-			controller.indexToX(4) - 55,
+			slotX(controller, 4) - 55,
 			layout.plotHeight + layout.rsiHeight! * 0.45 - 20,
 			110,
 			14
@@ -1393,12 +1442,7 @@ it('paints divergence connectors and direction labels only inside RSI, retaining
 		expect(blue(connectorPixels())).toBe(false);
 		expect(pixels(0, 0, layout.width, layout.plotHeight)).toEqual(priceBefore);
 		expect(
-			pixels(
-				controller.indexToX(4) - 55,
-				layout.plotHeight + layout.rsiHeight! * 0.45 - 20,
-				110,
-				14
-			)
+			pixels(slotX(controller, 4) - 55, layout.plotHeight + layout.rsiHeight! * 0.45 - 20, 110, 14)
 		).not.toEqual(labelBefore);
 		const hiddenConnector = connectorPixels();
 		const peakRed = (data: number[]) => Math.max(...data.filter((_, i) => i % 4 === 0));
@@ -1425,8 +1469,8 @@ it('paints divergence connectors and direction labels only inside RSI, retaining
 			expect(controller.getRenderState().rsi!.divergences).toEqual(qualified);
 		}
 		await mounted.rerender({ indicatorSettings: testIndicatorSettings(settings) });
-		controller.panBySlots(-1);
-		controller.zoomAt(1.7, controller.indexToX(4));
+		panBySlots(controller, -1);
+		zoomAt(controller, 1.7, slotX(controller, 4));
 		host
 			.querySelector('[role="separator"]')!
 			.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
@@ -1435,12 +1479,13 @@ it('paints divergence connectors and direction labels only inside RSI, retaining
 		expect(controller.getRenderState().rsi!.divergences).toEqual(qualified);
 		// Straddle the right plot boundary: the connector must not bleed onto the RSI scale.
 		const edge = controller.getRenderState();
-		controller.panBySlots(
-			(controller.indexToX(4) - edge.layout.plotWidth) / edge.viewport.candleStep
+		panBySlots(
+			controller,
+			(slotX(controller, 4) - edge.layout.plotWidth) / edge.viewport.candleStep
 		);
 		await paint();
-		expect(controller.indexToX(3)).toBeLessThan(edge.layout.plotWidth);
-		expect(controller.indexToX(5)).toBeGreaterThan(edge.layout.plotWidth);
+		expect(slotX(controller, 3)).toBeLessThan(edge.layout.plotWidth);
+		expect(slotX(controller, 5)).toBeGreaterThan(edge.layout.plotWidth);
 		const scaleWithPattern = pixels(
 			edge.layout.plotWidth + 2,
 			edge.layout.plotHeight,
@@ -1514,7 +1559,7 @@ it('paints dashed failure-swing structure beside solid divergence, with independ
 				indicatorSettings: testIndicatorSettings(settings)
 			}
 		});
-		controller.zoomAt(8, controller.indexToX(4));
+		zoomAt(controller, 8, slotX(controller, 4));
 		await paint();
 		const canvas = host.querySelector('canvas')!;
 		const ctx = canvas.getContext('2d')!;
@@ -1531,8 +1576,8 @@ it('paints dashed failure-swing structure beside solid divergence, with independ
 			data.some((r, i) => i % 4 === 0 && r < 80 && data[i + 1] > 80 && data[i + 2] > 170);
 		const coverage = (start: number, end: number, from: number, to: number) => {
 			const { layout } = controller.getRenderState();
-			const x1 = controller.indexToX(start),
-				x2 = controller.indexToX(end);
+			const x1 = slotX(controller, start),
+				x2 = slotX(controller, end);
 			return Array.from({ length: 30 }, (_, i) => {
 				const f = 0.2 + (i * 0.35) / 29;
 				return blue(
@@ -1582,7 +1627,7 @@ it('paints dashed failure-swing structure beside solid divergence, with independ
 		};
 		const breakout = qualified.failureSwings[0].breakout;
 		const labelPixels = pixels(
-			Math.min(controller.indexToX(7) - 60, layout.plotWidth - 135),
+			Math.min(slotX(controller, 7) - 60, layout.plotWidth - 135),
 			layout.plotHeight + (1 - breakout.value / 100) * layout.rsiHeight! - 24,
 			120,
 			14
@@ -1623,8 +1668,8 @@ it('paints dashed failure-swing structure beside solid divergence, with independ
 			expect(pixels(0, 0, layout.plotWidth, layout.plotHeight)).toEqual(priceBefore);
 		}
 		await mounted.rerender({ indicatorSettings: testIndicatorSettings(settings) });
-		controller.panBySlots(-1);
-		controller.zoomAt(1.2, controller.indexToX(4));
+		panBySlots(controller, -1);
+		zoomAt(controller, 1.2, slotX(controller, 4));
 		host
 			.querySelector('[role="separator"]')!
 			.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
@@ -1633,8 +1678,9 @@ it('paints dashed failure-swing structure beside solid divergence, with independ
 		expect(coverage(3, 4, 25, 50)).toBeLessThan(27);
 		expect(coverage(3, 5, 25, 40)).toBeGreaterThan(27);
 		const edge = controller.getRenderState();
-		controller.panBySlots(
-			(controller.indexToX(4) - edge.layout.plotWidth) / edge.viewport.candleStep
+		panBySlots(
+			controller,
+			(slotX(controller, 4) - edge.layout.plotWidth) / edge.viewport.candleStep
 		);
 		await paint();
 		const scale = () =>
@@ -1717,10 +1763,11 @@ it('reconstructs both patterns from older loaded history after remount and live 
 			]);
 			expect(patterns.divergences).toHaveLength(1);
 			const state = controller.getRenderState();
-			controller.panBySlots(
-				(controller.indexToX(4) - state.layout.plotWidth / 2) / state.viewport.candleStep
+			panBySlots(
+				controller,
+				(slotX(controller, 4) - state.layout.plotWidth / 2) / state.viewport.candleStep
 			);
-			controller.zoomAt(4, controller.indexToX(4));
+			zoomAt(controller, 4, slotX(controller, 4));
 			await paint();
 			const canvas = host.querySelector('canvas')!;
 			const { layout } = controller.getRenderState();

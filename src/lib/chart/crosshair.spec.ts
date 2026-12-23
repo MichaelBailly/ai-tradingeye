@@ -2,6 +2,8 @@ import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.t
 import { describe, expect, it } from 'vitest';
 import type { Candle } from '#lib/types/market.ts';
 import { ChartController } from './controller';
+import { yToPrice } from './priceScale';
+import { indexToX } from './timeScale';
 
 function makeCandles(count: number, startTime = 1705276800): Candle[] {
 	return Array.from({ length: count }, (_, i) => {
@@ -19,6 +21,10 @@ function makeCandles(count: number, startTime = 1705276800): Candle[] {
 	});
 }
 
+function movePointer(controller: ChartController, x: number, y: number) {
+	controller.interact({ type: 'pointermove', x, y, pointerId: 1, pointerType: 'mouse' });
+}
+
 describe('ChartController crosshair snapping and timezone formatting', () => {
 	it('snaps crosshair horizontally to the nearest Candle center while remaining free-floating vertically', () => {
 		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
@@ -27,13 +33,14 @@ describe('ChartController crosshair snapping and timezone formatting', () => {
 		controller.setCandles(candles);
 		controller.setTimezone('utc');
 
+		const initial = controller.getRenderState();
 		const targetIndex = 45;
-		const exactCenterX = controller.indexToX(targetIndex);
+		const exactCenterX = indexToX(targetIndex, initial.viewport, initial.layout.plotWidth);
 		// Offset by 3px (less than half of default 10px candleStep) -> should still snap to targetIndex
 		const pointerX = exactCenterX + 3;
 		const pointerY = 187.5;
 
-		controller.setCrosshairPointer(pointerX, pointerY);
+		movePointer(controller, pointerX, pointerY);
 		const state = controller.getRenderState();
 
 		expect(state.crosshair).not.toBeNull();
@@ -41,29 +48,38 @@ describe('ChartController crosshair snapping and timezone formatting', () => {
 		expect(state.crosshair!.candle).toEqual(candles[targetIndex]);
 		expect(state.crosshair!.x).toBeCloseTo(exactCenterX, 5);
 		expect(state.crosshair!.y).toBe(pointerY);
-		expect(state.crosshair!.price).toBeCloseTo(controller.yToPrice(pointerY), 5);
+		expect(state.crosshair!.price).toBeCloseTo(
+			yToPrice(
+				pointerY,
+				state.priceScale.min,
+				state.priceScale.max,
+				state.layout.plotHeight,
+				state.priceScale.mode
+			),
+			5
+		);
 		expect(state.crosshair!.priceLabel.length).toBeGreaterThan(0);
 		expect(state.crosshair!.timeLabel).toContain('UTC');
 	});
 
-	it('clears crosshair when pointer moves outside plot bounds or clearCrosshair is called', () => {
+	it('clears crosshair when pointer moves outside plot bounds or leaves the chart', () => {
 		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		controller.resize(900, 500);
 		controller.setCandles(makeCandles(40));
 
 		const stateBefore = controller.getRenderState();
-		const insideX = controller.indexToX(30);
-		controller.setCrosshairPointer(insideX, 200);
+		const insideX = indexToX(30, stateBefore.viewport, stateBefore.layout.plotWidth);
+		movePointer(controller, insideX, 200);
 		expect(controller.getRenderState().crosshair).not.toBeNull();
 
 		// Move into Price Scale gutter (x > plotWidth)
-		controller.setCrosshairPointer(stateBefore.layout.plotWidth + 10, 200);
+		movePointer(controller, stateBefore.layout.plotWidth + 10, 200);
 		expect(controller.getRenderState().crosshair).toBeNull();
 
-		// Re-enter then explicitly clear
-		controller.setCrosshairPointer(insideX, 200);
+		// Re-enter then explicitly leave
+		movePointer(controller, insideX, 200);
 		expect(controller.getRenderState().crosshair).not.toBeNull();
-		controller.clearCrosshair();
+		controller.interact({ type: 'pointerleave' });
 		expect(controller.getRenderState().crosshair).toBeNull();
 	});
 
@@ -74,8 +90,9 @@ describe('ChartController crosshair snapping and timezone formatting', () => {
 		const originalOpenTimes = candles.map((c) => c.openTime);
 		controller.setCandles(candles);
 
-		const targetX = controller.indexToX(35);
-		controller.setCrosshairPointer(targetX, 150);
+		const initial = controller.getRenderState();
+		const targetX = indexToX(35, initial.viewport, initial.layout.plotWidth);
+		movePointer(controller, targetX, 150);
 
 		controller.setTimezone('utc');
 		const utcState = controller.getRenderState();

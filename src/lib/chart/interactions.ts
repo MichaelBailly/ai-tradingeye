@@ -1,4 +1,3 @@
-import type { Drawing, DrawingTool, DrawingDraft } from '#lib/types/drawings.ts';
 import { shouldSuppressChartShortcuts } from '#lib/utils/keyboard.ts';
 import type { ChartController } from '#lib/chart/controller.ts';
 import type { InteractionCommand, InteractionResult } from '#lib/chart/chartInteraction.ts';
@@ -8,11 +7,6 @@ export { hitTestZone, type ChartHitZone } from '#lib/chart/chartInteraction.ts';
 
 export interface ChartInteractionOptions {
 	keyboardTarget?: Window | HTMLElement | null;
-	onCreateDrawing?: (draft: DrawingDraft) => void;
-	onActiveToolChange?: (tool: DrawingTool) => void;
-	onSelectedDrawingChange?: (drawingId: string | null) => void;
-	onUpdateDrawingPoints?: (drawingId: string, points: Drawing['points']) => void;
-	onDeleteDrawing?: (drawingId: string) => void;
 	onOpenSettings?: (drawingId: string) => void;
 	onCopyDrawing?: () => boolean;
 	onPasteDrawing?: () => boolean;
@@ -50,21 +44,6 @@ export function attachChartInteractions(
 					} catch {
 						// Synthetic events and pointers already released by the browser cannot be captured/released.
 					}
-					break;
-				case 'active-tool':
-					options.onActiveToolChange?.(effect.tool);
-					break;
-				case 'create-drawing':
-					options.onCreateDrawing?.(effect.draft);
-					break;
-				case 'select-drawing':
-					options.onSelectedDrawingChange?.(effect.drawingId);
-					break;
-				case 'update-drawing':
-					options.onUpdateDrawingPoints?.(effect.drawingId, effect.points);
-					break;
-				case 'delete-drawing':
-					options.onDeleteDrawing?.(effect.drawingId);
 					break;
 				case 'open-settings':
 					options.onOpenSettings?.(effect.drawingId);

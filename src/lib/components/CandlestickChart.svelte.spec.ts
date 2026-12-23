@@ -8,6 +8,8 @@ import { render } from 'vitest-browser-svelte';
 import { ChartController, DEFAULT_RIGHT_OFFSET_SLOTS } from '#lib/chart/controller.ts';
 import { indexToTimestamp } from '#lib/chart/drawings.ts';
 import { PRICE_SCALE_STORAGE_KEY, RECTANGLE_STYLE_STORAGE_KEY } from '#lib/chart/preferences.ts';
+import { priceToY, yToPrice } from '#lib/chart/priceScale.ts';
+import { indexToX, xToIndex } from '#lib/chart/timeScale.ts';
 import type {
 	Drawing,
 	DrawingDraft,
@@ -17,6 +19,64 @@ import type {
 } from '#lib/types/drawings.ts';
 import type { Candle } from '#lib/types/market.ts';
 import CandlestickChart from './CandlestickChart.svelte';
+
+function slotX(controller: ChartController, index: number) {
+	const state = controller.getRenderState();
+	return indexToX(index, state.viewport, state.layout.plotWidth);
+}
+function slotAtX(controller: ChartController, x: number) {
+	const state = controller.getRenderState();
+	return xToIndex(x, state.viewport, state.layout.plotWidth);
+}
+function scaleY(controller: ChartController, price: number) {
+	const state = controller.getRenderState();
+	return priceToY(
+		price,
+		state.priceScale.min,
+		state.priceScale.max,
+		state.layout.plotHeight,
+		state.priceScale.mode
+	);
+}
+function priceAtY(controller: ChartController, y: number) {
+	const state = controller.getRenderState();
+	return yToPrice(
+		y,
+		state.priceScale.min,
+		state.priceScale.max,
+		state.layout.plotHeight,
+		state.priceScale.mode
+	);
+}
+function panByPixels(controller: ChartController, dx: number, dy = 0) {
+	controller.interact({
+		type: 'pointerdown',
+		pointerId: 91,
+		pointerType: 'mouse',
+		button: 0,
+		x: 20,
+		y: 20
+	});
+	controller.interact({
+		type: 'pointermove',
+		pointerId: 91,
+		pointerType: 'mouse',
+		x: 20 + dx,
+		y: 20 + dy
+	});
+	controller.interact({ type: 'pointerup', pointerId: 91, x: 20 + dx, y: 20 + dy });
+}
+function panBySlots(controller: ChartController, deltaSlots: number) {
+	const step = controller.getRenderState().viewport.candleStep;
+	panByPixels(controller, -deltaSlots * step);
+}
+function resetViewport(controller: ChartController) {
+	controller.interact({ type: 'keydown', key: 'R' });
+}
+function resetPriceScale(controller: ChartController) {
+	const { layout } = controller.getRenderState();
+	controller.interact({ type: 'dblclick', x: layout.plotWidth + 20, y: 100 });
+}
 
 function makeSampleCandles(): Candle[] {
 	const baseTime = 1704067200;
@@ -85,6 +145,22 @@ describe('CandlestickChart.svelte', () => {
 			};
 			const created: DrawingDraft[] = [];
 
+			const editing = testDrawingEditing({
+				instrument: source.instrument,
+				drawings: [source],
+				persistence: {
+					create: (input) => {
+						((draft: DrawingDraft) => created.push(draft))(input);
+						return Promise.resolve({
+							...input,
+							id: 'created-' + Math.random(),
+							locked: false,
+							createdAt: 1,
+							updatedAt: 1
+						} as Drawing);
+					}
+				}
+			});
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -93,32 +169,19 @@ describe('CandlestickChart.svelte', () => {
 					candles,
 					magnetMode: { enabled: true, strength: 'strong' },
 					controller,
-					editing: testDrawingEditing({
-						instrument: source.instrument,
-						drawings: [source],
-						persistence: {
-							create: (input) => {
-								((draft: DrawingDraft) => created.push(draft))(input);
-								return Promise.resolve({
-									...input,
-									id: 'created-' + Math.random(),
-									locked: false,
-									createdAt: 1,
-									updatedAt: 1
-								} as Drawing);
-							}
-						}
-					}),
+					editing,
 					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
-			controller.setSelectedDrawingId(source.id);
+			editing.select(source.id);
 
 			const expectedPoints = source.points.map((point) => ({
 				time: indexToTimestamp(
-					controller.xToIndex(
-						controller.indexToX(
+					slotAtX(
+						controller,
+						slotX(
+							controller,
 							Math.round(
 								(point.time - candles[0].openTime) / (candles[1].openTime - candles[0].openTime)
 							)
@@ -127,7 +190,7 @@ describe('CandlestickChart.svelte', () => {
 					candles,
 					'1D'
 				),
-				price: controller.yToPrice(controller.priceToY(point.price) + 20)
+				price: priceAtY(controller, scaleY(controller, point.price) + 20)
 			}));
 
 			window.dispatchEvent(
@@ -147,7 +210,7 @@ describe('CandlestickChart.svelte', () => {
 					style: source.style
 				}
 			]);
-			expect(controller.getSelectedDrawingId()).not.toBe(source.id);
+			expect(controller.getRenderState().selectedDrawingId).not.toBe(source.id);
 		} finally {
 			host.remove();
 		}
@@ -270,7 +333,7 @@ describe('CandlestickChart.svelte', () => {
 
 			// 1. Mouse wheel vertical scroll up => cursor-anchored zoom in
 			const anchorOffsetX = 300;
-			const anchorIndexBefore = controller.xToIndex(anchorOffsetX);
+			const anchorIndexBefore = slotAtX(controller, anchorOffsetX);
 			const stepBefore = controller.getRenderState().viewport.candleStep;
 
 			canvas.dispatchEvent(
@@ -286,11 +349,11 @@ describe('CandlestickChart.svelte', () => {
 
 			const stepAfterWheel = controller.getRenderState().viewport.candleStep;
 			expect(stepAfterWheel).toBeGreaterThan(stepBefore);
-			expect(controller.xToIndex(anchorOffsetX)).toBeCloseTo(anchorIndexBefore, 3);
+			expect(slotAtX(controller, anchorOffsetX)).toBeCloseTo(anchorIndexBefore, 3);
 
 			// 2. Trackpad pinch (ctrlKey + deltaY > 0 => zoom out anchored at cursor)
 			const pinchOffsetX = 420;
-			const pinchIndexBefore = controller.xToIndex(pinchOffsetX);
+			const pinchIndexBefore = slotAtX(controller, pinchOffsetX);
 			canvas.dispatchEvent(
 				new WheelEvent('wheel', {
 					deltaY: 50,
@@ -305,10 +368,10 @@ describe('CandlestickChart.svelte', () => {
 
 			const stepAfterPinch = controller.getRenderState().viewport.candleStep;
 			expect(stepAfterPinch).toBeLessThan(stepAfterWheel);
-			expect(controller.xToIndex(pinchOffsetX)).toBeCloseTo(pinchIndexBefore, 3);
+			expect(slotAtX(controller, pinchOffsetX)).toBeCloseTo(pinchIndexBefore, 3);
 
 			// 3. Trackpad two-finger horizontal swipe (deltaX) => 1:1 horizontal pan
-			const xBeforeSwipe = controller.indexToX(39);
+			const xBeforeSwipe = slotX(controller, 39);
 			canvas.dispatchEvent(
 				new WheelEvent('wheel', {
 					deltaX: 80,
@@ -320,7 +383,7 @@ describe('CandlestickChart.svelte', () => {
 				})
 			);
 			await nextPaint();
-			expect(controller.indexToX(39)).toBeCloseTo(xBeforeSwipe - 80, 3);
+			expect(slotX(controller, 39)).toBeCloseTo(xBeforeSwipe - 80, 3);
 		} finally {
 			host.remove();
 		}
@@ -363,7 +426,7 @@ describe('CandlestickChart.svelte', () => {
 			const initialState = controller.getRenderState();
 			const halfPlotSlots = initialState.layout.plotWidth / 2 / initialState.viewport.candleStep;
 			const targetTimestamp = dailyCandles[40].openTime;
-			controller.setViewport({ rightIndex: 40 + halfPlotSlots - 0.5 });
+			panBySlots(controller, 40 + halfPlotSlots - 0.5 - initialState.viewport.rightIndex);
 
 			// Switch to 4H candles covering the same period
 			const fourHourCandles: Candle[] = Array.from({ length: 150 * 6 }, (_, i) => ({
@@ -385,7 +448,7 @@ describe('CandlestickChart.svelte', () => {
 			await nextPaint();
 
 			const afterState = controller.getRenderState();
-			const centerIndex = Math.round(controller.xToIndex(afterState.layout.plotWidth / 2));
+			const centerIndex = Math.round(slotAtX(controller, afterState.layout.plotWidth / 2));
 			expect(fourHourCandles[centerIndex]?.openTime).toBe(targetTimestamp);
 		} finally {
 			host.remove();
@@ -439,7 +502,7 @@ describe('CandlestickChart.svelte', () => {
 			// Hover over candle #20
 			const canvas = host.querySelector('canvas')!;
 			const rect = canvas.getBoundingClientRect();
-			const targetX = controller.indexToX(hoveredIndex);
+			const targetX = slotX(controller, hoveredIndex);
 			canvas.dispatchEvent(
 				new PointerEvent('pointermove', {
 					clientX: rect.left + targetX,
@@ -501,7 +564,7 @@ describe('CandlestickChart.svelte', () => {
 			const layout = controller.getRenderState().layout;
 
 			// 1. Click-and-drag pan on plot area (1:1 tracking, including into future space)
-			const xBeforeDrag = controller.indexToX(39);
+			const xBeforeDrag = slotX(controller, 39);
 			canvas.dispatchEvent(
 				new PointerEvent('pointerdown', {
 					pointerId: 1,
@@ -528,7 +591,7 @@ describe('CandlestickChart.svelte', () => {
 				})
 			);
 			await nextPaint();
-			expect(controller.indexToX(39)).toBeCloseTo(xBeforeDrag - 140, 3);
+			expect(slotX(controller, 39)).toBeCloseTo(xBeforeDrag - 140, 3);
 
 			// 2. Vertical drag on Price Scale switches to manual; double-click restores auto-fit
 			const priceScaleX = rect.left + layout.plotWidth + 20;
@@ -712,7 +775,7 @@ describe('CandlestickChart.svelte', () => {
 			const rect = canvas.getBoundingClientRect();
 
 			// Single-finger touch pan
-			const xBefore = controller.indexToX(39);
+			const xBefore = slotX(controller, 39);
 			canvas.dispatchEvent(
 				new PointerEvent('pointerdown', {
 					pointerId: 10,
@@ -740,7 +803,7 @@ describe('CandlestickChart.svelte', () => {
 					bubbles: true
 				})
 			);
-			expect(controller.indexToX(39)).toBeCloseTo(xBefore + 90, 3);
+			expect(slotX(controller, 39)).toBeCloseTo(xBefore + 90, 3);
 
 			// Two-finger pinch-out zooms in
 			const stepBeforePinch = controller.getRenderState().viewport.candleStep;
@@ -966,7 +1029,7 @@ describe('CandlestickChart.svelte', () => {
 			// Hover directly over the Forming Candle
 			const canvas = host.querySelector('canvas')!;
 			const rect = canvas.getBoundingClientRect();
-			const formingX = controller.indexToX(formingIndex);
+			const formingX = slotX(controller, formingIndex);
 			canvas.dispatchEvent(
 				new PointerEvent('pointermove', {
 					clientX: rect.left + formingX,
@@ -1077,7 +1140,7 @@ describe('CandlestickChart.svelte', () => {
 
 			// 3. Works in log Price Scale mode too (keeps min > 0 and narrows span on scroll up)
 			controller.setPriceScaleMode('log');
-			controller.resetPriceScale();
+			resetPriceScale(controller);
 			const logBefore = controller.getRenderState().priceScale;
 			const logRatioBefore = logBefore.max / logBefore.min;
 
@@ -1127,8 +1190,8 @@ describe('CandlestickChart.svelte', () => {
 			const rect = canvas.getBoundingClientRect();
 			const refPrice = candles[39].close;
 
-			const xBefore = controller.indexToX(39);
-			const yBefore = controller.priceToY(refPrice);
+			const xBefore = slotX(controller, 39);
+			const yBefore = scaleY(controller, refPrice);
 			await expect.element(page.getByTestId('toggle-auto')).toHaveAttribute('aria-pressed', 'true');
 
 			canvas.dispatchEvent(
@@ -1158,8 +1221,8 @@ describe('CandlestickChart.svelte', () => {
 			);
 			await nextPaint();
 
-			expect(controller.indexToX(39)).toBeCloseTo(xBefore - 80, 3);
-			expect(controller.priceToY(refPrice)).toBeCloseTo(yBefore + 90, 3);
+			expect(slotX(controller, 39)).toBeCloseTo(xBefore - 80, 3);
+			expect(scaleY(controller, refPrice)).toBeCloseTo(yBefore + 90, 3);
 			expect(controller.getRenderState().priceScale.autoFit).toBe(false);
 			await expect
 				.element(page.getByTestId('toggle-auto'))
@@ -1292,22 +1355,22 @@ describe('CandlestickChart.svelte', () => {
 			};
 
 			// Z-order check: at the center of bullish candle #30 body, pixel must be crisp bullish (#26a69a = 38,166,154), NOT tinted magenta
-			const c30X = controller.indexToX(30);
-			const c30MidY = controller.priceToY((candle30.open + candle30.close) / 2);
+			const c30X = slotX(controller, 30);
+			const c30MidY = scaleY(controller, (candle30.open + candle30.close) / 2);
 			const candlePixel = samplePixel(c30X, c30MidY);
 			expect(candlePixel.g).toBeGreaterThan(140);
 			expect(candlePixel.r).toBeLessThan(70);
 
 			// Future-slot check: at slot (lastIndex + 2), inside rect-main's price band, pixel must show magenta fill (r > 120, b > 120, g < 60)
-			const futureX = controller.indexToX(candles.length - 1 + 2);
+			const futureX = slotX(controller, candles.length - 1 + 2);
 			const futurePixel = samplePixel(futureX, c30MidY);
 			expect(futurePixel.r).toBeGreaterThan(120);
 			expect(futurePixel.b).toBeGreaterThan(120);
 			expect(futurePixel.g).toBeLessThan(60);
 
 			// Higher-TF minimum width check: scan across candle #20's X above candle20.high (where rect-narrow extends)
-			const c20X = controller.indexToX(20);
-			const aboveC20Y = controller.priceToY(candle20.high + 60);
+			const c20X = slotX(controller, 20);
+			const aboveC20Y = scaleY(controller, candle20.high + 60);
 			let orangePixels = 0;
 			for (let dx = -5; dx <= 5; dx++) {
 				const p = samplePixel(c20X + dx, aboveC20Y);
@@ -1318,7 +1381,7 @@ describe('CandlestickChart.svelte', () => {
 			// Log Price Scale mode check: renders without error and still shows magenta fill in future slot
 			controller.setPriceScaleMode('log');
 			await nextPaint();
-			const logFutureY = controller.priceToY((candle30.open + candle30.close) / 2);
+			const logFutureY = scaleY(controller, (candle30.open + candle30.close) / 2);
 			const logFuturePixel = samplePixel(futureX, logFutureY);
 			expect(logFuturePixel.r).toBeGreaterThan(120);
 			expect(logFuturePixel.b).toBeGreaterThan(120);
@@ -1387,7 +1450,7 @@ describe('CandlestickChart.svelte', () => {
 			const rect = canvas.getBoundingClientRect();
 
 			// Corner 1 near slot 32
-			const x1 = controller.indexToX(32) + 2;
+			const x1 = slotX(controller, 32) + 2;
 			const y1 = 140;
 			canvas.dispatchEvent(
 				new PointerEvent('pointerdown', {
@@ -1403,7 +1466,7 @@ describe('CandlestickChart.svelte', () => {
 			expect(controller.getRenderState().draftDrawing).not.toBeNull();
 
 			// Move pointer -> live preview updates
-			const xMid = controller.indexToX(36);
+			const xMid = slotX(controller, 36);
 			const yMid = 260;
 			canvas.dispatchEvent(
 				new PointerEvent('pointermove', {
@@ -1432,10 +1495,10 @@ describe('CandlestickChart.svelte', () => {
 
 			// Now place a real Rectangle extending into future slot (lastIndex + 3)
 			const futureSlot = candles.length - 1 + 3;
-			const x2 = controller.indexToX(futureSlot) - 1;
+			const x2 = slotX(controller, futureSlot) - 1;
 			const y2 = 280;
-			const expectedPrice1 = controller.yToPrice(y1);
-			const expectedPrice2 = controller.yToPrice(y2);
+			const expectedPrice1 = priceAtY(controller, y1);
+			const expectedPrice2 = priceAtY(controller, y2);
 
 			canvas.dispatchEvent(
 				new PointerEvent('pointerdown', {
@@ -1468,7 +1531,7 @@ describe('CandlestickChart.svelte', () => {
 			await nextPaint();
 
 			expect(controller.getRenderState().draftDrawing).toBeNull();
-			expect(controller.getActiveTool()).toBe('pointer');
+			expect(controller.getRenderState().activeTool).toBe('pointer');
 			expect(toolChanges).toContain('pointer');
 			expect(created).toHaveLength(1);
 			expect(created[0].points[0].time).toBe(candles[32].openTime);
@@ -1543,6 +1606,26 @@ describe('CandlestickChart.svelte', () => {
 				}> = [];
 				const deletes: string[] = [];
 
+				const editing = testDrawingEditing({
+					instrument: 'KRAKEN:BTC/USD',
+					drawings: [rectA, rectB],
+					persistence: {
+						update: (id, patch) => {
+							if (patch.points) {
+								((
+									id: string,
+									points: [{ time: number; price: number }, { time: number; price: number }]
+								) => updates.push({ id, points }))(id, patch.points);
+							}
+							const current = get(editing).drawings.find((d) => d.id === id)!;
+							return Promise.resolve({ ...current, ...patch } as Drawing);
+						},
+						delete: (id) => {
+							((id: string) => deletes.push(id))(id);
+							return Promise.resolve();
+						}
+					}
+				});
 				await render(CandlestickChart, {
 					target: host,
 					props: {
@@ -1551,29 +1634,7 @@ describe('CandlestickChart.svelte', () => {
 						timeframe: '1D',
 						candles,
 						controller,
-						editing: (() => {
-							const editing = testDrawingEditing({
-								instrument: 'KRAKEN:BTC/USD',
-								drawings: [rectA, rectB],
-								persistence: {
-									update: (id, patch) => {
-										if (patch.points) {
-											((
-												id: string,
-												points: [{ time: number; price: number }, { time: number; price: number }]
-											) => updates.push({ id, points }))(id, patch.points);
-										}
-										const current = get(editing).drawings.find((d) => d.id === id)!;
-										return Promise.resolve({ ...current, ...patch } as Drawing);
-									},
-									delete: (id) => {
-										((id: string) => deletes.push(id))(id);
-										return Promise.resolve();
-									}
-								}
-							});
-							return editing;
-						})(),
+						editing,
 						indicatorSettings: testIndicatorSettings()
 					}
 				});
@@ -1624,14 +1685,14 @@ describe('CandlestickChart.svelte', () => {
 				);
 				await nextPaint();
 
-				expect(controller.getSelectedDrawingId()).toBeNull();
+				expect(controller.getRenderState().selectedDrawingId).toBeNull();
 				expect(controller.getRenderState().viewport.rightIndex).toBeGreaterThan(
 					rightIndexBeforePan
 				);
 				expect(updates).toHaveLength(0);
 
 				// Reset viewport for predictable coordinates
-				controller.resetViewport();
+				resetViewport(controller);
 				await nextPaint();
 				const geomAFresh = controller.getDrawingGeometry('rect-a')!;
 
@@ -1655,7 +1716,7 @@ describe('CandlestickChart.svelte', () => {
 				);
 				await nextPaint();
 
-				expect(controller.getSelectedDrawingId()).toBe('rect-a');
+				expect(controller.getRenderState().selectedDrawingId).toBe('rect-a');
 				expect(updates).toHaveLength(0);
 
 				// 3. Handle 'n' (midpoint of top edge of rect-a, at candle #30 center X and candleMidPrice Y)
@@ -1688,7 +1749,7 @@ describe('CandlestickChart.svelte', () => {
 					})
 				);
 				await nextPaint();
-				expect(controller.getSelectedDrawingId()).toBe('rect-b');
+				expect(controller.getRenderState().selectedDrawingId).toBe('rect-b');
 
 				// 5. Dragging inside ALREADY-SELECTED rect-b's interior moves rect-b and persists on pointerup
 				const geomBBeforeMove = controller.getDrawingGeometry('rect-b')!;
@@ -1733,7 +1794,7 @@ describe('CandlestickChart.svelte', () => {
 				// 6. Escape deselects active Rectangle
 				window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 				await nextPaint();
-				expect(controller.getSelectedDrawingId()).toBeNull();
+				expect(controller.getRenderState().selectedDrawingId).toBeNull();
 
 				// 7. Re-select rect-a, click empty chart space -> deselects
 				canvas.dispatchEvent(
@@ -1753,7 +1814,7 @@ describe('CandlestickChart.svelte', () => {
 						bubbles: true
 					})
 				);
-				expect(controller.getSelectedDrawingId()).toBe('rect-a');
+				expect(controller.getRenderState().selectedDrawingId).toBe('rect-a');
 
 				canvas.dispatchEvent(
 					new PointerEvent('pointerdown', {
@@ -1772,20 +1833,20 @@ describe('CandlestickChart.svelte', () => {
 						bubbles: true
 					})
 				);
-				expect(controller.getSelectedDrawingId()).toBeNull();
+				expect(controller.getRenderState().selectedDrawingId).toBeNull();
 
 				// 8. Select rect-a again; Backspace inside editable input is suppressed; Delete on window deletes it
-				controller.setSelectedDrawingId('rect-a');
+				editing.select('rect-a');
 				const input = document.createElement('input');
 				host.appendChild(input);
 				input.focus();
 				input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
 				expect(deletes).toHaveLength(0);
-				expect(controller.getSelectedDrawingId()).toBe('rect-a');
+				expect(controller.getRenderState().selectedDrawingId).toBe('rect-a');
 
 				window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
 				expect(deletes).toEqual(['rect-a']);
-				expect(controller.getSelectedDrawingId()).toBeNull();
+				expect(controller.getRenderState().selectedDrawingId).toBeNull();
 			} finally {
 				host.remove();
 			}
@@ -1827,6 +1888,22 @@ describe('CandlestickChart.svelte', () => {
 				points: [{ time: number; price: number }, { time: number; price: number }];
 			}> = [];
 
+			const editing = testDrawingEditing({
+				instrument: 'KRAKEN:BTC/USD',
+				drawings: [rectDrawing],
+				persistence: {
+					update: (id, patch) => {
+						if (patch.points) {
+							((
+								id: string,
+								points: [{ time: number; price: number }, { time: number; price: number }]
+							) => updates.push({ id, points }))(id, patch.points);
+						}
+						const current = get(editing).drawings.find((d) => d.id === id)!;
+						return Promise.resolve({ ...current, ...patch } as Drawing);
+					}
+				}
+			});
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -1834,25 +1911,7 @@ describe('CandlestickChart.svelte', () => {
 					timeframe: '1D',
 					candles,
 					controller,
-					editing: (() => {
-						const editing = testDrawingEditing({
-							instrument: 'KRAKEN:BTC/USD',
-							drawings: [rectDrawing],
-							persistence: {
-								update: (id, patch) => {
-									if (patch.points) {
-										((
-											id: string,
-											points: [{ time: number; price: number }, { time: number; price: number }]
-										) => updates.push({ id, points }))(id, patch.points);
-									}
-									const current = get(editing).drawings.find((d) => d.id === id)!;
-									return Promise.resolve({ ...current, ...patch } as Drawing);
-								}
-							}
-						});
-						return editing;
-					})(),
+					editing,
 					indicatorSettings: testIndicatorSettings()
 				}
 			});
@@ -1862,13 +1921,13 @@ describe('CandlestickChart.svelte', () => {
 			const rect = canvas.getBoundingClientRect();
 
 			// Select rect-resize
-			controller.setSelectedDrawingId('rect-resize');
+			editing.select('rect-resize');
 			await nextPaint();
 
 			// 1. Drag 'e' (right edge) handle into future slot (lastIndex + 3)
 			const geom1 = controller.getDrawingGeometry('rect-resize')!;
 			const futureSlot = candles.length - 1 + 3;
-			const futureX = controller.indexToX(futureSlot);
+			const futureX = slotX(controller, futureSlot);
 			const midY = (geom1.top + geom1.bottom) / 2;
 
 			canvas.dispatchEvent(
@@ -1905,9 +1964,9 @@ describe('CandlestickChart.svelte', () => {
 
 			// 2. Drag 'se' corner past 'nw' corner (flip both horizontally and vertically)
 			const geom2 = controller.getDrawingGeometry('rect-resize')!;
-			const flippedSlotX = controller.indexToX(18);
+			const flippedSlotX = slotX(controller, 18);
 			const flippedY = geom2.top - 40;
-			const expectedFlippedPrice = controller.yToPrice(flippedY);
+			const expectedFlippedPrice = priceAtY(controller, flippedY);
 
 			canvas.dispatchEvent(
 				new PointerEvent('pointerdown', {
@@ -2014,6 +2073,7 @@ describe('CandlestickChart.svelte', () => {
 				updatedAt: 1
 			};
 
+			const editing = testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [rectDrawing] });
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -2021,7 +2081,7 @@ describe('CandlestickChart.svelte', () => {
 					timeframe: '1D',
 					candles,
 					controller,
-					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [rectDrawing] }),
+					editing,
 					indicatorSettings: testIndicatorSettings()
 				}
 			});
@@ -2031,7 +2091,7 @@ describe('CandlestickChart.svelte', () => {
 			expect(host.querySelector('[data-testid="rectangle-floating-toolbar"]')).toBeNull();
 
 			// Select Rectangle -> floating toolbar renders near it inside chart container
-			controller.setSelectedDrawingId('rect-toolbar-pos');
+			editing.select('rect-toolbar-pos');
 			await nextPaint();
 
 			const toolbar = host.querySelector<HTMLElement>('[data-testid="rectangle-floating-toolbar"]');
@@ -2045,7 +2105,7 @@ describe('CandlestickChart.svelte', () => {
 			expect(toolbarRect1.bottom).toBeLessThanOrEqual(containerRect.bottom - 28);
 
 			// Pan viewport right so Rectangle shifts left toward chart center -> toolbar follows left
-			controller.panByPixels(-260);
+			panByPixels(controller, -260);
 			await nextPaint();
 
 			const toolbarRect2 = toolbar!.getBoundingClientRect();
@@ -2054,7 +2114,7 @@ describe('CandlestickChart.svelte', () => {
 			expect(toolbarRect2.right).toBeLessThanOrEqual(containerRect.right - 76);
 
 			// Pan far right so Rectangle goes past left edge -> toolbar clamps to left edge
-			controller.panByPixels(-1000);
+			panByPixels(controller, -1000);
 			await nextPaint();
 
 			const toolbarRect3 = toolbar!.getBoundingClientRect();
@@ -2104,6 +2164,33 @@ describe('CandlestickChart.svelte', () => {
 			const settingsClicks: string[] = [];
 			const deletes: string[] = [];
 
+			const editing = testDrawingEditing({
+				instrument: 'KRAKEN:BTC/USD',
+				drawings: [rectDrawing],
+				persistence: {
+					update: (id, patch) => {
+						if (patch.style) {
+							((id: string, style: Drawing['style']) => {
+								if ('borderColor' in style) styleCommits.push({ id, style });
+							})(id, patch.style);
+						}
+						const current = get(editing).drawings.find((d) => d.id === id)!;
+						return Promise.resolve({ ...current, ...patch } as Drawing);
+					},
+					delete: (id) => {
+						((id: string) => deletes.push(id))(id);
+						return Promise.resolve();
+					}
+				}
+			});
+			let previoussettingsDrawingId = get(editing).settingsDrawingId;
+			editing.subscribe((state) => {
+				if (state.settingsDrawingId !== previoussettingsDrawingId) {
+					previoussettingsDrawingId = state.settingsDrawingId;
+					if (state.settingsDrawingId !== null)
+						((id: string) => settingsClicks.push(id))(state.settingsDrawingId);
+				}
+			});
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -2111,45 +2198,13 @@ describe('CandlestickChart.svelte', () => {
 					timeframe: '1D',
 					candles,
 					controller,
-					editing: (() => {
-						const editing = (() => {
-							const editing = testDrawingEditing({
-								instrument: 'KRAKEN:BTC/USD',
-								drawings: [rectDrawing],
-								persistence: {
-									update: (id, patch) => {
-										if (patch.style) {
-											((id: string, style: Drawing['style']) => {
-												if ('borderColor' in style) styleCommits.push({ id, style });
-											})(id, patch.style);
-										}
-										const current = get(editing).drawings.find((d) => d.id === id)!;
-										return Promise.resolve({ ...current, ...patch } as Drawing);
-									},
-									delete: (id) => {
-										((id: string) => deletes.push(id))(id);
-										return Promise.resolve();
-									}
-								}
-							});
-							return editing;
-						})();
-						let previoussettingsDrawingId = get(editing).settingsDrawingId;
-						editing.subscribe((state) => {
-							if (state.settingsDrawingId !== previoussettingsDrawingId) {
-								previoussettingsDrawingId = state.settingsDrawingId;
-								if (state.settingsDrawingId !== null)
-									((id: string) => settingsClicks.push(id))(state.settingsDrawingId);
-							}
-						});
-						return editing;
-					})(),
+					editing,
 					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
 
-			controller.setSelectedDrawingId('rect-style-1');
+			editing.select('rect-style-1');
 			await nextPaint();
 
 			const canvas = host.querySelector('canvas')!;
@@ -2195,7 +2250,7 @@ describe('CandlestickChart.svelte', () => {
 			toolbar.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }));
 			await nextPaint();
 
-			expect(controller.getSelectedDrawingId()).toBe('rect-style-1');
+			expect(controller.getRenderState().selectedDrawingId).toBe('rect-style-1');
 			expect(controller.getRenderState().viewport.rightIndex).toBe(rightIndexBefore);
 			expect(controller.getRenderState().viewport.candleStep).toBe(candleStepBefore);
 			expect(deletes).toHaveLength(0);
@@ -2235,18 +2290,18 @@ describe('CandlestickChart.svelte', () => {
 				fillColor: '#ff0000',
 				fillOpacity: 0.8
 			});
-			expect(controller.getSelectedDrawingId()).toBe('rect-style-1');
+			expect(controller.getRenderState().selectedDrawingId).toBe('rect-style-1');
 
 			// 3. Settings button invokes onOpenSettings without deselecting
 			settingsBtn.click();
 			expect(settingsClicks).toEqual(['rect-style-1']);
-			expect(controller.getSelectedDrawingId()).toBe('rect-style-1');
+			expect(controller.getRenderState().selectedDrawingId).toBe('rect-style-1');
 
 			// 4. Delete button invokes onDeleteDrawing and clears selection
 			deleteBtn.click();
 			await nextPaint();
 			expect(deletes).toEqual(['rect-style-1']);
-			expect(controller.getSelectedDrawingId()).toBeNull();
+			expect(controller.getRenderState().selectedDrawingId).toBeNull();
 			expect(host.querySelector('[data-testid="rectangle-floating-toolbar"]')).toBeNull();
 		} finally {
 			host.remove();
@@ -2287,6 +2342,10 @@ describe('CandlestickChart.svelte', () => {
 				updatedAt: 1
 			};
 
+			const editing1 = testDrawingEditing({
+				instrument: 'KRAKEN:BTC/USD',
+				drawings: [rectDrawing]
+			});
 			const mounted1 = await render(CandlestickChart, {
 				target: host1,
 				props: {
@@ -2294,13 +2353,13 @@ describe('CandlestickChart.svelte', () => {
 					timeframe: '1D',
 					candles,
 					controller: controller1,
-					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [rectDrawing] }),
+					editing: editing1,
 					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
 
-			controller1.setSelectedDrawingId('rect-sticky-src');
+			editing1.select('rect-sticky-src');
 			await nextPaint();
 
 			const borderColorInput = host1.querySelector(
@@ -2485,7 +2544,7 @@ describe('CandlestickChart.svelte', () => {
 			const rect = canvas.getBoundingClientRect();
 
 			// Pan slightly so we can verify double-click on a Rectangle does NOT reset the viewport
-			controller.panBySlots(-4);
+			panBySlots(controller, -4);
 			await nextPaint();
 			const rightIndexBeforeDblClick = controller.getRenderState().viewport.rightIndex;
 			const geom = controller.getDrawingGeometry('rect-settings-trigger')!;
@@ -2500,7 +2559,7 @@ describe('CandlestickChart.svelte', () => {
 			);
 			await nextPaint();
 
-			expect(controller.getSelectedDrawingId()).toBe('rect-settings-trigger');
+			expect(controller.getRenderState().selectedDrawingId).toBe('rect-settings-trigger');
 			expect(controller.getRenderState().viewport.rightIndex).toBe(rightIndexBeforeDblClick);
 
 			const modal = host.querySelector<HTMLElement>('[data-testid="rectangle-settings-modal"]');
@@ -2515,14 +2574,14 @@ describe('CandlestickChart.svelte', () => {
 
 			expect(controller.getRenderState().viewport.rightIndex).toBe(rightIndexBeforeDblClick);
 			expect(deletes).toHaveLength(0);
-			expect(controller.getSelectedDrawingId()).toBe('rect-settings-trigger');
+			expect(controller.getRenderState().selectedDrawingId).toBe('rect-settings-trigger');
 
 			// 3. Pressing Escape closes modal cleanly WITHOUT deselecting the Rectangle
 			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 			await nextPaint();
 
 			expect(host.querySelector('[data-testid="rectangle-settings-modal"]')).toBeNull();
-			expect(controller.getSelectedDrawingId()).toBe('rect-settings-trigger');
+			expect(controller.getRenderState().selectedDrawingId).toBe('rect-settings-trigger');
 
 			// 4. Double-clicking selected Rectangle interior opens Settings modal
 			canvas.dispatchEvent(
@@ -2543,7 +2602,7 @@ describe('CandlestickChart.svelte', () => {
 			await nextPaint();
 
 			expect(host.querySelector('[data-testid="rectangle-settings-modal"]')).toBeNull();
-			expect(controller.getSelectedDrawingId()).toBe('rect-settings-trigger');
+			expect(controller.getRenderState().selectedDrawingId).toBe('rect-settings-trigger');
 
 			// 6. Clicking floating toolbar settings gear button opens Settings modal
 			const gearBtn = host.querySelector(
@@ -2553,7 +2612,7 @@ describe('CandlestickChart.svelte', () => {
 			await nextPaint();
 
 			expect(host.querySelector('[data-testid="rectangle-settings-modal"]')).not.toBeNull();
-			expect(controller.getSelectedDrawingId()).toBe('rect-settings-trigger');
+			expect(controller.getRenderState().selectedDrawingId).toBe('rect-settings-trigger');
 		} finally {
 			host.remove();
 		}
@@ -2592,6 +2651,21 @@ describe('CandlestickChart.svelte', () => {
 
 			const styleCommits: Array<{ id: string; style: RectangleDrawing['style'] }> = [];
 
+			const editing = testDrawingEditing({
+				instrument: 'KRAKEN:BTC/USD',
+				drawings: [rectDrawing],
+				persistence: {
+					update: (id, patch) => {
+						if (patch.style) {
+							((id: string, style: Drawing['style']) => {
+								if ('borderColor' in style) styleCommits.push({ id, style });
+							})(id, patch.style);
+						}
+						const current = get(editing).drawings.find((d) => d.id === id)!;
+						return Promise.resolve({ ...current, ...patch } as Drawing);
+					}
+				}
+			});
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -2599,30 +2673,13 @@ describe('CandlestickChart.svelte', () => {
 					timeframe: '1D',
 					candles,
 					controller,
-					editing: (() => {
-						const editing = testDrawingEditing({
-							instrument: 'KRAKEN:BTC/USD',
-							drawings: [rectDrawing],
-							persistence: {
-								update: (id, patch) => {
-									if (patch.style) {
-										((id: string, style: Drawing['style']) => {
-											if ('borderColor' in style) styleCommits.push({ id, style });
-										})(id, patch.style);
-									}
-									const current = get(editing).drawings.find((d) => d.id === id)!;
-									return Promise.resolve({ ...current, ...patch } as Drawing);
-								}
-							}
-						});
-						return editing;
-					})(),
+					editing,
 					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
 
-			controller.setSelectedDrawingId('rect-settings-style');
+			editing.select('rect-settings-style');
 			await nextPaint();
 
 			(host.querySelector('[data-testid="toolbar-settings-btn"]') as HTMLButtonElement).click();
@@ -2696,7 +2753,7 @@ describe('CandlestickChart.svelte', () => {
 				id: 'rect-settings-style',
 				style: expectedStyle
 			});
-			expect(controller.getDefaultRectangleStyle()).toEqual(expectedStyle);
+			expect(get(editing).defaultRectangleStyle).toEqual(expectedStyle);
 			expect(JSON.parse(window.localStorage.getItem('tradingeye:rectangle-style') ?? '{}')).toEqual(
 				expectedStyle
 			);
@@ -2743,6 +2800,22 @@ describe('CandlestickChart.svelte', () => {
 				points: [{ time: number; price: number }, { time: number; price: number }];
 			}> = [];
 
+			const editing = testDrawingEditing({
+				instrument: 'KRAKEN:BTC/USD',
+				drawings: [rectDrawing],
+				persistence: {
+					update: (id, patch) => {
+						if (patch.points) {
+							((
+								id: string,
+								points: [{ time: number; price: number }, { time: number; price: number }]
+							) => pointUpdates.push({ id, points }))(id, patch.points);
+						}
+						const current = get(editing).drawings.find((d) => d.id === id)!;
+						return Promise.resolve({ ...current, ...patch } as Drawing);
+					}
+				}
+			});
 			const mounted = await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -2751,31 +2824,13 @@ describe('CandlestickChart.svelte', () => {
 					timezone: 'utc',
 					candles,
 					controller,
-					editing: (() => {
-						const editing = testDrawingEditing({
-							instrument: 'KRAKEN:BTC/USD',
-							drawings: [rectDrawing],
-							persistence: {
-								update: (id, patch) => {
-									if (patch.points) {
-										((
-											id: string,
-											points: [{ time: number; price: number }, { time: number; price: number }]
-										) => pointUpdates.push({ id, points }))(id, patch.points);
-									}
-									const current = get(editing).drawings.find((d) => d.id === id)!;
-									return Promise.resolve({ ...current, ...patch } as Drawing);
-								}
-							}
-						});
-						return editing;
-					})(),
+					editing,
 					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
 
-			controller.setSelectedDrawingId('rect-settings-coords');
+			editing.select('rect-settings-coords');
 			await nextPaint();
 			(host.querySelector('[data-testid="toolbar-settings-btn"]') as HTMLButtonElement).click();
 			await nextPaint();
@@ -2980,7 +3035,7 @@ describe('CandlestickChart.svelte', () => {
 			);
 			await nextPaint();
 
-			expect(controller.getSelectedDrawingId()).toBeNull();
+			expect(controller.getRenderState().selectedDrawingId).toBeNull();
 			expect(controller.getRenderState().viewport.rightIndex).toBeGreaterThan(rightIndexBeforePan);
 
 			// Double-clicking unselected interior selects topmost Rectangle and opens Settings modal
@@ -2996,7 +3051,7 @@ describe('CandlestickChart.svelte', () => {
 			);
 			await nextPaint();
 
-			expect(controller.getSelectedDrawingId()).toBe('rect-unselected-top');
+			expect(controller.getRenderState().selectedDrawingId).toBe('rect-unselected-top');
 			const modal = host.querySelector<HTMLElement>('[data-testid="rectangle-settings-modal"]');
 			expect(modal).not.toBeNull();
 			expect(modal?.getAttribute('data-drawing-id')).toBe('rect-unselected-top');
@@ -3037,6 +3092,7 @@ describe('CandlestickChart.svelte', () => {
 				updatedAt: 1
 			};
 
+			const editing = testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [rectDrawing] });
 			const mounted = await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -3045,13 +3101,13 @@ describe('CandlestickChart.svelte', () => {
 					timezone: 'utc',
 					candles,
 					controller,
-					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [rectDrawing] }),
+					editing,
 					indicatorSettings: testIndicatorSettings()
 				}
 			});
 			await nextPaint();
 
-			controller.setSelectedDrawingId('rect-preserve-coords');
+			editing.select('rect-preserve-coords');
 			await nextPaint();
 			(host.querySelector('[data-testid="toolbar-settings-btn"]') as HTMLButtonElement).click();
 			await nextPaint();
@@ -3115,17 +3171,17 @@ describe('CandlestickChart.svelte', () => {
 			await nextPaint();
 
 			const state1 = controller1.getRenderState();
-			expect(controller1.priceToY(lastClose)).toBeCloseTo(state1.layout.plotHeight / 2, 2);
+			expect(scaleY(controller1, lastClose)).toBeCloseTo(state1.layout.plotHeight / 2, 2);
 			expect(state1.lastPrice?.y).toBeCloseTo(state1.layout.plotHeight / 2, 2);
 			expect(
-				(state1.layout.plotWidth - controller1.indexToX(lastIndex)) / state1.viewport.candleStep
+				(state1.layout.plotWidth - slotX(controller1, lastIndex)) / state1.viewport.candleStep
 			).toBeCloseTo(DEFAULT_RIGHT_OFFSET_SLOTS + 0.5, 4);
 
 			// Pan vertically so autoFit switches to false and gets persisted in localStorage
-			controller1.panByPixels(80, 120);
+			panByPixels(controller1, 80, 120);
 			await nextPaint();
 			expect(controller1.getRenderState().priceScale.autoFit).toBe(false);
-			expect(controller1.priceToY(lastClose)).not.toBeCloseTo(state1.layout.plotHeight / 2, 1);
+			expect(scaleY(controller1, lastClose)).not.toBeCloseTo(state1.layout.plotHeight / 2, 1);
 
 			// Unmount and remount fresh instance (simulates browser page refresh)
 			await mounted1.unmount();
@@ -3146,10 +3202,10 @@ describe('CandlestickChart.svelte', () => {
 
 			const state2 = controller2.getRenderState();
 			expect(state2.priceScale.autoFit).toBe(false);
-			expect(controller2.priceToY(lastClose)).toBeCloseTo(state2.layout.plotHeight / 2, 2);
+			expect(scaleY(controller2, lastClose)).toBeCloseTo(state2.layout.plotHeight / 2, 2);
 			expect(state2.lastPrice?.y).toBeCloseTo(state2.layout.plotHeight / 2, 2);
 			expect(
-				(state2.layout.plotWidth - controller2.indexToX(lastIndex)) / state2.viewport.candleStep
+				(state2.layout.plotWidth - slotX(controller2, lastIndex)) / state2.viewport.candleStep
 			).toBeCloseTo(DEFAULT_RIGHT_OFFSET_SLOTS + 0.5, 4);
 		} finally {
 			host.remove();
@@ -3293,8 +3349,8 @@ describe('Magnet Mode visible feedback', () => {
 			await nextPaint();
 			const canvas = host.querySelector('canvas')!;
 			const rect = canvas.getBoundingClientRect();
-			const x = controller.indexToX(30),
-				y = controller.priceToY(candles[30].high) - 15;
+			const x = slotX(controller, 30),
+				y = scaleY(controller, candles[30].high) - 15;
 			const pointer = (type: string, px = x, py = y) =>
 				canvas.dispatchEvent(
 					new PointerEvent(type, {
@@ -3323,7 +3379,7 @@ describe('Magnet Mode visible feedback', () => {
 				)
 			).toEqual([41, 98, 255, 255]);
 			pointer('pointerdown');
-			pointer('pointermove', controller.indexToX(32), controller.priceToY(candles[32].low) + 15);
+			pointer('pointermove', slotX(controller, 32), scaleY(controller, candles[32].low) + 15);
 			expect(controller.getRenderState().draftDrawing?.points[0]).toEqual({
 				time: candles[30].openTime,
 				price: candles[30].high
@@ -3332,7 +3388,7 @@ describe('Magnet Mode visible feedback', () => {
 				time: candles[32].openTime,
 				price: candles[32].low
 			});
-			pointer('pointerup', controller.indexToX(32), controller.priceToY(candles[32].low) + 15);
+			pointer('pointerup', slotX(controller, 32), scaleY(controller, candles[32].low) + 15);
 			expect(created[0].points).toEqual([
 				{ time: candles[30].openTime, price: candles[30].high },
 				{ time: candles[32].openTime, price: candles[32].low }

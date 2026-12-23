@@ -47,8 +47,17 @@ it('keeps calculations independent of navigation and RSI, with complete flat win
 		const values = chart.getRenderState().bollinger!.values;
 		expect(values.slice(0, -1)).toEqual(Array(settings.length - 1).fill(null));
 		expect(values.at(-1)).toEqual({ upper: 10, middle: 10, lower: 10 });
-		chart.panBySlots(-3);
-		chart.zoomAt(2, 200);
+		chart.interact({ type: 'keydown', key: 'ArrowLeft' });
+		chart.interact({
+			type: 'wheel',
+			x: 200,
+			y: 100,
+			deltaX: 0,
+			deltaY: -120,
+			deltaMode: 0,
+			ctrlKey: false
+		});
+		chart.stepAnimation(100);
 		chart.applyIndicatorSettings({
 			rsi: { enabled: true, length: 14 },
 			bollinger: { enabled: true, ...settings }

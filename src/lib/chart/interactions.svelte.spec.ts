@@ -6,6 +6,23 @@ import DrawingToolbar from '#lib/components/DrawingToolbar.svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { ChartController } from '#lib/chart/controller.ts';
 import { attachChartInteractions } from '#lib/chart/interactions.ts';
+import { priceToY } from '#lib/chart/priceScale.ts';
+import { indexToX } from '#lib/chart/timeScale.ts';
+
+function slotX(controller: ChartController, index: number) {
+	const state = controller.getRenderState();
+	return indexToX(index, state.viewport, state.layout.plotWidth);
+}
+function scaleY(controller: ChartController, price: number) {
+	const state = controller.getRenderState();
+	return priceToY(
+		price,
+		state.priceScale.min,
+		state.priceScale.max,
+		state.layout.plotHeight,
+		state.priceScale.mode
+	);
+}
 
 describe('chart browser interaction adapter', () => {
 	it('translates local pointer coordinates and applies cursor and capture effects', () => {
@@ -184,7 +201,8 @@ describe('Magnet Mode keyboard preview', () => {
 	it('inverts snapping with stationary Ctrl, including during a drag, without changing preferences', () => {
 		const canvas = document.createElement('canvas');
 		document.body.append(canvas);
-		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
+		const editing = testDrawingEditing({ instrument: '' });
+		const controller = new ChartController(editing);
 		controller.resize(1000, 600);
 		controller.setCandles([
 			{
@@ -197,11 +215,11 @@ describe('Magnet Mode keyboard preview', () => {
 				isClosed: false
 			}
 		]);
-		controller.setActiveTool('ray');
+		editing.setActiveTool('ray');
 		controller.setMagnetMode({ enabled: false, strength: 'strong' });
 		const detach = attachChartInteractions(canvas, controller);
-		const x = controller.indexToX(0),
-			y = controller.priceToY(120) + 30;
+		const x = slotX(controller, 0),
+			y = scaleY(controller, 120) + 30;
 		const pointer = (type: string, px = x, py = y) =>
 			canvas.dispatchEvent(
 				new PointerEvent(type, {
@@ -232,7 +250,7 @@ describe('Magnet Mode keyboard preview', () => {
 			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true }));
 			expect(controller.getRenderState().magnetTarget?.price).toBe(120);
 			pointer('pointerdown');
-			pointer('pointermove', x, controller.priceToY(80) - 25);
+			pointer('pointermove', x, scaleY(controller, 80) - 25);
 			expect(controller.getRenderState().draftDrawing?.points[1].price).toBe(80);
 			window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control' }));
 			expect(controller.getRenderState().magnetTarget).toBeNull();
@@ -256,12 +274,13 @@ describe('Magnet Mode toolbar focus', () => {
 	it('responds to stationary Ctrl after clicking the Magnet Mode button and hovering the chart', async () => {
 		const canvas = document.createElement('canvas');
 		document.body.append(canvas);
-		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
+		const editing = testDrawingEditing({ instrument: '' });
+		const controller = new ChartController(editing);
 		controller.resize(1000, 600);
 		controller.setCandles([
 			{ openTime: 1704067200, open: 100, high: 120, low: 80, close: 110, volume: 1, isClosed: true }
 		]);
-		controller.setActiveTool('ray');
+		editing.setActiveTool('ray');
 		const detach = attachChartInteractions(canvas, controller);
 		const view = await render(DrawingToolbar, {
 			props: {
@@ -279,8 +298,8 @@ describe('Magnet Mode toolbar focus', () => {
 				new PointerEvent('pointermove', {
 					pointerId: 1,
 					pointerType: 'mouse',
-					clientX: rect.left + controller.indexToX(0),
-					clientY: rect.top + controller.priceToY(120) + 10
+					clientX: rect.left + slotX(controller, 0),
+					clientY: rect.top + scaleY(controller, 120) + 10
 				})
 			);
 			expect(controller.getRenderState().magnetTarget?.price).toBe(120);

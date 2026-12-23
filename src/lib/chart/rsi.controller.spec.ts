@@ -42,8 +42,17 @@ describe('ChartController RSI', () => {
 		expect(values[14]).toBeCloseTo(70.4641350211, 8);
 		expect(values[15]).toBeCloseTo(66.2496185536, 8);
 		expect(values[20]).toBeCloseTo(62.88071831, 7);
-		controller.panBySlots(-10);
-		controller.zoomAt(3, 250);
+		controller.interact({ type: 'keydown', key: 'ArrowLeft' });
+		controller.interact({
+			type: 'wheel',
+			x: 250,
+			y: 100,
+			deltaX: 0,
+			deltaY: -120,
+			deltaMode: 0,
+			ctrlKey: false
+		});
+		controller.stepAnimation(100);
 		expect(controller.getRenderState().rsi!.values).toEqual(values);
 	});
 });
@@ -234,8 +243,17 @@ it('applies maximum RSI Pattern Span to endpoint slots and retains older qualify
 		});
 	apply(2);
 	expect(controller.getRenderState().rsi!.divergences).toHaveLength(1);
-	controller.panBySlots(-60);
-	controller.zoomAt(2, 200);
+	controller.interact({ type: 'keydown', key: 'ArrowLeft' });
+	controller.interact({
+		type: 'wheel',
+		x: 200,
+		y: 100,
+		deltaX: 0,
+		deltaY: -120,
+		deltaMode: 0,
+		ctrlKey: false
+	});
+	controller.stepAnimation(100);
 	expect(controller.getRenderState().rsi!.divergences).toHaveLength(1);
 	apply(1);
 	expect(controller.getRenderState().rsi!.divergences).toEqual([]);
@@ -397,8 +415,17 @@ it('retains calculation eligibility through visibility, layout and appearance ed
 	});
 	expect(controller.getRenderState().rsi!.divergences).toEqual(before);
 	controller.setRsiHeightFraction(0.5);
-	controller.panBySlots(-1);
-	controller.zoomAt(2, 200);
+	controller.interact({ type: 'keydown', key: 'ArrowLeft' });
+	controller.interact({
+		type: 'wheel',
+		x: 200,
+		y: 100,
+		deltaX: 0,
+		deltaY: -120,
+		deltaMode: 0,
+		ctrlKey: false
+	});
+	controller.stepAnimation(100);
 	expect(controller.getRenderState().rsi!.divergences).toEqual(before);
 	for (const invalid of [0, -1, 1.5, NaN, Infinity, 11]) {
 		controller.applyIndicatorSettings({
@@ -708,8 +735,17 @@ it('bounds initial-to-breakout Candle slots, excludes confirmation delay, and se
 	apply(4);
 	expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
 	apply(5);
-	controller.panBySlots(-80);
-	controller.zoomAt(2, 200);
+	controller.interact({ type: 'keydown', key: 'ArrowLeft' });
+	controller.interact({
+		type: 'wheel',
+		x: 200,
+		y: 100,
+		deltaX: 0,
+		deltaY: -120,
+		deltaMode: 0,
+		ctrlKey: false
+	});
+	controller.stepAnimation(100);
 	expect(controller.getRenderState().rsi!.failureSwings).toEqual(patterns);
 	controller.switchCandlesForTimeframe([], '1M');
 	expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
@@ -761,8 +797,17 @@ it('retains independently hidden failure swings through appearance, navigation, 
 		failureSwingsEnabled: false,
 		failureSwings: qualified
 	});
-	controller.panBySlots(-1);
-	controller.zoomAt(2, 200);
+	controller.interact({ type: 'keydown', key: 'ArrowLeft' });
+	controller.interact({
+		type: 'wheel',
+		x: 200,
+		y: 100,
+		deltaX: 0,
+		deltaY: -120,
+		deltaMode: 0,
+		ctrlKey: false
+	});
+	controller.stepAnimation(100);
 	controller.setRsiHeightFraction(0.4);
 	controller.applyIndicatorSettings({
 		...DEFAULT_APPLIED_INDICATOR_SETTINGS,

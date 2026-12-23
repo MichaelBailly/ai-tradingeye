@@ -1,18 +1,36 @@
+import { get } from 'svelte/store';
 import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { renderChart } from './renderer';
 import { ChartController } from './controller';
 import { drawDrawings } from './drawings';
+import { priceToY } from './priceScale';
+import { indexToX } from './timeScale';
+import {
+	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
+	type Drawing,
+	type FibonacciRetracementDrawing,
+	type UpdateDrawingInput
+} from '#lib/types/drawings.ts';
 
+function slotX(controller: ChartController, index: number) {
+	const state = controller.getRenderState();
+	return indexToX(index, state.viewport, state.layout.plotWidth);
+}
+function scaleY(controller: ChartController, price: number) {
+	const state = controller.getRenderState();
+	return priceToY(
+		price,
+		state.priceScale.min,
+		state.priceScale.max,
+		state.layout.plotHeight,
+		state.priceScale.mode
+	);
+}
 function hover(controller: ChartController, x: number, y: number) {
 	return controller.interact({ type: 'pointermove', pointerId: 1, pointerType: 'mouse', x, y })
 		.cursor;
 }
-import {
-	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
-	type FibonacciRetracementDrawing
-} from '#lib/types/drawings.ts';
-
 function press(controller: ChartController, x: number, y: number) {
 	controller.interact({ type: 'dblclick', x, y });
 	controller.interact({ type: 'pointerdown', pointerId: 1, pointerType: 'mouse', button: 0, x, y });
@@ -20,15 +38,18 @@ function press(controller: ChartController, x: number, y: number) {
 function move(controller: ChartController, x: number, y: number) {
 	controller.interact({ type: 'pointermove', pointerId: 1, pointerType: 'mouse', x, y });
 }
-function release(controller: ChartController) {
-	return (
-		controller
-			.interact({ type: 'pointerup', pointerId: 1, x: 500, y: 200 })
-			.effects.find((effect) => effect.type === 'update-drawing') ?? null
-	);
-}
 function setup() {
-	const controller = new ChartController(testDrawingEditing({ instrument: '' }));
+	const updates: Array<{ drawingId: string; points: Drawing['points'] }> = [];
+	const updateSpy = vi.fn((id: string, patch: UpdateDrawingInput) => {
+		if (patch.points) updates.push({ drawingId: id, points: patch.points });
+		const current = get(editing).drawings.find((d) => d.id === id);
+		return Promise.resolve(current ? ({ ...current, ...patch } as Drawing) : undefined);
+	});
+	const editing = testDrawingEditing({
+		instrument: 'KRAKEN:BTC/USD',
+		persistence: { update: updateSpy }
+	});
+	const controller = new ChartController(editing);
 	controller.resize(1000, 600);
 	controller.setTimeframe('1D');
 	controller.setCandles(
@@ -63,15 +84,20 @@ function setup() {
 		createdAt: 0,
 		updatedAt: 0
 	};
-	return { controller, drawing };
+	function release() {
+		const before = updates.length;
+		controller.interact({ type: 'pointerup', pointerId: 1, x: 500, y: 200 });
+		return updates.length > before ? updates[updates.length - 1] : null;
+	}
+	return { controller, editing, drawing, release };
 }
 
 describe('Fibonacci Retracement controller projection', () => {
 	it('projects scale-coupled level prices and skips non-positive linear extensions without changing Auto fitting', () => {
-		const { controller, drawing } = setup();
+		const { controller, editing, drawing } = setup();
 		drawing.style.levels.push({ ratio: -1, enabled: true, color: '#ffffff' });
 		const before = controller.getRenderState().priceScale;
-		controller.setDrawings([drawing]);
+		editing.replace('KRAKEN:BTC/USD', [drawing]);
 		expect(controller.getDrawingGeometry('fib')).toMatchObject({
 			levels: [
 				{ ratio: 0, price: 100 },
@@ -93,10 +119,10 @@ describe('Fibonacci Retracement controller projection', () => {
 		});
 	});
 	it('keeps anchors visible with a 24px span centered on a collapsed higher-Timeframe Candle slot', () => {
-		const { controller, drawing } = setup();
+		const { controller, editing, drawing } = setup();
 		drawing.points[1].time = drawing.points[0].time + 3600;
-		controller.setDrawings([drawing]);
-		const center = controller.indexToX(0);
+		editing.replace('KRAKEN:BTC/USD', [drawing]);
+		const center = slotX(controller, 0);
 		expect(controller.getDrawingGeometry('fib')).toMatchObject({
 			left: center - 12,
 			right: center + 12,
@@ -105,10 +131,10 @@ describe('Fibonacci Retracement controller projection', () => {
 	});
 
 	it('snaps placement to projected future Candle slots while preserving free-floating prices and anchor order', () => {
-		const { controller } = setup();
-		controller.setActiveTool('fibonacci_retracement');
-		const x1 = controller.indexToX(11) + 1;
-		const y1 = controller.priceToY(123.456);
+		const { controller, editing } = setup();
+		editing.setActiveTool('fibonacci_retracement');
+		const x1 = slotX(controller, 11) + 1;
+		const y1 = scaleY(controller, 123.456);
 		controller.interact({
 			type: 'pointerdown',
 			pointerId: 1,
@@ -127,7 +153,7 @@ describe('Fibonacci Retracement controller projection', () => {
 			{ type: 'prevent-default' }
 		]);
 		controller.interact({ type: 'pointerup', pointerId: 1, x: x1, y: y1 });
-		expect(controller.getActiveTool()).toBe('fibonacci_retracement');
+		expect(get(editing).activeTool).toBe('fibonacci_retracement');
 		expect(controller.getRenderState().draftDrawing).toBeNull();
 		controller.interact({
 			type: 'pointerdown',
@@ -141,8 +167,8 @@ describe('Fibonacci Retracement controller projection', () => {
 			type: 'pointermove',
 			pointerId: 1,
 			pointerType: 'mouse',
-			x: controller.indexToX(12),
-			y: controller.priceToY(321.987)
+			x: slotX(controller, 12),
+			y: scaleY(controller, 321.987)
 		});
 		expect(controller.getRenderState().draftDrawing).toMatchObject({
 			points: [
@@ -153,59 +179,64 @@ describe('Fibonacci Retracement controller projection', () => {
 		const result = controller.interact({
 			type: 'pointerup',
 			pointerId: 1,
-			x: controller.indexToX(12),
-			y: controller.priceToY(321.987)
+			x: slotX(controller, 12),
+			y: scaleY(controller, 321.987)
 		});
-		const committed = result.effects.find((effect) => effect.type === 'create-drawing')?.draft;
-		expect(committed).toMatchObject({
+		expect(result.effects).toEqual([{ type: 'release-pointer', pointerId: 1 }]);
+		expect(get(editing).drawings).toHaveLength(1);
+		expect(get(editing).drawings[0]).toMatchObject({
 			type: 'fibonacci_retracement',
 			points: [
 				{ price: expect.closeTo(123.456) as unknown },
 				{ price: expect.closeTo(321.987) as unknown }
 			]
 		});
-		expect(controller.getActiveTool()).toBe('pointer');
+		expect(get(editing).activeTool).toBe('pointer');
 		expect(controller.getRenderState().draftDrawing).toBeNull();
 	});
 });
 
 describe('Fibonacci Retracement selection', () => {
 	it('selects enabled levels within 6px and visible trendline, passes interiors through, and exposes exactly two selected anchors', () => {
-		const { controller, drawing } = setup();
-		controller.setDrawings([drawing]);
-		const x = controller.indexToX(2);
-		const middleY = controller.priceToY(250);
-		expect(hover(controller, controller.indexToX(0), middleY + 6)).toBe('move');
-		expect(hover(controller, controller.indexToX(0), middleY + 7)).toBe('crosshair');
-		expect(hover(controller, controller.indexToX(0) - 4, middleY + 4)).toBe('move');
-		expect(hover(controller, controller.indexToX(1), controller.priceToY(160))).toBe('move');
-		expect(hover(controller, x, controller.priceToY(330))).toBe('crosshair');
+		const { controller, editing, drawing } = setup();
+		editing.replace('KRAKEN:BTC/USD', [drawing]);
+		const x = slotX(controller, 2);
+		const middleY = scaleY(controller, 250);
+		expect(hover(controller, slotX(controller, 0), middleY + 6)).toBe('move');
+		expect(hover(controller, slotX(controller, 0), middleY + 7)).toBe('crosshair');
+		expect(hover(controller, slotX(controller, 0) - 4, middleY + 4)).toBe('move');
+		expect(hover(controller, slotX(controller, 1), scaleY(controller, 160))).toBe('move');
+		expect(hover(controller, x, scaleY(controller, 330))).toBe('crosshair');
 		expect(
-			controller.interact({ type: 'dblclick', x, y: controller.priceToY(330) }).effects
+			controller.interact({ type: 'dblclick', x, y: scaleY(controller, 330) }).effects
 		).toContainEqual({ type: 'open-settings', drawingId: 'fib' });
-		controller.setSelectedDrawingId('fib');
-		expect(hover(controller, controller.indexToX(0), controller.priceToY(100))).toBe('move');
-		expect(hover(controller, controller.indexToX(5), controller.priceToY(400))).toBe('move');
-		expect(hover(controller, x, controller.priceToY(330))).toBe('move');
-		controller.setSelectedDrawingId(null);
-		controller.updateDrawingStyle('fib', {
-			...drawing.style,
-			showTrendline: false,
-			levels: drawing.style.levels.map((level) => ({ ...level, enabled: level.ratio === 0 }))
-		});
+		editing.select('fib');
+		expect(hover(controller, slotX(controller, 0), scaleY(controller, 100))).toBe('move');
+		expect(hover(controller, slotX(controller, 5), scaleY(controller, 400))).toBe('move');
+		expect(hover(controller, x, scaleY(controller, 330))).toBe('move');
+		editing.select(null);
+		editing.previewStyle(
+			'fib',
+			{
+				...drawing.style,
+				showTrendline: false,
+				levels: drawing.style.levels.map((level) => ({ ...level, enabled: level.ratio === 0 }))
+			},
+			true
+		);
 		expect(hover(controller, x, middleY)).toBe('crosshair');
-		expect(hover(controller, controller.indexToX(1), controller.priceToY(160))).toBe('crosshair');
+		expect(hover(controller, slotX(controller, 1), scaleY(controller, 160))).toBe('crosshair');
 	});
 });
 
 describe('Fibonacci Retracement direct manipulation', () => {
 	it('preserves the linear price range when a move reaches the positive price floor', () => {
-		const { controller, drawing } = setup();
-		controller.setDrawings([drawing]);
-		press(controller, controller.indexToX(2), controller.priceToY(200));
-		move(controller, controller.indexToX(4), controller.priceToY(50));
+		const { controller, editing, drawing, release } = setup();
+		editing.replace('KRAKEN:BTC/USD', [drawing]);
+		press(controller, slotX(controller, 2), scaleY(controller, 200));
+		move(controller, slotX(controller, 4), scaleY(controller, 50));
 
-		const moved = release(controller);
+		const moved = release();
 		expect(moved?.points.map((point) => point.time)).toEqual([1704240000, 1704672000]);
 		expect(moved?.points[0].price).toBeGreaterThanOrEqual(1e-12);
 		expect(moved?.points[0].price).toBeCloseTo(1e-12, 14);
@@ -214,13 +245,13 @@ describe('Fibonacci Retracement direct manipulation', () => {
 	});
 
 	it('preserves the logarithmic anchor ratio when a move reaches the positive price floor', () => {
-		const { controller, drawing } = setup();
+		const { controller, editing, drawing, release } = setup();
 		controller.setPriceScaleMode('log');
-		controller.setDrawings([drawing]);
-		press(controller, controller.indexToX(2), controller.priceToY(200));
-		move(controller, controller.indexToX(4), controller.priceToY(1e-13));
+		editing.replace('KRAKEN:BTC/USD', [drawing]);
+		press(controller, slotX(controller, 2), scaleY(controller, 200));
+		move(controller, slotX(controller, 4), scaleY(controller, 1e-13));
 
-		const moved = release(controller);
+		const moved = release();
 		expect(moved?.points.map((point) => point.time)).toEqual([1704240000, 1704672000]);
 		expect(moved?.points[0].price).toBeGreaterThanOrEqual(1e-12);
 		expect(moved?.points[0].price).toBeCloseTo(1e-12, 24);
@@ -231,11 +262,11 @@ describe('Fibonacci Retracement direct manipulation', () => {
 	it.each(['linear', 'log'] as const)(
 		'moves by Candle slots and %s prices, restores cancelled moves, and commits only changed points',
 		(mode) => {
-			const { controller, drawing } = setup();
+			const { controller, editing, drawing, release } = setup();
 			controller.setPriceScaleMode(mode);
-			controller.setDrawings([drawing]);
-			press(controller, controller.indexToX(2), controller.priceToY(200));
-			move(controller, controller.indexToX(4), controller.priceToY(300));
+			editing.replace('KRAKEN:BTC/USD', [drawing]);
+			press(controller, slotX(controller, 2), scaleY(controller, 200));
+			move(controller, slotX(controller, 4), scaleY(controller, 300));
 			expect(controller.getRenderState().drawings[0].points).toEqual([
 				{ time: 1704240000, price: expect.closeTo(mode === 'linear' ? 200 : 150) as unknown },
 				{ time: 1704672000, price: expect.closeTo(mode === 'linear' ? 500 : 600) as unknown }
@@ -244,10 +275,10 @@ describe('Fibonacci Retracement direct manipulation', () => {
 				type: 'prevent-default'
 			});
 			expect(controller.getRenderState().drawings[0].points).toEqual(drawing.points);
-			expect(release(controller)).toBeNull();
-			press(controller, controller.indexToX(2), controller.priceToY(200));
-			move(controller, controller.indexToX(4), controller.priceToY(300));
-			expect(release(controller)).toMatchObject({
+			expect(release()).toBeNull();
+			press(controller, slotX(controller, 2), scaleY(controller, 200));
+			move(controller, slotX(controller, 4), scaleY(controller, 300));
+			expect(release()).toMatchObject({
 				drawingId: 'fib',
 				points: [{ time: 1704240000 }, { time: 1704672000 }]
 			});
@@ -259,14 +290,14 @@ describe('Fibonacci Retracement anchor dragging', () => {
 	it.each(['p1', 'p2'] as const)(
 		'independently snaps %s to future Candle slots, restores cancellation, and preserves free price on commit',
 		(handle) => {
-			const { controller, drawing } = setup();
-			controller.setDrawings([drawing]);
+			const { controller, editing, drawing, release } = setup();
+			editing.replace('KRAKEN:BTC/USD', [drawing]);
 			press(
 				controller,
-				controller.indexToX(handle === 'p1' ? 0 : 5),
-				controller.priceToY(handle === 'p1' ? 100 : 400)
+				slotX(controller, handle === 'p1' ? 0 : 5),
+				scaleY(controller, handle === 'p1' ? 100 : 400)
 			);
-			move(controller, controller.indexToX(12) + 1, controller.priceToY(321.987));
+			move(controller, slotX(controller, 12) + 1, scaleY(controller, 321.987));
 			const expected =
 				handle === 'p1'
 					? [{ time: 1705104000, price: expect.closeTo(321.987) as unknown }, drawing.points[1]]
@@ -276,38 +307,38 @@ describe('Fibonacci Retracement anchor dragging', () => {
 				type: 'prevent-default'
 			});
 			expect(controller.getRenderState().drawings[0].points).toEqual(drawing.points);
-			expect(release(controller)).toBeNull();
+			expect(release()).toBeNull();
 			press(
 				controller,
-				controller.indexToX(handle === 'p1' ? 0 : 5),
-				controller.priceToY(handle === 'p1' ? 100 : 400)
+				slotX(controller, handle === 'p1' ? 0 : 5),
+				scaleY(controller, handle === 'p1' ? 100 : 400)
 			);
-			move(controller, controller.indexToX(12), controller.priceToY(321.987));
-			expect(release(controller)).toMatchObject({ drawingId: 'fib', points: expected });
+			move(controller, slotX(controller, 12), scaleY(controller, 321.987));
+			expect(release()).toMatchObject({ drawingId: 'fib', points: expected });
 		}
 	);
 });
 
 describe('Fibonacci Retracement Extend Right', () => {
 	it('extends the level-line selection span to the plot edge and restores the bounded span when disabled', () => {
-		const { controller, drawing } = setup();
-		controller.setDrawings([drawing]);
+		const { controller, editing, drawing } = setup();
+		editing.replace('KRAKEN:BTC/USD', [drawing]);
 		const right = controller.getRenderState().layout.plotWidth - 10;
-		const y = controller.priceToY(250);
+		const y = scaleY(controller, 250);
 		expect(hover(controller, right, y)).toBe('crosshair');
-		controller.updateDrawingStyle('fib', { ...drawing.style, extendRight: true });
+		editing.previewStyle('fib', { ...drawing.style, extendRight: true }, true);
 		expect(controller.getDrawingGeometry('fib')?.right).toBe(924);
 		expect(hover(controller, right, y)).toBe('move');
-		controller.updateDrawingStyle('fib', drawing.style);
+		editing.previewStyle('fib', drawing.style, true);
 		expect(hover(controller, right, y)).toBe('crosshair');
 	});
 });
 
 describe('Fibonacci Retracement settings', () => {
 	it('reverses level prices without changing anchors and extends left to the plot edge', () => {
-		const { controller, drawing } = setup();
-		controller.setDrawings([drawing]);
-		controller.updateDrawingStyle('fib', { ...drawing.style, reverse: true, extendLeft: true });
+		const { controller, editing, drawing } = setup();
+		editing.replace('KRAKEN:BTC/USD', [drawing]);
+		editing.previewStyle('fib', { ...drawing.style, reverse: true, extendLeft: true }, true);
 		expect(controller.getDrawingGeometry('fib')).toMatchObject({
 			left: 0,
 			levels: [
@@ -317,7 +348,7 @@ describe('Fibonacci Retracement settings', () => {
 			]
 		});
 		expect(controller.getRenderState().drawings[0].points).toEqual(drawing.points);
-		expect(hover(controller, 0, controller.priceToY(250))).toBe('move');
+		expect(hover(controller, 0, scaleY(controller, 250))).toBe('move');
 	});
 });
 
@@ -330,7 +361,7 @@ describe.each(['linear', 'log'] as const)('Fibonacci bands on the %s Price Scale
 	])(
 		'projects $first → $second with reverse=$reverse and colors bands by numeric ratio',
 		({ first, second, reverse, zero, one }) => {
-			const { controller, drawing } = setup();
+			const { controller, editing, drawing } = setup();
 			drawing.points[0].price = first;
 			drawing.points[1].price = second;
 			drawing.style = {
@@ -347,7 +378,7 @@ describe.each(['linear', 'log'] as const)('Fibonacci bands on the %s Price Scale
 				]
 			};
 			controller.setPriceScaleMode(mode);
-			controller.setDrawings([drawing]);
+			editing.replace('KRAKEN:BTC/USD', [drawing]);
 			const middle =
 				mode === 'linear' ? (zero === 100 ? 160 : 340) : zero === 100 ? 131.950791 : 303.143313;
 			expect(controller.getDrawingGeometry('fib')).toMatchObject({
@@ -374,7 +405,7 @@ describe.each(['linear', 'log'] as const)('Fibonacci bands on the %s Price Scale
 				}
 			) as unknown as CanvasRenderingContext2D;
 			drawDrawings(context, controller.getRenderState());
-			const [zeroY, middleY, oneY] = [zero, middle, one].map((price) => controller.priceToY(price));
+			const [zeroY, middleY, oneY] = [zero, middle, one].map((price) => scaleY(controller, price));
 			expect(fills).toHaveLength(2);
 			expect(fills).toEqual(
 				expect.arrayContaining([
@@ -398,8 +429,8 @@ describe.each(['linear', 'log'] as const)('Fibonacci bands on the %s Price Scale
 it.each(['left', 'right'] as const)(
 	'clamps %s-aligned extended Fibonacci labels inside the visible plot',
 	(labelAlign) => {
-		const { controller, drawing } = setup();
-		controller.setDrawings([
+		const { controller, editing, drawing } = setup();
+		editing.replace('KRAKEN:BTC/USD', [
 			{ ...drawing, style: { ...drawing.style, extendLeft: true, extendRight: true, labelAlign } }
 		]);
 		const labels: Array<{ text: string; x: number }> = [];

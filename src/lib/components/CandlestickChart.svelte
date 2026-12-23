@@ -21,7 +21,7 @@
 		clampRsiPaneHeight
 	} from '#lib/chart/rsiPaneHeight.ts';
 	import { ChartController } from '#lib/chart/controller.ts';
-	import { indexToTimestamp, timestampToIndex, type DrawingGeometry } from '#lib/chart/drawings.ts';
+	import type { DrawingGeometry } from '#lib/chart/drawings.ts';
 	import type { DrawingTemplate } from '#lib/types/drawingTemplates.ts';
 	import { attachChartInteractions } from '#lib/chart/interactions.ts';
 	import { formatCandleCountdown } from '#lib/chart/lastPrice.ts';
@@ -36,12 +36,7 @@
 	import { createChartRenderer } from '#lib/chart/renderer.ts';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import type { ChartRenderState, PriceScaleMode } from '#lib/chart/types.ts';
-	import type {
-		Drawing,
-		DrawingDraft,
-		FibonacciRetracementStyle,
-		RectangleStyle
-	} from '#lib/types/drawings.ts';
+	import type { Drawing, FibonacciRetracementStyle, RectangleStyle } from '#lib/types/drawings.ts';
 	import FibonacciSettingsModal from './FibonacciSettingsModal.svelte';
 	import OhlcvLegend from './OhlcvLegend.svelte';
 	import FibonacciFloatingToolbar from './FibonacciFloatingToolbar.svelte';
@@ -173,52 +168,6 @@
 	}
 	function handleDeleteDrawing(id: string): void {
 		void editing.delete(id);
-	}
-	function translateCopiedDrawing(snapshot: DrawingDraft, offset: number): DrawingDraft | null {
-		const state = controller.getRenderState();
-		const points = snapshot.points.map((point) => {
-			const slot = timestampToIndex(point.time, state.candles, state.timeframe);
-			if (slot === null) return null;
-			const time = indexToTimestamp(
-				controller.xToIndex(controller.indexToX(slot) + offset),
-				state.candles,
-				state.timeframe
-			);
-			const price = controller.yToPrice(controller.priceToY(point.price) + offset);
-			return time === null || !Number.isFinite(time) || !Number.isFinite(price)
-				? null
-				: { time, price };
-		});
-		const firstPoint = points[0];
-		const secondPoint = points[1];
-		if (
-			firstPoint === null ||
-			firstPoint === undefined ||
-			secondPoint === null ||
-			secondPoint === undefined
-		)
-			return null;
-		const translatedPoints: Drawing['points'] = [firstPoint, secondPoint];
-		switch (snapshot.type) {
-			case 'rectangle':
-				return {
-					type: 'rectangle',
-					points: translatedPoints,
-					style: { ...snapshot.style }
-				};
-			case 'ray':
-				return {
-					type: 'ray',
-					points: translatedPoints,
-					style: { ...snapshot.style }
-				};
-			case 'fibonacci_retracement':
-				return {
-					type: 'fibonacci_retracement',
-					points: translatedPoints,
-					style: structuredClone(snapshot.style)
-				};
-		}
 	}
 
 	const effectiveAssetClass = $derived.by((): AssetClass | undefined => {
@@ -461,7 +410,7 @@
 			onCopyDrawing: () => editing.copySelected(),
 			onPasteDrawing: () => {
 				if (!editing.canPaste()) return false;
-				void editing.paste(translateCopiedDrawing);
+				void editing.paste((snapshot, offset) => controller.projectDrawingCopy(snapshot, offset));
 				return true;
 			}
 		});

@@ -4,6 +4,8 @@ import { expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { get } from 'svelte/store';
 import { ChartController } from '#lib/chart/controller.ts';
+import { priceToY } from '#lib/chart/priceScale.ts';
+import { indexToX } from '#lib/chart/timeScale.ts';
 import { createDrawingEditing } from '#lib/drawings/editing.ts';
 import {
 	DEFAULT_RECTANGLE_STYLE,
@@ -88,8 +90,9 @@ it.each(['rectangle', 'fibonacci_retracement'] as const)(
 						bubbles: true
 					})
 				);
-			const x1 = controller.indexToX(26),
-				x2 = controller.indexToX(34);
+			const state = controller.getRenderState();
+			const x1 = indexToX(26, state.viewport, state.layout.plotWidth),
+				x2 = indexToX(34, state.viewport, state.layout.plotWidth);
 			pointer('pointerdown', x1, 150);
 			pointer('pointerup', x1, 150);
 			pointer('pointermove', x2, 300);
@@ -101,7 +104,7 @@ it.each(['rectangle', 'fibonacci_retracement'] as const)(
 			pointer('pointerdown', x1, 150);
 			pointer('pointerup', x1, 150);
 			await paint();
-			expect(controller.getSelectedDrawingId()).toBe(id);
+			expect(controller.getRenderState().selectedDrawingId).toBe(id);
 			pointer('pointerdown', x1, 150);
 			pointer('pointermove', x1 + 20, 170);
 			pointer('pointerup', x1 + 20, 170);
@@ -111,14 +114,23 @@ it.each(['rectangle', 'fibonacci_retracement'] as const)(
 			const geom = controller.getDrawingGeometry(id)!;
 			// A selected Rectangle body or Fibonacci level can be moved.
 			const moveX = (geom.left + geom.right) / 2;
+			const moveState = controller.getRenderState();
 			const moveY =
-				type === 'rectangle' ? (geom.top + geom.bottom) / 2 : controller.priceToY(resized[1].price);
+				type === 'rectangle'
+					? (geom.top + geom.bottom) / 2
+					: priceToY(
+							resized[1].price,
+							moveState.priceScale.min,
+							moveState.priceScale.max,
+							moveState.layout.plotHeight,
+							moveState.priceScale.mode
+						);
 			pointer('pointerdown', moveX, moveY);
 			pointer('pointermove', moveX + 20, moveY + 10);
 			const duringDrag = controller.getRenderState().drawings[0].points;
 			complete();
 			await paint();
-			expect(controller.getSelectedDrawingId()).toBe('saved');
+			expect(controller.getRenderState().selectedDrawingId).toBe('saved');
 			expect(controller.getRenderState().drawings[0].points).toEqual(duringDrag);
 			pointer('pointermove', moveX + 40, moveY + 20);
 			pointer('pointerup', moveX + 40, moveY + 20);
@@ -265,7 +277,7 @@ it.each([
 				.click();
 		await paint();
 		expect(get(editing)).toMatchObject({ drawings: [], selectedDrawingId: null });
-		expect(controller.getSelectedDrawingId()).toBeNull();
+		expect(controller.getRenderState().selectedDrawingId).toBeNull();
 		await vi.advanceTimersByTimeAsync(150);
 		expect(updates).toEqual([]);
 		expect(deletions).toEqual(['saved']);
@@ -311,19 +323,19 @@ it('resets settings and selection across Pair transitions while retaining edited
 		await editing.commitPoints('saved', points);
 		await mounted.rerender({ timeframe: '4H' });
 		await paint();
-		expect(controller.getSelectedDrawingId()).toBe('saved');
+		expect(controller.getRenderState().selectedDrawingId).toBe('saved');
 		expect(host.querySelector('[role="dialog"]')).toBeTruthy();
 		await editing.loadInstrument('KRAKEN:ETH/USD');
 		await mounted.rerender({ instrument: 'KRAKEN:ETH/USD' });
 		await paint();
-		expect(controller.getSelectedDrawingId()).toBeNull();
+		expect(controller.getRenderState().selectedDrawingId).toBeNull();
 		expect(host.querySelector('[role="dialog"]')).toBeNull();
 		expect(controller.getRenderState().drawings).toEqual([]);
 		await editing.loadInstrument('KRAKEN:BTC/USD');
 		await mounted.rerender({ instrument: 'KRAKEN:BTC/USD' });
 		await paint();
 		expect(controller.getRenderState().drawings[0].points).toEqual(points);
-		expect(controller.getSelectedDrawingId()).toBeNull();
+		expect(controller.getRenderState().selectedDrawingId).toBeNull();
 		expect(host.querySelector('[role="dialog"]')).toBeNull();
 	} finally {
 		await mounted.unmount();

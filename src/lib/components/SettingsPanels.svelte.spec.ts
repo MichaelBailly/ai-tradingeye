@@ -81,6 +81,19 @@ describe('Chart settings panels normalization', () => {
 		};
 		const styleCommits: Drawing['style'][] = [];
 
+		const editing = testDrawingEditing({
+			instrument: 'KRAKEN:BTC/USD',
+			drawings: [rectDrawing],
+			persistence: {
+				update: (id, patch) => {
+					if (patch.style) {
+						((_id: string, style: Drawing['style']) => styleCommits.push(style))(id, patch.style);
+					}
+					const current = get(editing).drawings.find((d) => d.id === id)!;
+					return Promise.resolve({ ...current, ...patch } as Drawing);
+				}
+			}
+		});
 		await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -89,31 +102,13 @@ describe('Chart settings panels normalization', () => {
 				timezone: 'utc',
 				candles,
 				controller,
-				editing: (() => {
-					const editing = testDrawingEditing({
-						instrument: 'KRAKEN:BTC/USD',
-						drawings: [rectDrawing],
-						persistence: {
-							update: (id, patch) => {
-								if (patch.style) {
-									((_id: string, style: Drawing['style']) => styleCommits.push(style))(
-										id,
-										patch.style
-									);
-								}
-								const current = get(editing).drawings.find((d) => d.id === id)!;
-								return Promise.resolve({ ...current, ...patch } as Drawing);
-							}
-						}
-					});
-					return editing;
-				})(),
+				editing,
 				indicatorSettings: testIndicatorSettings()
 			}
 		});
 		await nextPaint();
 
-		controller.setSelectedDrawingId('rect-focus-reset');
+		editing.select('rect-focus-reset');
 		await nextPaint();
 
 		const gearBtn = host.querySelector('[data-testid="toolbar-settings-btn"]') as HTMLButtonElement;
@@ -180,6 +175,19 @@ describe('Chart settings panels normalization', () => {
 		};
 		const styleCommits: Drawing['style'][] = [];
 
+		const editing = testDrawingEditing({
+			instrument: 'KRAKEN:BTC/USD',
+			drawings: [customFib],
+			persistence: {
+				update: (id, patch) => {
+					if (patch.style) {
+						((_id: string, style: Drawing['style']) => styleCommits.push(style))(id, patch.style);
+					}
+					const current = get(editing).drawings.find((d) => d.id === id)!;
+					return Promise.resolve({ ...current, ...patch } as Drawing);
+				}
+			}
+		});
 		await render(CandlestickChart, {
 			target: host,
 			props: {
@@ -188,31 +196,13 @@ describe('Chart settings panels normalization', () => {
 				timezone: 'utc',
 				candles,
 				controller,
-				editing: (() => {
-					const editing = testDrawingEditing({
-						instrument: 'KRAKEN:BTC/USD',
-						drawings: [customFib],
-						persistence: {
-							update: (id, patch) => {
-								if (patch.style) {
-									((_id: string, style: Drawing['style']) => styleCommits.push(style))(
-										id,
-										patch.style
-									);
-								}
-								const current = get(editing).drawings.find((d) => d.id === id)!;
-								return Promise.resolve({ ...current, ...patch } as Drawing);
-							}
-						}
-					});
-					return editing;
-				})(),
+				editing,
 				indicatorSettings: testIndicatorSettings()
 			}
 		});
 		await nextPaint();
 
-		controller.setSelectedDrawingId('fib-temp-1');
+		editing.select('fib-temp-1');
 		controller.setAutoFit(false);
 		await nextPaint();
 
