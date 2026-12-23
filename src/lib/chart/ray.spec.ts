@@ -1,10 +1,14 @@
+import { slotX, scaleY } from '#lib/chart/chart.test-support.ts';
 import { get } from 'svelte/store';
 import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
 import { describe, expect, it, vi } from 'vitest';
-import { ChartController } from './controller';
-import { drawDrawings, getDrawingHandles, hitTestDrawings, resolveRayGeometry } from './drawings';
-import { priceToY } from './priceScale';
-import { indexToX } from './timeScale';
+import { ChartController } from '#lib/chart/controller.ts';
+import {
+	drawDrawings,
+	getDrawingHandles,
+	hitTestDrawings,
+	resolveRayGeometry
+} from '#lib/chart/drawings.ts';
 import { DEFAULT_RAY_STYLE, type RayDrawing } from '#lib/types/drawings.ts';
 
 const start = 1704067200;
@@ -38,20 +42,6 @@ function setup() {
 		}))
 	);
 	return { controller, editing, drawing };
-}
-function slotX(controller: ChartController, index: number) {
-	const state = controller.getRenderState();
-	return indexToX(index, state.viewport, state.layout.plotWidth);
-}
-function scaleY(controller: ChartController, price: number) {
-	const state = controller.getRenderState();
-	return priceToY(
-		price,
-		state.priceScale.min,
-		state.priceScale.max,
-		state.layout.plotHeight,
-		state.priceScale.mode
-	);
 }
 function pointer(
 	controller: ChartController,

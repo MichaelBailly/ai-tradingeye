@@ -1,6 +1,9 @@
+import { slotX, slotAtX, scaleY, priceAtY } from '#lib/chart/chart.test-support.ts';
 import '../../routes/layout.css';
-import { testDrawingEditing as controllerEditing } from './chartFixtures.test-support.ts';
-import { testDrawingEditing, testIndicatorSettings } from './chartFixtures.test-support.ts';
+import {
+	testDrawingEditing,
+	testIndicatorSettings
+} from '#lib/components/chartFixtures.test-support.ts';
 import { get } from 'svelte/store';
 import { page } from 'vitest/browser';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -8,8 +11,6 @@ import { render } from 'vitest-browser-svelte';
 import { ChartController, DEFAULT_RIGHT_OFFSET_SLOTS } from '#lib/chart/controller.ts';
 import { indexToTimestamp } from '#lib/chart/drawings.ts';
 import { PRICE_SCALE_STORAGE_KEY, RECTANGLE_STYLE_STORAGE_KEY } from '#lib/chart/preferences.ts';
-import { priceToY, yToPrice } from '#lib/chart/priceScale.ts';
-import { indexToX, xToIndex } from '#lib/chart/timeScale.ts';
 import type {
 	Drawing,
 	DrawingDraft,
@@ -20,34 +21,6 @@ import type {
 import type { Candle } from '#lib/types/market.ts';
 import CandlestickChart from './CandlestickChart.svelte';
 
-function slotX(controller: ChartController, index: number) {
-	const state = controller.getRenderState();
-	return indexToX(index, state.viewport, state.layout.plotWidth);
-}
-function slotAtX(controller: ChartController, x: number) {
-	const state = controller.getRenderState();
-	return xToIndex(x, state.viewport, state.layout.plotWidth);
-}
-function scaleY(controller: ChartController, price: number) {
-	const state = controller.getRenderState();
-	return priceToY(
-		price,
-		state.priceScale.min,
-		state.priceScale.max,
-		state.layout.plotHeight,
-		state.priceScale.mode
-	);
-}
-function priceAtY(controller: ChartController, y: number) {
-	const state = controller.getRenderState();
-	return yToPrice(
-		y,
-		state.priceScale.min,
-		state.priceScale.max,
-		state.layout.plotHeight,
-		state.priceScale.mode
-	);
-}
 function panByPixels(controller: ChartController, dx: number, dy = 0) {
 	controller.interact({
 		type: 'pointerdown',
@@ -123,7 +96,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController(controllerEditing({ instrument: '' }));
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			const source: RectangleDrawing = {
 				locked: false,
 				id: 'rectangle-copy-source',
@@ -148,18 +121,7 @@ describe('CandlestickChart.svelte', () => {
 			const editing = testDrawingEditing({
 				instrument: source.instrument,
 				drawings: [source],
-				persistence: {
-					create: (input) => {
-						((draft: DrawingDraft) => created.push(draft))(input);
-						return Promise.resolve({
-							...input,
-							id: 'created-' + Math.random(),
-							locked: false,
-							createdAt: 1,
-							updatedAt: 1
-						} as Drawing);
-					}
-				}
+				onCreate: (input) => created.push(input)
 			});
 			await render(CandlestickChart, {
 				target: host,
@@ -314,7 +276,7 @@ describe('CandlestickChart.svelte', () => {
 		document.body.appendChild(host);
 
 		try {
-			const controller = new ChartController(controllerEditing({ instrument: '' }));
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -395,7 +357,7 @@ describe('CandlestickChart.svelte', () => {
 		host.style.height = '500px';
 		document.body.appendChild(host);
 
-		const controller = new ChartController(controllerEditing({ instrument: '' }));
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		const baseTime = 1704067200;
 		const dailyCandles: Candle[] = Array.from({ length: 150 }, (_, i) => ({
 			openTime: baseTime + i * 86400,
@@ -464,7 +426,7 @@ describe('CandlestickChart.svelte', () => {
 		const candles = makeSampleCandles();
 		const latest = candles[candles.length - 1];
 		const hoveredIndex = 20;
-		const controller = new ChartController(controllerEditing({ instrument: '' }));
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 
 		try {
 			await render(CandlestickChart, {
@@ -545,7 +507,7 @@ describe('CandlestickChart.svelte', () => {
 		document.body.appendChild(host);
 
 		try {
-			const controller = new ChartController(controllerEditing({ instrument: '' }));
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -693,7 +655,7 @@ describe('CandlestickChart.svelte', () => {
 		document.body.appendChild(input);
 
 		try {
-			const controller = new ChartController(controllerEditing({ instrument: '' }));
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -757,7 +719,7 @@ describe('CandlestickChart.svelte', () => {
 		document.body.appendChild(host);
 
 		try {
-			const controller = new ChartController(controllerEditing({ instrument: '' }));
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -875,7 +837,7 @@ describe('CandlestickChart.svelte', () => {
 		document.body.appendChild(host);
 
 		try {
-			const controller1 = new ChartController(controllerEditing({ instrument: '' }));
+			const controller1 = new ChartController(testDrawingEditing({ instrument: '' }));
 			const mounted1 = await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -906,7 +868,7 @@ describe('CandlestickChart.svelte', () => {
 			// Unmount and remount fresh instance (simulates page reload)
 			await mounted1.unmount();
 
-			const controller2 = new ChartController(controllerEditing({ instrument: '' }));
+			const controller2 = new ChartController(testDrawingEditing({ instrument: '' }));
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -1008,7 +970,7 @@ describe('CandlestickChart.svelte', () => {
 
 		const candles = makeSampleCandles();
 		const formingIndex = candles.length - 1;
-		const controller = new ChartController(controllerEditing({ instrument: '' }));
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 
 		try {
 			const screen = await render(CandlestickChart, {
@@ -1073,7 +1035,7 @@ describe('CandlestickChart.svelte', () => {
 		document.body.appendChild(host);
 
 		try {
-			const controller = new ChartController(controllerEditing({ instrument: '' }));
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -1171,7 +1133,7 @@ describe('CandlestickChart.svelte', () => {
 		document.body.appendChild(host);
 
 		try {
-			const controller = new ChartController(controllerEditing({ instrument: '' }));
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			const candles = makeSampleCandles();
 			await render(CandlestickChart, {
 				target: host,
@@ -1240,7 +1202,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const baseController = new ChartController(controllerEditing({ instrument: '' }));
+			const baseController = new ChartController(testDrawingEditing({ instrument: '' }));
 			const baseRes = await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -1323,7 +1285,7 @@ describe('CandlestickChart.svelte', () => {
 				}
 			];
 
-			const controller = new ChartController(controllerEditing({ instrument: '' }));
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -1398,13 +1360,27 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController(controllerEditing({ instrument: '' }));
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			const created: Array<{
 				type: 'rectangle';
 				points: [{ time: number; price: number }, { time: number; price: number }];
 			}> = [];
 			const toolChanges: DrawingTool[] = [];
 
+			const editing = testDrawingEditing({
+				instrument: 'KRAKEN:BTC/USD',
+				onCreate: (input) => {
+					if (input.type === 'rectangle') created.push(input);
+				}
+			});
+			editing.setActiveTool('rectangle');
+			let previousActiveTool = get(editing).activeTool;
+			editing.subscribe((state) => {
+				if (state.activeTool !== previousActiveTool) {
+					previousActiveTool = state.activeTool;
+					toolChanges.push(state.activeTool);
+				}
+			});
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -1412,35 +1388,7 @@ describe('CandlestickChart.svelte', () => {
 					timeframe: '1D',
 					candles,
 					controller,
-					editing: (() => {
-						const editing = testDrawingEditing({
-							instrument: 'KRAKEN:BTC/USD',
-							drawings: [] as Drawing[],
-							persistence: {
-								create: (input) => {
-									((draft: DrawingDraft) => {
-										if (draft.type === 'rectangle') created.push(draft);
-									})(input);
-									return Promise.resolve({
-										...input,
-										id: 'created-' + Math.random(),
-										locked: false,
-										createdAt: 1,
-										updatedAt: 1
-									} as Drawing);
-								}
-							}
-						});
-						editing.setActiveTool('rectangle');
-						let previousactiveTool = get(editing).activeTool;
-						editing.subscribe((state) => {
-							if (state.activeTool !== previousactiveTool) {
-								previousactiveTool = state.activeTool;
-								((tool: DrawingTool) => toolChanges.push(tool))(state.activeTool);
-							}
-						});
-						return editing;
-					})(),
+					editing,
 					indicatorSettings: testIndicatorSettings()
 				}
 			});
@@ -1553,7 +1501,7 @@ describe('CandlestickChart.svelte', () => {
 
 			try {
 				const candles = makeSampleCandles();
-				const controller = new ChartController(controllerEditing({ instrument: '' }));
+				const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 				const candle30 = candles[30];
 				const candleMidPrice = (candle30.open + candle30.close) / 2;
 
@@ -1609,22 +1557,10 @@ describe('CandlestickChart.svelte', () => {
 				const editing = testDrawingEditing({
 					instrument: 'KRAKEN:BTC/USD',
 					drawings: [rectA, rectB],
-					persistence: {
-						update: (id, patch) => {
-							if (patch.points) {
-								((
-									id: string,
-									points: [{ time: number; price: number }, { time: number; price: number }]
-								) => updates.push({ id, points }))(id, patch.points);
-							}
-							const current = get(editing).drawings.find((d) => d.id === id)!;
-							return Promise.resolve({ ...current, ...patch } as Drawing);
-						},
-						delete: (id) => {
-							((id: string) => deletes.push(id))(id);
-							return Promise.resolve();
-						}
-					}
+					onUpdate: (id, patch) => {
+						if (patch.points) updates.push({ id, points: patch.points });
+					},
+					onDelete: (id) => deletes.push(id)
 				});
 				await render(CandlestickChart, {
 					target: host,
@@ -1861,7 +1797,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController(controllerEditing({ instrument: '' }));
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
 				locked: false,
@@ -1891,17 +1827,8 @@ describe('CandlestickChart.svelte', () => {
 			const editing = testDrawingEditing({
 				instrument: 'KRAKEN:BTC/USD',
 				drawings: [rectDrawing],
-				persistence: {
-					update: (id, patch) => {
-						if (patch.points) {
-							((
-								id: string,
-								points: [{ time: number; price: number }, { time: number; price: number }]
-							) => updates.push({ id, points }))(id, patch.points);
-						}
-						const current = get(editing).drawings.find((d) => d.id === id)!;
-						return Promise.resolve({ ...current, ...patch } as Drawing);
-					}
+				onUpdate: (id, patch) => {
+					if (patch.points) updates.push({ id, points: patch.points });
 				}
 			});
 			await render(CandlestickChart, {
@@ -2051,7 +1978,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController(controllerEditing({ instrument: '' }));
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
 				locked: false,
@@ -2138,7 +2065,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController(controllerEditing({ instrument: '' }));
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
 				locked: false,
@@ -2167,28 +2094,17 @@ describe('CandlestickChart.svelte', () => {
 			const editing = testDrawingEditing({
 				instrument: 'KRAKEN:BTC/USD',
 				drawings: [rectDrawing],
-				persistence: {
-					update: (id, patch) => {
-						if (patch.style) {
-							((id: string, style: Drawing['style']) => {
-								if ('borderColor' in style) styleCommits.push({ id, style });
-							})(id, patch.style);
-						}
-						const current = get(editing).drawings.find((d) => d.id === id)!;
-						return Promise.resolve({ ...current, ...patch } as Drawing);
-					},
-					delete: (id) => {
-						((id: string) => deletes.push(id))(id);
-						return Promise.resolve();
-					}
-				}
+				onUpdate: (id, patch) => {
+					if (patch.style && 'borderColor' in patch.style)
+						styleCommits.push({ id, style: patch.style });
+				},
+				onDelete: (id) => deletes.push(id)
 			});
-			let previoussettingsDrawingId = get(editing).settingsDrawingId;
+			let previousSettingsDrawingId = get(editing).settingsDrawingId;
 			editing.subscribe((state) => {
-				if (state.settingsDrawingId !== previoussettingsDrawingId) {
-					previoussettingsDrawingId = state.settingsDrawingId;
-					if (state.settingsDrawingId !== null)
-						((id: string) => settingsClicks.push(id))(state.settingsDrawingId);
+				if (state.settingsDrawingId !== previousSettingsDrawingId) {
+					previousSettingsDrawingId = state.settingsDrawingId;
+					if (state.settingsDrawingId !== null) settingsClicks.push(state.settingsDrawingId);
 				}
 			});
 			await render(CandlestickChart, {
@@ -2320,7 +2236,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller1 = new ChartController(controllerEditing({ instrument: '' }));
+			const controller1 = new ChartController(testDrawingEditing({ instrument: '' }));
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
 				locked: false,
@@ -2396,9 +2312,16 @@ describe('CandlestickChart.svelte', () => {
 
 			// Remount fresh CandlestickChart with fresh ChartController in Rectangle tool mode
 			document.body.appendChild(host2);
-			const controller2 = new ChartController(controllerEditing({ instrument: '' }));
+			const controller2 = new ChartController(testDrawingEditing({ instrument: '' }));
 			const created: RectangleDraft[] = [];
 
+			const editing = testDrawingEditing({
+				instrument: 'KRAKEN:BTC/USD',
+				onCreate: (input) => {
+					if (input.type === 'rectangle') created.push(input);
+				}
+			});
+			editing.setActiveTool('rectangle');
 			await render(CandlestickChart, {
 				target: host2,
 				props: {
@@ -2406,28 +2329,7 @@ describe('CandlestickChart.svelte', () => {
 					timeframe: '1D',
 					candles,
 					controller: controller2,
-					editing: (() => {
-						const editing = testDrawingEditing({
-							instrument: 'KRAKEN:BTC/USD',
-							drawings: [],
-							persistence: {
-								create: (input) => {
-									((draft: DrawingDraft) => {
-										if (draft.type === 'rectangle') created.push(draft);
-									})(input);
-									return Promise.resolve({
-										...input,
-										id: 'created-' + Math.random(),
-										locked: false,
-										createdAt: 1,
-										updatedAt: 1
-									} as Drawing);
-								}
-							}
-						});
-						editing.setActiveTool('rectangle');
-						return editing;
-					})(),
+					editing,
 					indicatorSettings: testIndicatorSettings()
 				}
 			});
@@ -2494,7 +2396,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController(controllerEditing({ instrument: '' }));
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
 				locked: false,
@@ -2528,12 +2430,7 @@ describe('CandlestickChart.svelte', () => {
 					editing: testDrawingEditing({
 						instrument: 'KRAKEN:BTC/USD',
 						drawings: [rectDrawing],
-						persistence: {
-							delete: (id) => {
-								((id: string) => deletes.push(id))(id);
-								return Promise.resolve();
-							}
-						}
+						onDelete: (id) => deletes.push(id)
 					}),
 					indicatorSettings: testIndicatorSettings()
 				}
@@ -2627,7 +2524,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController(controllerEditing({ instrument: '' }));
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			const c30 = candles[30];
 			const rectDrawing: RectangleDrawing = {
 				locked: false,
@@ -2654,16 +2551,9 @@ describe('CandlestickChart.svelte', () => {
 			const editing = testDrawingEditing({
 				instrument: 'KRAKEN:BTC/USD',
 				drawings: [rectDrawing],
-				persistence: {
-					update: (id, patch) => {
-						if (patch.style) {
-							((id: string, style: Drawing['style']) => {
-								if ('borderColor' in style) styleCommits.push({ id, style });
-							})(id, patch.style);
-						}
-						const current = get(editing).drawings.find((d) => d.id === id)!;
-						return Promise.resolve({ ...current, ...patch } as Drawing);
-					}
+				onUpdate: (id, patch) => {
+					if (patch.style && 'borderColor' in patch.style)
+						styleCommits.push({ id, style: patch.style });
 				}
 			});
 			await render(CandlestickChart, {
@@ -2771,7 +2661,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController(controllerEditing({ instrument: '' }));
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			// candles[0].openTime = 1704067200 (2024-01-01 00:00 UTC)
 			const initialTime1 = 1704067200 + 10 * 86400; // 2024-01-11 00:00 UTC
 			const initialTime2 = 1704067200 + 20 * 86400; // 2024-01-21 00:00 UTC
@@ -2803,17 +2693,8 @@ describe('CandlestickChart.svelte', () => {
 			const editing = testDrawingEditing({
 				instrument: 'KRAKEN:BTC/USD',
 				drawings: [rectDrawing],
-				persistence: {
-					update: (id, patch) => {
-						if (patch.points) {
-							((
-								id: string,
-								points: [{ time: number; price: number }, { time: number; price: number }]
-							) => pointUpdates.push({ id, points }))(id, patch.points);
-						}
-						const current = get(editing).drawings.find((d) => d.id === id)!;
-						return Promise.resolve({ ...current, ...patch } as Drawing);
-					}
+				onUpdate: (id, patch) => {
+					if (patch.points) pointUpdates.push({ id, points: patch.points });
 				}
 			});
 			const mounted = await render(CandlestickChart, {
@@ -2943,7 +2824,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController(controllerEditing({ instrument: '' }));
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			const c30 = candles[30];
 			const rectBottom: RectangleDrawing = {
 				locked: false,
@@ -3069,7 +2950,7 @@ describe('CandlestickChart.svelte', () => {
 
 		try {
 			const candles = makeSampleCandles();
-			const controller = new ChartController(controllerEditing({ instrument: '' }));
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			const initialTime1 = 1704067200 + 10 * 86400;
 			const initialTime2 = 1704067200 + 20 * 86400;
 			const rectDrawing: RectangleDrawing = {
@@ -3156,7 +3037,7 @@ describe('CandlestickChart.svelte', () => {
 		const lastClose = candles[lastIndex].close;
 
 		try {
-			const controller1 = new ChartController(controllerEditing({ instrument: '' }));
+			const controller1 = new ChartController(testDrawingEditing({ instrument: '' }));
 			const mounted1 = await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -3186,7 +3067,7 @@ describe('CandlestickChart.svelte', () => {
 			// Unmount and remount fresh instance (simulates browser page refresh)
 			await mounted1.unmount();
 
-			const controller2 = new ChartController(controllerEditing({ instrument: '' }));
+			const controller2 = new ChartController(testDrawingEditing({ instrument: '' }));
 			await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -3259,7 +3140,7 @@ describe('CandlestickChart.svelte', () => {
 		};
 
 		try {
-			const controller = new ChartController(controllerEditing({ instrument: '' }));
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 			const screen = await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -3311,10 +3192,15 @@ describe('Magnet Mode visible feedback', () => {
 		const host = document.createElement('div');
 		host.style.cssText = 'width:900px;height:500px';
 		document.body.append(host);
-		const controller = new ChartController(controllerEditing({ instrument: '' }));
+		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
 		const candles = makeSampleCandles();
 		const created: DrawingDraft[] = [];
 		try {
+			const editing = testDrawingEditing({
+				instrument: 'KRAKEN:BTC/USD',
+				onCreate: (input) => created.push(input)
+			});
+			editing.setActiveTool('ray');
 			const view = await render(CandlestickChart, {
 				target: host,
 				props: {
@@ -3323,26 +3209,7 @@ describe('Magnet Mode visible feedback', () => {
 					timeframe: '1D',
 					controller,
 					magnetMode: { enabled: true, strength: 'strong' },
-					editing: (() => {
-						const editing = testDrawingEditing({
-							instrument: 'KRAKEN:BTC/USD',
-							drawings: [],
-							persistence: {
-								create: (input) => {
-									((draft: DrawingDraft) => created.push(draft))(input);
-									return Promise.resolve({
-										...input,
-										id: 'created-' + Math.random(),
-										locked: false,
-										createdAt: 1,
-										updatedAt: 1
-									} as Drawing);
-								}
-							}
-						});
-						editing.setActiveTool('ray');
-						return editing;
-					})(),
+					editing,
 					indicatorSettings: testIndicatorSettings()
 				}
 			});

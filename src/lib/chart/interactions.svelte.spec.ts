@@ -1,3 +1,4 @@
+import { slotX, scaleY } from '#lib/chart/chart.test-support.ts';
 import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
 import type { MagnetMode } from '#lib/chart/magnet.ts';
 import { page, userEvent } from 'vitest/browser';
@@ -6,23 +7,6 @@ import DrawingToolbar from '#lib/components/DrawingToolbar.svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { ChartController } from '#lib/chart/controller.ts';
 import { attachChartInteractions } from '#lib/chart/interactions.ts';
-import { priceToY } from '#lib/chart/priceScale.ts';
-import { indexToX } from '#lib/chart/timeScale.ts';
-
-function slotX(controller: ChartController, index: number) {
-	const state = controller.getRenderState();
-	return indexToX(index, state.viewport, state.layout.plotWidth);
-}
-function scaleY(controller: ChartController, price: number) {
-	const state = controller.getRenderState();
-	return priceToY(
-		price,
-		state.priceScale.min,
-		state.priceScale.max,
-		state.layout.plotHeight,
-		state.priceScale.mode
-	);
-}
 
 describe('chart browser interaction adapter', () => {
 	it('translates local pointer coordinates and applies cursor and capture effects', () => {

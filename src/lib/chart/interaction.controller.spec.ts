@@ -1,10 +1,9 @@
+import { slotX, slotAtX, scaleY, priceAtY } from '#lib/chart/chart.test-support.ts';
 import { get } from 'svelte/store';
 import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { ChartController } from '#lib/chart/controller.ts';
 import { indexToTimestamp } from '#lib/chart/drawings.ts';
-import { priceToY, yToPrice } from '#lib/chart/priceScale.ts';
-import { indexToX, xToIndex } from '#lib/chart/timeScale.ts';
 import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
 import {
 	DEFAULT_RECTANGLE_STYLE,
@@ -14,35 +13,6 @@ import {
 	type RectangleDrawing
 } from '#lib/types/drawings.ts';
 import type { Candle } from '#lib/types/market.ts';
-
-function slotX(controller: ChartController, index: number) {
-	const state = controller.getRenderState();
-	return indexToX(index, state.viewport, state.layout.plotWidth);
-}
-function slotAtX(controller: ChartController, x: number) {
-	const state = controller.getRenderState();
-	return xToIndex(x, state.viewport, state.layout.plotWidth);
-}
-function scaleY(controller: ChartController, price: number) {
-	const state = controller.getRenderState();
-	return priceToY(
-		price,
-		state.priceScale.min,
-		state.priceScale.max,
-		state.layout.plotHeight,
-		state.priceScale.mode
-	);
-}
-function priceAtY(controller: ChartController, y: number) {
-	const state = controller.getRenderState();
-	return yToPrice(
-		y,
-		state.priceScale.min,
-		state.priceScale.max,
-		state.layout.plotHeight,
-		state.priceScale.mode
-	);
-}
 
 function pointAt(controller: ChartController, x: number, y: number) {
 	const { candles, timeframe } = controller.getRenderState();
@@ -854,12 +824,8 @@ function drawingChart(type: Drawing['type']) {
 	const updates: Array<{ id: string; points: Drawing['points'] }> = [];
 	const editing = testDrawingEditing({
 		instrument: 'KRAKEN:BTC/USD',
-		persistence: {
-			update: (id, patch) => {
-				if (patch.points) updates.push({ id, points: patch.points });
-				const current = get(editing).drawings.find((d) => d.id === id);
-				return Promise.resolve(current ? ({ ...current, ...patch } as Drawing) : undefined);
-			}
+		onUpdate: (id, patch) => {
+			if (patch.points) updates.push({ id, points: patch.points });
 		}
 	});
 	const controller = new ChartController(editing);
@@ -1299,12 +1265,8 @@ function editableMagnetDrawing(type: Drawing['type']) {
 	const updates: Array<{ id: string; points: Drawing['points'] }> = [];
 	const editing = testDrawingEditing({
 		instrument: 'KRAKEN:BTC/USD',
-		persistence: {
-			update: (id, patch) => {
-				if (patch.points) updates.push({ id, points: patch.points });
-				const current = get(editing).drawings.find((d) => d.id === id);
-				return Promise.resolve(current ? ({ ...current, ...patch } as Drawing) : undefined);
-			}
+		onUpdate: (id, patch) => {
+			if (patch.points) updates.push({ id, points: patch.points });
 		}
 	});
 	const controller = new ChartController(editing);

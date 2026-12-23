@@ -1,3 +1,4 @@
+import { createViewportModel, getModelRenderState } from '#lib/chart/chart.test-support.ts';
 import { get } from 'svelte/store';
 import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
 import { describe, expect, it } from 'vitest';
@@ -9,21 +10,20 @@ import {
 	type DrawingDraft,
 	type RectangleDrawing
 } from '#lib/types/drawings.ts';
-import { ChartController } from './controller';
-import { indexToTimestamp, timestampToIndex } from './drawings';
-import { priceToY, yToPrice } from './priceScale';
-import { indexToX, xToIndex } from './timeScale';
+import { ChartController } from '#lib/chart/controller.ts';
+import { indexToTimestamp, timestampToIndex } from '#lib/chart/drawings.ts';
+import { priceToY, yToPrice } from '#lib/chart/priceScale.ts';
+import { indexToX, xToIndex } from '#lib/chart/timeScale.ts';
 import {
 	DEFAULT_RIGHT_OFFSET_SLOTS,
 	MAX_CANDLE_STEP_PX,
-	MIN_CANDLE_STEP_PX,
-	ViewportModel
-} from './viewportModel';
+	MIN_CANDLE_STEP_PX
+} from '#lib/chart/viewportModel.ts';
 import {
 	PRICE_SCALE_STORAGE_KEY,
 	loadPriceScalePreferences,
 	savePriceScalePreferences
-} from './preferences';
+} from '#lib/chart/preferences.ts';
 
 function makeCandles(count: number, startTime = 1704067200): Candle[] {
 	return Array.from({ length: count }, (_, i) => {
@@ -37,25 +37,6 @@ function makeCandles(count: number, startTime = 1704067200): Candle[] {
 			volume: 1000 + i * 10,
 			isClosed: i < count - 1
 		};
-	});
-}
-
-function createViewportModel(): ViewportModel {
-	const model = new ViewportModel(
-		() => {},
-		() => model.candles
-	);
-	return model;
-}
-
-function getModelRenderState(model: ViewportModel) {
-	return model.getRenderState({
-		bollinger: null,
-		rsi: null,
-		drawings: [],
-		draftDrawing: null,
-		selectedDrawingId: null,
-		activeTool: 'pointer'
 	});
 }
 

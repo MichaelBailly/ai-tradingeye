@@ -1,9 +1,9 @@
 import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
 import { describe, expect, it } from 'vitest';
 import type { Candle } from '#lib/types/market.ts';
-import { ChartController } from './controller';
-import { yToPrice } from './priceScale';
-import { indexToX } from './timeScale';
+import { ChartController } from '#lib/chart/controller.ts';
+import { yToPrice } from '#lib/chart/priceScale.ts';
+import { indexToX } from '#lib/chart/timeScale.ts';
 
 function makeCandles(count: number, startTime = 1705276800): Candle[] {
 	return Array.from({ length: count }, (_, i) => {

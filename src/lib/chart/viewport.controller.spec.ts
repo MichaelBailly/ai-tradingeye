@@ -1,10 +1,11 @@
+import { createViewportModel, getModelRenderState } from '#lib/chart/chart.test-support.ts';
 import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
 import type { Candle } from '#lib/types/market.ts';
 import { ChartController } from '#lib/chart/controller.ts';
 import { priceToY, yToPrice } from '#lib/chart/priceScale.ts';
-import { ViewportModel } from '#lib/chart/viewportModel.ts';
+import type { ViewportModel } from '#lib/chart/viewportModel.ts';
 
 function candles(prices: number[]): Candle[] {
 	return prices.map((close, i) => ({
@@ -16,22 +17,6 @@ function candles(prices: number[]): Candle[] {
 		volume: 1,
 		isClosed: i < prices.length - 1
 	}));
-}
-
-function createViewportModel(onDirty: () => void = () => {}): ViewportModel {
-	const model = new ViewportModel(onDirty, () => model.candles);
-	return model;
-}
-
-function getModelRenderState(model: ViewportModel) {
-	return model.getRenderState({
-		bollinger: null,
-		rsi: null,
-		drawings: [],
-		draftDrawing: null,
-		selectedDrawingId: null,
-		activeTool: 'pointer'
-	});
 }
 
 describe('Viewport transitions through the Chart Controller', () => {

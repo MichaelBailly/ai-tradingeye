@@ -1,32 +1,16 @@
+import { slotX, scaleY } from '#lib/chart/chart.test-support.ts';
 import { get } from 'svelte/store';
 import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
-import { describe, expect, it, vi } from 'vitest';
-import { renderChart } from './renderer';
-import { ChartController } from './controller';
-import { drawDrawings } from './drawings';
-import { priceToY } from './priceScale';
-import { indexToX } from './timeScale';
+import { describe, expect, it } from 'vitest';
+import { renderChart } from '#lib/chart/renderer.ts';
+import { ChartController } from '#lib/chart/controller.ts';
+import { drawDrawings } from '#lib/chart/drawings.ts';
 import {
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	type Drawing,
-	type FibonacciRetracementDrawing,
-	type UpdateDrawingInput
+	type FibonacciRetracementDrawing
 } from '#lib/types/drawings.ts';
 
-function slotX(controller: ChartController, index: number) {
-	const state = controller.getRenderState();
-	return indexToX(index, state.viewport, state.layout.plotWidth);
-}
-function scaleY(controller: ChartController, price: number) {
-	const state = controller.getRenderState();
-	return priceToY(
-		price,
-		state.priceScale.min,
-		state.priceScale.max,
-		state.layout.plotHeight,
-		state.priceScale.mode
-	);
-}
 function hover(controller: ChartController, x: number, y: number) {
 	return controller.interact({ type: 'pointermove', pointerId: 1, pointerType: 'mouse', x, y })
 		.cursor;
@@ -40,14 +24,11 @@ function move(controller: ChartController, x: number, y: number) {
 }
 function setup() {
 	const updates: Array<{ drawingId: string; points: Drawing['points'] }> = [];
-	const updateSpy = vi.fn((id: string, patch: UpdateDrawingInput) => {
-		if (patch.points) updates.push({ drawingId: id, points: patch.points });
-		const current = get(editing).drawings.find((d) => d.id === id);
-		return Promise.resolve(current ? ({ ...current, ...patch } as Drawing) : undefined);
-	});
 	const editing = testDrawingEditing({
 		instrument: 'KRAKEN:BTC/USD',
-		persistence: { update: updateSpy }
+		onUpdate: (id, patch) => {
+			if (patch.points) updates.push({ drawingId: id, points: patch.points });
+		}
 	});
 	const controller = new ChartController(editing);
 	controller.resize(1000, 600);
