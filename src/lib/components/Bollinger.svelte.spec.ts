@@ -44,6 +44,7 @@ it('shows configured prices and insufficient history for the selected Candle', a
 });
 
 import { ChartController } from '#lib/chart/controller.ts';
+import { indexToX } from '#lib/chart/timeScale.ts';
 
 it('follows shared hover, refreshes a stationary selection, and returns to latest on leave', async () => {
 	const host = document.createElement('div');
@@ -79,14 +80,16 @@ it('follows shared hover, refreshes a stationary selection, and returns to lates
 		await expect.element(readout).toMatchTextContent('Upper 6.00');
 		const canvas = host.querySelector('canvas')!;
 		const rect = canvas.getBoundingClientRect();
-		const hover = (i: number) =>
+		const hover = (i: number) => {
+			const state = controller.getRenderState();
 			canvas.dispatchEvent(
 				new PointerEvent('pointermove', {
-					clientX: rect.left + controller.indexToX(i),
+					clientX: rect.left + indexToX(i, state.viewport, state.layout.plotWidth),
 					clientY: rect.top + 100,
 					bubbles: true
 				})
 			);
+		};
 		hover(0);
 		await expect.element(readout).toMatchTextContent('Upper —');
 		hover(2);

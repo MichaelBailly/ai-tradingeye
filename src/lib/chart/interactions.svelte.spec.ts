@@ -1,3 +1,4 @@
+import { slotX, scaleY } from '#lib/chart/chart.test-support.ts';
 import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
 import type { MagnetMode } from '#lib/chart/magnet.ts';
 import { page, userEvent } from 'vitest/browser';
@@ -184,7 +185,8 @@ describe('Magnet Mode keyboard preview', () => {
 	it('inverts snapping with stationary Ctrl, including during a drag, without changing preferences', () => {
 		const canvas = document.createElement('canvas');
 		document.body.append(canvas);
-		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
+		const editing = testDrawingEditing({ instrument: '' });
+		const controller = new ChartController(editing);
 		controller.resize(1000, 600);
 		controller.setCandles([
 			{
@@ -197,11 +199,11 @@ describe('Magnet Mode keyboard preview', () => {
 				isClosed: false
 			}
 		]);
-		controller.setActiveTool('ray');
+		editing.setActiveTool('ray');
 		controller.setMagnetMode({ enabled: false, strength: 'strong' });
 		const detach = attachChartInteractions(canvas, controller);
-		const x = controller.indexToX(0),
-			y = controller.priceToY(120) + 30;
+		const x = slotX(controller, 0),
+			y = scaleY(controller, 120) + 30;
 		const pointer = (type: string, px = x, py = y) =>
 			canvas.dispatchEvent(
 				new PointerEvent(type, {
@@ -232,7 +234,7 @@ describe('Magnet Mode keyboard preview', () => {
 			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true }));
 			expect(controller.getRenderState().magnetTarget?.price).toBe(120);
 			pointer('pointerdown');
-			pointer('pointermove', x, controller.priceToY(80) - 25);
+			pointer('pointermove', x, scaleY(controller, 80) - 25);
 			expect(controller.getRenderState().draftDrawing?.points[1].price).toBe(80);
 			window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control' }));
 			expect(controller.getRenderState().magnetTarget).toBeNull();
@@ -256,12 +258,13 @@ describe('Magnet Mode toolbar focus', () => {
 	it('responds to stationary Ctrl after clicking the Magnet Mode button and hovering the chart', async () => {
 		const canvas = document.createElement('canvas');
 		document.body.append(canvas);
-		const controller = new ChartController(testDrawingEditing({ instrument: '' }));
+		const editing = testDrawingEditing({ instrument: '' });
+		const controller = new ChartController(editing);
 		controller.resize(1000, 600);
 		controller.setCandles([
 			{ openTime: 1704067200, open: 100, high: 120, low: 80, close: 110, volume: 1, isClosed: true }
 		]);
-		controller.setActiveTool('ray');
+		editing.setActiveTool('ray');
 		const detach = attachChartInteractions(canvas, controller);
 		const view = await render(DrawingToolbar, {
 			props: {
@@ -279,8 +282,8 @@ describe('Magnet Mode toolbar focus', () => {
 				new PointerEvent('pointermove', {
 					pointerId: 1,
 					pointerType: 'mouse',
-					clientX: rect.left + controller.indexToX(0),
-					clientY: rect.top + controller.priceToY(120) + 10
+					clientX: rect.left + slotX(controller, 0),
+					clientY: rect.top + scaleY(controller, 120) + 10
 				})
 			);
 			expect(controller.getRenderState().magnetTarget?.price).toBe(120);

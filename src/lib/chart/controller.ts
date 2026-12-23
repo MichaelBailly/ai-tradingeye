@@ -1,7 +1,6 @@
 import type { DrawingEditing } from '#lib/drawings/editing.ts';
 import type { MagnetMode } from '#lib/chart/magnet.ts';
 import { formatPrice } from '#lib/chart/priceScale.ts';
-import { DEFAULT_RAY_STYLE, type RayStyle } from '#lib/types/drawings.ts';
 import {
 	ChartInteraction,
 	type InteractionCommand,
@@ -9,20 +8,12 @@ import {
 } from '#lib/chart/chartInteraction.ts';
 import type { AppliedIndicatorSettings } from '#lib/indicators/appliedSettings.ts';
 import { IndicatorStudyEngine } from '#lib/chart/indicatorStudyEngine.ts';
-import {
-	DEFAULT_RECTANGLE_STYLE,
-	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
-	type Drawing,
-	type DrawingDraft,
-	type DrawingTool,
-	type RectangleStyle,
-	type FibonacciRetracementStyle
-} from '#lib/types/drawings.ts';
+import type { DrawingDraft } from '#lib/types/drawings.ts';
 import type { AssetClass, Candle, Timeframe } from '#lib/types/market.ts';
-import { type DrawingGeometry } from '#lib/chart/drawings.ts';
+import { indexToTimestamp, timestampToIndex, type DrawingGeometry } from '#lib/chart/drawings.ts';
 import { ViewportModel } from '#lib/chart/viewportModel.ts';
 import type { TimezoneMode } from '#lib/chart/timezone.ts';
-import type { ChartRenderState, PriceScaleMode, Viewport } from '#lib/chart/types.ts';
+import type { ChartRenderState, PriceScaleMode } from '#lib/chart/types.ts';
 
 export {
 	DEFAULT_RIGHT_OFFSET_SLOTS,
@@ -34,12 +25,19 @@ export {
 } from '#lib/chart/viewportModel.ts';
 
 export class ChartController {
+	private readonly studies = new IndicatorStudyEngine();
+	private readonly model = new ViewportModel(
+		() => this.markDirty(),
+		(range, mode) => this.studies.candlesWithVisibleBounds(range, mode)
+	);
 	private readonly interaction: ChartInteraction;
+
 	constructor(editing: DrawingEditing) {
 		this.interaction = new ChartInteraction(
-			this,
-			(type) => this.getDefaultDrawingStyle(type),
-			editing
+			this.model,
+			editing,
+			() => this.getRenderState(),
+			() => this.markDirty()
 		);
 		this.setEditing(editing);
 	}
@@ -49,19 +47,7 @@ export class ChartController {
 		this.interaction.handle({ type: 'detach' });
 		this.editingUnsubscribe?.();
 		this.interaction.editing = editing;
-		let previousDefaults = '';
-		this.editingUnsubscribe = editing.subscribe((state) => {
-			const defaults = JSON.stringify([
-				state.defaultRectangleStyle,
-				state.defaultRayStyle,
-				state.defaultFibonacciStyle
-			]);
-			if (defaults !== previousDefaults) {
-				previousDefaults = defaults;
-				this.setDefaultRectangleStyle(state.defaultRectangleStyle);
-				this.setDefaultRayStyle(state.defaultRayStyle);
-				this.setDefaultFibonacciStyle(state.defaultFibonacciStyle);
-			}
+		this.editingUnsubscribe = editing.subscribe(() => {
 			this.markDirty();
 		});
 		return () => {
@@ -78,18 +64,9 @@ export class ChartController {
 		command: InteractionCommand,
 		deliver?: (result: InteractionResult) => void
 	): InteractionResult {
-		// Effects can synchronously publish Drawing updates. Deliver them before subscribers
-		// observe selection changes, so deletion discards pending edits before deselection.
 		this.interactionDepth++;
 		try {
 			const result = this.interaction.handle(command);
-			for (const effect of result.effects) {
-				if (effect.type === 'create-drawing') void this.interaction.editing.create(effect.draft);
-				if (effect.type === 'update-drawing')
-					void this.interaction.editing.commitPoints(effect.drawingId, effect.points);
-				if (effect.type === 'delete-drawing')
-					void this.interaction.editing.delete(effect.drawingId);
-			}
 			deliver?.(result);
 			return result;
 		} finally {
@@ -101,12 +78,6 @@ export class ChartController {
 		}
 	}
 
-	private readonly studies = new IndicatorStudyEngine();
-	private readonly model = new ViewportModel(
-		() => this.markDirty(),
-		(range, mode) => this.studies.candlesWithVisibleBounds(range, mode)
-	);
-
 	applyIndicatorSettings(settings: AppliedIndicatorSettings): void {
 		if (!this.studies.applySettings(settings)) return;
 		this.model.refreshStudies(this.studies.isRsiVisible);
@@ -117,13 +88,6 @@ export class ChartController {
 		return this.model.setRsiHeightFraction(fraction);
 	}
 
-	private defaultRayStyle: RayStyle = { ...DEFAULT_RAY_STYLE };
-	private defaultFibonacciStyle: FibonacciRetracementStyle = structuredClone(
-		DEFAULT_FIBONACCI_RETRACEMENT_STYLE
-	);
-	private defaultRectangleStyle: RectangleStyle = {
-		...DEFAULT_RECTANGLE_STYLE
-	};
 	private dirty = true;
 	private listeners = new Set<() => void>();
 
@@ -154,10 +118,6 @@ export class ChartController {
 	setCandles(candles: Candle[]): void {
 		this.studies.setCandles(candles);
 		this.model.setCandles(candles);
-	}
-
-	setViewport(partial: Partial<Viewport>): void {
-		return this.model.setViewport(partial);
 	}
 
 	switchCandlesForTimeframe(candles: Candle[], timeframe?: Timeframe): void {
@@ -194,133 +154,60 @@ export class ChartController {
 	}
 
 	setTimeframe(timeframe: Timeframe): void {
-		if (this.getRenderState().timeframe !== timeframe) this.interaction.handle({ type: 'detach' });
+		if (this.model.timeframe !== timeframe) this.interaction.handle({ type: 'detach' });
 		return this.model.setTimeframe(timeframe);
-	}
-
-	setCrosshairPointer(x: number, y: number): void {
-		return this.model.setCrosshairPointer(x, y);
-	}
-
-	clearCrosshair(): void {
-		return this.model.clearCrosshair();
-	}
-
-	setLockAllDrawings(locked: boolean): void {
-		this.interaction.setLockAllDrawings(locked);
 	}
 
 	setMagnetMode(mode: MagnetMode): void {
 		this.interaction.setMagnetMode(mode);
 	}
 
-	setDrawings(
-		drawings: Drawing[],
-		identityReplacement?: { temporaryId: string; savedId: string } | null
-	): void {
-		this.interaction.setDrawings(drawings, identityReplacement);
-	}
-
-	getSelectedDrawingId(): string | null {
-		return this.interaction.getSelectedDrawingId();
-	}
-
-	setSelectedDrawingId(drawingId: string | null): boolean {
-		return this.interaction.setSelectedDrawingId(drawingId);
-	}
-
 	getDrawingGeometry(drawingId: string): DrawingGeometry | null {
 		return this.interaction.getDrawingGeometry(drawingId);
-	}
-
-	updateDrawingStyle(drawingId: string, style: Drawing['style']): boolean {
-		return this.interaction.updateDrawingStyle(drawingId, style);
-	}
-
-	updateDrawingPoints(drawingId: string, points: Drawing['points']): boolean {
-		return this.interaction.updateDrawingPoints(drawingId, points);
-	}
-
-	setActiveTool(tool: DrawingTool): void {
-		return this.interaction.setActiveTool(tool);
-	}
-
-	getActiveTool(): DrawingTool {
-		return this.interaction.getActiveTool();
 	}
 
 	canCopyPaste(): boolean {
 		return this.interaction.isIdle();
 	}
 
-	setDefaultRayStyle(style: RayStyle): void {
-		this.defaultRayStyle = { ...style };
-	}
-
-	setDefaultFibonacciStyle(style: FibonacciRetracementStyle): void {
-		this.defaultFibonacciStyle = {
-			...style,
-			levels: style.levels.map((level) => ({ ...level }))
-		};
-	}
-
-	setDefaultRectangleStyle(style: RectangleStyle): void {
-		this.defaultRectangleStyle = { ...style };
-	}
-
-	getDefaultRectangleStyle(): RectangleStyle {
-		return { ...this.defaultRectangleStyle };
-	}
-
-	private getDefaultDrawingStyle(type: Exclude<DrawingTool, 'pointer'>): DrawingDraft['style'] {
-		switch (type) {
-			case 'ray':
-				return { ...this.defaultRayStyle };
-			case 'fibonacci_retracement':
-				return structuredClone(this.defaultFibonacciStyle);
-			case 'rectangle':
-				return this.getDefaultRectangleStyle();
+	projectDrawingCopy(snapshot: DrawingDraft, offsetPx: number): DrawingDraft | null {
+		const { candles, timeframe, layout, priceScale } = this.model;
+		if (
+			!Number.isFinite(offsetPx) ||
+			candles.length === 0 ||
+			layout.plotWidth <= 0 ||
+			layout.plotHeight <= 0
+		) {
+			return null;
 		}
+		const points = snapshot.points.map((point) => {
+			if (!Number.isFinite(point.price) || (priceScale.mode === 'log' && point.price <= 0)) {
+				return null;
+			}
+			const slot = timestampToIndex(point.time, candles, timeframe);
+			if (slot === null) return null;
+			const time = indexToTimestamp(
+				this.model.xToIndex(this.model.indexToX(slot) + offsetPx),
+				candles,
+				timeframe
+			);
+			const price = this.model.yToPrice(this.model.priceToY(point.price) + offsetPx);
+			return time === null ||
+				!Number.isFinite(time) ||
+				time < 0 ||
+				!Number.isFinite(price) ||
+				price <= 0
+				? null
+				: { time, price };
+		});
+		const firstPoint = points[0];
+		const secondPoint = points[1];
+		if (!firstPoint || !secondPoint) return null;
+		return { ...structuredClone(snapshot), points: [firstPoint, secondPoint] };
 	}
 
 	resize(width: number, height: number): void {
 		return this.model.resize(width, height);
-	}
-
-	resetViewport(): void {
-		return this.model.resetViewport();
-	}
-
-	panByPixels(deltaX: number, deltaY = 0): void {
-		return this.model.panByPixels(deltaX, deltaY);
-	}
-
-	panPriceByPixels(deltaY: number): void {
-		return this.model.panPriceByPixels(deltaY);
-	}
-
-	panBySlots(deltaSlots: number): void {
-		return this.model.panBySlots(deltaSlots);
-	}
-
-	zoomAt(factor: number, anchorX: number): void {
-		return this.model.zoomAt(factor, anchorX);
-	}
-
-	zoomSmoothAt(factor: number, anchorX: number): void {
-		return this.model.zoomSmoothAt(factor, anchorX);
-	}
-
-	zoomTimeScaleByDrag(deltaX: number): void {
-		return this.model.zoomTimeScaleByDrag(deltaX);
-	}
-
-	scalePriceByDrag(deltaY: number): void {
-		return this.model.scalePriceByDrag(deltaY);
-	}
-
-	scalePriceByFactor(factor: number): void {
-		return this.model.scalePriceByFactor(factor);
 	}
 
 	setAutoFit(autoFit: boolean): void {
@@ -329,10 +216,6 @@ export class ChartController {
 
 	toggleAutoFit(): boolean {
 		return this.model.toggleAutoFit();
-	}
-
-	resetPriceScale(): void {
-		return this.model.resetPriceScale();
 	}
 
 	setPriceScaleMode(mode: PriceScaleMode): void {
@@ -351,30 +234,14 @@ export class ChartController {
 		return this.model.stepAnimation(dtMs);
 	}
 
-	indexToX(index: number): number {
-		return this.model.indexToX(index);
-	}
-
-	xToIndex(x: number): number {
-		return this.model.xToIndex(x);
-	}
-
-	priceToY(price: number): number {
-		return this.model.priceToY(price);
-	}
-
-	yToPrice(y: number): number {
-		return this.model.yToPrice(y);
-	}
-
 	getRenderState(): ChartRenderState {
 		const state = this.model.getRenderState({
 			bollinger: this.studies.bollinger,
 			rsi: this.studies.rsi,
 			drawings: this.interaction.drawings,
 			draftDrawing: this.interaction.draftDrawing,
-			selectedDrawingId: this.interaction.getSelectedDrawingId(),
-			activeTool: this.interaction.getActiveTool()
+			selectedDrawingId: this.interaction.selectedDrawingId,
+			activeTool: this.interaction.activeTool
 		});
 		state.lockAllDrawings = this.interaction.lockAllDrawings;
 		const magnetTarget = this.interaction.getMagnetTarget(state);

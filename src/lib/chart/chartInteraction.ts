@@ -11,8 +11,7 @@ import {
 	type Drawing,
 	type DrawingDraft,
 	type DrawingTool,
-	type DrawingPoint,
-	type UpdateDrawingInput
+	type DrawingPoint
 } from '#lib/types/drawings.ts';
 import {
 	createDrawingDraft,
@@ -32,7 +31,7 @@ import {
 	type DrawingHandleId
 } from '#lib/chart/drawings.ts';
 
-import type { ChartController } from '#lib/chart/controller.ts';
+import type { ViewportModel } from '#lib/chart/viewportModel.ts';
 import type { ChartRenderState, ChartLayout } from '#lib/chart/types.ts';
 
 export type ChartHitZone = 'plot' | 'rsi' | 'price-scale' | 'time-scale' | 'corner';
@@ -77,11 +76,7 @@ export type InteractionCommand =
 export type InteractionEffect =
 	| { type: 'prevent-default' }
 	| { type: 'capture-pointer' | 'release-pointer'; pointerId: number }
-	| { type: 'select-drawing'; drawingId: string | null }
-	| { type: 'active-tool'; tool: DrawingTool }
-	| { type: 'create-drawing'; draft: DrawingDraft }
-	| { type: 'update-drawing'; drawingId: string; points: Drawing['points'] }
-	| { type: 'delete-drawing' | 'open-settings'; drawingId: string };
+	| { type: 'open-settings'; drawingId: string };
 export interface InteractionResult {
 	cursor?: string;
 	effects: InteractionEffect[];
@@ -105,7 +100,7 @@ interface DrawingResizeDragState {
 
 type DrawingDragState = DrawingMoveDragState | DrawingResizeDragState;
 
-/** DOM-independent gesture state. ChartController supplies navigation/projection operations. */
+/** DOM-independent gesture state collaborating directly with ViewportModel and DrawingEditing. */
 export class ChartInteraction {
 	get drawings() {
 		return get(this.editing).drawings;
@@ -130,9 +125,6 @@ export class ChartInteraction {
 	isDrawingLocked(id: string) {
 		return this.editing.isLocked(id);
 	}
-	setLockAllDrawings(locked: boolean) {
-		this.editing.setLockAllDrawings(locked);
-	}
 
 	private magnetMode: MagnetMode = { ...DEFAULT_MAGNET_MODE };
 	private magnetOverride = false;
@@ -143,7 +135,7 @@ export class ChartInteraction {
 			return;
 		this.magnetMode = { ...mode };
 		this.refreshDrawingPreview();
-		this.controller.markDirty();
+		this.markDirty();
 	}
 
 	private priceChangingHandle(handle: DrawingHandleId): boolean {
@@ -207,7 +199,7 @@ export class ChartInteraction {
 	cancelPlacement(): boolean {
 		if (!this.draft) return false;
 		this.draft = null;
-		this.controller.markDirty();
+		this.markDirty();
 		return true;
 	}
 
@@ -226,69 +218,31 @@ export class ChartInteraction {
 	}
 
 	constructor(
-		private readonly controller: ChartController,
-		private readonly defaultStyle: (type: Exclude<DrawingTool, 'pointer'>) => DrawingDraft['style'],
-		public editing: DrawingEditing
+		private readonly model: ViewportModel,
+		public editing: DrawingEditing,
+		private readonly getRenderState: () => ChartRenderState,
+		private readonly markDirty: () => void
 	) {}
 
-	setDrawings(
-		drawings: Drawing[],
-		identityReplacement?: { temporaryId: string; savedId: string } | null
-	): void {
-		if (
-			identityReplacement &&
-			this.activeDrawingDrag?.drawingId === identityReplacement.temporaryId
-		)
-			this.activeDrawingDrag.drawingId = identityReplacement.savedId;
-		this.editing.replace(get(this.editing).instrument, drawings, identityReplacement);
-		if (!get(this.editing).dragDrawing && this.activeDrawingDrag) {
-			this.activeDrawingDrag = null;
-			this.primaryPointerId = null;
-			this.dragZone = null;
+	private defaultStyle(type: Exclude<DrawingTool, 'pointer'>): DrawingDraft['style'] {
+		const state = get(this.editing);
+		switch (type) {
+			case 'ray':
+				return { ...state.defaultRayStyle };
+			case 'fibonacci_retracement':
+				return structuredClone(state.defaultFibonacciStyle);
+			case 'rectangle':
+				return { ...state.defaultRectangleStyle };
 		}
-		this.controller.markDirty();
-	}
-	getSelectedDrawingId() {
-		return this.selectedDrawingId;
-	}
-	setSelectedDrawingId(id: string | null): boolean {
-		const next = id !== null && this.drawings.some((d) => d.id === id) ? id : null;
-		if (next === this.selectedDrawingId) return false;
-		this.editing.select(next);
-		this.controller.markDirty();
-		return true;
 	}
 
 	private getProjectionContext(): DrawingProjectionContext {
-		return this.controller.getRenderState();
-	}
-
-	private updateDrawing(drawingId: string, update: UpdateDrawingInput): boolean {
-		if (update.points) {
-			if (get(this.editing).dragDrawing)
-				return this.editing.previewPoints(drawingId, update.points);
-			if (this.editing.isLocked(drawingId)) return false;
-			void this.editing.commitPoints(drawingId, update.points);
-			return true;
-		}
-		if (update.style) {
-			this.editing.previewStyle(drawingId, update.style, true);
-			return true;
-		}
-		return false;
+		return this.getRenderState();
 	}
 
 	getDrawingGeometry(drawingId: string): DrawingGeometry | null {
 		const drawing = this.drawings.find((drawing) => drawing.id === drawingId);
 		return drawing ? resolveDrawingGeometry(drawing, this.getProjectionContext()) : null;
-	}
-
-	updateDrawingStyle(drawingId: string, style: Drawing['style']): boolean {
-		return this.updateDrawing(drawingId, { style });
-	}
-
-	updateDrawingPoints(drawingId: string, points: Drawing['points']): boolean {
-		return this.updateDrawing(drawingId, { points });
 	}
 
 	private hitTestDrawing(
@@ -320,8 +274,8 @@ export class ChartInteraction {
 		const slot1 = timestampToIndex(drawing.points[1].time, candles, timeframe);
 		if (slot0 === null || slot1 === null) return false;
 
-		const startSlot = Math.round(this.controller.xToIndex(x));
-		const startPrice = this.controller.yToPrice(y);
+		const startSlot = Math.round(this.model.xToIndex(x));
+		const startPrice = this.model.yToPrice(y);
 		if (!Number.isFinite(startPrice)) return false;
 
 		this.editing.beginDrag(drawingId);
@@ -368,10 +322,10 @@ export class ChartInteraction {
 		let nextPoints: Drawing['points'];
 
 		if (drag.kind === 'move') {
-			const currentSlot = Math.round(this.controller.xToIndex(x));
+			const currentSlot = Math.round(this.model.xToIndex(x));
 			const deltaSlots = currentSlot - drag.startSlot;
 
-			const rawCurrentPrice = this.controller.yToPrice(y);
+			const rawCurrentPrice = this.model.yToPrice(y);
 			if (!Number.isFinite(rawCurrentPrice)) return false;
 			nextPoints = moveDrawingPoints(
 				initialDrawing,
@@ -390,9 +344,9 @@ export class ChartInteraction {
 				const other = initialDrawing.points[drag.handle === 'p1' ? 1 : 0];
 				// Preserve an exact collision despite price/pixel round-trip rounding.
 				if (
-					!this.getMagnetTarget(this.controller.getRenderState(), { x, y }) &&
+					!this.getMagnetTarget(this.getRenderState(), { x, y }) &&
 					point.time === other.time &&
-					Math.abs(this.controller.priceToY(other.price) - y) < 1e-6
+					Math.abs(this.model.priceToY(other.price) - y) < 1e-6
 				)
 					point.price = other.price;
 			}
@@ -406,7 +360,7 @@ export class ChartInteraction {
 			Math.abs(nextPoints[1].price - initialDrawing.points[1].price) > 1e-12;
 
 		drag.changed = pointsChanged;
-		return this.updateDrawing(drag.drawingId, { points: nextPoints });
+		return this.editing.previewPoints(drag.drawingId, nextPoints);
 	}
 
 	private commitDrawingDrag(): {
@@ -431,17 +385,8 @@ export class ChartInteraction {
 		if (!this.activeDrawingDrag) return false;
 		this.activeDrawingDrag = null;
 		this.editing.cancelPreview();
-		this.controller.markDirty();
+		this.markDirty();
 		return true;
-	}
-	setActiveTool(tool: DrawingTool): void {
-		this.cancelDrawingDrag();
-		this.editing.setActiveTool(tool);
-		this.controller.markDirty();
-	}
-
-	getActiveTool(): DrawingTool {
-		return this.activeTool;
 	}
 
 	private pixelToDrawingPoint(x: number, y: number): DrawingPoint | null {
@@ -450,13 +395,13 @@ export class ChartInteraction {
 		if (candles.length === 0 || layout.plotWidth <= 0 || layout.plotHeight <= 0) {
 			return null;
 		}
-		const slot = Math.round(this.controller.xToIndex(x));
+		const slot = Math.round(this.model.xToIndex(x));
 		const time = indexToTimestamp(slot, candles, timeframe);
 		if (time === null) return null;
 
-		const rawPrice = this.controller.yToPrice(y);
+		const rawPrice = this.model.yToPrice(y);
 		if (!Number.isFinite(rawPrice)) return null;
-		const target = this.getMagnetTarget(this.controller.getRenderState(), {
+		const target = this.getMagnetTarget(this.getRenderState(), {
 			x,
 			y
 		});
@@ -464,23 +409,17 @@ export class ChartInteraction {
 		return { time, price };
 	}
 
-	private select(drawingId: string | null, effects: InteractionEffect[]): void {
-		if (this.setSelectedDrawingId(drawingId)) {
-			effects.push({
-				type: 'select-drawing',
-				drawingId: this.getSelectedDrawingId()
-			});
-		}
+	private select(drawingId: string | null): void {
+		const next =
+			drawingId !== null && this.drawings.some((d) => d.id === drawingId) ? drawingId : null;
+		if (next === this.selectedDrawingId) return;
+		this.editing.select(next);
+		this.markDirty();
 	}
 
-	private pointerDown(
-		x: number,
-		y: number,
-		zone: ChartHitZone,
-		effects: InteractionEffect[]
-	): boolean {
+	private pointerDown(x: number, y: number, zone: ChartHitZone): boolean {
 		if (zone !== 'plot') return false;
-		if (this.getActiveTool() !== 'pointer') return false;
+		if (this.activeTool !== 'pointer') return false;
 		const hit = this.hitTestDrawing(x, y);
 		if (hit && this.isDrawingLocked(hit.drawingId)) {
 			this.pendingLockedClick = { id: hit.drawingId, x, y };
@@ -491,11 +430,11 @@ export class ChartInteraction {
 			return true;
 		}
 		if (hit?.kind === 'border' || hit?.kind === 'interior') {
-			this.select(hit.drawingId, effects);
+			this.select(hit.drawingId);
 			this.startDrawingMove(hit.drawingId, x, y);
 			return true;
 		}
-		this.select(null, effects);
+		this.select(null);
 		return false;
 	}
 
@@ -504,7 +443,7 @@ export class ChartInteraction {
 			const pending = this.pendingLockedClick;
 			if (Math.hypot(x - pending.x, y - pending.y) < 4) return true;
 			this.pendingLockedClick = null;
-			this.controller.panByPixels(x - pending.x, y - pending.y);
+			this.model.panByPixels(x - pending.x, y - pending.y);
 			this.pointers.set(this.primaryPointerId!, {
 				...this.pointers.get(this.primaryPointerId!)!,
 				x,
@@ -520,9 +459,9 @@ export class ChartInteraction {
 		return false;
 	}
 
-	private pointerEnd(cancelled: boolean, effects: InteractionEffect[]): void {
+	private pointerEnd(cancelled: boolean): void {
 		if (this.pendingLockedClick) {
-			if (!cancelled) this.select(this.pendingLockedClick.id, effects);
+			if (!cancelled) this.select(this.pendingLockedClick.id);
 			this.pendingLockedClick = null;
 		}
 
@@ -530,12 +469,7 @@ export class ChartInteraction {
 			if (cancelled) this.cancelDrawingDrag();
 			else {
 				const committed = this.commitDrawingDrag();
-				if (committed)
-					effects.push({
-						type: 'update-drawing',
-						drawingId: committed.id,
-						points: committed.points
-					});
+				if (committed) void this.editing.commitPoints(committed.id, committed.points);
 			}
 		}
 	}
@@ -545,26 +479,24 @@ export class ChartInteraction {
 		this.cancelDrawingDrag();
 	}
 
-	private keyDown(key: string, effects: InteractionEffect[]): 'handled' | 'cancel-drag' | null {
+	private keyDown(key: string): 'handled' | 'cancel-drag' | null {
 		if (key === 'Escape') {
 			if (this.cancelDrawingDrag()) {
 				return 'cancel-drag';
 			}
-			if (this.getSelectedDrawingId() !== null) {
-				this.select(null, effects);
+			if (this.selectedDrawingId !== null) {
+				this.select(null);
 				return 'handled';
 			}
 		} else if (key === 'Delete' || key === 'Backspace') {
-			const drawingId = this.getSelectedDrawingId();
+			const drawingId = this.selectedDrawingId;
 			if (drawingId !== null) {
 				if (this.isDrawingLocked(drawingId)) return 'handled';
 				this.cancelDrawingDrag();
 				this.primaryPointerId = null;
 				this.dragZone = null;
-				effects.push(
-					{ type: 'delete-drawing', drawingId },
-					{ type: 'select-drawing', drawingId: null }
-				);
+				// Delete before deselection so pending edits are discarded before subscribers observe null selection.
+				void this.editing.delete(drawingId);
 				return 'handled';
 			}
 		}
@@ -577,10 +509,10 @@ export class ChartInteraction {
 		zone: ChartHitZone,
 		effects: InteractionEffect[]
 	): boolean {
-		if (zone !== 'plot' || this.getActiveTool() !== 'pointer') return false;
+		if (zone !== 'plot' || this.activeTool !== 'pointer') return false;
 		const hit = this.hitTestDrawing(x, y, { includeUnselectedInterior: true });
 		if (!hit) return false;
-		this.select(hit.drawingId, effects);
+		this.select(hit.drawingId);
 		effects.push({ type: 'open-settings', drawingId: hit.drawingId });
 		return true;
 	}
@@ -589,7 +521,7 @@ export class ChartInteraction {
 		if (this.activeDrawingDrag?.kind === 'resize')
 			return getHandleCursor(this.activeDrawingDrag.handle);
 		if (this.activeDrawingDrag?.kind === 'move') return 'grabbing';
-		if (hover && zone === 'plot' && this.getActiveTool() === 'pointer') {
+		if (hover && zone === 'plot' && this.activeTool === 'pointer') {
 			const hit = this.hitTestDrawing(x, y);
 			if (hit && this.isDrawingLocked(hit.drawingId)) return null;
 			if (hit?.kind === 'handle') return getHandleCursor(hit.handle);
@@ -619,7 +551,7 @@ export class ChartInteraction {
 		if (command.type === 'magnet-override') {
 			this.magnetOverride = command.active;
 			this.refreshDrawingPreview();
-			this.controller.markDirty();
+			this.markDirty();
 			return { effects: [] };
 		}
 		if (command.type === 'detach') {
@@ -634,35 +566,33 @@ export class ChartInteraction {
 			this.dragZone = null;
 			this.lastPinch = null;
 			this.cancelPlacement();
-			this.pointerEnd(true, effects);
+			this.pointerEnd(true);
 			// Listener reattachment must preserve a stationary hover across Svelte updates.
 			return { effects };
 		}
 		if (command.type === 'pointerleave') {
 			this.magnetPointer = null;
-			this.controller.clearCrosshair();
+			this.model.clearCrosshair();
 			return { effects: [] };
 		}
 		if (command.type === 'keydown') {
 			if (command.key === 'Escape' || command.key === 'Delete' || command.key === 'Backspace') {
 				this.magnetPointer = null;
-				this.controller.markDirty();
+				this.markDirty();
 			}
 			const pointer =
 				this.primaryPointerId === null ? undefined : this.pointers.get(this.primaryPointerId);
-			const effects: InteractionEffect[] = [];
 			if (command.key === 'Escape' && this.cancelPlacement()) {
 				this.primaryPointerId = null;
 				this.dragZone = null;
 				return { cursor: 'crosshair', effects: [{ type: 'prevent-default' }] };
 			}
-			const drawingResult = this.keyDown(command.key, effects);
+			const drawingResult = this.keyDown(command.key);
 			if (drawingResult) {
 				if (drawingResult === 'cancel-drag') {
 					this.primaryPointerId = null;
 					this.dragZone = null;
 				}
-				effects.unshift({ type: 'prevent-default' });
 				return {
 					cursor: pointer
 						? this.cursor(
@@ -670,45 +600,45 @@ export class ChartInteraction {
 								pointer
 							)
 						: undefined,
-					effects
+					effects: [{ type: 'prevent-default' }]
 				};
 			}
-			const centerX = this.controller.getRenderState().layout.plotWidth / 2;
+			const centerX = this.model.layout.plotWidth / 2;
 			switch (command.key) {
 				case 'ArrowLeft':
-					this.controller.panBySlots(-5);
+					this.model.panBySlots(-5);
 					break;
 				case 'ArrowRight':
-					this.controller.panBySlots(5);
+					this.model.panBySlots(5);
 					break;
 				case '+':
 				case '=':
-					this.controller.zoomSmoothAt(1.25, centerX);
+					this.model.zoomSmoothAt(1.25, centerX);
 					break;
 				case '-':
 				case '_':
-					this.controller.zoomSmoothAt(0.8, centerX);
+					this.model.zoomSmoothAt(0.8, centerX);
 					break;
 				case 'r':
 				case 'R':
-					this.controller.resetViewport();
+					this.model.resetViewport();
 					break;
 				default:
 					return { effects: [] };
 			}
 			return { effects: [{ type: 'prevent-default' }] };
 		}
-		const zone = hitTestZone(command.x, command.y, this.controller.getRenderState().layout);
+		const zone = hitTestZone(command.x, command.y, this.model.layout);
 		switch (command.type) {
 			case 'dblclick': {
 				const effects: InteractionEffect[] = [];
 				if (this.doubleClick(command.x, command.y, zone, effects)) return { effects };
-				if (zone === 'price-scale') this.controller.resetPriceScale();
-				else if (zone === 'time-scale') this.controller.resetViewport();
+				if (zone === 'price-scale') this.model.resetPriceScale();
+				else if (zone === 'time-scale') this.model.resetViewport();
 				return { effects: [] };
 			}
 			case 'wheel': {
-				const layout = this.controller.getRenderState().layout;
+				const layout = this.model.layout;
 				if (layout.plotWidth > 0 && layout.plotHeight > 0) {
 					const scale =
 						command.deltaMode === 1
@@ -720,37 +650,36 @@ export class ChartInteraction {
 					const dy = command.deltaY * scale;
 					if (zone === 'price-scale') {
 						if (dy !== 0 && Math.abs(dy) >= Math.abs(dx))
-							this.controller.scalePriceByFactor(Math.exp(dy * 0.0025));
+							this.model.scalePriceByFactor(Math.exp(dy * 0.0025));
 					} else if (command.ctrlKey) {
-						if (dy !== 0) this.controller.zoomSmoothAt(Math.exp(-dy * 0.01), command.x);
+						if (dy !== 0) this.model.zoomSmoothAt(Math.exp(-dy * 0.01), command.x);
 					} else if (Math.abs(dx) > 0 && Math.abs(dx) >= Math.abs(dy)) {
-						this.controller.panByPixels(-dx);
-					} else if (dy !== 0) this.controller.zoomSmoothAt(Math.exp(-dy * 0.0025), command.x);
+						this.model.panByPixels(-dx);
+					} else if (dy !== 0) this.model.zoomSmoothAt(Math.exp(-dy * 0.0025), command.x);
 				}
 				return { effects: [{ type: 'prevent-default' }] };
 			}
 			case 'pointerdown': {
 				this.magnetPointer = command;
-				this.controller.setCrosshairPointer(command.x, command.y);
+				this.model.setCrosshairPointer(command.x, command.y);
 				if (command.pointerType === 'mouse' && command.button !== 0) return { effects: [] };
 				this.pointers.set(command.pointerId, command);
 				const effects: InteractionEffect[] = [
 					{ type: 'capture-pointer', pointerId: command.pointerId }
 				];
-				const tool = this.controller.getActiveTool();
+				const tool = this.activeTool;
 				if (this.pointers.size === 1 && zone === 'plot' && tool !== 'pointer') {
 					const point = this.pixelToDrawingPoint(command.x, command.y);
 					if (point) {
-						if (this.controller.setSelectedDrawingId(null))
-							effects.push({ type: 'select-drawing', drawingId: null });
+						this.select(null);
 						this.draft = createDrawingDraft(tool, point, this.defaultStyle(tool));
 						this.primaryPointerId = command.pointerId;
 						this.dragZone = null;
-						this.controller.markDirty();
+						this.markDirty();
 						return { cursor: 'crosshair', effects };
 					}
 				}
-				if (this.pointers.size === 1 && this.pointerDown(command.x, command.y, zone, effects)) {
+				if (this.pointers.size === 1 && this.pointerDown(command.x, command.y, zone)) {
 					this.primaryPointerId = command.pointerId;
 					this.dragZone = null;
 					this.lastPinch = null;
@@ -776,15 +705,15 @@ export class ChartInteraction {
 			}
 			case 'pointermove': {
 				this.magnetPointer = command;
-				this.controller.setCrosshairPointer(command.x, command.y);
+				this.model.setCrosshairPointer(command.x, command.y);
 				if (this.pointers.size === 2 && this.pointers.has(command.pointerId)) {
 					this.pointers.set(command.pointerId, command);
 					const next = this.pinchMetrics();
 					if (next && this.lastPinch && next.distance > 0 && this.lastPinch.distance > 0) {
 						const factor = next.distance / this.lastPinch.distance;
-						if (Math.abs(factor - 1) > 1e-4) this.controller.zoomAt(factor, next.midX);
+						if (Math.abs(factor - 1) > 1e-4) this.model.zoomAt(factor, next.midX);
 						const dx = next.midX - this.lastPinch.midX;
-						if (Math.abs(dx) > 0.01) this.controller.panByPixels(dx);
+						if (Math.abs(dx) > 0.01) this.model.panByPixels(dx);
 					}
 					this.lastPinch = next;
 					return { effects: [] };
@@ -794,7 +723,7 @@ export class ChartInteraction {
 					const point = this.pixelToDrawingPoint(command.x, command.y);
 					if (point) {
 						this.draft = updateDrawingDraft(this.draft, point);
-						this.controller.markDirty();
+						this.markDirty();
 					}
 					return { effects: [] };
 				}
@@ -808,10 +737,10 @@ export class ChartInteraction {
 					if (previous) {
 						const dx = command.x - previous.x;
 						const dy = command.y - previous.y;
-						if (this.dragZone === 'plot') this.controller.panByPixels(dx, dy);
-						else if (this.dragZone === 'rsi') this.controller.panByPixels(dx);
-						else if (this.dragZone === 'price-scale') this.controller.scalePriceByDrag(dy);
-						else if (this.dragZone === 'time-scale') this.controller.zoomTimeScaleByDrag(dx);
+						if (this.dragZone === 'plot') this.model.panByPixels(dx, dy);
+						else if (this.dragZone === 'rsi') this.model.panByPixels(dx);
+						else if (this.dragZone === 'price-scale') this.model.scalePriceByDrag(dy);
+						else if (this.dragZone === 'time-scale') this.model.zoomTimeScaleByDrag(dx);
 					}
 					return { effects: [] };
 				}
@@ -828,17 +757,15 @@ export class ChartInteraction {
 				this.pointers.delete(command.pointerId);
 				if (this.pointers.size < 2) this.lastPinch = null;
 				if (command.pointerId === this.primaryPointerId || this.pointers.size === 0) {
+					let creation: DrawingDraft | null = null;
 					if (this.draft && command.pointerId === this.primaryPointerId) {
 						const point =
 							command.type === 'pointerup' ? this.pixelToDrawingPoint(command.x, command.y) : null;
 						const committed = point ? updateDrawingDraft(this.draft, point) : null;
 						this.cancelPlacement();
 						if (committed && (committed.type !== 'ray' || validateRayPoints(committed.points).ok)) {
-							this.controller.setActiveTool('pointer');
-							effects.push(
-								{ type: 'active-tool', tool: 'pointer' },
-								{ type: 'create-drawing', draft: committed }
-							);
+							this.editing.setActiveTool('pointer');
+							creation = committed;
 						}
 					}
 					if (
@@ -848,14 +775,17 @@ export class ChartInteraction {
 					)
 						this.updateDrawingDrag(command.x, command.y);
 					this.magnetPointer = null;
-					this.controller.markDirty();
-					this.pointerEnd(command.type === 'pointercancel', effects);
+					this.markDirty();
+					this.pointerEnd(command.type === 'pointercancel');
 					this.primaryPointerId = null;
 					this.dragZone = null;
-					return { cursor: this.cursor(zone, command), effects };
+					// Creating selects the Drawing, which would hit-test its new handle on release.
+					const cursor = this.cursor(zone, command);
+					if (creation) void this.editing.create(creation);
+					return { cursor, effects };
 				}
 				this.magnetPointer = null;
-				this.controller.markDirty();
+				this.markDirty();
 				return { effects };
 			}
 		}

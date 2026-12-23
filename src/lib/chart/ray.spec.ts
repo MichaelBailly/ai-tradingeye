@@ -1,25 +1,18 @@
+import { slotX, scaleY } from '#lib/chart/chart.test-support.ts';
+import { get } from 'svelte/store';
 import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.ts';
 import { describe, expect, it, vi } from 'vitest';
-import { ChartController } from './controller';
-import { drawDrawings, getDrawingHandles, hitTestDrawings, resolveRayGeometry } from './drawings';
+import { ChartController } from '#lib/chart/controller.ts';
+import {
+	drawDrawings,
+	getDrawingHandles,
+	hitTestDrawings,
+	resolveRayGeometry
+} from '#lib/chart/drawings.ts';
 import { DEFAULT_RAY_STYLE, type RayDrawing } from '#lib/types/drawings.ts';
 
 const start = 1704067200;
 function setup() {
-	const controller = new ChartController(testDrawingEditing({ instrument: '' }));
-	controller.resize(1000, 600);
-	controller.setTimeframe('1D');
-	controller.setCandles(
-		Array.from({ length: 60 }, (_, i) => ({
-			openTime: start + i * 86400,
-			open: 100,
-			high: 450,
-			low: 90,
-			close: 400,
-			volume: 1,
-			isClosed: true
-		}))
-	);
 	const drawing: RayDrawing = {
 		locked: false,
 		id: 'ray',
@@ -33,8 +26,22 @@ function setup() {
 		createdAt: 0,
 		updatedAt: 0
 	};
-	controller.setDrawings([drawing]);
-	return { controller, drawing };
+	const editing = testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [drawing] });
+	const controller = new ChartController(editing);
+	controller.resize(1000, 600);
+	controller.setTimeframe('1D');
+	controller.setCandles(
+		Array.from({ length: 60 }, (_, i) => ({
+			openTime: start + i * 86400,
+			open: 100,
+			high: 450,
+			low: 90,
+			close: 400,
+			volume: 1,
+			isClosed: true
+		}))
+	);
+	return { controller, editing, drawing };
 }
 function pointer(
 	controller: ChartController,
@@ -88,17 +95,17 @@ describe('Ray projection and interaction', () => {
 	it.each(['linear', 'log'] as const)(
 		'stays straight through anchors on the %s scale without affecting Auto fitting',
 		(mode) => {
-			const { controller, drawing } = setup();
+			const { controller, editing, drawing } = setup();
 			controller.setPriceScaleMode(mode);
 			const before = controller.getRenderState().priceScale;
 			drawing.points[0].price = 150;
 			drawing.points[1].price = 350;
-			controller.setDrawings([drawing]);
+			editing.replace('KRAKEN:BTC/USD', [drawing]);
 			const geom = resolveRayGeometry(drawing.points, controller.getRenderState())!;
 			const [a, b] = geom.anchors;
 			const end = geom.segment[1];
-			expect(a.y).toBeCloseTo(controller.priceToY(150));
-			expect(b.y).toBeCloseTo(controller.priceToY(350));
+			expect(a.y).toBeCloseTo(scaleY(controller, 150));
+			expect(b.y).toBeCloseTo(scaleY(controller, 350));
 			expect((end.y - a.y) / (end.x - a.x)).toBeCloseTo((b.y - a.y) / (b.x - a.x));
 			expect(controller.getRenderState().priceScale).toEqual(before);
 		}
@@ -130,58 +137,49 @@ describe('Ray projection and interaction', () => {
 		expect(drawing.points).toEqual(saved);
 	});
 
-	it('creates by dragging, discards identical anchors, and cancels placement with Escape', () => {
-		const { controller } = setup();
-		const x = controller.indexToX(35),
-			y = controller.priceToY(250);
-		controller.setDefaultRayStyle({ ...DEFAULT_RAY_STYLE, lineStyle: 'dashed' });
-		controller.setActiveTool('ray');
+	it('creates by dragging, discards identical anchors, and cancels placement with Escape', async () => {
+		const { controller, editing } = setup();
+		const x = slotX(controller, 35),
+			y = scaleY(controller, 250);
+		await editing.commitStyle('ray', { ...DEFAULT_RAY_STYLE, lineStyle: 'dashed' });
+		editing.setActiveTool('ray');
 		pointer(controller, 'pointerdown', x, y);
-		expect(
-			pointer(controller, 'pointerup', x, y).effects.some((e) => e.type === 'create-drawing')
-		).toBe(false);
+		pointer(controller, 'pointerup', x, y);
+		expect(get(editing).drawings).toHaveLength(1);
 		pointer(controller, 'pointerdown', x, y);
-		pointer(controller, 'pointermove', controller.indexToX(45), y - 50);
-		const created = pointer(controller, 'pointerup', controller.indexToX(45), y - 50).effects.find(
-			(e) => e.type === 'create-drawing'
-		);
-		expect(created).toMatchObject({
-			draft: {
-				type: 'ray',
-				style: { lineStyle: 'dashed' },
-				points: [{ time: start + 35 * 86400 }, { time: start + 45 * 86400 }]
-			}
+		pointer(controller, 'pointermove', slotX(controller, 45), y - 50);
+		pointer(controller, 'pointerup', slotX(controller, 45), y - 50);
+		expect(get(editing).drawings).toHaveLength(2);
+		expect(get(editing).drawings[1]).toMatchObject({
+			type: 'ray',
+			style: { lineStyle: 'dashed' },
+			points: [{ time: start + 35 * 86400 }, { time: start + 45 * 86400 }]
 		});
-		expect(controller.getActiveTool()).toBe('pointer');
-		controller.setActiveTool('ray');
+		expect(get(editing).activeTool).toBe('pointer');
+		editing.setActiveTool('ray');
 		pointer(controller, 'pointerdown', x, y);
 		controller.interact({ type: 'keydown', key: 'Escape' });
 		expect(controller.getRenderState().draftDrawing).toBeNull();
-		expect(
-			pointer(controller, 'pointerup', x + 10, y).effects.some((e) => e.type === 'create-drawing')
-		).toBe(false);
+		pointer(controller, 'pointerup', x + 10, y);
+		expect(get(editing).drawings).toHaveLength(2);
 	});
 
 	it('moves from the extension, restores coincident handle edits, reverses direction, and cancels edits', async () => {
-		const { controller, drawing } = setup();
+		const { controller, editing, drawing } = setup();
 		const original = structuredClone(drawing.points);
-		const x1 = controller.indexToX(35),
-			x2 = controller.indexToX(45),
-			y = controller.priceToY(250);
+		const x1 = slotX(controller, 35),
+			x2 = slotX(controller, 45),
+			y = scaleY(controller, 250);
 		pointer(controller, 'pointerdown', x2 + 30, y);
 		pointer(controller, 'pointermove', x2 + 50, y + 10);
-		expect(pointer(controller, 'pointerup', x2 + 50, y + 10).effects).toEqual(
-			expect.arrayContaining([expect.objectContaining({ type: 'update-drawing' })])
-		);
+		pointer(controller, 'pointerup', x2 + 50, y + 10);
 		expect(controller.getRenderState().drawings[0].points).not.toEqual(original);
 		await Promise.resolve();
-		controller.setDrawings([drawing]);
-		controller.setSelectedDrawingId('ray');
+		editing.replace('KRAKEN:BTC/USD', [drawing]);
+		editing.select('ray');
 		pointer(controller, 'pointerdown', x2, y);
 		pointer(controller, 'pointermove', x1, y);
-		expect(
-			pointer(controller, 'pointerup', x1, y).effects.some((e) => e.type === 'update-drawing')
-		).toBe(false);
+		pointer(controller, 'pointerup', x1, y);
 		expect(controller.getRenderState().drawings[0].points).toEqual(original);
 		pointer(controller, 'pointerdown', x2, y);
 		pointer(controller, 'pointermove', x1 - 20, y);
@@ -197,7 +195,7 @@ describe('Ray projection and interaction', () => {
 	});
 
 	it('renders style and origin markers with finite canvas coordinates', () => {
-		const { controller, drawing } = setup();
+		const { controller, editing, drawing } = setup();
 		const context = {
 			save: vi.fn(),
 			restore: vi.fn(),
@@ -210,15 +208,15 @@ describe('Ray projection and interaction', () => {
 			setLineDash: vi.fn()
 		};
 		drawing.style = { color: '#aabbcc', opacity: 0.4, lineWidth: 3, lineStyle: 'dotted' };
-		controller.setDrawings([drawing]);
+		editing.replace('KRAKEN:BTC/USD', [drawing]);
 		drawDrawings(context as unknown as CanvasRenderingContext2D, controller.getRenderState());
 		expect(context.setLineDash).toHaveBeenCalledWith([2, 3]);
 		expect(context.lineTo).toHaveBeenCalledWith(
 			controller.getRenderState().layout.plotWidth,
-			controller.priceToY(250)
+			scaleY(controller, 250)
 		);
 		drawing.points[1] = { time: drawing.points[0].time + 3600, price: 250 };
-		controller.setDrawings([drawing]);
+		editing.replace('KRAKEN:BTC/USD', [drawing]);
 		drawDrawings(context as unknown as CanvasRenderingContext2D, controller.getRenderState());
 		expect(context.arc).toHaveBeenCalled();
 		expect(context.fill).toHaveBeenCalled();

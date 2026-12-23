@@ -7,6 +7,7 @@ import { it, expect } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { get } from 'svelte/store';
 import { ChartController } from '#lib/chart/controller.ts';
+import { priceToY } from '#lib/chart/priceScale.ts';
 import { createDrawingEditing } from '#lib/drawings/editing.ts';
 import {
 	DRAWING_TYPES,
@@ -116,11 +117,18 @@ it.each(DRAWING_TYPES)(
 			const canvas = host.querySelector('canvas')!;
 			const bounds = canvas.getBoundingClientRect();
 			const geometry = controller.getDrawingGeometry(base.id)!;
+			const state = controller.getRenderState();
 			const x = geometry.left,
 				y =
 					type === 'rectangle'
 						? geometry.top + geometry.height / 2
-						: controller.priceToY(drawing.points[0].price);
+						: priceToY(
+								drawing.points[0].price,
+								state.priceScale.min,
+								state.priceScale.max,
+								state.layout.plotHeight,
+								state.priceScale.mode
+							);
 			const pointer = (kind: string, px: number, py: number) =>
 				canvas.dispatchEvent(
 					new PointerEvent(kind, {

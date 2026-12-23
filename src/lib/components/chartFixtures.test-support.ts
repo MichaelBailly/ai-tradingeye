@@ -1,5 +1,5 @@
 import { createDrawingEditing, type DrawingPersistence } from '#lib/drawings/editing.ts';
-import type { Drawing } from '#lib/types/drawings.ts';
+import type { Drawing, CreateDrawingInput, UpdateDrawingInput } from '#lib/types/drawings.ts';
 import { get } from 'svelte/store';
 import { createIndicatorSettings } from '#lib/indicators/settings.ts';
 import {
@@ -35,24 +35,33 @@ export function testDrawingEditing(options: {
 	instrument: string;
 	drawings?: Drawing[];
 	persistence?: Partial<DrawingPersistence>;
+	onCreate?: (input: CreateDrawingInput) => void;
+	onUpdate?: (id: string, patch: UpdateDrawingInput) => void;
+	onDelete?: (id: string) => void;
 }) {
 	const editing = createDrawingEditing({
-		...options,
+		instrument: options.instrument,
+		drawings: options.drawings,
 		persistence: {
-			create: (input) =>
-				Promise.resolve({
+			create: (input) => {
+				options.onCreate?.(input);
+				return Promise.resolve({
 					...input,
 					id: `created-${nextIdentity++}`,
 					locked: false,
 					createdAt: 1,
 					updatedAt: 1
-				}),
-			update: (id, patch) =>
-				Promise.resolve({
-					...get(editing).drawings.find((d) => d.id === id)!,
-					...patch
-				} as Drawing),
-			delete: () => Promise.resolve(),
+				});
+			},
+			update: (id, patch) => {
+				options.onUpdate?.(id, patch);
+				const current = get(editing).drawings.find((drawing) => drawing.id === id);
+				return Promise.resolve(current ? ({ ...current, ...patch } as Drawing) : undefined);
+			},
+			delete: (id) => {
+				options.onDelete?.(id);
+				return Promise.resolve();
+			},
 			...options.persistence
 		}
 	});
