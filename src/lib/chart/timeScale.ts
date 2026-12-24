@@ -109,17 +109,19 @@ export function getVisibleIndexRange(
 	plotWidth: number,
 	candleCount: number
 ): ViewportIndexSlice {
-	if (candleCount <= 0 || plotWidth <= 0 || viewport.candleStep <= 0) {
+	if (candleCount <= 0) {
 		return { startIndex: 0, endIndex: -1 };
 	}
 
-	const leftFloat = xToIndex(0, viewport, plotWidth);
-	const rightFloat = xToIndex(plotWidth, viewport, plotWidth);
+	const slotRange = getVisibleSlotRange(viewport, plotWidth);
+	if (slotRange.endIndex < slotRange.startIndex) {
+		return slotRange;
+	}
 
-	const startIndex = Math.max(0, Math.floor(leftFloat));
-	const endIndex = Math.min(candleCount - 1, Math.ceil(rightFloat));
-
-	return { startIndex, endIndex };
+	return {
+		startIndex: Math.max(0, slotRange.startIndex),
+		endIndex: Math.min(candleCount - 1, slotRange.endIndex)
+	};
 }
 
 export function getVisibleSlotRange(viewport: Viewport, plotWidth: number): ViewportIndexSlice {
