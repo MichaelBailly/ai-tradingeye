@@ -11,6 +11,7 @@ import { render } from 'vitest-browser-svelte';
 import { ChartController, DEFAULT_RIGHT_OFFSET_SLOTS } from '#lib/chart/controller.ts';
 import { indexToTimestamp } from '#lib/chart/drawings.ts';
 import { PRICE_SCALE_STORAGE_KEY, RECTANGLE_STYLE_STORAGE_KEY } from '#lib/chart/preferences.ts';
+import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
 import type {
 	Drawing,
 	DrawingDraft,
@@ -495,6 +496,95 @@ describe('CandlestickChart.svelte', () => {
 					maximumFractionDigits: 1
 				})
 			);
+		} finally {
+			host.remove();
+		}
+	});
+
+	it('falls back to the Forming Candle OHLCV and Indicator readouts when hovering a projected future slot', async () => {
+		const host = document.createElement('div');
+		host.style.width = '900px';
+		host.style.height = '500px';
+		document.body.appendChild(host);
+
+		try {
+			const candles = makeSampleCandles();
+			const latest = candles[candles.length - 1];
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
+			const indicatorSettings = testIndicatorSettings({
+				bollinger: {
+					...DEFAULT_APPLIED_INDICATOR_SETTINGS.bollinger,
+					enabled: true
+				},
+				rsi: {
+					...DEFAULT_APPLIED_INDICATOR_SETTINGS.rsi,
+					enabled: true
+				}
+			});
+
+			await render(CandlestickChart, {
+				target: host,
+				props: {
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1D',
+					candles,
+					controller,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD', drawings: [] }),
+					indicatorSettings
+				}
+			});
+			await nextPaint();
+
+			const latestBollingerText = host.querySelector(
+				'[data-testid="bollinger-readout"]'
+			)!.textContent;
+			const latestRsiText = host.querySelector('[data-testid="rsi-readout"]')!.textContent;
+			const latestOpenText = latest.open.toLocaleString('en-US', {
+				minimumFractionDigits: 1,
+				maximumFractionDigits: 1
+			});
+
+			// First hover an earlier candle so the readouts move away from the Forming Candle
+			const canvas = host.querySelector('canvas')!;
+			const rect = canvas.getBoundingClientRect();
+			const earlierIndex = 30;
+			canvas.dispatchEvent(
+				new PointerEvent('pointermove', {
+					clientX: rect.left + slotX(controller, earlierIndex),
+					clientY: rect.top + 150,
+					bubbles: true
+				})
+			);
+			await nextPaint();
+			expect(controller.getRenderState().crosshair?.candleIndex).toBe(earlierIndex);
+			expect(host.querySelector('[data-testid="bollinger-readout"]')!.textContent).not.toBe(
+				latestBollingerText
+			);
+			expect(host.querySelector('[data-testid="rsi-readout"]')!.textContent).not.toBe(
+				latestRsiText
+			);
+
+			// Move pointer into a projected future slot past the Forming Candle
+			const futureSlot = candles.length + 3;
+			canvas.dispatchEvent(
+				new PointerEvent('pointermove', {
+					clientX: rect.left + slotX(controller, futureSlot),
+					clientY: rect.top + 150,
+					bubbles: true
+				})
+			);
+			await nextPaint();
+
+			const futureCrosshair = controller.getRenderState().crosshair;
+			expect(futureCrosshair).not.toBeNull();
+			expect(futureCrosshair!.slotIndex).toBe(futureSlot);
+			expect(futureCrosshair!.candleIndex).toBeNull();
+			expect(futureCrosshair!.candle).toBeNull();
+			await expect.element(page.getByTestId('legend-open')).toHaveTextContent(latestOpenText);
+			expect(host.querySelector('[data-testid="bollinger-readout"]')!.textContent).toBe(
+				latestBollingerText
+			);
+			expect(host.querySelector('[data-testid="rsi-readout"]')!.textContent).toBe(latestRsiText);
 		} finally {
 			host.remove();
 		}

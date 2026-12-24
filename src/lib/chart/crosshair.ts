@@ -1,15 +1,9 @@
 import type { AssetClass, Candle, Timeframe } from '#lib/types/market.ts';
 import { snapPixel } from './canvas';
 import { formatPrice } from './priceScale';
-import { indexToX, xToIndex } from './timeScale';
+import { indexToTimestamp, indexToX, xToIndex } from './timeScale';
 import { formatCrosshairTime, type TimezoneMode } from './timezone';
-import type {
-	ChartLayout,
-	ChartTheme,
-	CrosshairState,
-	Viewport,
-	ViewportIndexSlice
-} from './types';
+import type { ChartLayout, ChartTheme, CrosshairState, Viewport } from './types';
 
 export interface CrosshairPointer {
 	x: number;
@@ -19,7 +13,6 @@ export interface CrosshairPointer {
 export function resolveCrosshair(params: {
 	pointer: CrosshairPointer | null;
 	candles: readonly Candle[];
-	viewportRange: ViewportIndexSlice;
 	viewport: Viewport;
 	layout: ChartLayout;
 	yToPrice: (y: number) => number;
@@ -31,17 +24,22 @@ export function resolveCrosshair(params: {
 	const {
 		pointer,
 		candles,
-		viewportRange,
 		viewport,
 		layout,
 		yToPrice,
 		timezone,
-		timeframe,
+		timeframe = '1D',
 		priceDecimals,
 		assetClass
 	} = params;
 
-	if (!pointer || candles.length === 0 || layout.plotWidth <= 0 || layout.plotHeight <= 0) {
+	if (
+		!pointer ||
+		candles.length === 0 ||
+		layout.plotWidth <= 0 ||
+		layout.plotHeight <= 0 ||
+		viewport.candleStep <= 0
+	) {
 		return null;
 	}
 
@@ -54,30 +52,29 @@ export function resolveCrosshair(params: {
 		return null;
 	}
 
-	if (viewportRange.endIndex < viewportRange.startIndex) {
-		return null;
-	}
-
 	const rawIndex = xToIndex(pointer.x, viewport, layout.plotWidth);
-	const snappedIndex = Math.max(
-		viewportRange.startIndex,
-		Math.min(viewportRange.endIndex, Math.round(rawIndex))
-	);
-	const candle = candles[snappedIndex];
-	if (!candle) return null;
+	const roundedSlot = Math.round(rawIndex);
+	const slotIndex = roundedSlot === 0 ? 0 : roundedSlot;
+	const openTime = indexToTimestamp(slotIndex, candles, timeframe);
+	if (openTime === null) return null;
 
-	const x = indexToX(snappedIndex, viewport, layout.plotWidth);
+	const hasCandle = slotIndex >= 0 && slotIndex < candles.length;
+	const candleIndex = hasCandle ? slotIndex : null;
+	const candle = hasCandle ? candles[slotIndex] : null;
+
+	const x = indexToX(slotIndex, viewport, layout.plotWidth);
 	const y = pointer.y;
 	const price = yToPrice(y);
 
 	return {
-		candleIndex: snappedIndex,
+		slotIndex,
+		candleIndex,
 		candle,
 		x,
 		y,
 		price,
 		priceLabel: formatPrice(price, priceDecimals, assetClass),
-		timeLabel: formatCrosshairTime(candle.openTime, timezone, timeframe)
+		timeLabel: formatCrosshairTime(openTime, timezone, timeframe)
 	};
 }
 

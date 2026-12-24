@@ -53,8 +53,9 @@ export interface PriceTick {
 }
 
 export interface CrosshairState {
-	candleIndex: number;
-	candle: Candle;
+	slotIndex: number;
+	candleIndex: number | null;
+	candle: Candle | null;
 	x: number;
 	y: number;
 	price: number;
