@@ -615,7 +615,6 @@ export class ViewportModel {
 		);
 		const timeTicks = computeTimeTicks(
 			this._candles,
-			viewportRange,
 			this._viewport,
 			this._layout.plotWidth,
 			90,
@@ -625,7 +624,6 @@ export class ViewportModel {
 		const crosshair = resolveCrosshair({
 			pointer: this.crosshairPointer,
 			candles: this._candles,
-			viewportRange,
 			viewport: this._viewport,
 			layout: this._layout,
 			yToPrice: (y) => this.yToPrice(y),

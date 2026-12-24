@@ -57,7 +57,7 @@ The vertical mapping from price values to screen position, operating in either l
 _Avoid_: Y-axis, vertical scale
 
 **Time Scale**:
-The slot-based horizontal mapping from sequential **Candle** indices to screen position, displaying UTC-aligned timestamps in either local or UTC time.
+The slot-based horizontal mapping from sequential **Candle** indices—including projected slots before and after loaded **Candles**—to screen position, displaying UTC-aligned timestamps in either local or UTC time.
 _Avoid_: X-axis, horizontal axis
 
 **Chart Appearance**:
