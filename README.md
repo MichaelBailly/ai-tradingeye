@@ -49,3 +49,4 @@ Use [`scripts/publish-tickets.mjs`](./scripts/README.md) to publish JSON/YAML ti
 - Domain vocabulary: [`GLOSSARY.md`](./GLOSSARY.md)
 - Architecture decisions: [`docs/adr/`](./docs/adr/)
 - Agent instructions and repo conventions: [`AGENTS.md`](./AGENTS.md)
+- UI & component coding standards: [`CODING_STANDARDS.md`](./CODING_STANDARDS.md)

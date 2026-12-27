@@ -35,29 +35,10 @@ Single canonical workflow for all implementation, spec, and documentation runs:
 - Every test must execute at least one assertion. The Bun preload in `scripts/test-assertions.mjs` and Vitest's `requireAssertions` enforce this. Both runners support the existing `vitest` imports.
 - Use Electron's built-in `node:sqlite`. Keep ordered migrations in `desktop/database.ts`.
 - Keep the renderer sandboxed and context-isolated. Only the dedicated `e2e/desktop/main.mjs` entry may install test hooks. Exclude test bundles from packaging.
-- **Svelte 5 writable `$derived` draft reset**: Overridden writable `$derived` form drafts (e.g., `let input = $derived(String(prop))`) only recompute when their tracked prop changes. If a user enters an invalid draft while the prop is already at its default value, calling `onReset()` leaves the prop unchanged—explicitly reassign draft and error state in the reset handler (see `src/lib/components/BollingerSettingsModal.svelte`).
-
-## UI Conventions
-
-- **Settings modals**: Compose with `SettingsDialog.svelte` (backdrop dismissal, `Escape`, focus trap via `trapDialogFocus` in `dialogFocus.ts`, chart shortcut/pointer isolation, and standard header/tabs/footer). Reuse `SettingsField.svelte`, `SegmentedControl.svelte`, and `ColorSliderRow.svelte` for form controls.
-- **Floating Drawing toolbars**: Follow [ADR-0020](docs/adr/0020-floating-drawing-toolbar-contract.md). Name adapters `<Name>FloatingToolbar.svelte` and use `FloatingDrawingToolbar.svelte` with `ToolbarProperty.svelte` for editor groups. Put Drawing-specific controls first in its horizontally scrollable area. Use text alone for specialized actions (e.g. Extend Right) and labels with property editors. The shared component adds a divider only when needed and keeps Settings, Lock and Delete visible in that order. Use icons alone with accessible names and tooltips for these three actions. Never hide labels or swap representations to fit.
-- **Floating toolbar actions**: Use `ToolbarAction.svelte` for 28 px high buttons, 28 px square icon buttons, 16 px icons and 4 px gaps. Show current toggle state with an accent background and `aria-pressed`. The lock icon shows current state and its tooltip names the next action. When Lock All Drawings applies, disable the lock and explain why. Keep Delete neutral until hover or keyboard focus, then show red.
-- **Icons**: Reuse `CloseIcon.svelte` and `SettingsGearIcon.svelte` instead of inlining duplicate SVGs.
-- **Popovers & menus**: Dismiss on `Escape` and outside `pointerdown` using `<svelte:window onpointerdown={...} onkeydown={...} />` with `rootEl?.contains(event.target)` (see `src/lib/components/IndicatorsMenu.svelte`).
-- **Chart shortcut & pointer isolation**: Add `data-suppress-chart-shortcuts="true"` and stop pointer/mouse/wheel propagation on overlays and dialogs so chart pan/zoom and shortcuts do not fire underneath.
-- **Theme palette**: Use the existing dark palette (`#131722` canvas/input background, `#1e222d` modal/panel surface, `#2a2e39` dividers/hover, `#363a45` borders, `#d1d4dc` primary text, `#787b86` muted text, `#2962ff` accent, `#ef5350` error).
-
-## Svelte MCP (Optional)
-
-When the Svelte MCP server is available in your session, use it for Svelte 5 / SvelteKit documentation and code validation. If it is not configured in your environment (for example, in Codex sessions), skip it and proceed without probing for MCP tools.
-
-- `list-sections`: Discover available Svelte 5 / SvelteKit documentation sections first when researching Svelte topics.
-- `get-documentation`: Fetch all relevant sections identified via `list-sections`.
-- `svelte-autofixer`: Run on Svelte components you write or edit. Fix all errors. Review each distinct suggestion. Fix suggestions that identify a problem introduced by the change. Explain why any remaining suggestion requires no change.
-- `playground-link`: Only generate on explicit user request, and never for code written into project files.
 
 ## Agent Skills & Domain Docs
 
+- **Coding standards & UI conventions**: Read [`CODING_STANDARDS.md`](CODING_STANDARDS.md) when editing `src/lib/components/`, writing Svelte components, or reviewing code.
 - **Domain vocabulary & ADRs**: Read `GLOSSARY.md` and relevant `docs/adr/` entries before exploring or naming domain concepts. See `docs/agents/domain.md`.
 - **Issue tracker**: Read `docs/agents/issue-tracker.md` before fetching, creating, or updating GitHub issues or specs (`MichaelBailly/ai-tradingeye` via `gh`).
 - **Triage labels**: Read `docs/agents/triage-labels.md` when triaging or applying canonical labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`).
