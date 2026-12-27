@@ -15,7 +15,7 @@ async function dragOnCanvas(canvas, fromX, fromY, toX, toY) {
 }
 
 console.log(
-	'creates Rectangle, Ray, and Fibonacci Retracement drawings, isolates per Instrument, and restores them after app restart'
+	'creates Rectangle, Ray, Fibonacci Retracement, and Horizontal Line drawings, isolates per Instrument, and restores them after app restart'
 );
 {
 	const chartPage = await $('[data-testid="desktop-chart-page"]');
@@ -73,18 +73,93 @@ console.log(
 		}
 	);
 
+	// 3b. Create a Horizontal Line via single click, drag vertically, edit Settings, save/apply template, lock/unlock, copy/paste
+	await $('[data-testid="tool-horizontal-line"]').click();
+	await browser
+		.action('pointer', { parameters: { pointerType: 'mouse' } })
+		.move({ origin: canvas, x: 0, y: 0 })
+		.down()
+		.up()
+		.perform();
+
+	await browser.waitUntil(
+		async () => Number(await chartPage.getAttribute('data-drawing-count')) === 4,
+		{
+			timeout: 10_000,
+			timeoutMsg: 'Expected Horizontal Line drawing to be created and persisted'
+		}
+	);
+
+	// Drag the Horizontal Line vertically
+	await dragOnCanvas(canvas, 0, 0, 0, -25);
+
+	// Open Horizontal Line Settings via floating toolbar
+	const hlineToolbar = await $('[data-testid="horizontal-line-floating-toolbar"]');
+	await hlineToolbar.waitForDisplayed({ timeout: 5_000 });
+	await hlineToolbar.$('[data-testid="toolbar-settings-btn"]').click();
+	const hlineModal = await $('[data-testid="horizontal-line-settings-modal"]');
+	await hlineModal.waitForDisplayed({ timeout: 5_000 });
+
+	// Edit style (showPriceLabel) and Price-only Coordinates, then save and apply a Horizontal Line template
+	const showPriceToggle = await hlineModal.$('[data-testid="horizontal-line-show-price-label"]');
+	await showPriceToggle.click();
+	const priceInput = await hlineModal.$('[data-testid="settings-price-1"]');
+	await priceInput.setValue('43500');
+	await hlineModal.$('[data-testid="settings-apply-coordinates"]').click();
+
+	const templateNameInput = await hlineModal.$('input[aria-label="Drawing Template name"]');
+	await templateNameInput.setValue('Support Level');
+	await hlineModal.$('button=Save as template').click();
+	const savedStatus = await hlineModal.$('p=Drawing Template “Support Level” saved.');
+	await savedStatus.waitForDisplayed({ timeout: 10_000 });
+	await hlineModal.$('button=Reset defaults').click();
+	await hlineModal.$('button=Apply template').click();
+	await browser.keys('Escape');
+	await browser.waitUntil(async () => !(await hlineModal.isDisplayed()), {
+		timeout: 5_000,
+		timeoutMsg: 'Expected Horizontal Line settings modal to close on Escape'
+	});
+
+	// Lock & unlock the Horizontal Line via floating toolbar
+	await hlineToolbar.$('[aria-label="Lock Drawing"]').click();
+	await hlineToolbar.$('[aria-label="Unlock Drawing"]').waitForDisplayed({ timeout: 5_000 });
+	await hlineToolbar.$('[aria-label="Unlock Drawing"]').click();
+	await hlineToolbar.$('[aria-label="Lock Drawing"]').waitForDisplayed({ timeout: 5_000 });
+
+	// Copy & paste the Horizontal Line, then delete the copy so 4 drawings remain
+	await browser.execute(() => {
+		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+	});
+	await browser.keys('Control+c');
+	await browser.keys('Control+v');
+	await browser.waitUntil(
+		async () => Number(await chartPage.getAttribute('data-drawing-count')) === 5,
+		{
+			timeout: 10_000,
+			timeoutMsg: 'Expected Horizontal Line copy to be pasted'
+		}
+	);
+	await hlineToolbar.$('[data-testid="toolbar-delete-btn"]').click();
+	await browser.waitUntil(
+		async () => Number(await chartPage.getAttribute('data-drawing-count')) === 4,
+		{
+			timeout: 10_000,
+			timeoutMsg: 'Expected pasted Horizontal Line copy to be deleted'
+		}
+	);
+
 	// Magnet Mode keeps the selected strength across Instrument and Timeframe changes.
 	await $('[aria-label="Magnet strength"]').click();
 	await $('button=Strong').click();
 	assert.equal(await $('[aria-label="Magnet Mode"]').getAttribute('aria-pressed'), 'true');
 
-	// 4. Switch Timeframe to 4H: all 3 BTC/USD drawings remain visible
+	// 4. Switch Timeframe to 4H: all 4 BTC/USD drawings remain visible
 	await $('button=4H').click();
 	await browser.waitUntil(
 		async () => (await chartPage.getAttribute('data-loaded-timeframe')) === '4H',
 		{ timeout: 15_000, timeoutMsg: 'Expected timeframe switch to 4H' }
 	);
-	assert.equal(Number(await chartPage.getAttribute('data-drawing-count')), 3);
+	assert.equal(Number(await chartPage.getAttribute('data-drawing-count')), 4);
 
 	// 5. Switch Instrument to ETH/USD: drawings are isolated per Instrument
 	await $('[data-testid="instrument-switcher-trigger"]').click();
@@ -112,11 +187,11 @@ console.log(
 			const inst = await chartPage.getAttribute('data-loaded-instrument');
 			const tf = await chartPage.getAttribute('data-loaded-timeframe');
 			const count = Number(await chartPage.getAttribute('data-drawing-count'));
-			return inst === 'KRAKEN:BTC/USD' && tf === '1D' && count === 3;
+			return inst === 'KRAKEN:BTC/USD' && tf === '1D' && count === 4;
 		},
 		{
 			timeout: 15_000,
-			timeoutMsg: 'Expected return to KRAKEN:BTC/USD 1D with all 3 drawings'
+			timeoutMsg: 'Expected return to KRAKEN:BTC/USD 1D with all 4 drawings'
 		}
 	);
 
@@ -155,12 +230,12 @@ console.log(
 		async () => {
 			const inst = await reloadedPage.getAttribute('data-loaded-instrument');
 			const drawingCount = Number(await reloadedPage.getAttribute('data-drawing-count'));
-			return inst === 'KRAKEN:BTC/USD' && drawingCount === 3;
+			return inst === 'KRAKEN:BTC/USD' && drawingCount === 4;
 		},
 		{
 			timeout: 20_000,
 			timeoutMsg:
-				'Expected all 3 BTC/USD drawings (Rectangle, Ray, Fibonacci) to re-hydrate from SQLite after WebView reload'
+				'Expected all 4 BTC/USD drawings (Rectangle, Ray, Fibonacci, Horizontal Line) to re-hydrate from SQLite after WebView reload'
 		}
 	);
 }

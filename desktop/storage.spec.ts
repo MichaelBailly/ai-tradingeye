@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { openDatabase, transaction } from './database.ts';
 import { createDrawings } from './drawings.ts';
-import { DEFAULT_RECTANGLE_STYLE } from '#lib/types/drawings.ts';
+import { DEFAULT_HORIZONTAL_LINE_STYLE, DEFAULT_RECTANGLE_STYLE } from '#lib/types/drawings.ts';
 import { importHistory, dailyRows } from './zip.ts';
 it('rolls back writes, upgrades legacy weeks and refuses newer schemas', () => {
 	const dir = mkdtempSync(join(tmpdir(), 'migration-'));
@@ -198,5 +198,58 @@ it('defaults legacy Lock All Drawings preferences safely and persists the toggle
 		expect(loadPreferences(file).preferences.lockAllDrawings).toBe(false);
 	} finally {
 		rmSync(dir, { recursive: true });
+	}
+});
+
+it('round-trips 1-point Horizontal Line Drawings and Drawing Templates in SQLite', () => {
+	const db = openDatabase(':memory:');
+	try {
+		const drawings = createDrawings(db);
+		const created = drawings.createDrawing({
+			input: {
+				instrument: 'KRAKEN:BTC/USD',
+				type: 'horizontal_line',
+				points: [{ time: 1704067200, price: 42500.5 }],
+				style: { ...DEFAULT_HORIZONTAL_LINE_STYLE, color: '#ff9800', showPriceLabel: true }
+			}
+		});
+		expect(created).toMatchObject({
+			type: 'horizontal_line',
+			points: [{ time: 1704067200, price: 42500.5 }],
+			style: { color: '#ff9800', showPriceLabel: true }
+		});
+
+		const updated = drawings.updateDrawing({
+			id: created.id,
+			input: {
+				points: [{ time: 1704067200, price: 43000 }],
+				style: { ...DEFAULT_HORIZONTAL_LINE_STYLE, color: '#ff9800', showPriceLabel: false }
+			}
+		});
+		expect(updated).toMatchObject({
+			points: [{ time: 1704067200, price: 43000 }],
+			style: { showPriceLabel: false }
+		});
+		expect(drawings.listDrawings({ instrument: 'KRAKEN:BTC/USD' }).drawings).toEqual([updated]);
+
+		const tpl = drawings.createTemplate({
+			input: {
+				type: 'horizontal_line',
+				name: 'Key Level',
+				style: {
+					color: '#26a69a',
+					opacity: 0.9,
+					lineWidth: 2,
+					lineStyle: 'dashed',
+					showPriceLabel: false
+				}
+			}
+		});
+		expect(drawings.listTemplates({ type: 'horizontal_line' }).templates).toEqual([tpl]);
+
+		drawings.deleteDrawing({ id: created.id });
+		expect(drawings.listDrawings({ instrument: 'KRAKEN:BTC/USD' }).drawings).toEqual([]);
+	} finally {
+		db.close();
 	}
 });

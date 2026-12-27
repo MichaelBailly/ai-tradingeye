@@ -9,9 +9,4 @@
 	let { onOpenSettings, ...props }: Props = $props();
 </script>
 
-<FloatingDrawingToolbar
-	name="Horizontal Line"
-	kind="horizontal-line"
-	{onOpenSettings}
-	{...props}
-/>
+<FloatingDrawingToolbar name="Horizontal Line" kind="horizontal-line" {onOpenSettings} {...props} />

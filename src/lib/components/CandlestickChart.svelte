@@ -788,7 +788,8 @@
 				if (settingsHorizontalLine) void editing.applyTemplate(settingsHorizontalLine.id, template);
 			}}
 			onPreviewStyle={(style: HorizontalLineStyle, deferSave?: boolean) => {
-				if (settingsHorizontalLine) editing.previewStyle(settingsHorizontalLine.id, style, deferSave);
+				if (settingsHorizontalLine)
+					editing.previewStyle(settingsHorizontalLine.id, style, deferSave);
 			}}
 			onCommitStyle={(style: HorizontalLineStyle) => {
 				if (settingsHorizontalLine) handleCommitDrawingStyle(settingsHorizontalLine.id, style);

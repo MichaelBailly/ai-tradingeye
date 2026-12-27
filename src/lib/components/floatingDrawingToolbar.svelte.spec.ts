@@ -54,7 +54,12 @@ it.each(DRAWING_TYPES)(
 			{ time: candles[30].openTime, price: 90 }
 		] as [Drawing['points'][0], Drawing['points'][0]];
 		const drawings = {
-			rectangle: { ...base, type: 'rectangle', points: twoPoints, style: { ...DEFAULT_RECTANGLE_STYLE } },
+			rectangle: {
+				...base,
+				type: 'rectangle',
+				points: twoPoints,
+				style: { ...DEFAULT_RECTANGLE_STYLE }
+			},
 			ray: { ...base, type: 'ray', points: twoPoints, style: { ...DEFAULT_RAY_STYLE } },
 			horizontal_line: {
 				...base,

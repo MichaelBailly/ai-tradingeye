@@ -361,9 +361,7 @@ export class ChartInteraction {
 		const pointsChanged = nextPoints.some((point, index) => {
 			const initial = initialDrawing.points[index];
 			return (
-				!initial ||
-				point.time !== initial.time ||
-				Math.abs(point.price - initial.price) > 1e-12
+				!initial || point.time !== initial.time || Math.abs(point.price - initial.price) > 1e-12
 			);
 		});
 

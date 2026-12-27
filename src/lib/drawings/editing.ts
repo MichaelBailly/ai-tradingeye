@@ -118,7 +118,12 @@ function styleIntent(
 				]);
 		return Object.keys(fields).length ? [{ kind: 'horizontalLineStyle', fields }] : [];
 	}
-	if ('lineStyle' in previous && 'lineStyle' in next && !('showPriceLabel' in previous) && !('showPriceLabel' in next)) {
+	if (
+		'lineStyle' in previous &&
+		'lineStyle' in next &&
+		!('showPriceLabel' in previous) &&
+		!('showPriceLabel' in next)
+	) {
 		const fields = replaceAll
 			? { ...next }
 			: changedFields(previous, next, ['color', 'opacity', 'lineWidth', 'lineStyle']);

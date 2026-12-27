@@ -81,9 +81,7 @@
 
 	const syncedPrice = $derived(formatPriceForInput(drawing.points[0].price));
 	let priceInput = $derived((void canonicalDrawingId, syncedPrice));
-	let coordinatesError = $derived<string | null>(
-		(void canonicalDrawingId, void syncedPrice, null)
-	);
+	let coordinatesError = $derived<string | null>((void canonicalDrawingId, void syncedPrice, null));
 	const isDirty = $derived(priceInput !== syncedPrice);
 
 	function handleCoordinatesSubmit(event: SubmitEvent): void {

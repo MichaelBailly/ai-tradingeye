@@ -5,7 +5,7 @@ import path from 'node:path';
 import process from 'node:process';
 
 console.log(
-	'restores persisted Rectangle, Ray, and Fibonacci Retracement drawings from SQLite after a full desktop app restart'
+	'restores persisted Rectangle, Ray, Fibonacci Retracement, and Horizontal Line drawings from SQLite after a full desktop app restart'
 );
 {
 	const chartPage = await $('[data-testid="desktop-chart-page"]');
@@ -15,12 +15,12 @@ console.log(
 		async () => {
 			const inst = await chartPage.getAttribute('data-loaded-instrument');
 			const drawingCount = Number(await chartPage.getAttribute('data-drawing-count'));
-			return inst === 'KRAKEN:BTC/USD' && drawingCount === 3;
+			return inst === 'KRAKEN:BTC/USD' && drawingCount === 4;
 		},
 		{
 			timeout: 20_000,
 			timeoutMsg:
-				'Expected all 3 BTC/USD drawings created in the previous desktop session to persist across native app restart'
+				'Expected all 4 BTC/USD drawings created in the previous desktop session to persist across native app restart'
 		}
 	);
 	const magnet = await $('[aria-label="Magnet Mode"]');

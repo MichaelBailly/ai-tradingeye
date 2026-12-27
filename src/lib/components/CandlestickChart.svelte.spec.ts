@@ -1919,8 +1919,7 @@ describe('CandlestickChart.svelte', () => {
 				instrument: 'KRAKEN:BTC/USD',
 				drawings: [rectDrawing],
 				onUpdate: (id, patch) => {
-					if (patch.points && patch.points.length === 2)
-						updates.push({ id, points: patch.points });
+					if (patch.points && patch.points.length === 2) updates.push({ id, points: patch.points });
 				}
 			});
 			await render(CandlestickChart, {

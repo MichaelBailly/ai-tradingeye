@@ -165,10 +165,7 @@ export interface HorizontalLineDrawing {
 }
 
 export type Drawing =
-	| RectangleDrawing
-	| FibonacciRetracementDrawing
-	| RayDrawing
-	| HorizontalLineDrawing;
+	RectangleDrawing | FibonacciRetracementDrawing | RayDrawing | HorizontalLineDrawing;
 
 export interface RectangleDraft {
 	type: 'rectangle';
@@ -284,9 +281,7 @@ export function validateRayStyle(
 	};
 }
 
-export function validateHorizontalLinePoints(
-	raw: unknown
-): ValidationResult<HorizontalLinePoints> {
+export function validateHorizontalLinePoints(raw: unknown): ValidationResult<HorizontalLinePoints> {
 	if (!Array.isArray(raw) || raw.length !== 1) {
 		return { ok: false, error: 'Horizontal Line points must be a 1-element array.' };
 	}
