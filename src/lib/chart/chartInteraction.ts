@@ -34,6 +34,9 @@ import {
 import type { ViewportModel } from '#lib/chart/viewportModel.ts';
 import type { ChartRenderState, ChartLayout } from '#lib/chart/types.ts';
 
+export const VERTICAL_WHEEL_SCALE_SENSITIVITY = 0.0015;
+const PINCH_WHEEL_ZOOM_SENSITIVITY = 0.01;
+
 export type ChartHitZone = 'plot' | 'rsi' | 'price-scale' | 'time-scale' | 'corner';
 
 export function hitTestZone(x: number, y: number, layout: ChartLayout): ChartHitZone {
@@ -659,12 +662,14 @@ export class ChartInteraction {
 					const dy = command.deltaY * scale;
 					if (zone === 'price-scale') {
 						if (dy !== 0 && Math.abs(dy) >= Math.abs(dx))
-							this.model.scalePriceByFactor(Math.exp(dy * 0.0025));
+							this.model.scalePriceByFactor(Math.exp(dy * VERTICAL_WHEEL_SCALE_SENSITIVITY));
 					} else if (command.ctrlKey) {
-						if (dy !== 0) this.model.zoomSmoothAt(Math.exp(-dy * 0.01), command.x);
+						if (dy !== 0)
+							this.model.zoomSmoothAt(Math.exp(-dy * PINCH_WHEEL_ZOOM_SENSITIVITY), command.x);
 					} else if (Math.abs(dx) > 0 && Math.abs(dx) >= Math.abs(dy)) {
 						this.model.panByPixels(-dx);
-					} else if (dy !== 0) this.model.zoomSmoothAt(Math.exp(-dy * 0.0025), command.x);
+					} else if (dy !== 0)
+						this.model.zoomSmoothAt(Math.exp(-dy * VERTICAL_WHEEL_SCALE_SENSITIVITY), command.x);
 				}
 				return { effects: [{ type: 'prevent-default' }] };
 			}

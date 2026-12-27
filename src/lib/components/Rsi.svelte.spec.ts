@@ -8,6 +8,7 @@ import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSetti
 import { page } from 'vitest/browser';
 import { expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { VERTICAL_WHEEL_SCALE_SENSITIVITY } from '#lib/chart/chartInteraction.ts';
 import { ChartController } from '#lib/chart/controller.ts';
 import { DEFAULT_RECTANGLE_STYLE, type Drawing } from '#lib/types/drawings.ts';
 import type { Candle } from '#lib/types/market.ts';
@@ -31,7 +32,7 @@ function zoomAt(controller: ChartController, factor: number, anchorX: number) {
 		x: anchorX,
 		y: 50,
 		deltaX: 0,
-		deltaY: -Math.log(factor) / 0.0025,
+		deltaY: -Math.log(factor) / VERTICAL_WHEEL_SCALE_SENSITIVITY,
 		deltaMode: 0,
 		ctrlKey: false
 	});
