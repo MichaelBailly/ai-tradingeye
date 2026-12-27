@@ -152,6 +152,10 @@ _Avoid_: Box, zone, range
 A two-point **Drawing** that starts at its first anchor, passes through its second anchor, and extends indefinitely in that direction, remaining straight in the active **Price Scale** mode.
 _Avoid_: Line, Trend Line, Segment
 
+**Horizontal Line**:
+A single-point **Drawing** anchored at a UTC timestamp and price that spans the full width of the chart at that fixed price level across all **Timeframes** of an **Instrument**.
+_Avoid_: Price line, Support line, Resistance line, Horizontal Ray
+
 **Fibonacci Retracement**:
 A two-point **Drawing** whose first anchor represents `0` (`0%`) and second anchor represents `1` (`100%`), regardless of drawing direction, with Reverse exchanging those assignments. Its horizontal retracement and extension price levels follow the active **Price Scale** mode.
 _Avoid_: Fib, Retracement, Fib Tool

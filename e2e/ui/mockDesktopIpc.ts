@@ -14,6 +14,7 @@ import type {
 	CreateDrawingInput,
 	Drawing,
 	FibonacciRetracementStyle,
+	HorizontalLineStyle,
 	RayStyle,
 	RectangleStyle,
 	UpdateDrawingInput
@@ -69,7 +70,11 @@ export async function installMockDesktopIpc(
 			}
 
 			function isRayStyle(style: Drawing['style']): style is RayStyle {
-				return 'lineStyle' in style;
+				return 'lineStyle' in style && !('showPriceLabel' in style);
+			}
+
+			function isHorizontalLineStyle(style: Drawing['style']): style is HorizontalLineStyle {
+				return 'showPriceLabel' in style;
 			}
 
 			function isFibonacciRetracementStyle(
@@ -83,19 +88,36 @@ export async function installMockDesktopIpc(
 					locked: input.locked ?? false,
 					id,
 					instrument: input.instrument,
-					points: [{ ...input.points[0] }, { ...input.points[1] }] satisfies Drawing['points'],
 					createdAt: now,
 					updatedAt: now
 				};
 				switch (input.type) {
 					case 'rectangle':
-						return { ...base, type: 'rectangle', style: { ...input.style } };
+						return {
+							...base,
+							type: 'rectangle',
+							points: [{ ...input.points[0] }, { ...input.points[1] }],
+							style: { ...input.style }
+						};
 					case 'ray':
-						return { ...base, type: 'ray', style: { ...input.style } };
+						return {
+							...base,
+							type: 'ray',
+							points: [{ ...input.points[0] }, { ...input.points[1] }],
+							style: { ...input.style }
+						};
+					case 'horizontal_line':
+						return {
+							...base,
+							type: 'horizontal_line',
+							points: [{ ...input.points[0] }],
+							style: { ...input.style }
+						};
 					case 'fibonacci_retracement':
 						return {
 							...base,
 							type: 'fibonacci_retracement',
+							points: [{ ...input.points[0] }, { ...input.points[1] }],
 							style: structuredClone(input.style)
 						};
 				}
@@ -107,13 +129,15 @@ export async function installMockDesktopIpc(
 				now: number
 			): Drawing {
 				const locked = patch.locked ?? existing.locked;
-				const points = patch.points ?? existing.points;
 				switch (existing.type) {
 					case 'rectangle':
 						return {
 							...existing,
 							locked,
-							points,
+							points:
+								patch.points && patch.points.length === 2
+									? [{ ...patch.points[0] }, { ...patch.points[1] }]
+									: existing.points,
 							style:
 								patch.style && isRectangleStyle(patch.style)
 									? { ...existing.style, ...patch.style }
@@ -124,9 +148,23 @@ export async function installMockDesktopIpc(
 						return {
 							...existing,
 							locked,
-							points,
+							points:
+								patch.points && patch.points.length === 2
+									? [{ ...patch.points[0] }, { ...patch.points[1] }]
+									: existing.points,
 							style:
 								patch.style && isRayStyle(patch.style)
+									? { ...existing.style, ...patch.style }
+									: existing.style,
+							updatedAt: now
+						};
+					case 'horizontal_line':
+						return {
+							...existing,
+							locked,
+							points: patch.points ? [{ ...patch.points[0] }] : existing.points,
+							style:
+								patch.style && isHorizontalLineStyle(patch.style)
 									? { ...existing.style, ...patch.style }
 									: existing.style,
 							updatedAt: now
@@ -135,7 +173,10 @@ export async function installMockDesktopIpc(
 						return {
 							...existing,
 							locked,
-							points,
+							points:
+								patch.points && patch.points.length === 2
+									? [{ ...patch.points[0] }, { ...patch.points[1] }]
+									: existing.points,
 							style:
 								patch.style && isFibonacciRetracementStyle(patch.style)
 									? { ...existing.style, ...patch.style }

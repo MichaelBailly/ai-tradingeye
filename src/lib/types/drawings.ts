@@ -1,6 +1,11 @@
 import { parseInstrumentId } from './market';
 
-export const DRAWING_TYPES = ['rectangle', 'fibonacci_retracement', 'ray'] as const;
+export const DRAWING_TYPES = [
+	'rectangle',
+	'fibonacci_retracement',
+	'ray',
+	'horizontal_line'
+] as const;
 
 export type DrawingType = (typeof DRAWING_TYPES)[number];
 
@@ -14,6 +19,8 @@ export interface DrawingPoint {
 }
 
 export type DrawingPoints = [DrawingPoint, DrawingPoint];
+
+export type HorizontalLinePoints = [DrawingPoint];
 
 export type RectanglePoints = DrawingPoints;
 
@@ -130,7 +137,35 @@ export interface RayDrawing {
 	updatedAt: number;
 }
 
-export type Drawing = RectangleDrawing | FibonacciRetracementDrawing | RayDrawing;
+export interface HorizontalLineStyle {
+	color: string;
+	opacity: number;
+	lineWidth: number;
+	lineStyle: 'solid' | 'dashed' | 'dotted';
+	showPriceLabel: boolean;
+}
+
+export const DEFAULT_HORIZONTAL_LINE_STYLE: HorizontalLineStyle = {
+	color: '#2962ff',
+	opacity: 1,
+	lineWidth: 1,
+	lineStyle: 'solid',
+	showPriceLabel: true
+};
+
+export interface HorizontalLineDrawing {
+	locked: boolean;
+	id: string;
+	instrument: string;
+	type: 'horizontal_line';
+	points: HorizontalLinePoints;
+	style: HorizontalLineStyle;
+	createdAt: number;
+	updatedAt: number;
+}
+
+export type Drawing =
+	RectangleDrawing | FibonacciRetracementDrawing | RayDrawing | HorizontalLineDrawing;
 
 export interface RectangleDraft {
 	type: 'rectangle';
@@ -242,6 +277,44 @@ export function validateRayStyle(
 			opacity: style.opacity,
 			lineWidth: style.lineWidth,
 			lineStyle: style.lineStyle
+		}
+	};
+}
+
+export function validateHorizontalLinePoints(raw: unknown): ValidationResult<HorizontalLinePoints> {
+	if (!Array.isArray(raw) || raw.length !== 1) {
+		return { ok: false, error: 'Horizontal Line points must be a 1-element array.' };
+	}
+	const p1 = validateDrawingPoint(raw[0]);
+	if (!p1.ok) return p1;
+	return { ok: true, value: [p1.value] };
+}
+
+export function validateHorizontalLineStyle(
+	raw: unknown,
+	fallback: HorizontalLineStyle = DEFAULT_HORIZONTAL_LINE_STYLE
+): ValidationResult<HorizontalLineStyle> {
+	if (raw !== undefined && !isRecord(raw))
+		return { ok: false, error: 'Horizontal Line style must be an object.' };
+	const style = { ...fallback, ...(raw ?? {}) };
+	if (!isValidHexColor(style.color))
+		return { ok: false, error: 'color must be a 6-digit hex color.' };
+	if (!isFiniteInRange(style.opacity, 0, 1))
+		return { ok: false, error: 'opacity must be between 0 and 1.' };
+	if (!isFiniteInRange(style.lineWidth, 1, 4) || !Number.isInteger(style.lineWidth))
+		return { ok: false, error: 'lineWidth must be an integer from 1 to 4.' };
+	if (!['solid', 'dashed', 'dotted'].includes(style.lineStyle))
+		return { ok: false, error: 'lineStyle must be solid, dashed or dotted.' };
+	if (typeof style.showPriceLabel !== 'boolean')
+		return { ok: false, error: 'showPriceLabel must be a boolean.' };
+	return {
+		ok: true,
+		value: {
+			color: style.color.toLowerCase(),
+			opacity: style.opacity,
+			lineWidth: style.lineWidth,
+			lineStyle: style.lineStyle,
+			showPriceLabel: style.showPriceLabel
 		}
 	};
 }
@@ -384,6 +457,16 @@ export function validateCreateDrawingInput(raw: unknown): ValidationResult<Creat
 	const locked = raw.locked ?? false;
 
 	switch (raw.type) {
+		case 'horizontal_line': {
+			const points = validateHorizontalLinePoints(raw.points);
+			if (!points.ok) return points;
+			const style = validateHorizontalLineStyle(raw.style);
+			if (!style.ok) return style;
+			return {
+				ok: true,
+				value: { instrument, locked, type: raw.type, points: points.value, style: style.value }
+			};
+		}
 		case 'ray': {
 			const points = validateRayPoints(raw.points);
 			if (!points.ok) return points;
@@ -446,6 +529,15 @@ export function validateUpdateDrawingInput(
 	}
 
 	switch (existing.type) {
+		case 'horizontal_line': {
+			const points = validateHorizontalLinePoints(
+				raw.points === undefined ? existing.points : raw.points
+			);
+			if (!points.ok) return points;
+			const style = validateHorizontalLineStyle(raw.style, existing.style);
+			if (!style.ok) return style;
+			return { ok: true, value: { points: points.value, style: style.value, locked } };
+		}
 		case 'ray': {
 			const points = validateRayPoints(raw.points === undefined ? existing.points : raw.points);
 			if (!points.ok) return points;
@@ -493,12 +585,24 @@ function validateUpdateRectangleInput(
 /** Apply a validated update while retaining the Drawing discriminator. */
 export function applyDrawingUpdate(drawing: Drawing, update: UpdateDrawingInput): Drawing {
 	switch (drawing.type) {
+		case 'horizontal_line': {
+			const style = validateHorizontalLineStyle(update.style, drawing.style);
+			return {
+				...drawing,
+				locked: update.locked ?? drawing.locked,
+				points: update.points ? [{ ...update.points[0] }] : drawing.points,
+				style: style.ok ? style.value : drawing.style
+			};
+		}
 		case 'ray': {
 			const style = validateRayStyle(update.style, drawing.style);
 			return {
 				...drawing,
 				locked: update.locked ?? drawing.locked,
-				points: update.points ? [{ ...update.points[0] }, { ...update.points[1] }] : drawing.points,
+				points:
+					update.points && update.points.length === 2
+						? [{ ...update.points[0] }, { ...update.points[1] }]
+						: drawing.points,
 				style: style.ok ? style.value : drawing.style
 			};
 		}
@@ -507,7 +611,10 @@ export function applyDrawingUpdate(drawing: Drawing, update: UpdateDrawingInput)
 			return {
 				...drawing,
 				locked: update.locked ?? drawing.locked,
-				points: update.points ? [{ ...update.points[0] }, { ...update.points[1] }] : drawing.points,
+				points:
+					update.points && update.points.length === 2
+						? [{ ...update.points[0] }, { ...update.points[1] }]
+						: drawing.points,
 				style: style.ok ? style.value : drawing.style
 			};
 		}
@@ -516,7 +623,10 @@ export function applyDrawingUpdate(drawing: Drawing, update: UpdateDrawingInput)
 			return {
 				...drawing,
 				locked: update.locked ?? drawing.locked,
-				points: update.points ? [{ ...update.points[0] }, { ...update.points[1] }] : drawing.points,
+				points:
+					update.points && update.points.length === 2
+						? [{ ...update.points[0] }, { ...update.points[1] }]
+						: drawing.points,
 				style: style.ok ? style.value : drawing.style
 			};
 		}

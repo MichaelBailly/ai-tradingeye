@@ -1,5 +1,7 @@
 import {
 	DRAWING_TYPES,
+	DEFAULT_HORIZONTAL_LINE_STYLE,
+	validateHorizontalLineStyle,
 	DEFAULT_RAY_STYLE,
 	validateRayStyle,
 	DEFAULT_RECTANGLE_STYLE,
@@ -64,7 +66,8 @@ export function validateCreateDrawingTemplateInput(
 		{
 			rectangle: DEFAULT_RECTANGLE_STYLE,
 			fibonacci_retracement: DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
-			ray: DEFAULT_RAY_STYLE
+			ray: DEFAULT_RAY_STYLE,
+			horizontal_line: DEFAULT_HORIZONTAL_LINE_STYLE
 		}[input.type]
 	);
 	if (typeof input.style !== 'object' || input.style === null || Array.isArray(input.style))
@@ -79,6 +82,12 @@ export function validateCreateDrawingTemplateInput(
 			error: 'Complete, compatible Drawing Template style settings are required.'
 		};
 	switch (input.type) {
+		case 'horizontal_line': {
+			const style = validateHorizontalLineStyle(settings);
+			return style.ok
+				? { ok: true, value: { type: input.type, name: name.value, style: style.value } }
+				: style;
+		}
 		case 'ray': {
 			const style = validateRayStyle(settings);
 			return style.ok

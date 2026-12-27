@@ -14,6 +14,7 @@ import {
 	type DrawingType,
 	DEFAULT_RECTANGLE_STYLE,
 	DEFAULT_RAY_STYLE,
+	DEFAULT_HORIZONTAL_LINE_STYLE,
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
 	type Drawing
 } from '#lib/types/drawings.ts';
@@ -38,19 +39,31 @@ it.each(DRAWING_TYPES)(
 			id: 'drawing',
 			instrument: 'KRAKEN:BTC/USD',
 			locked: false,
-			points: [
-				{ time: candles[20].openTime, price: 115 },
-				{ time: candles[30].openTime, price: 90 }
-			] as Drawing['points'],
 			createdAt: 1,
 			updatedAt: 1
 		};
+		const twoPoints = [
+			{ time: candles[20].openTime, price: 115 },
+			{ time: candles[30].openTime, price: 90 }
+		] as [Drawing['points'][0], Drawing['points'][0]];
 		const drawings = {
-			rectangle: { ...base, type: 'rectangle', style: { ...DEFAULT_RECTANGLE_STYLE } },
-			ray: { ...base, type: 'ray', style: { ...DEFAULT_RAY_STYLE } },
+			rectangle: {
+				...base,
+				type: 'rectangle',
+				points: twoPoints,
+				style: { ...DEFAULT_RECTANGLE_STYLE }
+			},
+			ray: { ...base, type: 'ray', points: twoPoints, style: { ...DEFAULT_RAY_STYLE } },
+			horizontal_line: {
+				...base,
+				type: 'horizontal_line',
+				points: [{ time: candles[20].openTime, price: 115 }],
+				style: { ...DEFAULT_HORIZONTAL_LINE_STYLE }
+			},
 			fibonacci_retracement: {
 				...base,
 				type: 'fibonacci_retracement',
+				points: twoPoints,
 				style: structuredClone(DEFAULT_FIBONACCI_RETRACEMENT_STYLE)
 			}
 		} satisfies { [T in DrawingType]: Extract<Drawing, { type: T }> };

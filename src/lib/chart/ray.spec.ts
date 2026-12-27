@@ -185,6 +185,7 @@ describe('Ray projection and interaction', () => {
 		pointer(controller, 'pointermove', x1 - 20, y);
 		pointer(controller, 'pointerup', x1 - 20, y);
 		const reversed = controller.getRenderState().drawings[0];
+		if (reversed.type !== 'ray') throw new Error('Expected ray drawing');
 		expect(reversed.points[1].time).toBeLessThan(reversed.points[0].time);
 		const geometry = resolveRayGeometry(reversed.points, controller.getRenderState())!;
 		expect(geometry.segment[1].x).toBeCloseTo(0);

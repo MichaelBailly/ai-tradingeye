@@ -1,9 +1,11 @@
 <script lang="ts">
 	import { NIGHT_DRIVE_CHART, NIGHT_DRIVE_RSI } from '#lib/skin/appearance.ts';
 	import { DEFAULT_MAGNET_MODE, type MagnetMode } from '#lib/chart/magnet.ts';
+	import HorizontalLineSettingsModal from './HorizontalLineSettingsModal.svelte';
+	import HorizontalLineFloatingToolbar from './HorizontalLineFloatingToolbar.svelte';
 	import RaySettingsModal from './RaySettingsModal.svelte';
 	import RayFloatingToolbar from './RayFloatingToolbar.svelte';
-	import type { RayStyle } from '#lib/types/drawings.ts';
+	import type { HorizontalLineStyle, RayStyle } from '#lib/types/drawings.ts';
 	import {
 		DEFAULT_CHART_APPEARANCE,
 		deriveChartTheme,
@@ -124,6 +126,9 @@
 		selectedDrawing?.type === 'fibonacci_retracement' ? selectedDrawing : null
 	);
 	const selectedRay = $derived(selectedDrawing?.type === 'ray' ? selectedDrawing : null);
+	const selectedHorizontalLine = $derived(
+		selectedDrawing?.type === 'horizontal_line' ? selectedDrawing : null
+	);
 	let selectedGeometry = $state<DrawingGeometry | null>(null);
 	const lockAllDrawings = $derived($editing.lockAllDrawings);
 	const settingsDrawing = $derived(
@@ -136,6 +141,9 @@
 		settingsDrawing?.type === 'fibonacci_retracement' ? settingsDrawing : null
 	);
 	const settingsRay = $derived(settingsDrawing?.type === 'ray' ? settingsDrawing : null);
+	const settingsHorizontalLine = $derived(
+		settingsDrawing?.type === 'horizontal_line' ? settingsDrawing : null
+	);
 	let plotBounds = $state<{ width: number; height: number }>({ width: 0, height: 0 });
 	const effectiveAppearance = $derived(nightDrive ? NIGHT_DRIVE_CHART : chartAppearance);
 	const chartTheme = $derived(deriveChartTheme(effectiveAppearance));
@@ -747,6 +755,49 @@
 			onDelete={() => {
 				if (selectedRay) handleDeleteDrawing(selectedRay.id);
 			}}
+		/>
+	{/if}
+
+	{#if selectedHorizontalLine && selectedGeometry && plotBounds.width > 0 && plotBounds.height > 0}
+		<HorizontalLineFloatingToolbar
+			locked={lockAllDrawings || selectedHorizontalLine.locked}
+			{lockAllDrawings}
+			onToggleLock={() => void editing.toggleLock(selectedHorizontalLine.id)}
+			geometry={selectedGeometry}
+			plotWidth={plotBounds.width}
+			plotHeight={plotBounds.height}
+			onOpenSettings={() => {
+				if (selectedHorizontalLine) handleOpenSettings(selectedHorizontalLine.id);
+			}}
+			onDelete={() => {
+				if (selectedHorizontalLine) handleDeleteDrawing(selectedHorizontalLine.id);
+			}}
+		/>
+	{/if}
+
+	{#if settingsHorizontalLine}
+		<HorizontalLineSettingsModal
+			locked={lockAllDrawings || settingsHorizontalLine.locked}
+			{lockAllDrawings}
+			onToggleLock={() => void editing.toggleLock(settingsHorizontalLine.id)}
+			drawing={settingsHorizontalLine}
+			{priceDecimals}
+			identityReplacement={$editing.identityReplacement}
+			{templateCollection}
+			onApplyTemplate={(template: DrawingTemplate<'horizontal_line'>) => {
+				if (settingsHorizontalLine) void editing.applyTemplate(settingsHorizontalLine.id, template);
+			}}
+			onPreviewStyle={(style: HorizontalLineStyle, deferSave?: boolean) => {
+				if (settingsHorizontalLine)
+					editing.previewStyle(settingsHorizontalLine.id, style, deferSave);
+			}}
+			onCommitStyle={(style: HorizontalLineStyle) => {
+				if (settingsHorizontalLine) handleCommitDrawingStyle(settingsHorizontalLine.id, style);
+			}}
+			onCommitPoints={(points: Drawing['points']) => {
+				if (settingsHorizontalLine) handleCommitDrawingPoints(settingsHorizontalLine.id, points);
+			}}
+			onClose={handleCloseSettings}
 		/>
 	{/if}
 

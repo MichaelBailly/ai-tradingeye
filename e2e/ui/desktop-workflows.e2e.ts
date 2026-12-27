@@ -633,3 +633,66 @@ test('protects Drawings globally while allowing navigation, creation, and unlock
 	).toHaveAttribute('aria-pressed', 'true');
 	await expect(chart).toHaveAttribute('data-drawing-count', '3');
 });
+
+test('places, drags, edits, copies, and deletes a Horizontal Line Drawing', async ({ page }) => {
+	await installMockDesktopIpc(page);
+	await page.goto('/');
+	const chart = page.getByTestId('desktop-chart-page');
+	await expect(chart).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+	const canvas = page.getByTestId('candlestick-canvas');
+	const box = (await canvas.boundingBox())!;
+
+	// Enable Strong Magnet Mode and select Horizontal Line tool
+	await page.getByRole('button', { name: 'Magnet strength' }).click();
+	await page.getByRole('menuitemradio', { name: 'Strong' }).click();
+	await page.getByTestId('tool-horizontal-line').click();
+	await expect(page.getByTestId('tool-horizontal-line')).toHaveAttribute('aria-pressed', 'true');
+
+	// Hover over plot for live preview, then single-click to place immediately
+	const x = box.x + box.width * 0.4;
+	const y = box.y + box.height * 0.4;
+	await page.mouse.move(x, y);
+	await page.mouse.down();
+	await page.mouse.up();
+
+	await expect(chart).toHaveAttribute('data-drawing-count', '1');
+	await expect(page.getByTestId('tool-pointer')).toHaveAttribute('aria-pressed', 'true');
+
+	// Floating toolbar exposes Settings, Lock, and Delete only
+	const toolbar = page.getByTestId('horizontal-line-floating-toolbar');
+	await expect(toolbar).toBeVisible();
+
+	// Open Settings Dialog and verify Price-only Coordinates + showPriceLabel toggle
+	await toolbar.getByTestId('toolbar-settings-btn').click();
+	const modal = page.getByTestId('horizontal-line-settings-modal');
+	await expect(modal).toBeVisible();
+	await expect(modal.getByTestId('settings-time-1')).toHaveCount(0);
+
+	const showPriceLabel = modal.getByTestId('horizontal-line-show-price-label');
+	await expect(showPriceLabel).toBeChecked();
+	await showPriceLabel.uncheck();
+	await expect(showPriceLabel).not.toBeChecked();
+
+	const priceInput = modal.getByTestId('settings-price-1');
+	const initialPrice = Number(await priceInput.inputValue());
+	await priceInput.fill('-5');
+	await modal.getByTestId('settings-apply-coordinates').click();
+	await expect(modal.getByTestId('settings-coordinates-error')).toBeVisible();
+
+	await priceInput.fill(String(Math.round(initialPrice + 10)));
+	await modal.getByTestId('settings-apply-coordinates').click();
+	await expect(modal.getByTestId('settings-coordinates-error')).toHaveCount(0);
+
+	// Close Settings Dialog, blur toolbar focus, and copy/paste
+	await page.keyboard.press('Escape');
+	await expect(modal).toHaveCount(0);
+	await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+	await page.keyboard.press('Control+c');
+	await page.keyboard.press('Control+v');
+	await expect(chart).toHaveAttribute('data-drawing-count', '2');
+
+	// Delete the pasted copy via floating toolbar
+	await toolbar.getByTestId('toolbar-delete-btn').click();
+	await expect(chart).toHaveAttribute('data-drawing-count', '1');
+});

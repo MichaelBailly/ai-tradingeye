@@ -2,6 +2,7 @@ import { writable } from 'svelte/store';
 import {
 	loadDefaultRectangleStyle,
 	loadDefaultRayStyle,
+	loadDefaultHorizontalLineStyle,
 	loadDefaultFibonacciStyle,
 	saveDefaultDrawingStyle
 } from '#lib/chart/preferences.ts';
@@ -13,11 +14,12 @@ import type {
 	DrawingPoint,
 	FibonacciLevel,
 	FibonacciRetracementStyle,
+	HorizontalLineStyle,
 	RectangleStyle,
 	RayStyle,
 	UpdateDrawingInput
 } from '#lib/types/drawings.ts';
-import { validateCreateDrawingInput } from '#lib/types/drawings.ts';
+import { applyDrawingUpdate, validateCreateDrawingInput } from '#lib/types/drawings.ts';
 import type { DrawingDefaults } from '#lib/ipc/types.ts';
 import type { StorageLike } from '#lib/chart/preferences.ts';
 import type { DrawingTemplate } from '#lib/types/drawingTemplates.ts';
@@ -49,6 +51,12 @@ function drawingDraft(value: Drawing | CreateDrawingInput): DrawingDraft {
 				points: structuredClone(value.points),
 				style: structuredClone(value.style)
 			};
+		case 'horizontal_line':
+			return {
+				type: 'horizontal_line',
+				points: structuredClone(value.points),
+				style: structuredClone(value.style)
+			};
 		case 'fibonacci_retracement':
 			return {
 				type: 'fibonacci_retracement',
@@ -61,6 +69,7 @@ function drawingDraft(value: Drawing | CreateDrawingInput): DrawingDraft {
 type DrawingIntent =
 	| { kind: 'locked'; locked: boolean }
 	| { kind: 'points'; index: 0 | 1; fields: Partial<DrawingPoint> }
+	| { kind: 'horizontalLineStyle'; fields: Partial<HorizontalLineStyle> }
 	| { kind: 'rayStyle'; fields: Partial<RayStyle> }
 	| { kind: 'rectangleStyle'; fields: Partial<RectangleStyle> }
 	| {
@@ -81,8 +90,12 @@ function changedFields<T extends object>(
 }
 
 function pointIntent(previous: Drawing['points'], next: Drawing['points']): DrawingIntent[] {
-	return ([0, 1] as const).flatMap((index) => {
-		const fields = changedFields(previous[index], next[index], ['time', 'price']);
+	const indices: (0 | 1)[] = previous.length === 1 || next.length === 1 ? [0] : [0, 1];
+	return indices.flatMap((index) => {
+		const prevPoint = previous[index];
+		const nextPoint = next[index];
+		if (!prevPoint || !nextPoint) return [];
+		const fields = changedFields(prevPoint, nextPoint, ['time', 'price']);
 		return Object.keys(fields).length ? [{ kind: 'points', index, fields }] : [];
 	});
 }
@@ -93,13 +106,31 @@ function styleIntent(
 	confirmed: Drawing['style'],
 	replaceAll = false
 ): DrawingIntent[] {
-	if ('lineStyle' in previous && 'lineStyle' in next) {
+	if ('showPriceLabel' in previous && 'showPriceLabel' in next) {
+		const fields = replaceAll
+			? { ...next }
+			: changedFields(previous, next, [
+					'color',
+					'opacity',
+					'lineWidth',
+					'lineStyle',
+					'showPriceLabel'
+				]);
+		return Object.keys(fields).length ? [{ kind: 'horizontalLineStyle', fields }] : [];
+	}
+	if (
+		'lineStyle' in previous &&
+		'lineStyle' in next &&
+		!('showPriceLabel' in previous) &&
+		!('showPriceLabel' in next)
+	) {
 		const fields = replaceAll
 			? { ...next }
 			: changedFields(previous, next, ['color', 'opacity', 'lineWidth', 'lineStyle']);
 		return Object.keys(fields).length ? [{ kind: 'rayStyle', fields }] : [];
 	}
 	if (replaceAll) {
+		if ('showPriceLabel' in next) return [{ kind: 'horizontalLineStyle', fields: { ...next } }];
 		if ('lineStyle' in next) return [{ kind: 'rayStyle', fields: { ...next } }];
 		if ('borderColor' in next) return [{ kind: 'rectangleStyle', fields: { ...next } }];
 		const { levels, ...fields } = next;
@@ -157,27 +188,45 @@ function styleIntent(
 }
 
 function applyIntent(drawing: Drawing, intent: DrawingIntent[]): Drawing {
-	const points: Drawing['points'] = [{ ...drawing.points[0] }, { ...drawing.points[1] }];
 	const result: Drawing =
-		drawing.type === 'ray'
-			? { ...drawing, points, style: { ...drawing.style } }
-			: drawing.type === 'rectangle'
-				? { ...drawing, points, style: { ...drawing.style } }
-				: {
+		drawing.type === 'horizontal_line'
+			? {
+					...drawing,
+					points: [{ ...drawing.points[0] }],
+					style: { ...drawing.style }
+				}
+			: drawing.type === 'ray'
+				? {
 						...drawing,
-						points,
-						style: {
-							...drawing.style,
-							levels: drawing.style.levels.map((level) => ({ ...level }))
+						points: [{ ...drawing.points[0] }, { ...drawing.points[1] }],
+						style: { ...drawing.style }
+					}
+				: drawing.type === 'rectangle'
+					? {
+							...drawing,
+							points: [{ ...drawing.points[0] }, { ...drawing.points[1] }],
+							style: { ...drawing.style }
 						}
-					};
+					: {
+							...drawing,
+							points: [{ ...drawing.points[0] }, { ...drawing.points[1] }],
+							style: {
+								...drawing.style,
+								levels: drawing.style.levels.map((level) => ({ ...level }))
+							}
+						};
 	for (const change of intent) {
 		switch (change.kind) {
 			case 'locked':
 				result.locked = change.locked;
 				break;
-			case 'points':
-				Object.assign(result.points[change.index], change.fields);
+			case 'points': {
+				const target = result.points[change.index];
+				if (target) Object.assign(target, change.fields);
+				break;
+			}
+			case 'horizontalLineStyle':
+				if (result.type === 'horizontal_line') Object.assign(result.style, change.fields);
 				break;
 			case 'rayStyle':
 				if (result.type === 'ray') Object.assign(result.style, change.fields);
@@ -235,6 +284,9 @@ export function createDrawingEditing(options: {
 		defaultRayStyle: options.initialDrawingDefaults
 			? { ...options.initialDrawingDefaults.ray }
 			: loadDefaultRayStyle(options.storage),
+		defaultHorizontalLineStyle: options.initialDrawingDefaults
+			? { ...options.initialDrawingDefaults.horizontalLine }
+			: loadDefaultHorizontalLineStyle(options.storage),
 		defaultFibonacciStyle: options.initialDrawingDefaults
 			? {
 					...options.initialDrawingDefaults.fibonacciRetracement,
@@ -347,7 +399,7 @@ export function createDrawingEditing(options: {
 					drawings: state.drawings.map((drawing) => {
 						const result = visible(drawing);
 						return state.dragDrawing?.id === drawing.id && state.dragPoints
-							? { ...result, points: state.dragPoints }
+							? applyDrawingUpdate(result, { points: state.dragPoints })
 							: result;
 					})
 				})
@@ -479,6 +531,7 @@ export function createDrawingEditing(options: {
 		if (!drawing) return;
 		saveDefaultDrawingStyle(drawing, style, options.storage);
 		if ('borderColor' in style) state.defaultRectangleStyle = style;
+		else if ('showPriceLabel' in style) state.defaultHorizontalLineStyle = style;
 		else if ('lineStyle' in style) state.defaultRayStyle = style;
 		else state.defaultFibonacciStyle = style;
 		options.onDrawingDefaultsChange?.({
@@ -489,7 +542,8 @@ export function createDrawingEditing(options: {
 					...level
 				}))
 			},
-			ray: { ...state.defaultRayStyle }
+			ray: { ...state.defaultRayStyle },
+			horizontalLine: { ...state.defaultHorizontalLineStyle }
 		});
 	}
 	function isLocked(id: string) {

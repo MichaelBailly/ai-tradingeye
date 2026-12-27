@@ -119,7 +119,7 @@ it.each(['rectangle', 'fibonacci_retracement'] as const)(
 				type === 'rectangle'
 					? (geom.top + geom.bottom) / 2
 					: priceToY(
-							resized[1].price,
+							resized[1]!.price,
 							moveState.priceScale.min,
 							moveState.priceScale.max,
 							moveState.layout.plotHeight,

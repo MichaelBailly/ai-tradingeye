@@ -227,6 +227,8 @@ export class ChartInteraction {
 	private defaultStyle(type: Exclude<DrawingTool, 'pointer'>): DrawingDraft['style'] {
 		const state = get(this.editing);
 		switch (type) {
+			case 'horizontal_line':
+				return { ...state.defaultHorizontalLineStyle };
 			case 'ray':
 				return { ...state.defaultRayStyle };
 			case 'fibonacci_retracement':
@@ -266,6 +268,9 @@ export class ChartInteraction {
 		const { candles, timeframe, layout } = this.getProjectionContext();
 		const drawing = this.drawings.find((d) => d.id === drawingId);
 		if (!drawing) return false;
+		if (drawing.type === 'horizontal_line') {
+			return this.startDrawingResize(drawingId, 'p1');
+		}
 		if (candles.length === 0 || layout.plotWidth <= 0 || layout.plotHeight <= 0) {
 			return false;
 		}
@@ -353,11 +358,12 @@ export class ChartInteraction {
 			nextPoints = resizeDrawingPoints(initialDrawing, drag.handle, point);
 		}
 
-		const pointsChanged =
-			nextPoints[0].time !== initialDrawing.points[0].time ||
-			nextPoints[1].time !== initialDrawing.points[1].time ||
-			Math.abs(nextPoints[0].price - initialDrawing.points[0].price) > 1e-12 ||
-			Math.abs(nextPoints[1].price - initialDrawing.points[1].price) > 1e-12;
+		const pointsChanged = nextPoints.some((point, index) => {
+			const initial = initialDrawing.points[index];
+			return (
+				!initial || point.time !== initial.time || Math.abs(point.price - initial.price) > 1e-12
+			);
+		});
 
 		drag.changed = pointsChanged;
 		return this.editing.previewPoints(drag.drawingId, nextPoints);
@@ -573,6 +579,9 @@ export class ChartInteraction {
 		if (command.type === 'pointerleave') {
 			this.magnetPointer = null;
 			this.model.clearCrosshair();
+			if (this.draft?.type === 'horizontal_line') {
+				this.cancelPlacement();
+			}
 			return { effects: [] };
 		}
 		if (command.type === 'keydown') {
@@ -671,6 +680,17 @@ export class ChartInteraction {
 				if (this.pointers.size === 1 && zone === 'plot' && tool !== 'pointer') {
 					const point = this.pixelToDrawingPoint(command.x, command.y);
 					if (point) {
+						if (tool === 'horizontal_line') {
+							const creation = createDrawingDraft(tool, point, this.defaultStyle(tool));
+							this.pointers.delete(command.pointerId);
+							this.cancelPlacement();
+							this.editing.setActiveTool('pointer');
+							void this.editing.create(creation);
+							this.primaryPointerId = null;
+							this.dragZone = null;
+							this.markDirty();
+							return { cursor: 'crosshair', effects: [] };
+						}
 						this.select(null);
 						this.draft = createDrawingDraft(tool, point, this.defaultStyle(tool));
 						this.primaryPointerId = command.pointerId;
@@ -726,6 +746,26 @@ export class ChartInteraction {
 						this.markDirty();
 					}
 					return { effects: [] };
+				}
+				if (this.pointers.size === 0 && this.activeTool === 'horizontal_line') {
+					if (zone === 'plot') {
+						const point = this.pixelToDrawingPoint(command.x, command.y);
+						if (point) {
+							this.draft =
+								this.draft?.type === 'horizontal_line'
+									? updateDrawingDraft(this.draft, point)
+									: createDrawingDraft(
+											'horizontal_line',
+											point,
+											this.defaultStyle('horizontal_line')
+										);
+							this.markDirty();
+						} else if (this.draft?.type === 'horizontal_line') {
+							this.cancelPlacement();
+						}
+					} else if (this.draft?.type === 'horizontal_line') {
+						this.cancelPlacement();
+					}
 				}
 				if (this.pointerMove(command.x, command.y, command.pointerId === this.primaryPointerId)) {
 					if (this.pointers.has(command.pointerId)) this.pointers.set(command.pointerId, command);

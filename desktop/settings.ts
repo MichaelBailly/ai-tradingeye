@@ -15,6 +15,7 @@ import { isValidBollingerLength, isValidBollingerMultiplier } from '#lib/chart/b
 import { isValidRsiPaneHeight } from '#lib/chart/rsiPaneHeight.ts';
 import {
 	validateFibonacciRetracementStyle,
+	validateHorizontalLineStyle,
 	validateRectangleStyle,
 	validateRayStyle
 } from '#lib/types/drawings.ts';
@@ -44,10 +45,12 @@ function preferences(raw: unknown) {
 	const { rsi, bollinger } = prefs.indicatorPreferences;
 	const rectangle = validateRectangleStyle(prefs.drawingDefaults.rectangle);
 	const ray = validateRayStyle(prefs.drawingDefaults.ray);
+	const horizontalLine = validateHorizontalLineStyle(prefs.drawingDefaults.horizontalLine);
 	const fibonacci = validateFibonacciRetracementStyle(prefs.drawingDefaults.fibonacciRetracement);
 	if (
 		!rectangle.ok ||
 		!ray.ok ||
+		!horizontalLine.ok ||
 		!fibonacci.ok ||
 		!isValidAppliedRsiSettings(rsi) ||
 		!isValidBollingerLength(bollinger.length) ||
@@ -71,6 +74,7 @@ function preferences(raw: unknown) {
 		drawingDefaults: {
 			rectangle: rectangle.value,
 			ray: ray.value,
+			horizontalLine: horizontalLine.value,
 			fibonacciRetracement: fibonacci.value
 		}
 	};

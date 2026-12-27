@@ -182,6 +182,31 @@
 			<path d="M4 12 14 2" />
 		</svg>
 	</button>
+	<button
+		type="button"
+		data-testid="tool-horizontal-line"
+		aria-label="Horizontal Line tool"
+		aria-pressed={activeTool === 'horizontal_line'}
+		title="Horizontal Line"
+		onclick={() => onSelect('horizontal_line')}
+		class="flex h-8 w-8 items-center justify-center rounded transition-colors {activeTool ===
+		'horizontal_line'
+			? 'bg-[var(--ui-accent,#2962ff)]/25 text-[var(--ui-focus,#5b9cf6)]'
+			: 'text-[var(--ui-muted,#787b86)] hover:bg-[var(--ui-surface,#1e222d)] hover:text-[var(--ui-text,#d1d4dc)]'}"
+	>
+		<svg
+			width="16"
+			height="16"
+			viewBox="0 0 16 16"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="1.5"
+			aria-hidden="true"
+		>
+			<path d="M2 8h4.5M9.5 8H14" />
+			<circle cx="8" cy="8" r="1.5" />
+		</svg>
+	</button>
 	<div class="my-1 h-px w-7 bg-[var(--ui-divider,#2a2e39)]"></div>
 	<div class="relative" role="group" aria-label="Magnet Mode settings" {@attach attachMagnet}>
 		<button

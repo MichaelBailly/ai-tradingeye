@@ -221,8 +221,8 @@ describe('Fibonacci Retracement direct manipulation', () => {
 		expect(moved?.points.map((point) => point.time)).toEqual([1704240000, 1704672000]);
 		expect(moved?.points[0].price).toBeGreaterThanOrEqual(1e-12);
 		expect(moved?.points[0].price).toBeCloseTo(1e-12, 14);
-		expect(moved?.points[1].price).toBeCloseTo(300, 10);
-		expect(moved!.points[1].price - moved!.points[0].price).toBeCloseTo(300, 10);
+		expect(moved?.points[1]?.price).toBeCloseTo(300, 10);
+		expect(moved!.points[1]!.price - moved!.points[0].price).toBeCloseTo(300, 10);
 	});
 
 	it('preserves the logarithmic anchor ratio when a move reaches the positive price floor', () => {
@@ -236,8 +236,8 @@ describe('Fibonacci Retracement direct manipulation', () => {
 		expect(moved?.points.map((point) => point.time)).toEqual([1704240000, 1704672000]);
 		expect(moved?.points[0].price).toBeGreaterThanOrEqual(1e-12);
 		expect(moved?.points[0].price).toBeCloseTo(1e-12, 24);
-		expect(moved?.points[1].price).toBeCloseTo(4e-12, 24);
-		expect(moved!.points[1].price / moved!.points[0].price).toBeCloseTo(4, 10);
+		expect(moved?.points[1]?.price).toBeCloseTo(4e-12, 24);
+		expect(moved!.points[1]!.price / moved!.points[0].price).toBeCloseTo(4, 10);
 	});
 
 	it.each(['linear', 'log'] as const)(

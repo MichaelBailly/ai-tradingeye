@@ -735,8 +735,8 @@ describe('ChartController (dirty state, preferences, formatting)', () => {
 						state.layout.plotHeight,
 						state.priceScale.mode
 					);
-					expect(projected!.points[i].time).toBe(expectedTime);
-					expect(projected!.points[i].price).toBeCloseTo(expectedPrice, 8);
+					expect(projected!.points[i]!.time).toBe(expectedTime);
+					expect(projected!.points[i]!.price).toBeCloseTo(expectedPrice, 8);
 				}
 			}
 		}
