@@ -234,7 +234,7 @@ describe('ChartController crosshair snapping and timezone formatting', () => {
 		controller.setTimezone('utc');
 
 		// Zoom in near the Forming Candle so fewer than 20 slots fit in the viewport, then pan past all loaded candles
-		for (let i = 0; i < 8; i++) {
+		for (let i = 0; i < 14; i++) {
 			controller.interact({
 				type: 'wheel',
 				x: 750,

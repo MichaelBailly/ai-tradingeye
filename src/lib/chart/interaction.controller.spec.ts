@@ -157,8 +157,23 @@ describe('ChartController normalized interactions', () => {
 		).toEqual([{ type: 'prevent-default' }]);
 		expect(controller.getRenderState().viewport.candleStep).toBe(10);
 		for (let i = 0; i < 50; i++) controller.stepAnimation(16);
-		expect(controller.getRenderState().viewport.candleStep).toBeCloseTo(11.051709, 5);
+		expect(controller.getRenderState().viewport.candleStep).toBeCloseTo(10.618365, 5);
 		expect(slotAtX(controller, 300)).toBeCloseTo(anchor, 5);
+		const stepBeforePinch = controller.getRenderState().viewport.candleStep;
+		controller.interact({
+			type: 'wheel',
+			x: 300,
+			y: 200,
+			deltaX: 0,
+			deltaY: -10,
+			deltaMode: 0,
+			ctrlKey: true
+		});
+		for (let i = 0; i < 50; i++) controller.stepAnimation(16);
+		expect(controller.getRenderState().viewport.candleStep).toBeCloseTo(
+			stepBeforePinch * Math.exp(10 * 0.01),
+			5
+		);
 		const right = controller.getRenderState().viewport.rightIndex;
 		controller.interact({
 			type: 'wheel',
@@ -171,6 +186,8 @@ describe('ChartController normalized interactions', () => {
 		});
 		expect(controller.getRenderState().viewport.rightIndex).toBeGreaterThan(right);
 		const viewport = controller.getRenderState().viewport;
+		const priceSpanBefore =
+			controller.getRenderState().priceScale.max - controller.getRenderState().priceScale.min;
 		controller.interact({
 			type: 'wheel',
 			x: 950,
@@ -181,6 +198,9 @@ describe('ChartController normalized interactions', () => {
 			ctrlKey: true
 		});
 		expect(controller.getRenderState().priceScale.autoFit).toBe(false);
+		expect(
+			controller.getRenderState().priceScale.max - controller.getRenderState().priceScale.min
+		).toBeCloseTo(priceSpanBefore * Math.exp(32 * 0.0015), 5);
 		expect(controller.getRenderState().viewport).toEqual(viewport);
 	});
 
