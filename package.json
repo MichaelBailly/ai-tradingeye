@@ -28,6 +28,7 @@
 		"test:e2e": "bun run build:frontend && playwright test && bun run build:test && node scripts/run-desktop-e2e.mjs",
 		"test:e2e:ui": "bun run build:frontend && playwright test",
 		"test:e2e:desktop": "bun run build:frontend && bun run build:test && node scripts/run-desktop-e2e.mjs",
+		"test:e2e:desktop:only": "node scripts/run-desktop-e2e.mjs",
 		"test:e2e:install": "playwright install",
 		"verify": "bun fmt --check && bun run lint && bun run check && bun run test:unit --dots && bun run test:client",
 		"worktree:setup": "node scripts/worktree-setup.mjs",

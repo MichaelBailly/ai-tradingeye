@@ -12,6 +12,8 @@
 		"src",
 		"desktop",
 		"e2e/ui/**/*.ts",
+		"e2e/desktop/driver.mjs",
+		"e2e/desktop/driver.spec.ts",
 		"vite.config.ts",
 		"eslint.config.js",
 		"playwright.config.ts"

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron } from 'playwright';
@@ -19,6 +19,23 @@ if (process.platform === 'linux' && !headed && !process.env.TRADINGEYE_E2E_XVFB)
 		process.exit(result.status ?? 1);
 	}
 }
+const filter = process.argv[2] ?? '';
+const files = readdirSync('e2e/desktop')
+	.sort()
+	.filter((f) => f.endsWith('.e2e.mjs') && f.includes(filter));
+if (files.length === 0) {
+	console.error(`No desktop E2E specs matched "${filter}".`);
+	process.exit(1);
+}
+if (
+	!existsSync(resolve('build-desktop-test/main.cjs')) ||
+	!existsSync(resolve('build-desktop/index.html'))
+) {
+	console.error(
+		'Desktop E2E build artifacts are missing. Run `bun run build:frontend && bun run build:test` first.'
+	);
+	process.exit(1);
+}
 const root = mkdtempSync(join(tmpdir(), 'tradingeye-'));
 const fakeServer = await startFakeProviderServer();
 Object.assign(process.env, {
@@ -31,9 +48,7 @@ Object.assign(process.env, {
 	TRADINGEYE_E2E_CONTROL_URL: fakeServer.controlBaseUrl
 });
 try {
-	for (const file of readdirSync('e2e/desktop')
-		.sort()
-		.filter((f) => f.endsWith('.e2e.mjs') && f.includes(process.argv[2] ?? ''))) {
+	for (const file of files) {
 		console.log(file);
 		const app = await _electron.launch({
 			args: [resolve('build-desktop-test/main.cjs'), '--user-data-dir=' + join(root, 'profile')]
