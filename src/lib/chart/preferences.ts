@@ -10,6 +10,9 @@ import {
 	type BollingerSettings
 } from './bollinger';
 import {
+	DEFAULT_HORIZONTAL_LINE_STYLE,
+	validateHorizontalLineStyle,
+	type HorizontalLineStyle,
 	DEFAULT_RECTANGLE_STYLE,
 	DEFAULT_RAY_STYLE,
 	validateRayStyle,
@@ -32,6 +35,7 @@ import { DEFAULT_RSI_PANE_HEIGHT, isValidRsiPaneHeight } from './rsiPaneHeight';
 
 export const PRICE_SCALE_STORAGE_KEY = 'tradingeye:price-scale';
 export const FIBONACCI_STYLE_STORAGE_KEY = 'tradingeye:fibonacci-retracement-style';
+export const HORIZONTAL_LINE_STYLE_STORAGE_KEY = 'tradingeye:horizontal-line-style';
 export const RAY_STYLE_STORAGE_KEY = 'tradingeye:ray-style';
 export const RECTANGLE_STYLE_STORAGE_KEY = 'tradingeye:rectangle-style';
 
@@ -132,8 +136,11 @@ export function saveDefaultDrawingStyle(
 	storage: StorageLike | null = getDefaultStorage()
 ): void {
 	switch (drawing.type) {
+		case 'horizontal_line':
+			if ('showPriceLabel' in style) saveDefaultHorizontalLineStyle(style, storage);
+			return;
 		case 'ray':
-			if ('lineStyle' in style) saveDefaultRayStyle(style, storage);
+			if ('lineStyle' in style && !('showPriceLabel' in style)) saveDefaultRayStyle(style, storage);
 			return;
 		case 'fibonacci_retracement':
 			if ('levels' in style) saveDefaultFibonacciStyle(style, storage);
@@ -323,6 +330,33 @@ export function saveDefaultRayStyle(
 		storage?.setItem(
 			RAY_STYLE_STORAGE_KEY,
 			JSON.stringify(result.ok ? result.value : DEFAULT_RAY_STYLE)
+		);
+	} catch {
+		// Ignore quota or privacy-mode storage errors.
+	}
+}
+
+export function loadDefaultHorizontalLineStyle(
+	storage: StorageLike | null = getDefaultStorage()
+): HorizontalLineStyle {
+	try {
+		const raw: unknown = JSON.parse(storage?.getItem(HORIZONTAL_LINE_STYLE_STORAGE_KEY) ?? '{}');
+		const result = validateHorizontalLineStyle(raw);
+		return result.ok ? result.value : { ...DEFAULT_HORIZONTAL_LINE_STYLE };
+	} catch {
+		return { ...DEFAULT_HORIZONTAL_LINE_STYLE };
+	}
+}
+
+export function saveDefaultHorizontalLineStyle(
+	style: HorizontalLineStyle,
+	storage: StorageLike | null = getDefaultStorage()
+): void {
+	try {
+		const result = validateHorizontalLineStyle(style);
+		storage?.setItem(
+			HORIZONTAL_LINE_STYLE_STORAGE_KEY,
+			JSON.stringify(result.ok ? result.value : DEFAULT_HORIZONTAL_LINE_STYLE)
 		);
 	} catch {
 		// Ignore quota or privacy-mode storage errors.

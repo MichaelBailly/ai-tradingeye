@@ -1515,7 +1515,7 @@ describe('CandlestickChart.svelte', () => {
 				})
 			);
 			await nextPaint();
-			expect(controller.getRenderState().draftDrawing?.points[1].time).toBe(candles[36].openTime);
+			expect(controller.getRenderState().draftDrawing?.points[1]?.time).toBe(candles[36].openTime);
 
 			// Escape cancels mid-placement
 			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -1648,7 +1648,8 @@ describe('CandlestickChart.svelte', () => {
 					instrument: 'KRAKEN:BTC/USD',
 					drawings: [rectA, rectB],
 					onUpdate: (id, patch) => {
-						if (patch.points) updates.push({ id, points: patch.points });
+						if (patch.points && patch.points.length === 2)
+							updates.push({ id, points: patch.points });
 					},
 					onDelete: (id) => deletes.push(id)
 				});
@@ -1918,7 +1919,8 @@ describe('CandlestickChart.svelte', () => {
 				instrument: 'KRAKEN:BTC/USD',
 				drawings: [rectDrawing],
 				onUpdate: (id, patch) => {
-					if (patch.points) updates.push({ id, points: patch.points });
+					if (patch.points && patch.points.length === 2)
+						updates.push({ id, points: patch.points });
 				}
 			});
 			await render(CandlestickChart, {
@@ -2784,7 +2786,8 @@ describe('CandlestickChart.svelte', () => {
 				instrument: 'KRAKEN:BTC/USD',
 				drawings: [rectDrawing],
 				onUpdate: (id, patch) => {
-					if (patch.points) pointUpdates.push({ id, points: patch.points });
+					if (patch.points && patch.points.length === 2)
+						pointUpdates.push({ id, points: patch.points });
 				}
 			});
 			const mounted = await render(CandlestickChart, {

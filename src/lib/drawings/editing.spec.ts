@@ -1698,7 +1698,7 @@ it('commits drag geometry without publishing the cancelled geometry between prev
 	await editing.commitPoints(rectangle.id, points);
 	stop();
 	expect(observed.length).toBeGreaterThan(1);
-	expect(observed.every((value) => value[0].price === 15 && value[1].price === 25)).toBe(true);
+	expect(observed.every((value) => value[0].price === 15 && value[1]?.price === 25)).toBe(true);
 	expect(get(editing).dragDrawing).toBeNull();
 });
 

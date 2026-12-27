@@ -235,10 +235,10 @@ describe('Magnet Mode keyboard preview', () => {
 			expect(controller.getRenderState().magnetTarget?.price).toBe(120);
 			pointer('pointerdown');
 			pointer('pointermove', x, scaleY(controller, 80) - 25);
-			expect(controller.getRenderState().draftDrawing?.points[1].price).toBe(80);
+			expect(controller.getRenderState().draftDrawing?.points[1]?.price).toBe(80);
 			window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control' }));
 			expect(controller.getRenderState().magnetTarget).toBeNull();
-			expect(controller.getRenderState().draftDrawing?.points[1].price).not.toBe(80);
+			expect(controller.getRenderState().draftDrawing?.points[1]?.price).not.toBe(80);
 			controller.setMagnetMode({ enabled: true, strength: 'strong' });
 			expect(controller.getRenderState().magnetTarget?.price).toBe(80);
 			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true }));

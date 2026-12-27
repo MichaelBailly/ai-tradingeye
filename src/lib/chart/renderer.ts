@@ -2,7 +2,11 @@ import { appearanceColor } from '#lib/indicators/appearance.ts';
 import { drawBollinger } from './bollingerRenderer';
 import { snapPixel } from './canvas';
 import { drawCrosshairAxisPills, drawCrosshairLines } from './crosshair';
-import { drawDrawings, drawSelectedDrawingOverlay } from './drawings';
+import {
+	drawDrawings,
+	drawHorizontalLinePriceBadges,
+	drawSelectedDrawingOverlay
+} from './drawings';
 import { drawLastPriceBadge, drawLastPriceLine } from './lastPrice';
 import { priceToY } from './priceScale';
 import { indexToX } from './timeScale';
@@ -239,6 +243,9 @@ function renderChartBase(
 	for (const tick of priceTicks) {
 		ctx.fillText(tick.label, plotWidth + 8, tick.y);
 	}
+
+	// 4b. Horizontal Line Price Scale badges (above axis ticks, below last-price and crosshair pills)
+	drawHorizontalLinePriceBadges(ctx, state, theme);
 
 	// 5. Time Scale labels (bottom gutter)
 	ctx.textAlign = 'center';

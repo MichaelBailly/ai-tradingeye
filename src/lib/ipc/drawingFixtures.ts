@@ -22,17 +22,38 @@ export function buildDrawingFromCreateInput(
 		locked: input.locked ?? false,
 		id: meta.id,
 		instrument: input.instrument,
-		points: [{ ...input.points[0] }, { ...input.points[1] }] satisfies Drawing['points'],
 		createdAt: meta.now,
 		updatedAt: meta.now
 	};
 	switch (input.type) {
 		case 'rectangle':
-			return { ...base, type: 'rectangle', style: { ...input.style } };
+			return {
+				...base,
+				type: 'rectangle',
+				points: [{ ...input.points[0] }, { ...input.points[1] }],
+				style: { ...input.style }
+			};
 		case 'ray':
-			return { ...base, type: 'ray', style: { ...input.style } };
+			return {
+				...base,
+				type: 'ray',
+				points: [{ ...input.points[0] }, { ...input.points[1] }],
+				style: { ...input.style }
+			};
+		case 'horizontal_line':
+			return {
+				...base,
+				type: 'horizontal_line',
+				points: [{ ...input.points[0] }],
+				style: { ...input.style }
+			};
 		case 'fibonacci_retracement':
-			return { ...base, type: 'fibonacci_retracement', style: structuredClone(input.style) };
+			return {
+				...base,
+				type: 'fibonacci_retracement',
+				points: [{ ...input.points[0] }, { ...input.points[1] }],
+				style: structuredClone(input.style)
+			};
 	}
 }
 

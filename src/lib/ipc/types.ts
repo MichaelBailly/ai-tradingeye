@@ -21,7 +21,12 @@ import type {
 } from '#lib/chart/preferences.ts';
 import type { TimezoneMode } from '#lib/chart/timezone.ts';
 import type { LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
-import type { FibonacciRetracementStyle, RayStyle, RectangleStyle } from '#lib/types/drawings.ts';
+import type {
+	FibonacciRetracementStyle,
+	HorizontalLineStyle,
+	RayStyle,
+	RectangleStyle
+} from '#lib/types/drawings.ts';
 import type { ConnectionStatus, Timeframe } from '#lib/types/market.ts';
 
 export const IPC_ERROR_CODES = [
@@ -54,6 +59,7 @@ export interface DrawingDefaults {
 	rectangle: RectangleStyle;
 	fibonacciRetracement: FibonacciRetracementStyle;
 	ray: RayStyle;
+	horizontalLine: HorizontalLineStyle;
 }
 
 export interface AppSkinPreferences {

@@ -8,7 +8,7 @@ export const DRAWING_FIXTURE_GUARD_FILES = [
 ];
 
 const DRAWING_RESPONSE_TYPE_PATTERN =
-	'/^(Drawing|RectangleDrawing|RayDrawing|FibonacciRetracementDrawing|DrawingsResponse)$/';
+	'/^(Drawing|RectangleDrawing|RayDrawing|HorizontalLineDrawing|FibonacciRetracementDrawing|DrawingsResponse)$/';
 
 const DRAWING_FIXTURE_GUARD_MESSAGE =
 	'Do not assert Drawing IPC fixtures into Drawing response model types; use typed builders, explicit annotations, or `satisfies` checks instead.';

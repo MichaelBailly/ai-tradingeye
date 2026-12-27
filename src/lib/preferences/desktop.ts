@@ -16,6 +16,7 @@ import { normalizeIpcError } from '#lib/ipc/client.ts';
 import type { DesktopPreferences, LoadPreferencesResult } from '#lib/ipc/types.ts';
 import {
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
+	DEFAULT_HORIZONTAL_LINE_STYLE,
 	DEFAULT_RAY_STYLE,
 	DEFAULT_RECTANGLE_STYLE
 } from '#lib/types/drawings.ts';
@@ -52,7 +53,8 @@ export const DEFAULT_DESKTOP_PREFERENCES: DesktopPreferences = {
 	drawingDefaults: {
 		rectangle: { ...DEFAULT_RECTANGLE_STYLE },
 		fibonacciRetracement: structuredClone(DEFAULT_FIBONACCI_RETRACEMENT_STYLE),
-		ray: { ...DEFAULT_RAY_STYLE }
+		ray: { ...DEFAULT_RAY_STYLE },
+		horizontalLine: { ...DEFAULT_HORIZONTAL_LINE_STYLE }
 	}
 };
 

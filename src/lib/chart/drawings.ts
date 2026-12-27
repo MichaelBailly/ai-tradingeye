@@ -1,23 +1,27 @@
 import {
 	validateRectangleStyle,
 	validateRayStyle,
+	validateHorizontalLineStyle,
 	validateFibonacciRetracementStyle,
-	type FibonacciRetracementStyle
+	type FibonacciRetracementStyle,
+	type HorizontalLinePoints
 } from '#lib/types/drawings.ts';
 import type {
 	Drawing,
 	DrawingDraft,
 	DrawingPoint,
+	DrawingPoints,
 	DrawingType,
 	RectangleDrawing,
 	RectanglePoints,
 	RectangleStyle
 } from '#lib/types/drawings.ts';
 import type { Candle, Timeframe } from '#lib/types/market.ts';
+import { getLastPriceBadgeInk } from './appearance';
 import { priceToY, formatPrice } from './priceScale';
 import { addTimeframeSteps, indexToTimestamp, indexToX, timestampToIndex } from './timeScale';
 export { addTimeframeSteps, indexToTimestamp, timestampToIndex };
-import type { ChartLayout, ChartRenderState, PriceScaleState, Viewport } from './types';
+import type { ChartLayout, ChartRenderState, ChartTheme, PriceScaleState, Viewport } from './types';
 
 export const MIN_RECTANGLE_WIDTH_PX = 6;
 export const MIN_DRAWING_PRICE = 1e-12;
@@ -70,6 +74,8 @@ export function resolveDrawingGeometry(
 	context: DrawingProjectionContext
 ): DrawingGeometry | null {
 	switch (drawing.type) {
+		case 'horizontal_line':
+			return resolveHorizontalLineGeometry(drawing.points, context);
 		case 'ray':
 			return resolveRayGeometry(drawing.points, context);
 		case 'fibonacci_retracement':
@@ -77,6 +83,35 @@ export function resolveDrawingGeometry(
 		case 'rectangle':
 			return resolveRectangleGeometry(drawing.points, context);
 	}
+}
+
+export interface HorizontalLineGeometry extends DrawingGeometry {
+	y: number;
+}
+
+export function resolveHorizontalLineGeometry(
+	points: HorizontalLinePoints,
+	context: DrawingProjectionContext
+): HorizontalLineGeometry | null {
+	const { priceScale, layout } = context;
+	if (layout.plotWidth <= 0 || layout.plotHeight <= 0) return null;
+	const y = priceToY(
+		points[0].price,
+		priceScale.min,
+		priceScale.max,
+		layout.plotHeight,
+		priceScale.mode
+	);
+	if (!Number.isFinite(y) || y < 0 || y > layout.plotHeight) return null;
+	return {
+		y,
+		left: 0,
+		right: layout.plotWidth,
+		top: y,
+		bottom: y,
+		width: layout.plotWidth,
+		height: 0
+	};
 }
 
 interface ScreenPoint {
@@ -92,7 +127,7 @@ export interface RayGeometry extends DrawingGeometry {
 }
 
 export function resolveRayGeometry(
-	points: Drawing['points'],
+	points: DrawingPoints,
 	context: DrawingProjectionContext
 ): RayGeometry | null {
 	const { candles, timeframe, viewport, priceScale, layout } = context;
@@ -162,7 +197,7 @@ export interface FibonacciGeometry extends DrawingGeometry {
 }
 
 export function resolveFibonacciGeometry(
-	points: Drawing['points'],
+	points: DrawingPoints,
 	style: FibonacciRetracementStyle,
 	context: DrawingProjectionContext
 ): FibonacciGeometry | null {
@@ -229,6 +264,10 @@ export function getDrawingHandles(
 ): DrawingHandle[] {
 	if (drawing.locked || context.lockAllDrawings) return [];
 	switch (drawing.type) {
+		case 'horizontal_line': {
+			const geometry = resolveHorizontalLineGeometry(drawing.points, context);
+			return geometry ? [{ id: 'p1', x: context.layout.plotWidth / 2, y: geometry.y }] : [];
+		}
 		case 'ray': {
 			const geometry = resolveRayGeometry(drawing.points, context);
 			return geometry
@@ -263,6 +302,14 @@ function isPointOnDrawingBorder(
 	context: DrawingProjectionContext
 ): boolean {
 	switch (drawing.type) {
+		case 'horizontal_line': {
+			if (x < 0 || y < 0 || x > context.layout.plotWidth || y > context.layout.plotHeight)
+				return false;
+			const geometry = resolveHorizontalLineGeometry(drawing.points, context);
+			if (!geometry) return false;
+			const tolerance = Math.max(BORDER_HIT_TOLERANCE_PX, drawing.style.lineWidth / 2 + 4);
+			return Math.abs(y - geometry.y) <= tolerance;
+		}
 		case 'ray': {
 			if (x < 0 || y < 0 || x > context.layout.plotWidth || y > context.layout.plotHeight)
 				return false;
@@ -320,6 +367,7 @@ function isPointInDrawing(
 	context: DrawingProjectionContext
 ): boolean {
 	switch (drawing.type) {
+		case 'horizontal_line':
 		case 'ray':
 			return false;
 		case 'fibonacci_retracement': {
@@ -339,6 +387,11 @@ export function createDrawingDraft(
 	style: DrawingDraft['style']
 ): DrawingDraft {
 	switch (type) {
+		case 'horizontal_line': {
+			const validated = validateHorizontalLineStyle(style);
+			if (!validated.ok) throw new Error(validated.error);
+			return { type, points: [{ ...point }], style: validated.value };
+		}
 		case 'ray': {
 			const validated = validateRayStyle(style);
 			if (!validated.ok) throw new Error(validated.error);
@@ -359,6 +412,8 @@ export function createDrawingDraft(
 
 export function updateDrawingDraft(draft: DrawingDraft, point: DrawingPoint): DrawingDraft {
 	switch (draft.type) {
+		case 'horizontal_line':
+			return { ...draft, points: [{ ...point }] };
 		case 'ray':
 		case 'fibonacci_retracement':
 			return { ...draft, points: [{ ...draft.points[0] }, { ...point }] };
@@ -384,6 +439,24 @@ export function moveDrawingPoints(
 	context: DrawingProjectionContext
 ): Drawing['points'] {
 	switch (drawing.type) {
+		case 'horizontal_line': {
+			const { priceScale } = context;
+			const basePrice = drawing.points[0].price;
+			const ratio = Math.max(move.currentPrice / move.startPrice, MIN_DRAWING_PRICE / basePrice);
+			const deltaPrice = Math.max(
+				move.currentPrice - move.startPrice,
+				MIN_DRAWING_PRICE - basePrice
+			);
+			return [
+				{
+					time: drawing.points[0].time,
+					price: Math.max(
+						MIN_DRAWING_PRICE,
+						priceScale.mode === 'log' ? basePrice * ratio : basePrice + deltaPrice
+					)
+				}
+			];
+		}
 		case 'ray':
 		case 'fibonacci_retracement':
 		case 'rectangle': {
@@ -434,6 +507,8 @@ export function resizeDrawingPoints(
 	point: DrawingPoint
 ): Drawing['points'] {
 	switch (drawing.type) {
+		case 'horizontal_line':
+			return [{ time: drawing.points[0].time, price: point.price }];
 		case 'ray':
 		case 'fibonacci_retracement':
 			return handle === 'p1'
@@ -706,6 +781,21 @@ function drawDrawing(
 	state: ChartRenderState
 ): void {
 	switch (drawing.type) {
+		case 'horizontal_line': {
+			const geometry = resolveHorizontalLineGeometry(drawing.points, state);
+			if (!geometry) return;
+			const { color, opacity, lineWidth, lineStyle } = drawing.style;
+			ctx.save();
+			ctx.strokeStyle = hexToRgba(color, opacity);
+			ctx.lineWidth = lineWidth;
+			ctx.setLineDash(lineStyle === 'dashed' ? [6, 4] : lineStyle === 'dotted' ? [2, 3] : []);
+			ctx.beginPath();
+			ctx.moveTo(geometry.left, geometry.y);
+			ctx.lineTo(geometry.right, geometry.y);
+			ctx.stroke();
+			ctx.restore();
+			return;
+		}
 		case 'ray': {
 			const geometry = resolveRayGeometry(drawing.points, state);
 			if (!geometry) return;
@@ -798,6 +888,46 @@ function drawFibonacciRetracement(
 	ctx.restore();
 }
 
+export function drawHorizontalLinePriceBadges(
+	ctx: CanvasRenderingContext2D,
+	state: ChartRenderState,
+	theme: ChartTheme
+): void {
+	const { layout, drawings } = state;
+	const badgeWidth = Math.max(0, layout.priceScaleWidth - 1);
+	if (badgeWidth <= 0 || layout.plotHeight <= 0 || drawings.length === 0) return;
+
+	const badgeHeight = 20;
+	const badgeX = layout.plotWidth + 1;
+
+	ctx.save();
+	ctx.font = `600 ${theme.fontSize}px ${theme.fontFamily}`;
+	ctx.textAlign = 'left';
+	ctx.textBaseline = 'middle';
+
+	for (const drawing of drawings) {
+		if (drawing.type !== 'horizontal_line' || !drawing.style.showPriceLabel) continue;
+		const geometry = resolveHorizontalLineGeometry(drawing.points, state);
+		if (!geometry) continue;
+
+		const badgeY = Math.max(
+			0,
+			Math.min(layout.plotHeight - badgeHeight, Math.round(geometry.y - badgeHeight / 2))
+		);
+		const bgColor = drawing.style.color;
+		const textColor = getLastPriceBadgeInk(bgColor).primary;
+		const label = formatPrice(drawing.points[0].price, state.priceDecimals, state.assetClass);
+
+		ctx.fillStyle = bgColor;
+		ctx.fillRect(badgeX, badgeY, badgeWidth, badgeHeight);
+
+		ctx.fillStyle = textColor;
+		ctx.fillText(label, layout.plotWidth + 6, badgeY + badgeHeight / 2);
+	}
+
+	ctx.restore();
+}
+
 /**
  * Draws the type-specific selection overlay for the selected Drawing
  * on top of Candles (and before crosshair lines).
@@ -812,6 +942,7 @@ export function drawSelectedDrawingOverlay(
 	const selected = drawings.find((d) => d.id === selectedDrawingId);
 	if (!selected) return;
 	switch (selected.type) {
+		case 'horizontal_line':
 		case 'ray':
 		case 'fibonacci_retracement':
 			ctx.save();
