@@ -28,9 +28,14 @@ export default defineConfig({
 		projects: [
 			{
 				extends: './vite.config.ts',
+				server: { strictPort: false },
 				test: {
 					name: 'client',
 					testTimeout: 30_000,
+					api: {
+						port: process.env.VITEST_PORT ? Number(process.env.VITEST_PORT) : 0,
+						strictPort: false
+					},
 					browser: {
 						enabled: true,
 						provider: playwright(),

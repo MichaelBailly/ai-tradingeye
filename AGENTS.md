@@ -1,5 +1,7 @@
 # AGENTS.md
 
+When the user invokes `$<name>`, read `.agents/skills/<name>/SKILL.md` before starting.
+
 ## Project Overview & Architecture
 
 Electron hosts a static SvelteKit SPA with Svelte 5, TypeScript, Tailwind CSS v4 and Canvas 2D. The TypeScript main process in `desktop/` owns SQLite, JSON preferences, Kraken and Alpaca. Use Bun 1.5.0 and Node 26.15.0. Run `bun run worktree:setup` in a new worktree.
@@ -12,6 +14,7 @@ Electron hosts a static SvelteKit SPA with Svelte 5, TypeScript, Tailwind CSS v4
 - `bun run check` uses Bun's type checker with the Svelte content mapper, then checks Svelte and CSS diagnostics. `bun run lint` uses Bun with the existing ESLint configuration.
 - `bun run test:e2e:install chromium` installs Chromium.
 - `bun run test:e2e` runs both `test:e2e:ui` and `test:e2e:desktop`. Set PLAYWRIGHT_PORT for parallel worktrees.
+- `bun run test:e2e:desktop:only <filter>` runs matching desktop E2E specs against the existing build without rebuilding.
 - `bun run build` creates an unpacked application.
 - `bun run format` formats the repository.
 
