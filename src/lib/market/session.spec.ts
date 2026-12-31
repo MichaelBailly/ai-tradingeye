@@ -1585,3 +1585,46 @@ it('discards a late history page and recovery error after returning to the same 
 	expect(h.snapshot).toMatchObject({ candles: [{ close: 107 }], error: null, stale: false });
 	h.session.dispose();
 });
+
+it('permanently stops catalog and chart refresh on disposal', async () => {
+	const h = harness({ ...initial, instrument: 'OKX:BTC/TRY' });
+	h.session.dispose();
+	await h.session.refresh();
+	expect(h.transport.listInstruments).not.toHaveBeenCalled();
+	expect(h.transport.loadCandles).not.toHaveBeenCalled();
+});
+
+it('repairs an interrupted OKX Candle after the socket has rolled forward', async () => {
+	const instrument = 'OKX:BTC/TRY',
+		timeframe = '1D';
+	const h = harness({ ...initial, instrument, timeframe });
+	h.session.start();
+	const history = deferred<CandlesResponse>();
+	h.transport.loadCandles.mockReturnValueOnce(history.promise);
+	const next = { ...candles[0], openTime: 1704153600, volume: 2 };
+	h.callbacks.onUpdate([{ ...next, instrument, timeframe, volumeMode: 'total' }]);
+	const recovery = h.session.requestRecovery('upstream_reconnect');
+	const confirmed = { ...candles[0], close: 109, volume: 1300, isClosed: true };
+	history.resolve({ instrument, timeframe, candles: [confirmed], stale: false });
+	await recovery;
+	expect(h.snapshot.candles).toEqual([confirmed, next]);
+	h.session.dispose();
+});
+
+it('accepts a confirmed OKX correction even when its total is lower', () => {
+	const instrument = 'OKX:BTC/TRY',
+		timeframe = '1D';
+	const h = harness({ ...initial, instrument, timeframe });
+	h.session.start();
+	const confirmed = { ...candles[0], close: 102, volume: 950, isClosed: true };
+	h.callbacks.onUpdate(
+		[confirmed, candles[0]].map((c) => ({
+			...c,
+			instrument,
+			timeframe,
+			volumeMode: 'total' as const
+		}))
+	);
+	expect(h.snapshot.candles).toEqual([confirmed]);
+	h.session.dispose();
+});

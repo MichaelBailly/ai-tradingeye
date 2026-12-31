@@ -1,3 +1,5 @@
+import { providerOwnsInstrument } from '#lib/types/market.ts';
+import { advancesSnapshot } from '#lib/live/snapshot.ts';
 import {
 	getUtcMonthStartSeconds,
 	getUtcWeekStartSeconds,
@@ -102,8 +104,14 @@ function mergeTotalCandleUpdate(
 	}
 
 	if (updateTime === lastTime) {
-		if (update.isClosed !== undefined && (last.isClosed || update.volume < last.volume))
-			return { candles, rollupTracker: null };
+		if (update.isClosed !== undefined && providerOwnsInstrument('okx', update.instrument)) {
+			const { openTime, open, high, low, close, volume, isClosed } = update;
+			const snapshot = { openTime, open, high, low, close, volume, isClosed };
+			if (!advancesSnapshot(snapshot, last)) return { candles, rollupTracker: null };
+			const next = candles.slice();
+			next[lastIndex] = snapshot;
+			return { candles: next, rollupTracker: null };
+		}
 		const updated: Candle = {
 			openTime: last.openTime,
 			open: last.open,
@@ -121,9 +129,11 @@ function mergeTotalCandleUpdate(
 		};
 	}
 
-	// UTC Timeframe boundary rolled over
+	// Only infer completion for streams without explicit confirmation. A
+	// reconnect may roll forward before REST repairs the interrupted Candle.
 	const next = candles.slice();
-	next[lastIndex] = { ...last, isClosed: true };
+	if (update.isClosed === undefined || !providerOwnsInstrument('okx', update.instrument))
+		next[lastIndex] = { ...last, isClosed: true };
 	next.push({
 		openTime: update.openTime,
 		open: update.open,

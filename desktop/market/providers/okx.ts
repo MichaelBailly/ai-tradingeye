@@ -1,3 +1,4 @@
+import { advancesSnapshot } from '#lib/live/snapshot.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { OKX_BARS, parseOkxCandle, bucket } from './okxCandles.ts';
 export { OKX_BARS, parseOkxCandle } from './okxCandles.ts';
@@ -6,7 +7,7 @@ import {
 	TIMEFRAME_SECONDS,
 	type Candle,
 	type Timeframe,
-	parseInstrumentId,
+	providerOwnsInstrument,
 	type Instrument
 } from '#lib/types/market.ts';
 import { OKX_SERVICES } from '../okx/region.ts';
@@ -109,7 +110,8 @@ async function recent(
 	const snapshots = new Map<number, Candle>();
 	for (const row of rows) {
 		const candle = parseOkxCandle(row);
-		if (!snapshots.get(candle.openTime)?.isClosed) snapshots.set(candle.openTime, candle);
+		const prior = snapshots.get(candle.openTime);
+		if (!prior || advancesSnapshot(candle, prior)) snapshots.set(candle.openTime, candle);
 	}
 	const candles = [...snapshots.values()].sort((a, b) => a.openTime - b.openTime);
 	if (!candles.length) throw Error('Missing OKX candles');
@@ -186,10 +188,7 @@ export function createOkxProvider(
 		provider: 'okx',
 		exchanges: ['OKX'],
 		synthesizesMonthlyFromDaily: false,
-		ownsInstrument(id) {
-			const parsed = parseInstrumentId(id);
-			return parsed?.exchange === 'OKX' && parsed.symbol.includes('/');
-		},
+		ownsInstrument: (id) => providerOwnsInstrument('okx', id),
 		async fetchOlder(instId, timeframe, before, signal) {
 			const params = new URLSearchParams({
 				instId,

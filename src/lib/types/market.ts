@@ -98,6 +98,13 @@ export function isAlpacaStock(instrument: string): boolean {
 	return !!parsed && !parsed.symbol.includes('/') && ALPACA_EXCHANGE_SET.has(parsed.exchange);
 }
 
+export function providerOwnsInstrument(provider: DataProvider, instrument: string): boolean {
+	if (provider === 'alpaca') return isAlpacaStock(instrument);
+	const parsed = parseInstrumentId(instrument);
+	if (provider === 'kraken') return parsed?.exchange === 'KRAKEN';
+	return parsed?.exchange === 'OKX' && parsed.symbol.includes('/');
+}
+
 export function isValidInstrumentId(raw: string): boolean {
 	return parseInstrumentId(raw) !== null;
 }

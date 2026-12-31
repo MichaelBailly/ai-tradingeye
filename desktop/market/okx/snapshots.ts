@@ -1,3 +1,4 @@
+import { advancesSnapshot } from '#lib/live/snapshot.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Candle, OkxRegion, Timeframe } from '#lib/types/market.ts';
 
@@ -14,17 +15,9 @@ export function createOkxSnapshots(db: DatabaseSync, region: OkxRegion) {
 		const row = read.get(region, instrument, timeframe);
 		return row && (JSON.parse(String(row.snapshot)) as Candle);
 	}
-	function newer(next: Candle, prior: Candle) {
-		return (
-			next.openTime > prior.openTime ||
-			(next.openTime === prior.openTime &&
-				!prior.isClosed &&
-				(next.isClosed || next.volume > prior.volume))
-		);
-	}
 	function save(instrument: string, timeframe: Timeframe, candle: Candle) {
 		const prior = latest(instrument, timeframe);
-		if (!prior || newer(candle, prior))
+		if (!prior || advancesSnapshot(candle, prior))
 			write.run(region, instrument, timeframe, JSON.stringify(candle));
 	}
 	function restore(instrument: string, timeframe: Timeframe, candles: Candle[]) {
@@ -32,8 +25,8 @@ export function createOkxSnapshots(db: DatabaseSync, region: OkxRegion) {
 		if (!saved) return;
 		const last = candles.at(-1);
 		if (!last || saved.openTime > last.openTime) candles.push(saved);
-		else if (newer(saved, last)) candles[candles.length - 1] = saved;
-		else if (newer(last, saved)) save(instrument, timeframe, last);
+		else if (advancesSnapshot(saved, last)) candles[candles.length - 1] = saved;
+		else if (advancesSnapshot(last, saved)) save(instrument, timeframe, last);
 	}
 	return { save, restore };
 }

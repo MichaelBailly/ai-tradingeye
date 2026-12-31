@@ -1,4 +1,5 @@
-import { DATA_PROVIDERS, type DataProvider } from '#lib/types/market.ts';
+import { advancesSnapshot } from '#lib/live/snapshot.ts';
+import { DATA_PROVIDERS, providerOwnsInstrument, type DataProvider } from '#lib/types/market.ts';
 import { rankInstruments } from '#lib/instruments/ranking.ts';
 import { createFormingCandleMerge, type LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 import type {
@@ -70,8 +71,7 @@ function repairOkxHistory(current: Candle[], received: Candle[]) {
 	const merged = new Map(current.map((c) => [c.openTime, c]));
 	for (const candle of received) {
 		const prior = merged.get(candle.openTime);
-		if (!prior || (!prior.isClosed && (candle.isClosed || candle.volume > prior.volume)))
-			merged.set(candle.openTime, candle);
+		if (!prior || advancesSnapshot(candle, prior)) merged.set(candle.openTime, candle);
 	}
 	return [...merged.values()].sort((a, b) => a.openTime - b.openTime);
 }
@@ -158,7 +158,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					: ' catalog unavailable')
 		);
 		const selected = state.selectedInstrument;
-		const selectedPair = selected.startsWith(provider.toUpperCase() + ':') && provider !== 'alpaca';
+		const selectedPair = providerOwnsInstrument(provider, selected) && provider !== 'alpaca';
 		const confirmed = selectedPair && payload && !payload.stale && providers[provider]?.available;
 		const unavailable = confirmed
 			? !results.some((item) => item.id === selected)
@@ -621,6 +621,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			}
 		},
 		async refresh() {
+			if (disposed) return;
 			const generation = regionGeneration;
 			const selected = state.selectedInstrument;
 			if (
@@ -723,7 +724,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				(options?.provider ? [options.provider] : DATA_PROVIDERS).map(async (provider) => {
 					const selected = state.selectedInstrument;
 					const recovering =
-						state.providers[provider]?.stale && selected.startsWith(provider.toUpperCase() + ':');
+						state.providers[provider]?.stale && providerOwnsInstrument(provider, selected);
 					await loadCatalog(provider, options?.force === true);
 					if (
 						recovering &&
