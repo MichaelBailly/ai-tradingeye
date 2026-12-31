@@ -13,7 +13,10 @@ await browser.waitUntil(
 assert.equal(await page.getAttribute('data-selected-instrument'), 'OKX:BTC/USDT');
 assert.equal(await page.getAttribute('data-candle-count'), '5');
 assert.match(await $('[data-testid="pair-unavailable"]').getText(), /OKX:BTC\/USDT is unavailable/);
-await $('[data-testid="instrument-switcher-trigger"]').click();
+await $('button=Change OKX Region').click();
+assert.equal(await $('button=Europe (EEA)').getAttribute('aria-pressed'), 'true');
+await browser.keys('Escape');
+await $('button=Choose another Pair').click();
 await $('button[data-instrument="KRAKEN:BTC/USD"]').waitForExist();
 assert.equal(await $('button[data-instrument="OKX:BTC/USDT"]').isExisting(), false);
 await setOkxMode('online');

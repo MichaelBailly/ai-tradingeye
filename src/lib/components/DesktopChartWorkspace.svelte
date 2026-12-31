@@ -476,13 +476,20 @@
 		<div
 			role="status"
 			data-testid="pair-unavailable"
-			class="shrink-0 bg-amber-500/10 px-3 py-2 text-xs text-amber-300"
+			data-suppress-chart-shortcuts="true"
+			class="flex shrink-0 flex-wrap items-center gap-3 bg-amber-500/10 px-3 py-2 text-xs text-amber-300"
 		>
-			{$market.selectedInstrument} is unavailable. Choose another Pair{$market.selectedInstrument.startsWith(
-				'OKX:'
-			)
-				? ' or change OKX Region'
-				: ''}.
+			{$market.selectedInstrument} is unavailable.
+			<button
+				type="button"
+				class="underline hover:text-white"
+				onclick={() => void switcherRef?.openMenu()}>Choose another Pair</button
+			>
+			{#if $market.selectedInstrument.startsWith('OKX:')}
+				<button type="button" class="underline hover:text-white" onclick={openProviderSettings}
+					>Change OKX Region</button
+				>
+			{/if}
 		</div>
 	{/if}
 	{#if selectedIsAlpacaStock && $market.errorCode === 'provider_unavailable' && $market.candles.length > 0}
