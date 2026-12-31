@@ -473,6 +473,23 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				{ force: true }
 			);
 		},
+		changeOkxRegion() {
+			if (disposed) return;
+			publish({ instruments: state.instruments.filter((item) => item.provider !== 'okx') });
+			void this.refreshInstruments();
+			if (state.loadedInstrument.startsWith('OKX:')) {
+				publishHistory({
+					loadedInstrument: state.loadedInstrument,
+					loadedTimeframe: state.loadedTimeframe,
+					candles: [],
+					priceDecimals: undefined,
+					volumeDecimals: undefined,
+					error: null,
+					errorCode: null
+				});
+			}
+			if (state.selectedInstrument.startsWith('OKX:')) void this.reconnectProvider();
+		},
 		async reconnectProvider() {
 			if (disposed) return;
 			cancelRecovery();

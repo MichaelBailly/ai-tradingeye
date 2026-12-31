@@ -28,3 +28,11 @@ await browser
 await browser.waitUntil(async () => (await page.getAttribute('data-drawing-count')) === '1', {
 	timeout: 10000
 });
+await $('[data-testid="settings-btn"]').click();
+await $('button=Data Providers').click();
+await $('button=Europe (EEA)').click();
+await browser.keys('Escape');
+await browser.waitUntil(async () => (await page.getAttribute('data-latest-close')) === '53555.75', {
+	timeout: 10000
+});
+assert.equal(await page.getAttribute('data-drawing-count'), '1');

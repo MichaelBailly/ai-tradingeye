@@ -22,6 +22,7 @@
 		providerSettings: ProviderSettingsClient;
 		initialSection?: SettingsSection;
 		initialProviderConfiguration?: ProviderConfiguration;
+		onOkxRegionChanged?: () => void;
 		onProviderConfigurationApplied?: (config: ProviderConfiguration) => void;
 		onProviderCredentialsCleared?: (config: ProviderConfiguration) => void;
 		onReset?: () => void;
@@ -36,6 +37,7 @@
 		onAppSkinChange,
 		initialSection = 'canvas',
 		initialProviderConfiguration = undefined,
+		onOkxRegionChanged,
 		onProviderConfigurationApplied = undefined,
 		onProviderCredentialsCleared = undefined,
 		onReset = undefined,
@@ -362,6 +364,7 @@
 			<DataProvidersPanel
 				{providerSettings}
 				initialConfiguration={initialProviderConfiguration}
+				{onOkxRegionChanged}
 				onConfigurationApplied={onProviderConfigurationApplied}
 				onCredentialsCleared={onProviderCredentialsCleared}
 			/>

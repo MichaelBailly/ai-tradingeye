@@ -345,7 +345,8 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 			return;
 		}
 
-		if (pathname === '/okx/api/v5/public/instruments') {
+		const okxPath = pathname.startsWith('/okx/') ? pathname.slice(pathname.indexOf('/', 5)) : '';
+		if (okxPath === '/api/v5/public/instruments') {
 			res.end(
 				JSON.stringify({
 					code: '0',
@@ -365,7 +366,7 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 			return;
 		}
 		if (
-			pathname === '/okx/api/v5/market/candles' &&
+			okxPath === '/api/v5/market/candles' &&
 			parsedUrl.searchParams.get('instId') === 'BTC-USDT'
 		) {
 			const bar = parsedUrl.searchParams.get('bar');
@@ -380,7 +381,7 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 					'53000',
 					'54000',
 					'52000',
-					'53123.25',
+					pathname.startsWith('/okx/eea/') ? '53555.75' : '53123.25',
 					'12.5',
 					'664000',
 					'664000',

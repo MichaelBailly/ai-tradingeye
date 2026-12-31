@@ -676,6 +676,7 @@
 			actions={chartAppearance}
 			providerSettings={trackedProviderSettings}
 			initialSection={settingsInitialSection}
+			onOkxRegionChanged={() => market.changeOkxRegion()}
 			onProviderConfigurationApplied={handleProviderConfigurationApplied}
 			onProviderCredentialsCleared={handleProviderCredentialsCleared}
 			onReset={chartAppearance.reset}

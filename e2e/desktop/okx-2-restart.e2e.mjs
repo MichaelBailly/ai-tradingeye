@@ -10,6 +10,16 @@ await browser.waitUntil(
 		(await page.getAttribute('data-drawing-count')) === '1',
 	{ timeout: 15000 }
 );
+assert.equal(await page.getAttribute('data-latest-close'), '53555.75');
+await $('[data-testid="settings-btn"]').click();
+await $('button=Data Providers').click();
+assert.equal(await $('button=Europe (EEA)').getAttribute('aria-pressed'), 'true');
+await $('button=Global').click();
+await browser.keys('Escape');
+await browser.waitUntil(async () => (await page.getAttribute('data-latest-close')) === '53123.25', {
+	timeout: 10000
+});
+assert.equal(await page.getAttribute('data-drawing-count'), '1');
 assert.equal(await page.getAttribute('data-latest-close'), '53123.25');
 await $('[data-testid="instrument-switcher-trigger"]').click();
 await $('[data-instrument="KRAKEN:BTC/USDT"]').click();

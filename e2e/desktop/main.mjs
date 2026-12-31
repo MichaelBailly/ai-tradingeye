@@ -11,12 +11,11 @@ start({
 			const url = new URL(input);
 			if (url.hostname === 'support.kraken.com')
 				return Promise.resolve(new Response('', { status: 404 }));
-			const base =
-				url.hostname === 'openapi.okx.com'
-					? new URL('/okx', env.TRADINGEYE_E2E_CONTROL_URL).href
-					: url.hostname.includes('kraken')
-						? env.TRADINGEYE_E2E_KRAKEN_URL
-						: env.TRADINGEYE_E2E_ALPACA_URL;
+			const base = url.hostname.endsWith('.okx.com')
+				? new URL('/okx/' + url.hostname.split('.')[0], env.TRADINGEYE_E2E_CONTROL_URL).href
+				: url.hostname.includes('kraken')
+					? env.TRADINGEYE_E2E_KRAKEN_URL
+					: env.TRADINGEYE_E2E_ALPACA_URL;
 			return fetch(base + url.pathname + url.search, init);
 		},
 		krakenWebSocketFactory: () => new WebSocket(env.TRADINGEYE_E2E_KRAKEN_WS_URL),
