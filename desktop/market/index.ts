@@ -121,9 +121,7 @@ export function createMarket(
 		kraken = undefined;
 	}
 	function getServices() {
-		kraken ??= createKrakenLiveHub({
-			webSocketFactory: transport.krakenWebSocketFactory
-		});
+		kraken ??= createKrakenLiveHub({ webSocketFactory: transport.krakenWebSocketFactory });
 		return (services ??= createServices(db, settings(), transport, kraken));
 	}
 	function selection(args: DesktopCommands['load_candles']['args']) {
@@ -146,10 +144,7 @@ export function createMarket(
 		async list_instruments(args) {
 			const data = await getServices().instruments.getInstruments();
 			return args.query?.trim()
-				? {
-						...data,
-						instruments: filterAndRankInstruments(data.instruments, args.query)
-					}
+				? { ...data, instruments: filterAndRankInstruments(data.instruments, args.query) }
 				: data;
 		},
 		async load_candles(args): Promise<CandlesResponse> {

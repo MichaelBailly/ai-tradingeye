@@ -196,3 +196,35 @@ it.each([
 		expect(sockets.map((s) => s.readyState)).toEqual([3, 3]);
 	}
 );
+
+it('marks a pong-only OKX connection stale and cancels pending reconnects on disposal', () => {
+	vi.useFakeTimers();
+	const sockets: FakeWebSocket[] = [];
+	const hub = createDefaultProviderRegistry({
+		okxWebSocketFactory: (url) => {
+			const socket = new FakeWebSocket(url);
+			socket.send = (data) => socket.sent.push(data);
+			sockets.push(socket);
+			return socket;
+		}
+	}).getProvider('okx')!.liveHub;
+	const onStatusChange = vi.fn();
+	const stop = hub.subscribe('OKX:BTC/TRY', '1H', { onUpdate: vi.fn(), onStatusChange });
+	try {
+		const socket = sockets[0];
+		socket.open();
+		for (let i = 0; i < 2; i++) {
+			vi.advanceTimersByTime(20000);
+			expect(socket.sent.at(-1)).toBe('ping');
+			socket.emit('message', { data: 'pong' });
+		}
+		vi.advanceTimersByTime(5000);
+		expect(onStatusChange).toHaveBeenLastCalledWith('stale');
+		hub.dispose?.();
+		vi.advanceTimersByTime(60000);
+		expect(sockets).toHaveLength(1);
+	} finally {
+		stop();
+		vi.useRealTimers();
+	}
+});

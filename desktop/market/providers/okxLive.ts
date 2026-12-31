@@ -13,7 +13,11 @@ export function createOkxLiveHub({
 	webSocketFactory = (address) => new WebSocket(address),
 	wireSymbol
 }: OkxLiveOptions): ProviderLiveHub {
+	const subscriptions = new Set<() => void>();
 	return {
+		dispose() {
+			for (const stop of subscriptions) stop();
+		},
 		subscribe(instrument, timeframe, subscriber) {
 			const instId = wireSymbol?.(instrument) ?? instrument.slice(4).replace('/', '-');
 			const channel = 'candle' + OKX_BARS[timeframe];
@@ -114,10 +118,13 @@ export function createOkxLiveHub({
 			}
 			subscriber.onStatusChange('reconnecting');
 			connect();
-			return () => {
+			function stop() {
+				subscriptions.delete(stop);
 				clearTimeout(retry);
 				close();
-			};
+			}
+			subscriptions.add(stop);
+			return stop;
 		}
 	};
 }
