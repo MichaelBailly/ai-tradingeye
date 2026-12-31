@@ -252,7 +252,7 @@ console.log(
 	const cryptoTab = await $('[data-testid="market-tab-crypto"]');
 	await cryptoTab.waitForClickable({ timeout: 10_000 });
 	await cryptoTab.click();
-	const btcOption = await $('button[data-testid="instrument-option"]*=BTC/USD');
+	const btcOption = await $('[data-instrument="KRAKEN:BTC/USD"]');
 	await btcOption.waitForClickable({ timeout: 10_000 });
 	await btcOption.click();
 	const tf1dBtn = await $('button=1D');
