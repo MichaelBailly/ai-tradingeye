@@ -328,3 +328,23 @@ it('retries throttled OKX history, leaving a duplicate-only page resumable', asy
 		)
 	).toEqual([10800]);
 });
+
+it('continues past history already supplied by a wider recent response after restart', async () => {
+	let recent = [okxRow(4)];
+	const cursors: string[] = [];
+	const { backend } = setup({
+		fetch: (input) => {
+			const url = new URL(input instanceof Request ? input.url : input);
+			if (url.pathname.endsWith('/candles')) return respondOkx({ code: '0', data: recent });
+			cursors.push(url.searchParams.get('after')!);
+			return respondOkx({ code: '0', data: cursors.length === 1 ? [okxRow(3)] : [] });
+		}
+	});
+	await backend.command('load_candles', hourly);
+	await backend.command('backfill_history', { ...hourly, jobId: 'first' });
+	backend.reset();
+	recent = [okxRow(4), okxRow(3), okxRow(2)];
+	await backend.command('load_candles', hourly);
+	await backend.command('backfill_history', { ...hourly, jobId: 'next' });
+	expect(cursors).toEqual(['14400000', '7200000']);
+});

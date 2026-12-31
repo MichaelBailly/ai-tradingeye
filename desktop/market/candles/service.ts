@@ -222,12 +222,12 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 			const response = { instrument, timeframe, stale: false };
 			if (progress?.exhausted) return { ...response, candles: [] };
 			const before = Number(
-				progress?.oldest ??
-					db
-						.prepare(
-							'SELECT MIN(open_time) AS oldest FROM candles WHERE instrument=? AND timeframe=?'
-						)
-						.get(instrument, timeframe)?.oldest ??
+				db
+					.prepare(
+						'SELECT MIN(open_time) AS oldest FROM candles WHERE instrument=? AND timeframe=?'
+					)
+					.get(instrument, timeframe)?.oldest ??
+					progress?.oldest ??
 					syncByKey.get(instrument + ':' + timeframe)?.formingCandles[0]?.openTime
 			);
 			if (!Number.isSafeInteger(before)) throw Error('Missing recent OKX candles');
