@@ -56,7 +56,7 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 			.prepare(
 				`SELECT id,provider,asset_class AS assetClass,exchange,symbol,
  display_name AS displayName,base,quote,wire_symbol AS wireSymbol,price_decimals AS priceDecimals,
- tick_size AS tickSize,volume_decimals AS volumeDecimals,updated_at AS updatedAt FROM instruments WHERE provider=? AND region=?`
+ tick_size AS tickSize,volume_decimals AS volumeDecimals,updated_at AS updatedAt FROM instruments WHERE provider=? AND region=? AND active=1`
 			)
 			.all(provider, regionFor(provider)) as unknown as (Instrument & { updatedAt: number })[];
 		let syncedAt: number | null = null;
@@ -70,12 +70,13 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 	function replaceCachedForProvider(provider: DataProvider, fresh: Instrument[], syncedAt: number) {
 		deps.signalFor?.(provider).throwIfAborted();
 		transaction(db, () => {
-			db.prepare('DELETE FROM instruments WHERE provider=? AND region=?').run(
-				provider,
-				regionFor(provider)
-			);
+			db.prepare(
+				provider === 'okx'
+					? 'UPDATE instruments SET active=0 WHERE provider=? AND region=?'
+					: 'DELETE FROM instruments WHERE provider=? AND region=?'
+			).run(provider, regionFor(provider));
 			const insert = db.prepare(
-				`INSERT INTO instruments (id,provider,asset_class,exchange,symbol,display_name,base,quote,wire_symbol,price_decimals,volume_decimals,tick_size,updated_at,region) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+				`INSERT OR REPLACE INTO instruments (id,provider,asset_class,exchange,symbol,display_name,base,quote,wire_symbol,price_decimals,volume_decimals,tick_size,updated_at,region) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 			);
 			for (const i of fresh)
 				insert.run(

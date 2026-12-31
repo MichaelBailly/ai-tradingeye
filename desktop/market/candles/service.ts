@@ -300,9 +300,25 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 			if (!parsed) {
 				throw new Error(`Invalid instrument "${rawInstrument}".`);
 			}
+			const metadata =
+				parsed.exchange === 'OKX'
+					? db
+							.prepare(
+								'SELECT price_decimals,volume_decimals FROM instruments WHERE id=? AND region=?'
+							)
+							.get(parsed.id, regionFor(parsed.id))
+					: undefined;
+			const precision = metadata
+				? {
+						priceDecimals: Number(metadata.price_decimals),
+						volumeDecimals: Number(metadata.volume_decimals)
+					}
+				: {};
 			if (cachedOnly) {
 				const candles = readCachedCandles(parsed.id, timeframe);
+				if (parsed.exchange === 'OKX') deps.snapshots?.restore(parsed.id, timeframe, candles);
 				return {
+					...precision,
 					instrument: parsed.id,
 					timeframe,
 					candles,
@@ -333,14 +349,6 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 				};
 			}
 
-			const metadata =
-				provider.provider === 'okx'
-					? db
-							.prepare(
-								'SELECT price_decimals,volume_decimals FROM instruments WHERE id=? AND region=?'
-							)
-							.get(parsed.id, regionFor(parsed.id))
-					: undefined;
 			const response = await getNativeCandles(
 				provider,
 				parsed.id,
@@ -348,13 +356,7 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 				timeframe,
 				signal
 			);
-			return metadata
-				? {
-						...response,
-						priceDecimals: Number(metadata.price_decimals),
-						volumeDecimals: Number(metadata.volume_decimals)
-					}
-				: response;
+			return { ...response, ...precision };
 		}
 	};
 }

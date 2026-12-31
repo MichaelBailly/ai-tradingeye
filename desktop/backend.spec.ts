@@ -526,3 +526,43 @@ it('cancels a superseded OKX gap repair before a late page can change saved hist
 	const saved = await backend.command('load_candles', { ...hourly, cachedOnly: true });
 	expect(saved.candles.map((c) => c.openTime)).toEqual([3600]);
 });
+
+it('restores a delisted Pair’s only live snapshot and precision offline', async () => {
+	const socket = Object.assign(new EventTarget(), { readyState: 1, send() {}, close() {} });
+	const pair = {
+		instType: 'SPOT',
+		state: 'live',
+		instId: 'Btc-USDT',
+		baseCcy: 'BTC',
+		quoteCcy: 'USDT',
+		tickSz: '0.25',
+		lotSz: '0.001'
+	};
+	let requests = 0;
+	const { backend } = setup({
+		okxWebSocketFactory: () => socket,
+		fetch: () => respondOkx({ code: '0', data: ++requests === 1 ? [pair] : [] })
+	});
+	await backend.command('list_instruments', { provider: 'okx' });
+	await backend.command('subscribe_live', {
+		...hourly,
+		subscription: { id: 'live', generation: 1 }
+	});
+	const row = okxRow(2);
+	row[8] = '0';
+	socket.dispatchEvent(
+		new MessageEvent('message', {
+			data: JSON.stringify({ arg: { channel: 'candle1H', instId: pair.instId }, data: [row] })
+		})
+	);
+	backend.reset();
+	expect((await backend.command('list_instruments', { provider: 'okx' })).instruments).toEqual([]);
+	backend.reset();
+	expect(await backend.command('load_candles', { ...hourly, cachedOnly: true })).toMatchObject({
+		stale: true,
+		priceDecimals: 2,
+		volumeDecimals: 3,
+		candles: [{ openTime: 7200, isClosed: false, close: 11 }]
+	});
+	expect(requests).toBe(2);
+});

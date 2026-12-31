@@ -129,7 +129,8 @@ CREATE TABLE IF NOT EXISTS okx_settings (id INTEGER PRIMARY KEY CHECK(id=1), reg
 	`CREATE TABLE IF NOT EXISTS okx_latest (
 		region TEXT NOT NULL, instrument TEXT NOT NULL, timeframe TEXT NOT NULL,
 		snapshot TEXT NOT NULL, PRIMARY KEY(region,instrument,timeframe)
-	);`
+	);`,
+	'ALTER TABLE instruments ADD COLUMN active INTEGER NOT NULL DEFAULT 1;'
 ];
 export function openDatabase(file: string) {
 	const db = new DatabaseSync(file);
