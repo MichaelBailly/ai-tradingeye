@@ -1,5 +1,3 @@
-import type { OkxLiveOptions } from './okxLive.ts';
-import { OKX_SERVICES } from '../okx/region.ts';
 import { createOkxProvider } from './okx.ts';
 import { type AlpacaConfig } from '../alpaca/config.ts';
 import type { KrakenLiveHub } from '../kraken/liveHub.ts';
@@ -50,11 +48,17 @@ export interface DefaultProviderRegistryOptions {
 export function createDefaultProviderRegistry(
 	options: DefaultProviderRegistryOptions = {}
 ): ProviderRegistry {
-	return createRegionalRegistryFactory(options)(options.okxRegion, options.fetch);
+	const region = options.okxRegion ?? 'global';
+	const okx = createOkxProvider(options.fetch, options.now, region, {
+		webSocketFactory: options.okxWebSocketFactory,
+		url: options.okxWebSocketUrl,
+		wireSymbol: (instrument) => options.okxWireSymbol?.(instrument, region)
+	});
+	const [kraken, ...rest] = createOtherProviders(options);
+	return createProviderRegistry([kraken, okx, ...rest]);
 }
 
-// Keep Kraken and Alpaca sessions alive when only the OKX Region changes.
-export function createRegionalRegistryFactory(options: DefaultProviderRegistryOptions) {
+export function createOtherProviders(options: DefaultProviderRegistryOptions) {
 	const kraken = createKrakenProvider({ fetch: options.fetch, liveHub: options.krakenLiveHub });
 	const alpaca = options.alpacaConfig
 		? createAlpacaProvider({
@@ -66,17 +70,5 @@ export function createRegionalRegistryFactory(options: DefaultProviderRegistryOp
 				now: options.now
 			})
 		: null;
-	return (
-		region: OkxRegion = 'global',
-		request?: FetchFn,
-		onSnapshot?: OkxLiveOptions['onSnapshot']
-	) => {
-		const okx = createOkxProvider(request, options.now, region, {
-			onSnapshot,
-			webSocketFactory: options.okxWebSocketFactory,
-			url: options.okxWebSocketUrl ?? OKX_SERVICES[region].websocket,
-			wireSymbol: (instrument) => options.okxWireSymbol?.(instrument, region)
-		});
-		return createProviderRegistry(alpaca ? [kraken, okx, alpaca] : [kraken, okx]);
-	};
+	return alpaca ? [kraken, alpaca] : [kraken];
 }

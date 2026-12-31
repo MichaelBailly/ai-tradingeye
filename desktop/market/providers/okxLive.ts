@@ -11,11 +11,11 @@ export interface OkxLiveOptions {
 }
 
 export function createOkxLiveHub({
-	url = 'wss://ws.okx.com/ws/v5/business',
+	url,
 	webSocketFactory = (address) => new WebSocket(address),
 	wireSymbol,
 	onSnapshot
-}: OkxLiveOptions): ProviderLiveHub {
+}: OkxLiveOptions & { url: string }): ProviderLiveHub {
 	const subscriptions = new Set<() => void>();
 	return {
 		dispose() {

@@ -223,6 +223,6 @@ export function createOkxProvider(
 				)
 			};
 		},
-		liveHub: createOkxLiveHub(live)
+		liveHub: createOkxLiveHub({ ...live, url: live.url ?? OKX_SERVICES[region].websocket })
 	};
 }

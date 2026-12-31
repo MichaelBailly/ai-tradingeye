@@ -9,7 +9,8 @@ import type { AlpacaDataFeed, IpcErrorCode, LiveFrame, LiveToken } from '#lib/ip
 import { createKrakenLiveHub, type KrakenLiveHub } from './kraken/liveHub.ts';
 import { createAlpacaConfig } from './alpaca/config.ts';
 import { AlpacaApiError } from './alpaca/client.ts';
-import { createRegionalRegistryFactory } from './providers/registry.ts';
+import { createOkxProvider } from './providers/okx.ts';
+import { createOtherProviders, createProviderRegistry } from './providers/registry.ts';
 import type { WebSocketFactory } from './providers/transport.ts';
 import { createCandleService } from './candles/service.ts';
 import { createInstrumentService } from './instruments/service.ts';
@@ -55,13 +56,11 @@ function readToken(value: unknown): LiveToken {
 
 function createServices(
 	db: DatabaseSync,
-	settings: Settings | null,
+	settings: () => Settings | null,
 	transport: Transport,
 	krakenLiveHub: KrakenLiveHub,
 	okxRegion: OkxRegion
 ) {
-	const controller = new AbortController();
-	const signal = controller.signal;
 	function request(signal: AbortSignal): typeof fetch {
 		return (input, init) =>
 			(transport.fetch ?? fetch)(input, {
@@ -69,74 +68,104 @@ function createServices(
 				signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal
 			});
 	}
-	const registryFor = createRegionalRegistryFactory({
-		fetch: request(signal),
-		krakenLiveHub,
-		okxWebSocketFactory: transport.okxWebSocketFactory,
-		okxWebSocketUrl: transport.okxWebSocketUrl,
-		okxWireSymbol: (id, region) =>
-			db.prepare('SELECT wire_symbol FROM instruments WHERE id=? AND region=?').get(id, region)
-				?.wire_symbol as string | undefined,
-		alpacaWebSocketFactory: transport.alpacaWebSocketFactory,
-		alpacaConfig: settings
-			? createAlpacaConfig({
-					apiKeyId: settings.keyId,
-					apiSecretKey: settings.secretKey,
-					dataFeed: settings.feed,
-					paper: settings.paper
-				})
-			: null
-	});
-	function regionalServices(region: OkxRegion, refreshOkx: boolean) {
-		const regionalController = new AbortController();
-		const regionalSignal = regionalController.signal;
-		const snapshots = createOkxSnapshots(db, region);
-		const registry = registryFor(region, request(regionalSignal), snapshots.save);
+	function otherProviders() {
+		const controller = new AbortController();
+		const config = settings();
+		const providers = createOtherProviders({
+			fetch: request(controller.signal),
+			krakenLiveHub,
+			alpacaWebSocketFactory: transport.alpacaWebSocketFactory,
+			alpacaConfig: config
+				? createAlpacaConfig({
+						apiKeyId: config.keyId,
+						apiSecretKey: config.secretKey,
+						dataFeed: config.feed,
+						paper: config.paper
+					})
+				: null
+		});
+
 		return {
-			registry,
+			controller,
+			providers,
 			candles: createCandleService({
 				db,
-				registry,
-				signal: regionalSignal,
-				okxRegion: region,
-				snapshots
-			}),
-			instruments: createInstrumentService({
-				refreshOkx,
-				db,
-				registry,
-				signal: regionalSignal,
-				okxRegion: region
-			}),
-			dispose() {
-				regionalController.abort();
-				registry.getProvider('okx')?.liveHub.dispose?.();
-			}
+				registry: createProviderRegistry(providers),
+				signal: controller.signal
+			})
 		};
 	}
-	let regional = regionalServices(okxRegion, false);
-	const otherCandles = createCandleService({ db, registry: regional.registry, signal });
-	return {
-		get registry() {
-			return regional.registry;
-		},
-		get instruments() {
-			return regional.instruments;
-		},
-		get candles() {
-			return regional.candles;
-		},
-		otherCandles,
+	function regionalProvider(region: OkxRegion) {
+		const controller = new AbortController();
+		const snapshots = createOkxSnapshots(db, region);
+		const provider = createOkxProvider(request(controller.signal), Date.now, region, {
+			onSnapshot: snapshots.save,
+			webSocketFactory: transport.okxWebSocketFactory,
+			url: transport.okxWebSocketUrl,
+			wireSymbol: (id) =>
+				db.prepare('SELECT wire_symbol FROM instruments WHERE id=? AND region=?').get(id, region)
+					?.wire_symbol as string | undefined
+		});
+		return {
+			controller,
+			provider,
+			region,
+			candles: createCandleService({
+				db,
+				registry: createProviderRegistry([provider]),
+				signal: controller.signal,
+				okxRegion: region,
+				snapshots
+			})
+		};
+	}
+	let other = otherProviders();
+	let regional = regionalProvider(okxRegion);
+	const requests = new Map<DataProvider, symbol>();
+	function build(refreshOkx = false) {
+		const [kraken, ...rest] = other.providers;
+		const registry = createProviderRegistry([kraken, regional.provider, ...rest]);
+		const { region, controller } = regional;
+		const signal = other.controller.signal;
+		return {
+			registry,
+			candles: regional.candles,
+			otherCandles: other.candles,
+			instruments: createInstrumentService({
+				db,
+				registry,
+				requests,
+				signalFor: (provider) => (provider === 'okx' ? controller.signal : signal),
+				okxRegion: region,
+				refreshOkx
+			})
+		};
+	}
+	const services = build();
+	function stopOther() {
+		other.controller.abort();
+		services.registry.getProvider('alpaca')?.liveHub.dispose?.();
+	}
+	function stopRegional() {
+		regional.controller.abort();
+		regional.provider.liveHub.dispose?.();
+	}
+	return Object.assign(services, {
 		changeOkxRegion(region: OkxRegion) {
-			regional.dispose();
-			regional = regionalServices(region, true);
+			stopRegional();
+			regional = regionalProvider(region);
+			Object.assign(services, build(true));
+		},
+		reconfigure() {
+			stopOther();
+			other = otherProviders();
+			Object.assign(services, build());
 		},
 		dispose() {
-			controller.abort();
-			regional.dispose();
-			regional.registry.getProvider('alpaca')?.liveHub.dispose?.();
+			stopOther();
+			stopRegional();
 		}
-	};
+	});
 }
 
 export function createMarket(
@@ -163,20 +192,20 @@ export function createMarket(
 			active?.stop();
 			active = undefined;
 		}
-		services?.dispose();
-		services = undefined;
+		services?.reconfigure();
 	}
 	function reset() {
 		active?.stop();
 		active = undefined;
 		generation = 0;
-		reconfigure();
+		services?.dispose();
+		services = undefined;
 		kraken?.dispose?.();
 		kraken = undefined;
 	}
 	function getServices() {
 		kraken ??= createKrakenLiveHub({ webSocketFactory: transport.krakenWebSocketFactory });
-		return (services ??= createServices(db, settings(), transport, kraken, okxRegion()));
+		return (services ??= createServices(db, settings, transport, kraken, okxRegion()));
 	}
 	function selection(args: DesktopCommands['load_candles']['args']) {
 		const parsed = parseInstrumentId(args.instrument);

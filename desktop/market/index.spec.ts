@@ -20,7 +20,7 @@ function setup() {
 		db,
 		() => ({ keyId: 'test', secretKey: 'private', feed: 'iex', paper: true }),
 		send,
-		{ fetch, krakenWebSocketFactory: () => socket }
+		{ fetch, krakenWebSocketFactory: () => socket, okxWebSocketFactory: () => socket }
 	);
 	function push(count: number) {
 		const update = {
@@ -177,12 +177,41 @@ it('rejects obsolete Alpaca reads after a settings reset even when transport ign
 	expect(db.prepare('SELECT * FROM candles').all()).toEqual([]);
 });
 
-it('keeps Kraken live while applying Alpaca credentials', async () => {
-	const { market, socket } = ctx;
-	await market.subscribeLive(selection);
-	market.reconfigure();
-	expect(socket.close).not.toHaveBeenCalled();
-	expect(await market.ackLive({ subscription, sequence: 1 })).toEqual({
-		state: 'active'
-	});
+it.each([instrument, 'OKX:BTC/USD'])(
+	'keeps %s live while applying Alpaca credentials',
+	async (instrument) => {
+		const { market, socket } = ctx;
+		await market.subscribeLive({ ...selection, instrument });
+
+		market.reconfigure();
+		expect(socket.close).not.toHaveBeenCalled();
+		expect(await market.ackLive({ subscription, sequence: 1 })).toEqual({
+			state: 'active'
+		});
+	}
+);
+
+it('finishes Kraken catalog refresh during an OKX Region change', async () => {
+	const { market, fetch } = ctx;
+	const pending = Promise.withResolvers<Response>();
+	fetch.mockReturnValueOnce(pending.promise);
+	const catalog = market.listInstruments({ provider: 'kraken' });
+	market.changeOkxRegion();
+	pending.resolve(
+		Response.json({
+			error: [],
+			result: {
+				XXBTZUSD: {
+					altname: 'XBTUSD',
+					wsname: 'XBT/USD',
+					base: 'XXBT',
+					quote: 'ZUSD',
+					pair_decimals: 1,
+					lot_decimals: 8,
+					status: 'online'
+				}
+			}
+		})
+	);
+	await expect(catalog).resolves.toMatchObject({ stale: false, instruments: [{ id: instrument }] });
 });

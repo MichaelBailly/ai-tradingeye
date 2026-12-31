@@ -19,7 +19,8 @@ export interface InstrumentServiceDeps {
 	db: DatabaseSync;
 	refreshOkx?: boolean;
 	okxRegion?: import('#lib/types/market.ts').OkxRegion;
-	signal?: AbortSignal;
+	signalFor?: (provider: DataProvider) => AbortSignal;
+	requests?: Map<DataProvider, symbol>;
 	registry?: ProviderRegistry;
 	fetch?: FetchFn;
 	now?: () => number;
@@ -42,7 +43,7 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 		now = Date.now
 	} = deps;
 
-	const requests = new Map<DataProvider, symbol>();
+	const requests = deps.requests ?? new Map<DataProvider, symbol>();
 	let refreshOkx = deps.refreshOkx;
 	function regionFor(provider: DataProvider) {
 		return provider === 'okx' ? (deps.okxRegion ?? 'global') : 'global';
@@ -67,7 +68,7 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 	}
 
 	function replaceCachedForProvider(provider: DataProvider, fresh: Instrument[], syncedAt: number) {
-		deps.signal?.throwIfAborted();
+		deps.signalFor?.(provider).throwIfAborted();
 		transaction(db, () => {
 			db.prepare('DELETE FROM instruments WHERE provider=? AND region=?').run(
 				provider,
@@ -109,7 +110,7 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 			const errors: string[] = [];
 
 			for (const provider of providers) {
-				deps.signal?.throwIfAborted();
+				deps.signalFor?.(provider.provider).throwIfAborted();
 				const cached = readCachedByProvider(provider.provider);
 				const currentTime = now();
 
@@ -145,7 +146,7 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 					}
 				} catch (err) {
 					if (requests.get(provider.provider) !== request) throw err;
-					deps.signal?.throwIfAborted();
+					deps.signalFor?.(provider.provider).throwIfAborted();
 					if (cached.instruments.length > 0) {
 						anyStale = true;
 						const message = err instanceof Error ? err.message : 'Unknown upstream error';
