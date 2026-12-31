@@ -257,3 +257,14 @@ it('normalizes SQLite failures in market commands to storage_failure', async () 
 		code: 'storage_failure'
 	});
 });
+
+it('reports unavailable cached Pairs without requesting Alpaca setup', async () => {
+	const { backend, db } = setup();
+	db.exec("INSERT INTO candles VALUES('OTHER:BTC/USD','1D',0,1,1,1,1,0,1)");
+	const result = await backend.command('load_candles', {
+		instrument: 'OTHER:BTC/USD',
+		timeframe: '1D'
+	});
+	expect(result).toMatchObject({ stale: true, candles: [{ close: 1 }] });
+	expect(result.error).not.toMatch(/alpaca/i);
+});

@@ -3,7 +3,7 @@ import type { DesktopCommands, DesktopHandlers } from '#lib/ipc/types.ts';
 import type { CandlesResponse } from '#lib/types/market.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { filterAndRankInstruments } from '#lib/instruments/ranking.ts';
-import { isTimeframe, parseInstrumentId } from '#lib/types/market.ts';
+import { isAlpacaStock, isTimeframe, parseInstrumentId } from '#lib/types/market.ts';
 import type { AlpacaDataFeed, IpcErrorCode, LiveFrame, LiveToken } from '#lib/ipc/types.ts';
 import { createKrakenLiveHub, type KrakenLiveHub } from './kraken/liveHub.ts';
 import { createAlpacaConfig } from './alpaca/config.ts';
@@ -163,7 +163,9 @@ export function createMarket(
 							isClosed: true
 						})),
 						stale: true,
-						error: 'Configure Alpaca to continue.'
+						error: isAlpacaStock(parsed.id)
+							? 'Configure Alpaca to continue.'
+							: 'No provider available for this instrument.'
 					};
 				fail('provider_unavailable', 'No provider available for this instrument.');
 			}
