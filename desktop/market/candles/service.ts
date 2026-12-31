@@ -29,6 +29,7 @@ export interface GetCandlesParams {
 }
 
 export interface CandleService {
+	older(params: GetCandlesParams, signal: AbortSignal): Promise<CandlesResponse>;
 	getCandles(params: GetCandlesParams): Promise<CandlesResponse>;
 }
 
@@ -42,7 +43,10 @@ const DEFAULT_CACHE_TTL_MS = 30_000;
 export function createCandleService(deps: CandleServiceDeps): CandleService {
 	const {
 		db,
-		registry = createDefaultProviderRegistry({ fetch: deps.fetch, now: deps.now }),
+		registry = createDefaultProviderRegistry({
+			fetch: deps.fetch,
+			now: deps.now
+		}),
 		now = () => Date.now(),
 		cacheTtlMs = DEFAULT_CACHE_TTL_MS
 	} = deps;
@@ -65,10 +69,15 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 		instrument: string,
 		timeframe: string,
 		candles: Candle[],
-		replace: boolean
+		replace: boolean,
+		progress?: { oldest: number; exhausted: boolean }
 	) {
 		deps.signal?.throwIfAborted();
 		transaction(db, () => {
+			if (progress)
+				db.prepare(
+					"INSERT OR REPLACE INTO okx_history(region,instrument,timeframe,oldest,exhausted) VALUES('global',?,?,?,?)"
+				).run(instrument, timeframe, progress.oldest, Number(progress.exhausted));
 			if (replace)
 				db.prepare('DELETE FROM candles WHERE instrument=? AND timeframe=?').run(
 					instrument,
@@ -201,6 +210,43 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 	}
 
 	return {
+		async older({ instrument, timeframe }, signal) {
+			const provider = registry.resolveInstrument(instrument);
+			const parsed = parseInstrumentId(instrument);
+			if (!parsed || !provider?.fetchOlder) throw Error('Invalid history selection');
+			const progress = db
+				.prepare(
+					"SELECT oldest,exhausted FROM okx_history WHERE region='global' AND instrument=? AND timeframe=?"
+				)
+				.get(instrument, timeframe);
+			const response = { instrument, timeframe, stale: false };
+			if (progress?.exhausted) return { ...response, candles: [] };
+			const before = Number(
+				progress?.oldest ??
+					db
+						.prepare(
+							'SELECT MIN(open_time) AS oldest FROM candles WHERE instrument=? AND timeframe=?'
+						)
+						.get(instrument, timeframe)?.oldest ??
+					syncByKey.get(instrument + ':' + timeframe)?.formingCandles[0]?.openTime
+			);
+			if (!Number.isSafeInteger(before)) throw Error('Missing recent OKX candles');
+			const wire = db
+				.prepare('SELECT wire_symbol FROM instruments WHERE id=?')
+				.get(instrument)?.wire_symbol;
+			const candles = await provider.fetchOlder(
+				String(wire ?? parsed.symbol.replace('/', '-')),
+				timeframe,
+				before,
+				signal
+			);
+			signal.throwIfAborted();
+			persistClosedCandles(instrument, timeframe, candles, false, {
+				oldest: candles[0]?.openTime ?? before,
+				exhausted: !candles.length
+			});
+			return { ...response, candles };
+		},
 		async getCandles({
 			instrument: rawInstrument,
 			timeframe

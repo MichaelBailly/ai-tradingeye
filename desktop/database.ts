@@ -79,7 +79,12 @@ CREATE TABLE provider_settings (
 	"DELETE FROM candles WHERE instrument LIKE 'KRAKEN:%' AND timeframe = '1W';",
 	'CREATE TABLE archive_state (key TEXT PRIMARY KEY, updated_at INTEGER NOT NULL, value TEXT NOT NULL); CREATE TABLE archive_coverage (instrument TEXT NOT NULL, source TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL, PRIMARY KEY(instrument,source));',
 	'ALTER TABLE drawings ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;',
-	'ALTER TABLE instruments ADD COLUMN tick_size TEXT;'
+	'ALTER TABLE instruments ADD COLUMN tick_size TEXT;',
+	`CREATE TABLE okx_history (
+		region TEXT NOT NULL, instrument TEXT NOT NULL, timeframe TEXT NOT NULL,
+		oldest INTEGER NOT NULL, exhausted INTEGER NOT NULL,
+		PRIMARY KEY(region,instrument,timeframe)
+	);`
 ];
 export function openDatabase(file: string) {
 	const db = new DatabaseSync(file);

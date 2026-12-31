@@ -9,9 +9,15 @@ import {
 } from '#lib/types/market.ts';
 import type { MarketDataProvider } from './types.ts';
 
-async function getData(request: typeof fetch, path: string): Promise<unknown[]> {
+async function getData(
+	request: typeof fetch,
+	path: string,
+	signal?: AbortSignal
+): Promise<unknown[]> {
 	const response = await request('https://openapi.okx.com/api/v5/' + path, {
-		signal: AbortSignal.timeout(10000)
+		signal: signal
+			? AbortSignal.any([signal, AbortSignal.timeout(10000)])
+			: AbortSignal.timeout(10000)
 	});
 	if (!response.ok) throw Error('OKX HTTP ' + response.status);
 	const payload: unknown = await response.json();
@@ -93,7 +99,15 @@ export function parseOkxCandle(row: unknown): Candle {
 		high < Math.max(open, close)
 	)
 		throw Error('Invalid OKX candle');
-	return { openTime: ms / 1000, open, high, low, close, volume, isClosed: row[8] === '1' };
+	return {
+		openTime: ms / 1000,
+		open,
+		high,
+		low,
+		close,
+		volume,
+		isClosed: row[8] === '1'
+	};
 }
 
 function bucket(time: number, timeframe: Timeframe) {
@@ -108,7 +122,11 @@ async function recent(
 	timeframe: Timeframe,
 	now: number
 ): Promise<Candle[]> {
-	const params = new URLSearchParams({ instId, bar: OKX_BARS[timeframe], limit: '300' });
+	const params = new URLSearchParams({
+		instId,
+		bar: OKX_BARS[timeframe],
+		limit: '300'
+	});
 	const rows = await getData(request, 'market/candles?' + params.toString());
 	const snapshots = new Map<number, Candle>();
 	for (const row of rows) {
@@ -162,6 +180,25 @@ export function createOkxProvider(request = fetch, now = Date.now): MarketDataPr
 		ownsInstrument(id) {
 			const parsed = parseInstrumentId(id);
 			return parsed?.exchange === 'OKX' && parsed.symbol.includes('/');
+		},
+		async fetchOlder(instId, timeframe, before, signal) {
+			const params = new URLSearchParams({
+				instId,
+				bar: OKX_BARS[timeframe],
+				limit: '300',
+				after: String(before * 1000)
+			});
+			const rows = await getData(request, 'market/history-candles?' + params.toString(), signal);
+			const older = new Map<number, Candle>();
+			for (const row of rows) {
+				const candle = parseOkxCandle(row);
+				if (candle.openTime >= before) continue;
+				if (!candle.isClosed || bucket(candle.openTime, timeframe) !== candle.openTime)
+					throw Error('Invalid older OKX candle');
+				older.set(candle.openTime, candle);
+			}
+			if (rows.length && !older.size) throw Error('OKX history did not advance');
+			return [...older.values()].sort((a, b) => a.openTime - b.openTime);
 		},
 		async fetchCatalog() {
 			return catalog(await getData(request, 'public/instruments?instType=SPOT'), now());

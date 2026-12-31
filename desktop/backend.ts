@@ -80,7 +80,10 @@ export function createDesktopBackend(options: DesktopBackendOptions) {
 		unsubscribe_live: market.unsubscribeLive,
 		ack_live: market.ackLive,
 		backfill_history: async (args) => {
-			await archive.run(args.jobId, args.instrument);
+			const page = await archive.run(args.jobId, args.instrument, (signal) =>
+				market.older(args, signal)
+			);
+			if (page) return page;
 			return market.loadCandles(args);
 		},
 		cancel_history: ({ jobId }) => {

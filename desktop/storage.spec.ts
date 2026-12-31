@@ -20,7 +20,7 @@ it('rolls back writes, upgrades legacy weeks and refuses newer schemas', () => {
 			})
 		).toThrow('rollback');
 		db.exec(
-			"INSERT INTO candles VALUES('KRAKEN:BTC/USD','1W',0,1,1,1,1,0,1),('NASDAQ:AAPL','1W',0,1,1,1,1,0,1);ALTER TABLE instruments DROP COLUMN tick_size;ALTER TABLE drawings DROP COLUMN locked;DROP TABLE archive_state;DROP TABLE archive_coverage;PRAGMA user_version=1"
+			"INSERT INTO candles VALUES('KRAKEN:BTC/USD','1W',0,1,1,1,1,0,1),('NASDAQ:AAPL','1W',0,1,1,1,1,0,1);DROP TABLE okx_history;ALTER TABLE instruments DROP COLUMN tick_size;ALTER TABLE drawings DROP COLUMN locked;DROP TABLE archive_state;DROP TABLE archive_coverage;PRAGMA user_version=1"
 		);
 		db.close();
 		const upgraded = openDatabase(file);
@@ -36,7 +36,11 @@ it('rolls back writes, upgrades legacy weeks and refuses newer schemas', () => {
 });
 it('enforces normalized names and revision predicates', () => {
 	const db = openDatabase(':memory:');
-	const input = { type: 'rectangle' as const, name: ' Zone ', style: DEFAULT_RECTANGLE_STYLE };
+	const input = {
+		type: 'rectangle' as const,
+		name: ' Zone ',
+		style: DEFAULT_RECTANGLE_STYLE
+	};
 	const { id } = createDrawings(db).createTemplate({ input }) as { id: string };
 	expect(() => createDrawings(db).createTemplate({ input: { ...input, name: 'zone' } })).toThrow(
 		/already exists/
@@ -80,7 +84,10 @@ it.each(['ok', 'changed', 'whole', 'corrupt'])(
 			if (path.includes('AssetPairs'))
 				return Promise.resolve(Response.json({ result: { XXBTZUSD: { wsname: 'XBT/USD' } } }));
 			const part = parts[Number(path.at(-1))];
-			const headers = new Headers({ etag: '"v1"', 'content-length': String(part.length) });
+			const headers = new Headers({
+				etag: '"v1"',
+				'content-length': String(part.length)
+			});
 			if (init?.method === 'HEAD') return Promise.resolve(new Response(null, { headers }));
 			const range = new Headers(init?.headers).get('range') ?? '';
 			headers.set('content-range', range.replace('=', ' ') + '/' + part.length);
@@ -107,7 +114,10 @@ it('restores versioned preferences, excludes secrets and preserves the previous 
 		expect(() => savePreferences(file, { ...prefs, rsiPaneHeight: 100 })).toThrow(
 			'Invalid chart settings'
 		);
-		expect(loadPreferences(file)).toEqual({ preferences: prefs, warning: null });
+		expect(loadPreferences(file)).toEqual({
+			preferences: prefs,
+			warning: null
+		});
 	} finally {
 		rmSync(directory, { recursive: true });
 	}
@@ -128,16 +138,24 @@ it('round trips Drawing Lock and rejects invalid lock values', () => {
 		const saved = createDrawings(db).createDrawing({ input }) as { id: string };
 		expect(saved).toMatchObject({ locked: false });
 		expect(
-			createDrawings(db).updateDrawing({ id: saved.id, input: { locked: true } })
+			createDrawings(db).updateDrawing({
+				id: saved.id,
+				input: { locked: true }
+			})
 		).toMatchObject({ locked: true });
 		expect(createDrawings(db).listDrawings({ instrument: input.instrument })).toMatchObject({
 			drawings: [{ locked: true }]
 		});
 		expect(() =>
-			createDrawings(db).updateDrawing({ id: saved.id, input: { locked: 'yes' as never } })
+			createDrawings(db).updateDrawing({
+				id: saved.id,
+				input: { locked: 'yes' as never }
+			})
 		).toThrow(/boolean/);
 		expect(() =>
-			createDrawings(db).createDrawing({ input: { ...input, locked: 1 as never } })
+			createDrawings(db).createDrawing({
+				input: { ...input, locked: 1 as never }
+			})
 		).toThrow(/boolean/);
 	} finally {
 		db.close();
@@ -160,14 +178,17 @@ it('migrates existing Drawings as unlocked and preserves locks across database r
 		const db = openDatabase(file);
 		const saved = createDrawings(db).createDrawing({ input }) as { id: string };
 		db.exec(
-			'ALTER TABLE instruments DROP COLUMN tick_size;ALTER TABLE drawings DROP COLUMN locked;PRAGMA user_version=3'
+			'DROP TABLE okx_history;ALTER TABLE instruments DROP COLUMN tick_size;ALTER TABLE drawings DROP COLUMN locked;PRAGMA user_version=3'
 		);
 		db.close();
 		const upgraded = openDatabase(file);
 		expect(createDrawings(upgraded).listDrawings({ instrument: input.instrument })).toMatchObject({
 			drawings: [{ locked: false }]
 		});
-		createDrawings(upgraded).updateDrawing({ id: saved.id, input: { locked: true } });
+		createDrawings(upgraded).updateDrawing({
+			id: saved.id,
+			input: { locked: true }
+		});
 		upgraded.close();
 		const reopened = openDatabase(file);
 		try {
@@ -194,9 +215,15 @@ it('defaults legacy Lock All Drawings preferences safely and persists the toggle
 		delete legacy.lockAllDrawings;
 		savePreferences(file, legacy);
 		expect(loadPreferences(file).preferences.lockAllDrawings).toBe(false);
-		savePreferences(file, { ...DEFAULT_DESKTOP_PREFERENCES, lockAllDrawings: true });
+		savePreferences(file, {
+			...DEFAULT_DESKTOP_PREFERENCES,
+			lockAllDrawings: true
+		});
 		expect(loadPreferences(file).preferences.lockAllDrawings).toBe(true);
-		savePreferences(file, { ...DEFAULT_DESKTOP_PREFERENCES, lockAllDrawings: 'bad' });
+		savePreferences(file, {
+			...DEFAULT_DESKTOP_PREFERENCES,
+			lockAllDrawings: 'bad'
+		});
 		expect(loadPreferences(file).preferences.lockAllDrawings).toBe(false);
 	} finally {
 		rmSync(dir, { recursive: true });
@@ -212,7 +239,11 @@ it('round-trips 1-point Horizontal Line Drawings and Drawing Templates in SQLite
 				instrument: 'KRAKEN:BTC/USD',
 				type: 'horizontal_line',
 				points: [{ time: 1704067200, price: 42500.5 }],
-				style: { ...DEFAULT_HORIZONTAL_LINE_STYLE, color: '#ff9800', showPriceLabel: true }
+				style: {
+					...DEFAULT_HORIZONTAL_LINE_STYLE,
+					color: '#ff9800',
+					showPriceLabel: true
+				}
 			}
 		});
 		expect(created).toMatchObject({
@@ -225,7 +256,11 @@ it('round-trips 1-point Horizontal Line Drawings and Drawing Templates in SQLite
 			id: created.id,
 			input: {
 				points: [{ time: 1704067200, price: 43000 }],
-				style: { ...DEFAULT_HORIZONTAL_LINE_STYLE, color: '#ff9800', showPriceLabel: false }
+				style: {
+					...DEFAULT_HORIZONTAL_LINE_STYLE,
+					color: '#ff9800',
+					showPriceLabel: false
+				}
 			}
 		});
 		expect(updated).toMatchObject({
