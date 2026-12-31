@@ -13,6 +13,9 @@ const pair = {
 };
 const instrument = 'OKX:BTC/TRY';
 const request = vi.fn<typeof fetch>();
+function respond(body: unknown) {
+	return Promise.resolve(Response.json(body));
+}
 function setup() {
 	const db = openDatabase(':memory:');
 	const market = createMarket(
@@ -32,12 +35,12 @@ afterEach(() => {
 
 it('discovers active Global spot pairs and retains wire identifiers and tick precision in the catalog', async () => {
 	ctx = setup();
-	request.mockImplementation(async (input) => {
-		const url = new URL(String(input));
-		if (url.hostname === 'api.kraken.com') return Response.json({ error: [], result: {} });
+	request.mockImplementation((input) => {
+		const url = new URL(input instanceof Request ? input.url : input);
+		if (url.hostname === 'api.kraken.com') return respond({ error: [], result: {} });
 		if (url.href !== 'https://openapi.okx.com/api/v5/public/instruments?instType=SPOT')
 			throw Error(url.href);
-		return Response.json({
+		return respond({
 			code: '0',
 			data: [
 				pair,
@@ -82,11 +85,11 @@ it.each([
 	'loads native OKX %s with saved precision, raw prices and base volume',
 	async (timeframe, bar, start) => {
 		ctx = setup();
-		request.mockImplementation(async (input) => {
-			const url = new URL(String(input));
-			if (url.hostname === 'api.kraken.com') return Response.json({ error: [], result: {} });
+		request.mockImplementation((input) => {
+			const url = new URL(input instanceof Request ? input.url : input);
+			if (url.hostname === 'api.kraken.com') return respond({ error: [], result: {} });
 			if (url.pathname === '/api/v5/public/instruments')
-				return Response.json({ code: '0', data: [{ ...pair, instId: 'Btc-TRY' }] });
+				return respond({ code: '0', data: [{ ...pair, instId: 'Btc-TRY' }] });
 			if (
 				url.hostname !== 'openapi.okx.com' ||
 				url.pathname !== '/api/v5/market/candles' ||
@@ -94,7 +97,7 @@ it.each([
 				url.searchParams.get('instId') !== 'Btc-TRY'
 			)
 				throw Error(url.href);
-			return Response.json({
+			return respond({
 				code: '0',
 				data: [row(timeframe === '1W' ? '2024-03-04' : '2024-03-01', '0'), row(start)]
 			});
@@ -134,11 +137,11 @@ it.each([
 		const daily = Array.from({ length: days + 2 }, (_, i) =>
 			row(new Date(first + (i - 1) * 86400000).toISOString())
 		);
-		request.mockImplementation(async (input) =>
-			Response.json({
+		request.mockImplementation((input) =>
+			respond({
 				code: '0',
 				data:
-					new URL(String(input)).searchParams.get('bar') === '1Dutc'
+					new URL(input instanceof Request ? input.url : input).searchParams.get('bar') === '1Dutc'
 						? [...daily, daily[1]].reverse()
 						: [row('2024-02-25T16:00Z')]
 			})

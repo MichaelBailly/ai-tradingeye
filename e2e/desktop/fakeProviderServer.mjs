@@ -6,6 +6,15 @@ const BASE_TIME = 1_704_067_200; // 2024-01-01T00:00:00Z
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 const FAKE_ASSET_PAIRS = {
+	XBTUSDT: {
+		altname: 'XBTUSDT',
+		wsname: 'XBT/USDT',
+		base: 'XXBT',
+		quote: 'USDT',
+		pair_decimals: 1,
+		lot_decimals: 8,
+		status: 'online'
+	},
 	XXBTZUSD: {
 		altname: 'XBTUSD',
 		wsname: 'XBT/USD',
@@ -336,6 +345,51 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 			return;
 		}
 
+		if (pathname === '/okx/api/v5/public/instruments') {
+			res.end(
+				JSON.stringify({
+					code: '0',
+					data: [
+						{
+							instType: 'SPOT',
+							state: 'live',
+							instId: 'BTC-USDT',
+							baseCcy: 'BTC',
+							quoteCcy: 'USDT',
+							tickSz: '0.25',
+							lotSz: '0.00000001'
+						}
+					]
+				})
+			);
+			return;
+		}
+		if (
+			pathname === '/okx/api/v5/market/candles' &&
+			parsedUrl.searchParams.get('instId') === 'BTC-USDT'
+		) {
+			const bar = parsedUrl.searchParams.get('bar');
+			const data = Array.from({ length: 6 }, (_, i) => {
+				const time =
+					bar === '1Mutc'
+						? Date.UTC(2024, i, 1)
+						: (BASE_TIME + i * { '1H': 3600, '4H': 14400, '1Dutc': 86400, '1Wutc': 604800 }[bar]) *
+							1000;
+				return [
+					String(time),
+					'53000',
+					'54000',
+					'52000',
+					'53123.25',
+					'12.5',
+					'664000',
+					'664000',
+					i === 5 ? '0' : '1'
+				];
+			});
+			res.end(JSON.stringify({ code: '0', data: data.reverse() }));
+			return;
+		}
 		if (pathname === '/kraken/0/public/AssetPairs') {
 			res.writeHead(200);
 			res.end(JSON.stringify({ error: [], result: FAKE_ASSET_PAIRS }));

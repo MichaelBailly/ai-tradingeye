@@ -24,7 +24,7 @@ async function getData(request: typeof fetch, path: string): Promise<unknown[]> 
 		!Array.isArray(payload.data)
 	)
 		throw Error('Invalid OKX response');
-	return payload.data;
+	return payload.data as unknown[];
 }
 
 function decimals(step: string) {
@@ -109,7 +109,7 @@ async function recent(
 	now: number
 ): Promise<Candle[]> {
 	const params = new URLSearchParams({ instId, bar: OKX_BARS[timeframe], limit: '300' });
-	const rows = await getData(request, 'market/candles?' + params);
+	const rows = await getData(request, 'market/candles?' + params.toString());
 	const snapshots = new Map<number, Candle>();
 	for (const row of rows) {
 		const candle = parseOkxCandle(row);

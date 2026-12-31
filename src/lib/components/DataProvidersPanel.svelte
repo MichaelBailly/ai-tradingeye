@@ -267,16 +267,18 @@
 </script>
 
 <div class="space-y-4">
-	<section
-		class="flex items-center justify-between gap-3 rounded border border-[var(--ui-divider,#2a2e39)] bg-[var(--ui-canvas,#131722)] px-3 py-2"
-		aria-label="Kraken Data Provider"
-		data-testid="kraken-provider-row"
-	>
-		<span class="text-xs font-medium text-white">Kraken</span>
-		<span class="text-[11px] text-[var(--ui-muted,#787b86)]">
-			Built-in — no configuration required
-		</span>
-	</section>
+	{#each ['Kraken', 'OKX'] as name (name)}
+		<section
+			class="flex items-center justify-between gap-3 rounded border border-[var(--ui-divider,#2a2e39)] bg-[var(--ui-canvas,#131722)] px-3 py-2"
+			aria-label={name + ' Data Provider'}
+			data-testid={name.toLowerCase() + '-provider-row'}
+		>
+			<span class="text-xs font-medium text-white">{name}</span>
+			<span class="text-[11px] text-[var(--ui-muted,#787b86)]">
+				Built-in — no configuration required
+			</span>
+		</section>
+	{/each}
 
 	<section class="space-y-4 border-t border-[var(--ui-divider,#2a2e39)] pt-4" aria-label="Alpaca">
 		<div class="flex items-center justify-between gap-2">
