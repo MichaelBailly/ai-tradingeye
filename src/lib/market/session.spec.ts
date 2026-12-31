@@ -1365,3 +1365,15 @@ it('distinguishes an OKX outage from confirmed removal, preserving the selected 
 		status: 'stale'
 	});
 });
+
+it('rejects cached Candles for a different Exchange when OKX has no matching data', async () => {
+	const h = harness();
+	const instrument = 'OKX:BTC/USD';
+	h.transport.loadCandles.mockResolvedValueOnce({
+		...candlesPayload('KRAKEN:BTC/USD', '1D'),
+		stale: true
+	});
+	await h.session.select({ instrument, timeframe: '1D' });
+	expect(h.snapshot).toMatchObject({ loadedInstrument: instrument, candles: [], stale: true });
+	expect(h.snapshot.error).toBeTruthy();
+});

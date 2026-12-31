@@ -65,6 +65,20 @@ export interface MarketDataAdapters {
 	maxRecoveryBackoffMs?: number;
 }
 
+function requireMatchingCandles(
+	payload: CandlesResponse,
+	{ instrument, timeframe }: MarketSelection
+) {
+	if (
+		!payload ||
+		!Array.isArray(payload.candles) ||
+		payload.instrument !== instrument ||
+		payload.timeframe !== timeframe
+	) {
+		throw new Error(payload?.error ?? `Unable to load ${instrument} (${timeframe})`);
+	}
+}
+
 /** One page's market state. Construction and subscription never start I/O. */
 export function createMarketDataSession(initial: MarketDataSeed, adapters: MarketDataAdapters) {
 	let state: MarketDataSnapshot = {
@@ -332,13 +346,8 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			try {
 				const payload = await adapters.transport.loadCandles(selection, controller.signal);
 				if (!ownsRecovery()) return;
-				if (!payload || !Array.isArray(payload.candles)) {
-					throw new Error(
-						payload?.error ?? `Unable to load ${selection.instrument} (${selection.timeframe})`
-					);
-				}
-				const nextInstrument = payload.instrument ?? selection.instrument;
-				const nextTimeframe = payload.timeframe ?? selection.timeframe;
+				requireMatchingCandles(payload, selection);
+				const { instrument: nextInstrument, timeframe: nextTimeframe } = payload;
 				if (payload.stale) {
 					publishHistory({
 						loadedInstrument: nextInstrument,
@@ -482,11 +491,8 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					controller.signal
 				);
 				if (!ownsRequest()) return;
-				if (!payload || !Array.isArray(payload.candles)) {
-					throw new Error(payload?.error ?? `Unable to load ${instrument} (${timeframe})`);
-				}
-				const nextInstrument = payload.instrument ?? instrument;
-				const nextTimeframe = payload.timeframe ?? timeframe;
+				requireMatchingCandles(payload, selection);
+				const { instrument: nextInstrument, timeframe: nextTimeframe } = payload;
 				const identityChanged =
 					state.loadedInstrument !== nextInstrument || state.loadedTimeframe !== nextTimeframe;
 				const shouldResumeLive = livePaused && !payload.stale && !state.unavailable;
