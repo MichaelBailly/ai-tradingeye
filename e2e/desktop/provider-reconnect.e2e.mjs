@@ -1,3 +1,4 @@
+import { setOkxMode } from './okxControl.mjs';
 import { $, browser } from './driver.mjs';
 import assert from 'node:assert/strict';
 import process from 'node:process';
@@ -63,6 +64,7 @@ console.log(
 		const statusBadge = await $('[data-testid="connection-status"]');
 		await statusBadge.waitForExist({ timeout: 20_000 });
 
+		await setOkxMode('hold');
 		// Ensure Alpaca is configured with delayed_sip and Paper mode
 		const settingsBtn = await $('[data-testid="settings-btn"]');
 		await settingsBtn.waitForClickable({ timeout: 15_000 });
@@ -91,7 +93,12 @@ console.log(
 		await stockTab.click();
 		const aaplOption = await $('button[data-testid="instrument-option"]*=AAPL');
 		await aaplOption.waitForClickable({ timeout: 15_000 });
+		await setOkxMode('offline');
+		const warning = $('[data-testid="catalog-error"]');
+		await warning.waitForExist();
+		assert.match(await warning.getText(), /OKX/);
 		await aaplOption.click();
+		await setOkxMode('online');
 		await (await $('button=1D')).click();
 
 		await browser.waitUntil(
@@ -280,6 +287,7 @@ console.log(
 			false
 		);
 	} finally {
+		await setOkxMode('online');
 		await setAlpacaControlConfig(controlBaseUrl, {
 			rejectFeeds: [],
 			rejectKeys: [],

@@ -140,8 +140,7 @@ export function createIpcMarketData(invoke: DesktopInvoke = electronInvoke): Mar
 	const call = bindInvoke(invoke);
 	return {
 		loadCandles: (selection) => call('load_candles', selection),
-		listInstruments: (_signal, query) =>
-			call('list_instruments', query?.trim() ? { query: query.trim() } : {}),
+		listInstruments: (_signal, provider) => call('list_instruments', { provider }),
 		async backfillHistory(selection, signal) {
 			const jobId = crypto.randomUUID();
 			const cancel = () => {

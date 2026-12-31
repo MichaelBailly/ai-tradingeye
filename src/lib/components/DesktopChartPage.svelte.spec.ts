@@ -195,7 +195,7 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 		// Open InstrumentSwitcher (lazy list_instruments IPC) and switch to ETH/USD
 		await page.getByTestId('instrument-switcher-trigger').click();
 		await expect.element(page.getByText('ETH/USD')).toBeVisible();
-		expect(invoke).toHaveBeenCalledWith('list_instruments', {});
+		expect(invoke).toHaveBeenCalledWith('list_instruments', { provider: 'kraken' });
 
 		await page.getByText('ETH/USD').click();
 		await expect.element(root).toHaveAttribute('data-loaded-instrument', 'KRAKEN:ETH/USD');

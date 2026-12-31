@@ -15,6 +15,7 @@
 		instruments: Instrument[];
 		loading?: boolean;
 		stale?: boolean;
+		catalogError?: string | null;
 		usStocksAvailable?: boolean;
 		usStocksUnavailableReason?: string;
 		onSelect: (instrument: Instrument) => void;
@@ -41,6 +42,7 @@
 		instruments,
 		loading = false,
 		stale = false,
+		catalogError,
 		usStocksAvailable = true,
 		usStocksUnavailableReason = ALPACA_UNCONFIGURED_HINT,
 		onSelect,
@@ -304,9 +306,11 @@
 
 			{#if stale}
 				<div
+					role="status"
+					data-testid="catalog-error"
 					class="border-b border-[var(--ui-divider,#2a2e39)] bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-300"
 				>
-					Showing cached instrument list (upstream unreachable)
+					{catalogError ?? 'Showing cached instrument list (upstream unreachable)'}
 				</div>
 			{/if}
 

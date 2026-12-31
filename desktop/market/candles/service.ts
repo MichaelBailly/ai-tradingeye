@@ -24,6 +24,7 @@ export interface CandleServiceDeps {
 }
 
 export interface GetCandlesParams {
+	cachedOnly?: boolean;
 	instrument: string;
 	timeframe: Timeframe;
 }
@@ -270,11 +271,24 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 		},
 		async getCandles({
 			instrument: rawInstrument,
+			cachedOnly,
 			timeframe
 		}: GetCandlesParams): Promise<CandlesResponse> {
 			const parsed = parseInstrumentId(rawInstrument);
 			if (!parsed) {
 				throw new Error(`Invalid instrument "${rawInstrument}".`);
+			}
+			if (cachedOnly) {
+				const candles = readCachedCandles(parsed.id, timeframe);
+				return {
+					instrument: parsed.id,
+					timeframe,
+					candles,
+					stale: true,
+					error: candles.length
+						? 'Showing saved Candles.'
+						: 'No saved Candles for this Pair and Timeframe.'
+				};
 			}
 			const provider = registry.resolveInstrument(parsed.id);
 			if (!provider) {

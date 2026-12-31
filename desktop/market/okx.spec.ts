@@ -178,3 +178,40 @@ it('bridges a disconnect longer than the recent OKX response back to retained hi
 		1704067200, 1704153600, 1704240000, 1704326400, 1704412800
 	]);
 });
+
+it('refreshes OKX independently and keeps the last valid catalog through malformed replies', async () => {
+	ctx = setup();
+	request.mockImplementation((input) => {
+		const url = new URL(input instanceof Request ? input.url : input);
+		if (url.hostname === 'api.kraken.com') throw Error('Kraken offline');
+		return respond({ code: '0', data: [pair] });
+	});
+	const first = await ctx.market.listInstruments({ provider: 'okx' });
+	expect(first.stale).toBe(false);
+	request.mockImplementation(() => respond({ code: '0', data: [{}] }));
+	expect(await ctx.market.listInstruments({ provider: 'okx' })).toMatchObject({
+		stale: true,
+		instruments: [{ id: instrument }]
+	});
+	request.mockImplementation(() => respond({ code: '0', data: [{ ...pair, state: 'suspend' }] }));
+	expect(await ctx.market.listInstruments({ provider: 'okx' })).toMatchObject({
+		stale: false,
+		instruments: []
+	});
+});
+
+it('never replaces a newer catalog with a late response from a superseded request', async () => {
+	ctx = setup();
+	const late = Promise.withResolvers<Response>();
+	request
+		.mockReturnValueOnce(late.promise)
+		.mockImplementationOnce(() => respond({ code: '0', data: [pair] }));
+	const older = ctx.market.listInstruments({ provider: 'okx' }).catch(() => null);
+	await ctx.market.listInstruments({ provider: 'okx' });
+	late.resolve(Response.json({ code: '0', data: [] }));
+	await older;
+	request.mockRejectedValueOnce(Error('offline'));
+	expect((await ctx.market.listInstruments({ provider: 'okx' })).instruments).toMatchObject([
+		{ id: instrument }
+	]);
+});

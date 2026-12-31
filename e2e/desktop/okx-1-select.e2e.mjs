@@ -1,3 +1,4 @@
+import { setOkxMode } from './okxControl.mjs';
 import { $, browser } from './driver.mjs';
 import assert from 'node:assert/strict';
 
@@ -7,7 +8,22 @@ await $('[data-testid="settings-btn"]').click();
 await $('button=Data Providers').click();
 assert.match(await $('[data-testid="okx-provider-row"]').getText(), /Built-in/);
 await browser.keys('Escape');
-await $('[data-testid="instrument-switcher-trigger"]').click();
+await setOkxMode('hold');
+const trigger = $('[data-testid="instrument-switcher-trigger"]');
+await trigger.click();
+await $('button[data-instrument="KRAKEN:BTC/USD"]').waitForExist({ timeout: 5000 });
+await setOkxMode('offline');
+const warning = $('[data-testid="catalog-error"]');
+await warning.waitForExist();
+assert.match(await warning.getText(), /OKX catalog (unavailable|stale)/);
+await browser.keys('Escape');
+await $('[data-testid="settings-btn"]').click();
+await $('button=Data Providers').click();
+assert.match(await $('[data-testid="settings-catalog-error"]').getText(), /OKX/);
+await browser.keys('Escape');
+await setOkxMode('online');
+await trigger.click();
+await warning.waitForExist({ reverse: true });
 const cryptoTab = $('[data-testid="market-tab-crypto"]');
 const okxFilter = $('button=OKX');
 await cryptoTab.click();
@@ -47,3 +63,5 @@ await browser
 await browser.waitUntil(async () => (await page.getAttribute('data-drawing-count')) === '1', {
 	timeout: 10000
 });
+
+await setOkxMode('offline');
