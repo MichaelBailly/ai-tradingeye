@@ -407,6 +407,14 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				return;
 			cancelRecovery();
 			cancelArchive();
+			if (
+				!livePaused &&
+				state.loadedInstrument.startsWith('OKX:') &&
+				(instrument !== state.loadedInstrument || timeframe !== state.loadedTimeframe)
+			) {
+				livePaused = true;
+				liveClient?.disconnect();
+			}
 			const previous = candleRequest;
 			const controller = new AbortController();
 			candleRequest = controller;

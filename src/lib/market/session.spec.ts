@@ -1320,3 +1320,24 @@ it('keeps completed and newer OKX snapshots across UTC month rollover and a lagg
 	expect(h.snapshot.candles).toEqual([january, february]);
 	h.session.dispose();
 });
+
+it('retires the OKX stream immediately on a pending switch and resubscribes on rapid return', async () => {
+	const instrument = 'OKX:BTC/TRY';
+	const h = harness({ ...initial, instrument });
+	h.session.start();
+	const other = deferred<CandlesResponse>();
+	h.transport.loadCandles
+		.mockReturnValueOnce(other.promise)
+		.mockResolvedValueOnce({ ...candlesPayload(instrument, '1D', 104), candles });
+	const pending = h.session.select({ instrument, timeframe: '1H' });
+	h.callbacks.onUpdate([
+		{ ...candles[0], close: 106, volume: 1200, instrument, timeframe: '1D', volumeMode: 'total' }
+	]);
+	expect(h.snapshot.candles[0].close).toBe(105);
+	await h.session.select({ instrument, timeframe: '1D' });
+	other.resolve(candlesPayload(instrument, '1H', 103));
+	await pending;
+	expect(h.live.subscribe).toHaveBeenLastCalledWith(instrument, '1D');
+	expect(h.snapshot.loadedTimeframe).toBe('1D');
+	h.session.dispose();
+});
