@@ -361,9 +361,9 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 			return;
 		}
 		const okxHost = pathname.split('/')[2];
+		if (okxPath.endsWith('/instruments')) await gate?.promise;
 		const regionalMode = !modeHost || modeHost === okxHost ? okxMode : 'online';
 		if (pathname.startsWith('/okx/')) {
-			if (pathname.endsWith('/instruments')) await gate?.promise;
 			if (regionalMode === 'offline') {
 				res.writeHead(503);
 				res.end('{}');
