@@ -228,3 +228,56 @@ it('marks a pong-only OKX connection stale and cancels pending reconnects on dis
 		vi.useRealTimers();
 	}
 });
+
+it('switches misaligned weekly updates to UTC daily snapshots and merges the live contribution once', async () => {
+	const socket = new FakeWebSocket('test');
+	const daily = (date: string, volume: string, closed = '1') => [
+		String(Date.parse(date)),
+		'10',
+		'12',
+		'9',
+		'11',
+		volume,
+		'78',
+		'78',
+		closed
+	];
+	const seed = Promise.withResolvers<Response>();
+	const hub = createDefaultProviderRegistry({
+		now: () => Date.parse('2024-01-03T08:00Z'),
+		fetch: () => seed.promise,
+		okxWebSocketFactory: () => socket
+	}).getProvider('okx')!.liveHub;
+	const updates: LiveOhlcUpdate[] = [];
+	const stop = hub.subscribe('OKX:BTC/TRY', '1W', {
+		onUpdate: (batch) => updates.push(...batch),
+		onStatusChange: vi.fn()
+	});
+	try {
+		socket.open();
+		const send = (channel: string, data: string[][]) =>
+			socket.emit('message', {
+				data: JSON.stringify({ arg: { channel, instId: 'BTC-TRY' }, data })
+			});
+		send('candle1Wutc', [daily('2023-12-31T16:00Z', '99', '0')]);
+		expect(socket.sent.at(-1)).toEqual({
+			op: 'subscribe',
+			args: [{ channel: 'candle1Dutc', instId: 'BTC-TRY' }]
+		});
+		send('candle1Dutc', [daily('2024-01-03', '5', '0')]);
+		seed.resolve(
+			Response.json({
+				code: '0',
+				data: [daily('2024-01-01', '3'), daily('2024-01-02', '4'), daily('2024-01-03', '2', '0')]
+			})
+		);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(updates).toMatchObject([
+			{ timeframe: '1W', openTime: 1704067200, isClosed: false, volume: 12 }
+		]);
+		send('candle1Dutc', [daily('2024-01-03', '6', '0')]);
+		expect(updates.at(-1)).toMatchObject({ volume: 13 });
+	} finally {
+		stop();
+	}
+});

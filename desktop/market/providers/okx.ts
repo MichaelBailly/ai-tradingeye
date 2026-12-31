@@ -1,6 +1,7 @@
 import { advancesSnapshot } from '#lib/live/snapshot.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
+	aggregate,
 	OKX_BARS,
 	parseOkxCandle,
 	bucket,
@@ -10,12 +11,7 @@ import {
 } from './okxCandles.ts';
 export { OKX_BARS, parseOkxCandle } from './okxCandles.ts';
 import { createOkxLiveHub, type OkxLiveOptions } from './okxLive.ts';
-import {
-	type Candle,
-	type Timeframe,
-	providerOwnsInstrument,
-	type Instrument
-} from '#lib/types/market.ts';
+import { type Candle, providerOwnsInstrument, type Instrument } from '#lib/types/market.ts';
 import { OKX_SERVICES } from '../okx/region.ts';
 import type { OkxRegion } from '#lib/types/market.ts';
 import type { MarketDataProvider } from './types.ts';
@@ -132,36 +128,6 @@ async function recent(
 	return result;
 }
 
-function aggregate(parts: Candle[], step: number, timeframe: Timeframe, now: number) {
-	const result: Candle[] = [];
-	let current: Candle | undefined;
-	let expected = 0;
-	for (const part of parts) {
-		const start = bucket(part.openTime, timeframe);
-		if (part.openTime === start) {
-			current = { ...part };
-			expected = start;
-		}
-		if (!current || expected !== part.openTime || current.openTime !== start) continue;
-		if (expected !== start) {
-			current.high = Math.max(current.high, part.high);
-			current.low = Math.min(current.low, part.low);
-			current.close = part.close;
-			current.volume += part.volume;
-			current.isClosed &&= part.isClosed;
-		}
-		expected += step;
-		if (bucket(expected, timeframe) !== start && current.isClosed && expected <= now) {
-			result.push(current);
-			current = undefined;
-		}
-	}
-	if (current && current.openTime === bucket(now, timeframe) && expected > now)
-		result.push({ ...current, isClosed: false });
-
-	return result;
-}
-
 export function createOkxProvider(
 	request = fetch,
 	now = Date.now,
@@ -264,6 +230,9 @@ export function createOkxProvider(
 		},
 		liveHub: createOkxLiveHub({
 			...live,
+			now,
+			loadParts: (id, interval, signal) =>
+				recent(request, region, id, interval, now() / 1000, signal),
 			wireSymbol,
 			url: live.url ?? OKX_SERVICES[region].websocket
 		})

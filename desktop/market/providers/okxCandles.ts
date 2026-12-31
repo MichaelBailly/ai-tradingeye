@@ -59,3 +59,33 @@ export function bucket(time: number, timeframe: OkxInterval) {
 	if (timeframe === '1M') return getUtcMonthStartSeconds(time);
 	return Math.floor(time / TIMEFRAME_SECONDS[timeframe]) * TIMEFRAME_SECONDS[timeframe];
 }
+
+export function aggregate(parts: Candle[], step: number, timeframe: Timeframe, now: number) {
+	const result: Candle[] = [];
+	let current: Candle | undefined;
+	let expected = 0;
+	for (const part of parts) {
+		const start = bucket(part.openTime, timeframe);
+		if (part.openTime === start) {
+			current = { ...part };
+			expected = start;
+		}
+		if (!current || expected !== part.openTime || current.openTime !== start) continue;
+		if (expected !== start) {
+			current.high = Math.max(current.high, part.high);
+			current.low = Math.min(current.low, part.low);
+			current.close = part.close;
+			current.volume += part.volume;
+			current.isClosed &&= part.isClosed;
+		}
+		expected += step;
+		if (bucket(expected, timeframe) !== start && current.isClosed && expected <= now) {
+			result.push(current);
+			current = undefined;
+		}
+	}
+	if (current && current.openTime === bucket(now, timeframe) && expected > now)
+		result.push({ ...current, isClosed: false });
+
+	return result;
+}

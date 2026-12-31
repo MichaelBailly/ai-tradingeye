@@ -1,5 +1,14 @@
+import { advancesSnapshot } from '#lib/live/snapshot.ts';
 import type { Candle, Timeframe } from '#lib/types/market.ts';
-import { OKX_BARS, parseOkxCandle, bucket } from './okxCandles.ts';
+import {
+	OKX_BARS,
+	parseOkxCandle,
+	bucket,
+	aggregate,
+	constituent,
+	stepSeconds,
+	type OkxInterval
+} from './okxCandles.ts';
 import type { ProviderLiveHub } from './types.ts';
 import type { WebSocketFactory, WebSocketLike } from './transport.ts';
 
@@ -14,8 +23,15 @@ export function createOkxLiveHub({
 	url,
 	webSocketFactory = (address) => new WebSocket(address),
 	wireSymbol,
+	now,
+	loadParts,
 	onSnapshot
-}: OkxLiveOptions & { url: string; wireSymbol: (instrument: string) => string }): ProviderLiveHub {
+}: OkxLiveOptions & {
+	url: string;
+	now: () => number;
+	loadParts: (id: string, interval: OkxInterval, signal: AbortSignal) => Promise<Candle[]>;
+	wireSymbol: (instrument: string) => string;
+}): ProviderLiveHub {
 	const subscriptions = new Set<() => void>();
 	return {
 		dispose() {
@@ -23,7 +39,7 @@ export function createOkxLiveHub({
 		},
 		subscribe(instrument, timeframe, subscriber) {
 			const instId = wireSymbol(instrument);
-			const channel = 'candle' + OKX_BARS[timeframe];
+			let bootstrap: AbortController | undefined;
 			let active: WebSocketLike | undefined;
 			let retry: ReturnType<typeof setTimeout> | undefined;
 			let idle: ReturnType<typeof setTimeout> | undefined;
@@ -32,6 +48,7 @@ export function createOkxLiveHub({
 			let live = false;
 
 			function close() {
+				bootstrap?.abort();
 				clearTimeout(idle);
 				clearTimeout(freshness);
 				const socket = active;
@@ -53,6 +70,57 @@ export function createOkxLiveHub({
 					return;
 				}
 				active = socket;
+				let channel = 'candle' + OKX_BARS[timeframe];
+				let source: ReturnType<typeof constituent> | undefined;
+				const parts = new Map<number, Candle>();
+				let ready = false;
+				let lastUpdate = -Infinity;
+				function publish(updates: Candle[]) {
+					for (const candle of updates) onSnapshot?.(instrument, timeframe, candle);
+					failures = 0;
+					awaitCandle();
+					subscriber.onUpdate(
+						updates.map((c) => ({ ...c, instrument, timeframe, volumeMode: 'total' as const }))
+					);
+					if (!live) {
+						live = true;
+						subscriber.onStatusChange('live');
+					}
+				}
+				function mergeParts(batch: Candle[]) {
+					for (const part of batch) {
+						const prior = parts.get(part.openTime);
+						if (!prior || advancesSnapshot(part, prior)) parts.set(part.openTime, part);
+					}
+					if (!source || !ready || !Number.isFinite(lastUpdate)) return;
+					const start = bucket(lastUpdate, timeframe);
+					const ordered = [...parts.values()].sort((a, b) => a.openTime - b.openTime);
+					const updates = aggregate(ordered, stepSeconds(source), timeframe, now() / 1000);
+					for (const part of ordered) if (part.openTime < start) parts.delete(part.openTime);
+					if (updates.some((c) => c.openTime === start)) publish(updates);
+				}
+				function useConstituents() {
+					if (source) {
+						reconnect(true);
+						return;
+					}
+					source = constituent(timeframe);
+					socket.send(JSON.stringify({ op: 'unsubscribe', args: [{ channel, instId }] }));
+					channel = 'candle' + OKX_BARS[source];
+					socket.send(JSON.stringify({ op: 'subscribe', args: [{ channel, instId }] }));
+					const request = new AbortController();
+					bootstrap = request;
+					void loadParts(instId, source, request.signal)
+						.then((seed) => {
+							if (active !== socket) return;
+							ready = true;
+							mergeParts(seed.filter((c) => c.openTime >= bucket(now() / 1000, timeframe)));
+						})
+						.catch(() => {
+							if (active === socket) reconnect(true);
+						});
+				}
+
 				const lost = () => {
 					if (active === socket) reconnect();
 				};
@@ -101,20 +169,14 @@ export function createOkxLiveHub({
 						if (msg.arg?.channel !== channel || msg.arg.instId !== instId || !msg.data?.length)
 							return;
 						const updates = msg.data.map(parseOkxCandle).sort((a, b) => a.openTime - b.openTime);
-						if (updates.some((c) => bucket(c.openTime, timeframe) !== c.openTime)) {
-							reconnect(true);
+						if (updates.some((c) => bucket(c.openTime, source ?? timeframe) !== c.openTime)) {
+							useConstituents();
 							return;
 						}
-						for (const candle of updates) onSnapshot?.(instrument, timeframe, candle);
-						failures = 0;
-						awaitCandle();
-						subscriber.onUpdate(
-							updates.map((c) => ({ ...c, instrument, timeframe, volumeMode: 'total' as const }))
-						);
-						if (!live) {
-							live = true;
-							subscriber.onStatusChange('live');
-						}
+						if (source) {
+							lastUpdate = Math.max(lastUpdate, updates[updates.length - 1].openTime);
+							mergeParts(updates);
+						} else publish(updates);
 					} catch {
 						reconnect(true);
 					}

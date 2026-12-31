@@ -507,7 +507,9 @@ it('cancels a superseded OKX gap repair before a late page can change saved hist
 	let recent = 0;
 	const { backend } = setup({
 		fetch: (input, init) => {
-			if (String(input).includes('history-candles')) {
+			if (
+				new URL(input instanceof Request ? input.url : input).pathname.includes('history-candles')
+			) {
 				started.resolve(init?.signal);
 				return page.promise;
 			}
