@@ -1,4 +1,4 @@
-import { loadPreferences, savePreferences } from './settings.ts';
+import { providers, loadPreferences, savePreferences } from './settings.ts';
 import { DEFAULT_DESKTOP_PREFERENCES } from '#lib/preferences/desktop.ts';
 import { it, expect } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -251,5 +251,39 @@ it('round-trips 1-point Horizontal Line Drawings and Drawing Templates in SQLite
 		expect(drawings.listDrawings({ instrument: 'KRAKEN:BTC/USD' }).drawings).toEqual([]);
 	} finally {
 		db.close();
+	}
+});
+
+it('invalidates only Alpaca Stock history on a feed change, even without a catalog', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'feed-'));
+	const file = join(dir, 'market.db');
+	const db = openDatabase(file);
+	try {
+		const seed = db.prepare("INSERT INTO candles VALUES(?,'1D',0,1,1,1,1,0,1)");
+		for (const instrument of ['KRAKEN:BTC/USD', 'OTHER:BTC/USD', 'NASDAQ:AAPL', 'NYSE:BRK.B'])
+			seed.run(instrument);
+		const settings = providers(db, () => Promise.resolve(Response.json({})));
+		await settings.apply(
+			{
+				credentials: { keyId: 'key', secretKey: 'secret' },
+				feed: 'iex',
+				paper: true
+			},
+			false
+		);
+		settings.clear();
+		db.close();
+		const reopened = openDatabase(file);
+		try {
+			expect(reopened.prepare('SELECT instrument FROM candles ORDER BY instrument').all()).toEqual([
+				{ instrument: 'KRAKEN:BTC/USD' },
+				{ instrument: 'OTHER:BTC/USD' }
+			]);
+		} finally {
+			reopened.close();
+		}
+	} finally {
+		if (db.isOpen) db.close();
+		rmSync(dir, { recursive: true });
 	}
 });

@@ -8,7 +8,7 @@ import {
 	type DesktopPreferences
 } from '#lib/ipc/types.ts';
 import { DesktopIpcError, isRecord } from '#lib/ipc/client.ts';
-import { isTimeframe, isValidInstrumentId } from '#lib/types/market.ts';
+import { isAlpacaStock, isTimeframe, isValidInstrumentId } from '#lib/types/market.ts';
 import { normalizeChartAppearance } from '#lib/chart/appearance.ts';
 import { isValidAppliedRsiSettings } from '#lib/indicators/appliedSettings.ts';
 import { isValidBollingerLength, isValidBollingerMultiplier } from '#lib/chart/bollinger.ts';
@@ -163,7 +163,12 @@ export function providers(db: DatabaseSync, request: typeof fetch) {
 		}
 		if (test) return { valid: true };
 		transaction(db, () => {
-			if (read().feed !== feed) db.exec("DELETE FROM candles WHERE instrument NOT LIKE 'KRAKEN:%'");
+			if (read().feed !== feed) {
+				const remove = db.prepare('DELETE FROM candles WHERE instrument = ?');
+				for (const { instrument } of db.prepare('SELECT DISTINCT instrument FROM candles').all()) {
+					if (typeof instrument === 'string' && isAlpacaStock(instrument)) remove.run(instrument);
+				}
+			}
 			db.prepare("INSERT OR REPLACE INTO provider_settings VALUES('alpaca',?,?,?,?,?)").run(
 				keyId,
 				secretKey,

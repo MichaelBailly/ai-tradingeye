@@ -78,6 +78,24 @@ export function parseInstrumentId(raw: string): ParsedInstrumentId | null {
 	};
 }
 
+export const ALPACA_US_EQUITY_EXCHANGES = [
+	'NASDAQ',
+	'NYSE',
+	'ARCA',
+	'BATS',
+	'AMEX',
+	'NYSEARCA',
+	'IEX',
+	'OTC'
+] as const;
+
+const ALPACA_EXCHANGE_SET = new Set<string>(ALPACA_US_EQUITY_EXCHANGES);
+
+export function isAlpacaStock(instrument: string): boolean {
+	const parsed = parseInstrumentId(instrument);
+	return !!parsed && !parsed.symbol.includes('/') && ALPACA_EXCHANGE_SET.has(parsed.exchange);
+}
+
 export function isValidInstrumentId(raw: string): boolean {
 	return parseInstrumentId(raw) !== null;
 }
