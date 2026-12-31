@@ -1534,3 +1534,22 @@ it('ignores a superseded regional catalog continuation after Europe → Global',
 	expect(h.snapshot).toMatchObject({ unavailable: false, error: null, candles: [{ close: 106 }] });
 	h.session.dispose();
 });
+
+it('rejects late Global ticks, status and recovery callbacks even after returning to Global', async () => {
+	const instrument = 'OKX:BTC/USDT';
+	const h = harness({ ...initial, instrument });
+	h.transport.listInstruments.mockRejectedValue(Error('catalog offline'));
+	h.transport.loadCandles.mockResolvedValue(candlesPayload(instrument, '1D', 106));
+	h.session.start();
+	const previous = h.callbacks;
+	await h.session.changeOkxRegion();
+	await h.session.changeOkxRegion();
+	h.callbacks.onStatusChange?.('live');
+	previous.onUpdate([
+		{ ...candles[0], instrument, timeframe: '1D', volumeMode: 'total', volume: 3000, close: 109 }
+	]);
+	previous.onStatusChange?.('stale');
+	previous.onRecoveryRequired?.({ reason: 'expired' });
+	expect(h.snapshot).toMatchObject({ status: 'live', candles: [{ close: 106 }] });
+	h.session.dispose();
+});

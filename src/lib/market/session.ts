@@ -478,22 +478,29 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			(instrument === state.loadedInstrument ? state.volumeDecimals : undefined)
 		);
 	}
+	let liveGeneration = 0;
+	function createLiveClient() {
+		const generation = ++liveGeneration;
+		return adapters.createLiveClient({
+			onUpdate: (updates) => {
+				if (generation === liveGeneration) handleLiveUpdates(updates);
+			},
+			onStatusChange: (connectionStatus) => {
+				if (disposed || generation !== liveGeneration) return;
+				if (livePaused && (connectionStatus === 'live' || connectionStatus === 'delayed')) {
+					return;
+				}
+				publish({ connectionStatus });
+			},
+			onRecoveryRequired: ({ reason }) => {
+				if (generation === liveGeneration) void runRecovery(reason);
+			}
+		});
+	}
 	return {
 		start() {
 			if (disposed || liveClient) return;
-			liveClient = adapters.createLiveClient({
-				onUpdate: handleLiveUpdates,
-				onStatusChange: (connectionStatus) => {
-					if (disposed) return;
-					if (livePaused && (connectionStatus === 'live' || connectionStatus === 'delayed')) {
-						return;
-					}
-					publish({ connectionStatus });
-				},
-				onRecoveryRequired: ({ reason }) => {
-					void runRecovery(reason);
-				}
-			});
+			liveClient = createLiveClient();
 			if (state.loadedInstrument.startsWith('OKX:') && (!state.candles.length || state.stale))
 				livePaused = true;
 			else liveClient.connect(state.loadedInstrument, state.loadedTimeframe);
@@ -645,7 +652,11 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				candleRequest?.abort();
 				candleRequest = null;
 				livePaused = true;
-				liveClient?.disconnect();
+				if (liveClient) {
+					const previous = liveClient;
+					liveClient = createLiveClient();
+					previous.disconnect();
+				}
 				publishHistory({
 					loadedInstrument: selected,
 					loadedTimeframe: state.selectedTimeframe,
