@@ -1,3 +1,5 @@
+import { DATA_PROVIDERS, type DataProvider } from '#lib/types/market.ts';
+import { rankInstruments } from '#lib/instruments/ranking.ts';
 import { createFormingCandleMerge, type LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 import type {
 	Candle,
@@ -52,7 +54,7 @@ export interface MarketDataSnapshot {
 export interface MarketDataTransport {
 	backfillHistory?(selection: MarketSelection, signal: AbortSignal): Promise<CandlesResponse>;
 	loadCandles(selection: MarketSelection, signal: AbortSignal): Promise<CandlesResponse>;
-	listInstruments(signal: AbortSignal, query?: string): Promise<InstrumentsResponse>;
+	listInstruments(signal: AbortSignal, provider: DataProvider): Promise<InstrumentsResponse>;
 }
 export interface MarketDataAdapters {
 	transport: MarketDataTransport;
@@ -85,7 +87,59 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		status: initial.stale ? 'stale' : 'reconnecting'
 	};
 	let formingCandleMerge = createFormingCandleMerge(initial);
-	let catalogRequest: AbortController | null = null;
+	const catalogRequests = new Map<DataProvider, AbortController>();
+	const catalogNames = { kraken: 'Kraken', alpaca: 'Alpaca', okx: 'OKX' };
+	async function loadCatalog(provider: DataProvider, force: boolean) {
+		const previous = catalogRequests.get(provider);
+		if (!force && (previous || (state.providers[provider] && !state.providers[provider]?.stale)))
+			return;
+		previous?.abort();
+		const request = new AbortController();
+		catalogRequests.set(provider, request);
+		publish({ loadingInstruments: true });
+		let payload: InstrumentsResponse | undefined;
+		try {
+			payload = await adapters.transport.listInstruments(request.signal, provider);
+			if (!Array.isArray(payload?.instruments)) payload = undefined;
+		} catch {
+			// Keep the last published results on transport failure.
+		}
+		if (disposed || request.signal.aborted) return;
+		catalogRequests.delete(provider);
+		const results =
+			payload?.instruments.filter((item) => item.provider === provider) ??
+			state.instruments.filter((item) => item.provider === provider);
+		const instruments = rankInstruments([
+			...state.instruments.filter((item) => item.provider !== provider),
+			...results
+		]);
+		const providers = {
+			...state.providers,
+			[provider]: {
+				...payload?.providers?.[provider],
+				available: payload?.providers?.[provider]?.available ?? true,
+				stale: payload?.stale ?? true
+			}
+		};
+		const failures = DATA_PROVIDERS.filter((name) => providers[name]?.stale).map(
+			(name) =>
+				catalogNames[name] +
+				(instruments.some((i) => i.provider === name)
+					? ' catalog stale (cached results)'
+					: ' catalog unavailable')
+		);
+		const match = results.find((item) => item.id === state.loadedInstrument);
+		publish({
+			instruments,
+			providers,
+			instrumentsError: failures.join(' · ') || null,
+			instrumentsStale: failures.length > 0,
+			loadingInstruments: catalogRequests.size > 0,
+			priceDecimals: state.priceDecimals ?? match?.priceDecimals,
+			volumeDecimals: state.volumeDecimals ?? match?.volumeDecimals
+		});
+	}
+
 	let candleRequest: AbortController | null = null;
 	let archiveRequest: AbortController | null = null;
 	let archiveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -367,7 +421,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			cancelArchive();
 			cancelRecovery();
 			candleRequest?.abort();
-			catalogRequest?.abort();
+			for (const request of catalogRequests.values()) request.abort();
 			liveClient?.disconnect();
 		},
 		requestRecovery(reason: LiveRecoveryReason) {
@@ -507,42 +561,13 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				loadingTimeframe: null
 			});
 		},
-		async ensureInstrumentsLoaded(options?: { force?: boolean }) {
-			const force = options?.force === true;
+		async ensureInstrumentsLoaded(options?: { force?: boolean; provider?: DataProvider }) {
 			if (disposed) return;
-			if (!force && (catalogRequest || state.instruments.length > 0)) return;
-			const previous = catalogRequest;
-			const controller = new AbortController();
-			catalogRequest = controller;
-			previous?.abort();
-			const ownsRequest = () => !disposed && catalogRequest === controller;
-			publish({ loadingInstruments: true, instrumentsError: null });
-			try {
-				const payload = await adapters.transport.listInstruments(controller.signal);
-				if (!ownsRequest()) return;
-				if (!payload || !Array.isArray(payload.instruments)) {
-					throw new Error('Unable to load Instruments');
-				}
-				const match = payload.instruments.find((item) => item.id === state.loadedInstrument);
-				publish({
-					instruments: payload.instruments,
-					instrumentsStale: payload.stale,
-					providers: payload.providers ?? state.providers,
-					priceDecimals: state.priceDecimals ?? match?.priceDecimals,
-					volumeDecimals: state.volumeDecimals ?? match?.volumeDecimals
-				});
-			} catch (error) {
-				if (!ownsRequest()) return;
-				publish({
-					instrumentsStale: true,
-					instrumentsError: error instanceof Error ? error.message : 'Unable to load Instruments'
-				});
-			} finally {
-				if (ownsRequest()) {
-					catalogRequest = null;
-					publish({ loadingInstruments: false });
-				}
-			}
+			await Promise.all(
+				(options?.provider ? [options.provider] : DATA_PROVIDERS).map((provider) =>
+					loadCatalog(provider, options?.force === true)
+				)
+			);
 		},
 		async refreshInstruments() {
 			return this.ensureInstrumentsLoaded({ force: true });

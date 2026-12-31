@@ -162,6 +162,7 @@ export interface CandlesResponse {
 }
 
 export interface ProviderAvailability {
+	stale?: boolean;
 	available: boolean;
 	reason?: string;
 }

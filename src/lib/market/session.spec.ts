@@ -42,7 +42,9 @@ function candlesPayload(
 function harness(seed: MarketDataSeed = initial) {
 	const transport = {
 		loadCandles: vi.fn<MarketDataTransport['loadCandles']>(),
-		listInstruments: vi.fn<MarketDataTransport['listInstruments']>()
+		listInstruments: vi
+			.fn<MarketDataTransport['listInstruments']>()
+			.mockResolvedValue({ instruments: [], stale: false, syncedAt: null })
 	};
 	let callbacks: LiveClientCallbacks;
 	const live = {
@@ -330,7 +332,7 @@ describe('Market Data Session', () => {
 		expect(h.transport.listInstruments).not.toHaveBeenCalled();
 		const pending = h.session.ensureInstrumentsLoaded();
 		await h.session.ensureInstrumentsLoaded();
-		expect(h.transport.listInstruments).toHaveBeenCalledTimes(1);
+		expect(h.transport.listInstruments).toHaveBeenCalledTimes(3);
 		expect(h.snapshot.loadingInstruments).toBe(true);
 		catalog.resolve({
 			instruments: [
@@ -359,7 +361,7 @@ describe('Market Data Session', () => {
 			instrumentsError: null
 		});
 		await h.session.ensureInstrumentsLoaded();
-		expect(h.transport.listInstruments).toHaveBeenCalledTimes(1);
+		expect(h.transport.listInstruments).toHaveBeenCalledTimes(3);
 	});
 
 	it.each(['provider', 'network', 'malformed'])(
@@ -389,7 +391,7 @@ describe('Market Data Session', () => {
 				syncedAt: null
 			});
 			await h.session.ensureInstrumentsLoaded();
-			expect(h.transport.listInstruments).toHaveBeenCalledTimes(2);
+			expect(h.transport.listInstruments).toHaveBeenCalledTimes(4);
 			expect(h.snapshot).toMatchObject({
 				instrumentsStale: false,
 				instrumentsError: null,
@@ -684,13 +686,19 @@ describe('Market Data Session', () => {
 			.mockResolvedValueOnce({
 				instruments: [ethInstrument],
 				stale: false,
+				syncedAt: 1000
+			})
+			.mockResolvedValueOnce({ instruments: [], stale: false, syncedAt: null })
+			.mockResolvedValueOnce({
+				instruments: [],
+				stale: false,
 				syncedAt: 1000,
 				providers: {
 					kraken: { available: true },
 					alpaca: { available: false, reason: 'Configure Alpaca' }
 				}
 			})
-			.mockResolvedValueOnce({
+			.mockResolvedValue({
 				instruments: [
 					ethInstrument,
 					{
@@ -721,12 +729,15 @@ describe('Market Data Session', () => {
 
 		// Repeated ensureInstrumentsLoaded is a no-op once loaded
 		await h.session.ensureInstrumentsLoaded();
-		expect(h.transport.listInstruments).toHaveBeenCalledTimes(1);
+		expect(h.transport.listInstruments).toHaveBeenCalledTimes(3);
 
 		// refreshInstruments forces a reload (e.g. after Alpaca credentials are applied)
 		await h.session.refreshInstruments();
-		expect(h.transport.listInstruments).toHaveBeenCalledTimes(2);
-		expect(h.snapshot.instruments.map((i) => i.id)).toEqual(['KRAKEN:ETH/USD', 'NASDAQ:AAPL']);
+		expect(h.transport.listInstruments).toHaveBeenCalledTimes(6);
+		expect(h.snapshot.instruments.map((i) => i.id).sort()).toEqual([
+			'KRAKEN:ETH/USD',
+			'NASDAQ:AAPL'
+		]);
 		expect(h.snapshot.providers.alpaca?.available).toBe(true);
 	});
 
@@ -1288,4 +1299,42 @@ it('retries silent archive failure after cooldown and cancels its retry timer on
 	} finally {
 		vi.useRealTimers();
 	}
+});
+
+it('publishes healthy catalogs while OKX is pending and retries only the failed provider', async () => {
+	const h = harness();
+	const pending = deferred<InstrumentsResponse>();
+	const empty = { instruments: [], stale: false, syncedAt: 1 };
+	h.transport.listInstruments.mockImplementation(async (_, provider) => {
+		if (provider === 'okx') return pending.promise;
+		return {
+			...empty,
+			instruments: [
+				{
+					id: provider === 'alpaca' ? 'NASDAQ:AAPL' : 'KRAKEN:BTC/USD',
+					provider,
+					assetClass: provider === 'alpaca' ? 'us_equity' : 'crypto',
+					exchange: '',
+					symbol: 'BTC/USD',
+					displayName: '',
+					wireSymbol: '',
+					base: null,
+					quote: null,
+					priceDecimals: 2,
+					volumeDecimals: 0
+				}
+			]
+		};
+	});
+	const opening = h.session.ensureInstrumentsLoaded();
+	await Promise.resolve();
+	expect(h.snapshot.instruments.map((i) => i.id).sort()).toEqual(['KRAKEN:BTC/USD', 'NASDAQ:AAPL']);
+	pending.reject(Error('offline'));
+	await opening;
+	expect(h.snapshot.instrumentsError).toContain('OKX');
+	h.transport.listInstruments.mockClear().mockResolvedValue(empty);
+	await h.session.ensureInstrumentsLoaded();
+	expect(h.transport.listInstruments.mock.calls.map((c) => c[1])).toEqual(['okx']);
+	expect(h.snapshot.instrumentsError).toBeNull();
+	expect(h.snapshot.instruments).toHaveLength(2);
 });
