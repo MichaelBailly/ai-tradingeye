@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAlpacaConfig } from '../alpaca/config.ts';
 import { openDatabase } from '../../database.ts';
-import { createDefaultProviderRegistry } from '../providers/registry.ts';
+import { createKrakenProvider } from '../providers/kraken.ts';
+import { createAlpacaProvider } from '../providers/alpaca.ts';
+import { createProviderRegistry } from '../providers/registry.ts';
 import { createInstrumentService, INSTRUMENT_CATALOG_TTL_MS } from './service.ts';
 
 function makeAssetPairsResponse(
@@ -61,7 +63,11 @@ describe('createInstrumentService (Provider registry + in-memory SQLite)', () =>
 			})
 		);
 
-		const service = createInstrumentService({ db, fetch: mockFetch, now: () => currentTime });
+		const service = createInstrumentService({
+			db,
+			registry: createProviderRegistry([createKrakenProvider({ fetch: mockFetch })]),
+			now: () => currentTime
+		});
 
 		const first = await service.getInstruments();
 		expect(mockFetch).toHaveBeenCalledTimes(1);
@@ -131,7 +137,11 @@ describe('createInstrumentService (Provider registry + in-memory SQLite)', () =>
 				})
 			);
 
-		const service = createInstrumentService({ db, fetch: mockFetch, now: () => currentTime });
+		const service = createInstrumentService({
+			db,
+			registry: createProviderRegistry([createKrakenProvider({ fetch: mockFetch })]),
+			now: () => currentTime
+		});
 
 		await service.getInstruments();
 		expect(mockFetch).toHaveBeenCalledTimes(1);
@@ -168,7 +178,11 @@ describe('createInstrumentService (Provider registry + in-memory SQLite)', () =>
 			)
 			.mockRejectedValueOnce(new Error('Kraken timeout'));
 
-		const service = createInstrumentService({ db, fetch: mockFetch, now: () => currentTime });
+		const service = createInstrumentService({
+			db,
+			registry: createProviderRegistry([createKrakenProvider({ fetch: mockFetch })]),
+			now: () => currentTime
+		});
 		await service.getInstruments();
 
 		currentTime += INSTRUMENT_CATALOG_TTL_MS + 1000;
@@ -186,7 +200,10 @@ describe('createInstrumentService (Provider registry + in-memory SQLite)', () =>
 		openClients.push(db);
 
 		const mockFetch = vi.fn<typeof fetch>().mockRejectedValueOnce(new Error('Network down'));
-		const service = createInstrumentService({ db, fetch: mockFetch });
+		const service = createInstrumentService({
+			db,
+			registry: createProviderRegistry([createKrakenProvider({ fetch: mockFetch })])
+		});
 
 		await expect(service.getInstruments()).rejects.toThrow(/Network down/);
 	});
@@ -209,10 +226,13 @@ describe('createInstrumentService (Provider registry + in-memory SQLite)', () =>
 			})
 		);
 
-		const service = createInstrumentService({ db, fetch: mockFetch });
+		const service = createInstrumentService({
+			db,
+			registry: createProviderRegistry([createKrakenProvider({ fetch: mockFetch })])
+		});
 		const result = await service.getInstruments();
 
-		expect(result.providers).toEqual({
+		expect(result.providers).toMatchObject({
 			kraken: { available: true },
 			alpaca: {
 				available: false,
@@ -281,13 +301,16 @@ describe('createInstrumentService (Provider registry + in-memory SQLite)', () =>
 			return Promise.reject(new Error(`Unexpected URL: ${url}`));
 		});
 
-		const registry = createDefaultProviderRegistry({ fetch: mockFetch, alpacaConfig });
+		const registry = createProviderRegistry([
+			createKrakenProvider({ fetch: mockFetch }),
+			createAlpacaProvider({ fetch: mockFetch, config: alpacaConfig })
+		]);
 		const service = createInstrumentService({ db, registry, now: () => currentTime });
 
 		const first = await service.getInstruments();
 		expect(mockFetch).toHaveBeenCalledTimes(2);
 		expect(first.stale).toBe(false);
-		expect(first.providers).toEqual({
+		expect(first.providers).toMatchObject({
 			kraken: { available: true },
 			alpaca: { available: true }
 		});

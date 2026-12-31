@@ -29,6 +29,7 @@ export interface InstrumentService {
 
 const PROVIDER_UNAVAILABLE_REASONS: Record<DataProvider, string> = {
 	kraken: 'Kraken provider is not configured',
+	okx: 'OKX provider is not configured',
 	alpaca: ALPACA_UNCONFIGURED_HINT
 };
 
@@ -47,13 +48,13 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 			.prepare(
 				`SELECT id,provider,asset_class AS assetClass,exchange,symbol,
  display_name AS displayName,base,quote,wire_symbol AS wireSymbol,price_decimals AS priceDecimals,
- volume_decimals AS volumeDecimals,updated_at AS updatedAt FROM instruments WHERE provider=?`
+ tick_size AS tickSize,volume_decimals AS volumeDecimals,updated_at AS updatedAt FROM instruments WHERE provider=?`
 			)
 			.all(provider) as unknown as (Instrument & { updatedAt: number })[];
 		let syncedAt: number | null = null;
-		const instruments = rows.map(({ updatedAt, ...instrument }) => {
+		const instruments = rows.map(({ updatedAt, tickSize, ...instrument }) => {
 			syncedAt = Math.max(syncedAt ?? 0, updatedAt);
-			return instrument;
+			return tickSize ? { ...instrument, tickSize } : instrument;
 		});
 		return { instruments, syncedAt };
 	}
@@ -63,7 +64,7 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 		transaction(db, () => {
 			db.prepare('DELETE FROM instruments WHERE provider=?').run(provider);
 			const insert = db.prepare(
-				`INSERT INTO instruments (id,provider,asset_class,exchange,symbol,display_name,base,quote,wire_symbol,price_decimals,volume_decimals,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
+				`INSERT INTO instruments (id,provider,asset_class,exchange,symbol,display_name,base,quote,wire_symbol,price_decimals,volume_decimals,tick_size,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
 			);
 			for (const i of fresh)
 				insert.run(
@@ -78,6 +79,7 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 					i.wireSymbol,
 					i.priceDecimals,
 					i.volumeDecimals,
+					i.tickSize ?? null,
 					syncedAt
 				);
 		});

@@ -42,7 +42,7 @@ describe('ProviderRegistry', () => {
 		expect(kraken?.synthesizesMonthlyFromDaily).toBe(true);
 		expect(registry.resolveInstrument('NASDAQ:AAPL')).toBeUndefined();
 		expect(registry.resolveInstrument('INVALID')).toBeUndefined();
-		expect(registry.listProviders().map((p) => p.provider)).toEqual(['kraken']);
+		expect(registry.listProviders().map((p) => p.provider)).toEqual(['kraken', 'okx']);
 	});
 
 	it('registers the Alpaca provider when alpacaConfig is provided and routes US stock exchanges to it', () => {
@@ -52,7 +52,7 @@ describe('ProviderRegistry', () => {
 		})!;
 		const registry = createDefaultProviderRegistry({ alpacaConfig });
 
-		expect(registry.listProviders().map((p) => p.provider)).toEqual(['kraken', 'alpaca']);
+		expect(registry.listProviders().map((p) => p.provider)).toEqual(['kraken', 'okx', 'alpaca']);
 		expect(registry.resolveInstrument('KRAKEN:BTC/USD')?.provider).toBe('kraken');
 
 		const aapl = registry.resolveInstrument('NASDAQ:AAPL');

@@ -20,7 +20,7 @@ it('rolls back writes, upgrades legacy weeks and refuses newer schemas', () => {
 			})
 		).toThrow('rollback');
 		db.exec(
-			"INSERT INTO candles VALUES('KRAKEN:BTC/USD','1W',0,1,1,1,1,0,1),('NASDAQ:AAPL','1W',0,1,1,1,1,0,1);ALTER TABLE drawings DROP COLUMN locked;DROP TABLE archive_state;DROP TABLE archive_coverage;PRAGMA user_version=1"
+			"INSERT INTO candles VALUES('KRAKEN:BTC/USD','1W',0,1,1,1,1,0,1),('NASDAQ:AAPL','1W',0,1,1,1,1,0,1);ALTER TABLE instruments DROP COLUMN tick_size;ALTER TABLE drawings DROP COLUMN locked;DROP TABLE archive_state;DROP TABLE archive_coverage;PRAGMA user_version=1"
 		);
 		db.close();
 		const upgraded = openDatabase(file);
@@ -159,7 +159,9 @@ it('migrates existing Drawings as unlocked and preserves locks across database r
 	try {
 		const db = openDatabase(file);
 		const saved = createDrawings(db).createDrawing({ input }) as { id: string };
-		db.exec('ALTER TABLE drawings DROP COLUMN locked;PRAGMA user_version=3');
+		db.exec(
+			'ALTER TABLE instruments DROP COLUMN tick_size;ALTER TABLE drawings DROP COLUMN locked;PRAGMA user_version=3'
+		);
 		db.close();
 		const upgraded = openDatabase(file);
 		expect(createDrawings(upgraded).listDrawings({ instrument: input.instrument })).toMatchObject({

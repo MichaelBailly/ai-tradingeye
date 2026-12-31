@@ -4,7 +4,7 @@ export type Timeframe = (typeof TIMEFRAMES)[number];
 
 export type NativeKrakenTimeframe = Exclude<Timeframe, '1M'>;
 
-export const DATA_PROVIDERS = ['kraken', 'alpaca'] as const;
+export const DATA_PROVIDERS = ['kraken', 'okx', 'alpaca'] as const;
 
 export type DataProvider = (typeof DATA_PROVIDERS)[number];
 
@@ -134,6 +134,7 @@ export interface Instrument {
 	quote: string | null;
 	/** Provider-native REST/WebSocket wire symbol (e.g. `BTC/USD` for Kraken, `AAPL` for Alpaca) */
 	wireSymbol: string;
+	tickSize?: string;
 	priceDecimals: number;
 	volumeDecimals: number;
 }

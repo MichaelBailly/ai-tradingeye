@@ -1,3 +1,4 @@
+import { createOkxProvider } from './okx.ts';
 import { type AlpacaConfig } from '../alpaca/config.ts';
 import type { KrakenLiveHub } from '../kraken/liveHub.ts';
 import type { DataProvider } from '#lib/types/market.ts';
@@ -47,7 +48,8 @@ export function createDefaultProviderRegistry(
 		createKrakenProvider({
 			fetch: options.fetch,
 			liveHub: options.krakenLiveHub
-		})
+		}),
+		createOkxProvider(options.fetch, options.now)
 	];
 
 	if (options.alpacaConfig) {
