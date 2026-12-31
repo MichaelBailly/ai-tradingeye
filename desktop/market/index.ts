@@ -135,7 +135,7 @@ export function createMarket(
 	}
 	const handlers = {
 		async list_instruments(args) {
-			const data = await getServices().instruments.getInstruments();
+			const data = await getServices().instruments.getInstruments(args.provider);
 			return args.query?.trim()
 				? { ...data, instruments: filterAndRankInstruments(data.instruments, args.query) }
 				: data;

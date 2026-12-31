@@ -11,7 +11,7 @@ import type {
 	CreateDrawingTemplateInput,
 	DrawingStyleByType
 } from '#lib/types/drawingTemplates.ts';
-import type { CandlesResponse, InstrumentsResponse } from '#lib/types/market.ts';
+import type { CandlesResponse, DataProvider, InstrumentsResponse } from '#lib/types/market.ts';
 import type { MagnetMode } from '#lib/chart/magnet.ts';
 import type { ChartAppearance } from '#lib/chart/appearance.ts';
 import type {
@@ -181,7 +181,10 @@ export interface DesktopCommands {
 		result: DrawingTemplate;
 	};
 	delete_drawing_template: { args: { id: string; revision: number }; result: null };
-	list_instruments: { args: { query?: string }; result: InstrumentsResponse };
+	list_instruments: {
+		args: { query?: string; provider?: DataProvider };
+		result: InstrumentsResponse;
+	};
 	load_candles: { args: { instrument: string; timeframe: Timeframe }; result: CandlesResponse };
 	backfill_history: {
 		args: { instrument: string; timeframe: Timeframe; jobId: string };

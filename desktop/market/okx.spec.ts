@@ -153,3 +153,24 @@ it.each([
 		});
 	}
 );
+
+it('refreshes OKX independently and keeps the last valid catalog through malformed replies', async () => {
+	ctx = setup();
+	request.mockImplementation((input) => {
+		const url = new URL(input instanceof Request ? input.url : input);
+		if (url.hostname === 'api.kraken.com') throw Error('Kraken offline');
+		return respond({ code: '0', data: [pair] });
+	});
+	const first = await ctx.market.listInstruments({ provider: 'okx' });
+	expect(first.stale).toBe(false);
+	request.mockImplementation(() => respond({ code: '0', data: [{}] }));
+	expect(await ctx.market.listInstruments({ provider: 'okx' })).toMatchObject({
+		stale: true,
+		instruments: [{ id: instrument }]
+	});
+	request.mockImplementation(() => respond({ code: '0', data: [{ ...pair, state: 'suspend' }] }));
+	expect(await ctx.market.listInstruments({ provider: 'okx' })).toMatchObject({
+		stale: false,
+		instruments: []
+	});
+});

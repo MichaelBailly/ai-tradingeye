@@ -24,7 +24,7 @@ export interface InstrumentServiceDeps {
 }
 
 export interface InstrumentService {
-	getInstruments(): Promise<InstrumentsResponse>;
+	getInstruments(requested?: DataProvider): Promise<InstrumentsResponse>;
 }
 
 const PROVIDER_UNAVAILABLE_REASONS: Record<DataProvider, string> = {
@@ -86,8 +86,10 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 	}
 
 	return {
-		async getInstruments(): Promise<InstrumentsResponse> {
-			const providers = registry.listProviders();
+		async getInstruments(requested?: DataProvider): Promise<InstrumentsResponse> {
+			const providers = registry
+				.listProviders()
+				.filter((p) => !requested || p.provider === requested);
 			const allInstruments: Instrument[] = [];
 			let anyStale = false;
 			let latestSyncedAt: number | null = null;
@@ -98,6 +100,7 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 				const currentTime = now();
 
 				if (
+					!requested &&
 					cached.instruments.length > 0 &&
 					cached.syncedAt !== null &&
 					currentTime - cached.syncedAt < INSTRUMENT_CATALOG_TTL_MS

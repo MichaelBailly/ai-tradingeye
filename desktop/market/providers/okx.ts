@@ -36,6 +36,8 @@ function catalog(rows: unknown[], now: number) {
 	const instruments: Instrument[] = [];
 	for (const raw of rows) {
 		const row = raw as Record<string, string>;
+		if (!row || typeof row.instType !== 'string' || typeof row.state !== 'string' || !row.state)
+			throw Error('Invalid OKX listing');
 		if (
 			row.instType !== 'SPOT' ||
 			row.state !== 'live' ||
