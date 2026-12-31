@@ -115,6 +115,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		status: initial.stale ? 'stale' : 'reconnecting'
 	};
 	let formingCandleMerge = createFormingCandleMerge(initial);
+	let regionGeneration = 0;
 	const catalogRequests = new Map<DataProvider, AbortController>();
 	const catalogNames = { kraken: 'Kraken', alpaca: 'Alpaca', okx: 'OKX' };
 	async function loadCatalog(provider: DataProvider, force: boolean) {
@@ -613,13 +614,15 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			}
 		},
 		async refresh() {
+			const generation = regionGeneration;
 			const selected = state.selectedInstrument;
 			if (
 				selected.startsWith('OKX:') &&
 				(!state.providers.okx || state.providers.okx.stale || state.unavailable)
 			) {
 				await loadCatalog('okx', state.unavailable);
-				if (disposed || state.selectedInstrument !== selected) return;
+				if (disposed || generation !== regionGeneration || state.selectedInstrument !== selected)
+					return;
 			}
 
 			return this.select(
@@ -634,6 +637,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		},
 		async changeOkxRegion() {
 			if (disposed) return;
+			const generation = ++regionGeneration;
 			const selected = state.selectedInstrument;
 			if (selected.startsWith('OKX:')) {
 				cancelArchive();
@@ -656,7 +660,12 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			}
 			publish({ instruments: state.instruments.filter((item) => item.provider !== 'okx') });
 			await loadCatalog('okx', true);
-			if (!disposed && state.selectedInstrument === selected && selected.startsWith('OKX:')) {
+			if (
+				!disposed &&
+				generation === regionGeneration &&
+				state.selectedInstrument === selected &&
+				selected.startsWith('OKX:')
+			) {
 				await this.select(
 					{ instrument: selected, timeframe: state.selectedTimeframe },
 					{ force: true }

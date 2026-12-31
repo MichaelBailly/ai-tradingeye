@@ -1515,3 +1515,22 @@ it('rejects cached Candles for a different Exchange when OKX has no matching dat
 	});
 	expect(h.snapshot.error).toBeTruthy();
 });
+
+it('ignores a superseded regional catalog continuation after Europe → Global', async () => {
+	const instrument = 'OKX:BTC/USDT';
+	const h = harness({ ...initial, instrument });
+	h.session.start();
+	const europe = deferred<InstrumentsResponse>();
+	h.transport.listInstruments
+		.mockReturnValueOnce(europe.promise)
+		.mockRejectedValueOnce(Error('offline'));
+	h.transport.loadCandles
+		.mockResolvedValueOnce(candlesPayload(instrument, '1D', 106))
+		.mockRejectedValueOnce(Error('obsolete refresh'));
+	const pending = h.session.changeOkxRegion();
+	await h.session.changeOkxRegion();
+	europe.resolve({ instruments: [], stale: false, syncedAt: null });
+	await pending;
+	expect(h.snapshot).toMatchObject({ unavailable: false, error: null, candles: [{ close: 106 }] });
+	h.session.dispose();
+});
