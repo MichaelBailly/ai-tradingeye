@@ -115,10 +115,12 @@ try {
 	);
 	assert.equal((await control()).recentHost, 'openapi');
 	await setOkxMode('online');
-	await $('[data-testid="instrument-switcher-trigger"]').click();
-	await $('[data-instrument="KRAKEN:BTC/USD"]').click();
-	await $('button=1D').click();
-	await wait(async () => (await control()).subscriptions.length === 0);
+	await control({ frame: frame(row(0, 53900, 23)) });
+	await wait(async () => (await page.getAttribute('data-latest-close')) === '53900');
 } finally {
-	await control({ history: null, frame: null, disconnect: true });
+	await control({
+		history: [row(0, 53444, 18), row(-1, 53010, 9, '1')],
+		frame: null,
+		disconnect: true
+	});
 }

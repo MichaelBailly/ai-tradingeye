@@ -1,3 +1,4 @@
+import type { OkxLiveOptions } from './okxLive.ts';
 import { OKX_SERVICES } from '../okx/region.ts';
 import { createOkxProvider } from './okx.ts';
 import { type AlpacaConfig } from '../alpaca/config.ts';
@@ -65,8 +66,13 @@ export function createRegionalRegistryFactory(options: DefaultProviderRegistryOp
 				now: options.now
 			})
 		: null;
-	return (region: OkxRegion = 'global', request?: FetchFn) => {
+	return (
+		region: OkxRegion = 'global',
+		request?: FetchFn,
+		onSnapshot?: OkxLiveOptions['onSnapshot']
+	) => {
 		const okx = createOkxProvider(request, options.now, region, {
+			onSnapshot,
 			webSocketFactory: options.okxWebSocketFactory,
 			url: options.okxWebSocketUrl ?? OKX_SERVICES[region].websocket,
 			wireSymbol: (instrument) => options.okxWireSymbol?.(instrument, region)

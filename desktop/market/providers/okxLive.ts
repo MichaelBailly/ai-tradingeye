@@ -1,8 +1,10 @@
+import type { Candle, Timeframe } from '#lib/types/market.ts';
 import { OKX_BARS, parseOkxCandle, bucket } from './okxCandles.ts';
 import type { ProviderLiveHub } from './types.ts';
 import type { WebSocketFactory, WebSocketLike } from './transport.ts';
 
 export interface OkxLiveOptions {
+	onSnapshot?: (instrument: string, timeframe: Timeframe, candle: Candle) => void;
 	url?: string;
 	webSocketFactory?: WebSocketFactory;
 	wireSymbol?: (instrument: string) => string | undefined;
@@ -11,7 +13,8 @@ export interface OkxLiveOptions {
 export function createOkxLiveHub({
 	url = 'wss://ws.okx.com/ws/v5/business',
 	webSocketFactory = (address) => new WebSocket(address),
-	wireSymbol
+	wireSymbol,
+	onSnapshot
 }: OkxLiveOptions): ProviderLiveHub {
 	const subscriptions = new Set<() => void>();
 	return {
@@ -102,6 +105,7 @@ export function createOkxLiveHub({
 							reconnect(true);
 							return;
 						}
+						for (const candle of updates) onSnapshot?.(instrument, timeframe, candle);
 						failures = 0;
 						awaitCandle();
 						subscriber.onUpdate(

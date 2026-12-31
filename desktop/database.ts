@@ -125,7 +125,11 @@ INSERT INTO instruments SELECT id,provider,asset_class,exchange,symbol,display_n
 DROP TABLE previous_candles;
 DROP TABLE previous_instruments;
 CREATE TABLE IF NOT EXISTS okx_settings (id INTEGER PRIMARY KEY CHECK(id=1), region TEXT NOT NULL);
-`
+`,
+	`CREATE TABLE IF NOT EXISTS okx_latest (
+		region TEXT NOT NULL, instrument TEXT NOT NULL, timeframe TEXT NOT NULL,
+		snapshot TEXT NOT NULL, PRIMARY KEY(region,instrument,timeframe)
+	);`
 ];
 export function openDatabase(file: string) {
 	const db = new DatabaseSync(file);

@@ -1,3 +1,4 @@
+import type { createOkxSnapshots } from '../okx/snapshots.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { transaction } from '../../database.ts';
 import type { FetchFn } from '../providers/transport.ts';
@@ -15,6 +16,7 @@ import {
 import { aggregateDaily } from './rollup.ts';
 
 export interface CandleServiceDeps {
+	snapshots?: ReturnType<typeof createOkxSnapshots>;
 	db: DatabaseSync;
 	okxRegion?: import('#lib/types/market.ts').OkxRegion;
 	signal?: AbortSignal;
@@ -231,6 +233,7 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 
 			const merged = Array.from(mergedByTime.values()).sort((a, b) => a.openTime - b.openTime);
 
+			if (provider.provider === 'okx') deps.snapshots?.restore(instrument, timeframe, merged);
 			return {
 				instrument,
 				timeframe,
@@ -239,6 +242,7 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 			};
 		} catch (err) {
 			deps.signal?.throwIfAborted();
+			if (provider.provider === 'okx') deps.snapshots?.restore(instrument, timeframe, cached);
 			if (cached.length > 0) {
 				const message = err instanceof Error ? err.message : 'Unknown upstream error';
 				return {

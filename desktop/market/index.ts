@@ -1,3 +1,4 @@
+import { createOkxSnapshots } from './okx/snapshots.ts';
 import { isIpcError } from '#lib/ipc/client.ts';
 import type { DesktopCommands, DesktopHandlers } from '#lib/ipc/types.ts';
 import type { OkxRegion, DataProvider, CandlesResponse } from '#lib/types/market.ts';
@@ -89,10 +90,17 @@ function createServices(
 	function regionalServices(region: OkxRegion, refreshOkx: boolean) {
 		const regionalController = new AbortController();
 		const regionalSignal = regionalController.signal;
-		const registry = registryFor(region, request(regionalSignal));
+		const snapshots = createOkxSnapshots(db, region);
+		const registry = registryFor(region, request(regionalSignal), snapshots.save);
 		return {
 			registry,
-			candles: createCandleService({ db, registry, signal: regionalSignal, okxRegion: region }),
+			candles: createCandleService({
+				db,
+				registry,
+				signal: regionalSignal,
+				okxRegion: region,
+				snapshots
+			}),
 			instruments: createInstrumentService({
 				refreshOkx,
 				db,
