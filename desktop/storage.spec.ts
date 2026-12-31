@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite';
 import { providers, loadPreferences, savePreferences } from './settings.ts';
 import { DEFAULT_DESKTOP_PREFERENCES } from '#lib/preferences/desktop.ts';
 import { it, expect } from 'vitest';
@@ -20,7 +21,7 @@ it('rolls back writes, upgrades legacy weeks and refuses newer schemas', () => {
 			})
 		).toThrow('rollback');
 		db.exec(
-			"INSERT INTO candles VALUES('KRAKEN:BTC/USD','1W',0,1,1,1,1,0,1),('NASDAQ:AAPL','1W',0,1,1,1,1,0,1);ALTER TABLE instruments DROP COLUMN tick_size;ALTER TABLE drawings DROP COLUMN locked;DROP TABLE archive_state;DROP TABLE archive_coverage;PRAGMA user_version=1"
+			"INSERT INTO candles(instrument,timeframe,open_time,open,high,low,close,volume,is_closed) VALUES('KRAKEN:BTC/USD','1W',0,1,1,1,1,0,1),('NASDAQ:AAPL','1W',0,1,1,1,1,0,1);ALTER TABLE instruments DROP COLUMN tick_size;ALTER TABLE drawings DROP COLUMN locked;DROP TABLE archive_state;DROP TABLE archive_coverage;PRAGMA user_version=1"
 		);
 		db.close();
 		const upgraded = openDatabase(file);
@@ -261,7 +262,9 @@ it('invalidates only Alpaca Stock history on a feed change, even without a catal
 	const file = join(dir, 'market.db');
 	const db = openDatabase(file);
 	try {
-		const seed = db.prepare("INSERT INTO candles VALUES(?,'1D',0,1,1,1,1,0,1)");
+		const seed = db.prepare(
+			"INSERT INTO candles(instrument,timeframe,open_time,open,high,low,close,volume,is_closed) VALUES(?,'1D',0,1,1,1,1,0,1)"
+		);
 		for (const instrument of ['KRAKEN:BTC/USD', 'OTHER:BTC/USD', 'NASDAQ:AAPL', 'NYSE:BRK.B'])
 			seed.run(instrument);
 		const settings = providers(db, () => Promise.resolve(Response.json({})));
@@ -286,6 +289,38 @@ it('invalidates only Alpaca Stock history on a feed change, even without a catal
 		}
 	} finally {
 		if (db.isOpen) db.close();
+		rmSync(dir, { recursive: true });
+	}
+});
+
+it('preserves pre-region catalog precision and Candle prices as Global on upgrade', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'okx-upgrade-'));
+	const file = join(dir, 'market.db');
+	try {
+		const legacy = new DatabaseSync(file);
+		legacy.exec(`
+PRAGMA user_version=5;
+CREATE TABLE instruments(id TEXT PRIMARY KEY,provider,asset_class,exchange,symbol,display_name,base,quote,wire_symbol,price_decimals,volume_decimals,updated_at,tick_size);
+CREATE TABLE candles(instrument,timeframe,open_time,open,high,low,close,volume,is_closed);
+INSERT INTO instruments VALUES('OKX:BTC/EUR','okx','crypto','OKX','BTC/EUR','BTC/EUR','BTC','EUR','BTC-EUR',2,8,42,'0.25');
+INSERT INTO candles(instrument,timeframe,open_time,open,high,low,close,volume,is_closed) VALUES('OKX:BTC/EUR','1D',0,10,12,9,11,7,1);
+`);
+		legacy.close();
+		const db = openDatabase(file);
+		try {
+			expect(db.prepare('SELECT region,wire_symbol,tick_size FROM instruments').get()).toEqual({
+				region: 'global',
+				wire_symbol: 'BTC-EUR',
+				tick_size: '0.25'
+			});
+			expect(db.prepare('SELECT region,close FROM candles').get()).toEqual({
+				region: 'global',
+				close: 11
+			});
+		} finally {
+			db.close();
+		}
+	} finally {
 		rmSync(dir, { recursive: true });
 	}
 });
