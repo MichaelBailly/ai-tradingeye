@@ -1341,3 +1341,19 @@ it('retires the OKX stream immediately on a pending switch and resubscribes on r
 	expect(h.snapshot.loadedTimeframe).toBe('1D');
 	h.session.dispose();
 });
+
+it('keeps an OKX tick received while the same chart refreshes', async () => {
+	const instrument = 'OKX:BTC/TRY';
+	const h = harness({ ...initial, instrument });
+	h.session.start();
+	const history = deferred<CandlesResponse>();
+	h.transport.loadCandles.mockReturnValueOnce(history.promise);
+	const pending = h.session.refresh();
+	h.callbacks.onUpdate([
+		{ ...candles[0], close: 106, volume: 1200, instrument, timeframe: '1D', volumeMode: 'total' }
+	]);
+	history.resolve({ instrument, timeframe: '1D', candles, stale: false });
+	await pending;
+	expect(h.snapshot.candles[0]).toMatchObject({ close: 106, volume: 1200 });
+	h.session.dispose();
+});

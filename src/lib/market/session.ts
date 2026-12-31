@@ -438,6 +438,10 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				const nextTimeframe = payload.timeframe ?? timeframe;
 				const identityChanged =
 					state.loadedInstrument !== nextInstrument || state.loadedTimeframe !== nextTimeframe;
+				const candles =
+					!identityChanged && !livePaused && nextInstrument.startsWith('OKX:')
+						? repairOkxHistory(state.candles, payload.candles)
+						: payload.candles;
 				const shouldResumeLive = livePaused && !payload.stale;
 				if (shouldResumeLive || (identityChanged && !payload.stale)) {
 					livePaused = false;
@@ -445,7 +449,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				publishHistory({
 					loadedInstrument: nextInstrument,
 					loadedTimeframe: nextTimeframe,
-					candles: payload.candles,
+					candles,
 					stale: Boolean(payload.stale),
 					error: payload.error ?? null,
 					errorCode: null,
