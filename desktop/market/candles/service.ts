@@ -109,7 +109,8 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 			latestCachedOpenTime + stepSeconds >= currentBucketStart;
 		const isWithinTtl = lastSync !== undefined && nowMs - lastSync.syncedAtMs < cacheTtlMs;
 
-		if (hasUpToDateClosedHistory && isWithinTtl) {
+		// A reconnect may need overlapping snapshots even within the cache TTL.
+		if (provider.provider !== 'okx' && hasUpToDateClosedHistory && isWithinTtl) {
 			const mergedByTime = new Map<number, Candle>();
 			for (const c of cached) {
 				mergedByTime.set(c.openTime, c);
