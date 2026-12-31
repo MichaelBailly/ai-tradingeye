@@ -319,14 +319,14 @@
 	}
 
 	function handleProviderConfigurationApplied(): void {
-		void market.refreshInstruments();
+		void market.ensureInstrumentsLoaded({ provider: 'alpaca', force: true });
 		if (selectedIsAlpacaStock) {
 			void market.reconnectProvider();
 		}
 	}
 
 	function handleProviderCredentialsCleared(): void {
-		void market.refreshInstruments();
+		void market.ensureInstrumentsLoaded({ provider: 'alpaca', force: true });
 		if (selectedIsAlpacaStock) {
 			market.disconnectProvider('Configure Alpaca to continue.', 'provider_unavailable');
 		}
