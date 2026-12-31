@@ -60,13 +60,18 @@ function createServices(
 ) {
 	const controller = new AbortController();
 	const signal = controller.signal;
-	const initialRegistry = createDefaultProviderRegistry({
-		okxRegion,
-		fetch: (input, init) =>
+	function request(signal: AbortSignal): typeof fetch {
+		return (input, init) =>
 			(transport.fetch ?? fetch)(input, {
 				...init,
 				signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal
-			}),
+			});
+	}
+	const initialController = new AbortController();
+	const initialRegistry = createDefaultProviderRegistry({
+		okxRegion,
+		okxFetch: request(initialController.signal),
+		fetch: request(signal),
 		krakenLiveHub,
 		alpacaWebSocketFactory: transport.alpacaWebSocketFactory,
 		alpacaConfig: settings
@@ -79,9 +84,9 @@ function createServices(
 			: null
 	});
 	const candles = createCandleService({ db, registry: initialRegistry, signal });
-	function regionalServices(region: OkxRegion, initial = false) {
-		const regionalController = new AbortController();
+	function regionalServices(region: OkxRegion, regionalController = new AbortController()) {
 		const regionalSignal = AbortSignal.any([signal, regionalController.signal]);
+		const initial = regionalController === initialController;
 		const registry = initial
 			? initialRegistry
 			: createProviderRegistry(
@@ -89,7 +94,7 @@ function createServices(
 						.listProviders()
 						.map((provider) =>
 							provider.provider === 'okx'
-								? createOkxProvider(transport.fetch, Date.now, region)
+								? createOkxProvider(request(regionalSignal), Date.now, region)
 								: provider
 						)
 				);
@@ -97,6 +102,7 @@ function createServices(
 			registry,
 			candles: createCandleService({ db, registry, signal: regionalSignal, okxRegion: region }),
 			instruments: createInstrumentService({
+				refreshOkx: !initial,
 				db,
 				registry,
 				signal: regionalSignal,
@@ -108,7 +114,7 @@ function createServices(
 			}
 		};
 	}
-	let regional = regionalServices(okxRegion, true);
+	let regional = regionalServices(okxRegion, initialController);
 	return {
 		get registry() {
 			return regional.registry;

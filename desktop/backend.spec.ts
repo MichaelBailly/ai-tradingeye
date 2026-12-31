@@ -320,3 +320,55 @@ it('switches OKX endpoints without credentials and restores only the chosen regi
 		if (region === 'us') offline = true;
 	}
 });
+
+it('cancels obsolete OKX reads and refreshes Global even after a quick round trip', async () => {
+	const catalogStarted = Promise.withResolvers<void>();
+	const delayed = Promise.withResolvers<Response>();
+	const signals: AbortSignal[] = [];
+	let wait = true;
+	let refreshes = 0;
+	const { backend } = setup({
+		fetch: (input, init) => {
+			const url = new URL(input instanceof Request ? input.url : input);
+			if (url.hostname === 'api.kraken.com')
+				return Promise.resolve(Response.json({ error: [], result: {} }));
+			if (wait) {
+				if (init?.signal) signals.push(init.signal);
+				if (url.pathname.endsWith('/instruments')) catalogStarted.resolve();
+				return delayed.promise;
+			}
+			refreshes++;
+			return Promise.resolve(
+				Response.json({
+					code: '0',
+					data: [
+						{
+							instType: 'SPOT',
+							state: 'live',
+							instId: 'BTC-EUR',
+							baseCcy: 'BTC',
+							quoteCcy: 'EUR',
+							tickSz: '0.01',
+							lotSz: '1'
+						}
+					]
+				})
+			);
+		}
+	});
+	const catalog = backend.command('list_instruments', {});
+	const recent = backend.command('load_candles', { instrument: 'OKX:BTC/EUR', timeframe: '1D' });
+	await catalogStarted.promise;
+	await backend.command('set_okx_region', { region: 'eea' });
+	await backend.command('set_okx_region', { region: 'global' });
+	wait = false;
+	delayed.resolve(Response.json({ code: '0', data: [] }));
+	await expect(catalog).rejects.toMatchObject({ code: 'provider_failure' });
+	await expect(recent).rejects.toMatchObject({ code: 'provider_failure' });
+	expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
+	await backend.command('list_instruments', {});
+	await backend.command('set_okx_region', { region: 'eea' });
+	await backend.command('set_okx_region', { region: 'global' });
+	await backend.command('list_instruments', {});
+	expect(refreshes).toBe(2);
+});

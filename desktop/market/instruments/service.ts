@@ -17,6 +17,7 @@ export const INSTRUMENT_CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface InstrumentServiceDeps {
 	db: DatabaseSync;
+	refreshOkx?: boolean;
 	okxRegion?: import('#lib/types/market.ts').OkxRegion;
 	signal?: AbortSignal;
 	registry?: ProviderRegistry;
@@ -41,6 +42,7 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 		now = Date.now
 	} = deps;
 
+	let refreshOkx = deps.refreshOkx;
 	function regionFor(provider: DataProvider) {
 		return provider === 'okx' ? (deps.okxRegion ?? 'global') : 'global';
 	}
@@ -95,6 +97,8 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 
 	return {
 		async getInstruments(): Promise<InstrumentsResponse> {
+			const switching = refreshOkx;
+			refreshOkx = false;
 			const providers = registry.listProviders();
 			const allInstruments: Instrument[] = [];
 			let anyStale = false;
@@ -102,16 +106,22 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 			const errors: string[] = [];
 
 			for (const provider of providers) {
+				deps.signal?.throwIfAborted();
 				const cached = readCachedByProvider(provider.provider);
 				const currentTime = now();
 
 				if (
-					cached.instruments.length > 0 &&
-					cached.syncedAt !== null &&
-					currentTime - cached.syncedAt < INSTRUMENT_CATALOG_TTL_MS
+					switching
+						? provider.provider !== 'okx'
+						: cached.instruments.length > 0 &&
+							cached.syncedAt !== null &&
+							currentTime - cached.syncedAt < INSTRUMENT_CATALOG_TTL_MS
 				) {
 					allInstruments.push(...cached.instruments);
-					if (latestSyncedAt === null || cached.syncedAt > latestSyncedAt) {
+					if (
+						cached.syncedAt !== null &&
+						(latestSyncedAt === null || cached.syncedAt > latestSyncedAt)
+					) {
 						latestSyncedAt = cached.syncedAt;
 					}
 					continue;

@@ -33,6 +33,7 @@ export function createProviderRegistry(providers: readonly MarketDataProvider[])
 
 export interface DefaultProviderRegistryOptions {
 	fetch?: FetchFn;
+	okxFetch?: FetchFn;
 	okxRegion?: OkxRegion;
 	krakenLiveHub?: KrakenLiveHub;
 	alpacaConfig?: AlpacaConfig | null;
@@ -50,7 +51,7 @@ export function createDefaultProviderRegistry(
 			fetch: options.fetch,
 			liveHub: options.krakenLiveHub
 		}),
-		createOkxProvider(options.fetch, options.now, options.okxRegion)
+		createOkxProvider(options.okxFetch ?? options.fetch, options.now, options.okxRegion)
 	];
 
 	if (options.alpacaConfig) {
