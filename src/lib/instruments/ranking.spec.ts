@@ -19,6 +19,16 @@ function makeKrakenInstrument(base: string, quote: string, priceDecimals = 2): I
 	};
 }
 
+function makeOkxInstrument(base: string, quote: string): Instrument {
+	return {
+		...makeKrakenInstrument(base, quote),
+		id: `OKX:${base}/${quote}`,
+		provider: 'okx',
+		exchange: 'OKX',
+		wireSymbol: `${base}-${quote}`
+	};
+}
+
 function makeStockInstrument(exchange: string, symbol: string, displayName: string): Instrument {
 	return {
 		id: `${exchange}:${symbol}`,
@@ -58,6 +68,20 @@ const SAMPLE_INSTRUMENTS: Instrument[] = [
 ];
 
 describe('Instrument ranking and search', () => {
+	it('promotes popular stablecoin pairs ahead of less popular USD pairs beyond the picker limit', () => {
+		const catalog = [
+			...Array.from({ length: 160 }, (_, index) => makeKrakenInstrument(`ALT${index}`, 'USD')),
+			makeOkxInstrument('BTC', 'USDT'),
+			makeOkxInstrument('ETH', 'USDC'),
+			makeKrakenInstrument('BTC', 'USDT')
+		];
+		expect(
+			filterAndRankInstruments(catalog, '', 'crypto')
+				.slice(0, 3)
+				.map((i) => i.id)
+		).toEqual(['KRAKEN:BTC/USDT', 'OKX:BTC/USDT', 'OKX:ETH/USDC']);
+	});
+
 	it('ranks popular USD pairs first, followed by popular EUR pairs, then other USD/EUR and remaining pairs', () => {
 		const ranked = rankInstruments(SAMPLE_INSTRUMENTS);
 		expect(ranked.map((i) => i.id)).toEqual([

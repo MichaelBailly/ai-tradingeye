@@ -85,6 +85,9 @@ function getPopularityScore(instrument: Instrument): number {
 		if (isPopularBase && quote === 'EUR') {
 			return 100 + baseRank;
 		}
+		if (isPopularBase && (quote === 'USDT' || quote === 'USDC')) {
+			return 150 + baseRank;
+		}
 		if (quote === 'USD') {
 			return 200;
 		}
@@ -110,7 +113,11 @@ export function rankInstruments(instruments: readonly Instrument[]): Instrument[
 	return [...instruments].sort(compareInstrumentsByPopularity);
 }
 
-function normalizeQuery(raw: string): { upper: string; normalized: string; compact: string } {
+function normalizeQuery(raw: string): {
+	upper: string;
+	normalized: string;
+	compact: string;
+} {
 	const upper = raw
 		.trim()
 		.toUpperCase()
