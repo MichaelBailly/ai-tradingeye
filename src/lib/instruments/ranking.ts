@@ -1,5 +1,6 @@
 import type { AssetClass, Instrument } from '#lib/types/market.ts';
 
+export type CryptoExchangeFilter = 'all' | 'KRAKEN' | 'OKX';
 export type MarketFilter = 'all' | AssetClass;
 
 const POPULAR_BASES = [
@@ -178,12 +179,19 @@ function getSearchMatchTier(
 export function filterAndRankInstruments(
 	instruments: readonly Instrument[],
 	query: string,
-	marketFilter: MarketFilter = 'all'
+	marketFilter: MarketFilter = 'all',
+	exchangeFilter: CryptoExchangeFilter = 'all'
 ): Instrument[] {
 	const scoped =
 		marketFilter === 'all'
 			? instruments
-			: instruments.filter((instrument) => instrument.assetClass === marketFilter);
+			: instruments.filter(
+					(instrument) =>
+						instrument.assetClass === marketFilter &&
+						(marketFilter !== 'crypto' ||
+							exchangeFilter === 'all' ||
+							instrument.exchange === exchangeFilter)
+				);
 
 	const trimmed = query.trim();
 	if (!trimmed) {
