@@ -26,7 +26,7 @@ export function createOkxLiveHub({
 	now,
 	loadParts,
 	onSnapshot
-}: OkxLiveOptions & {
+}: Omit<OkxLiveOptions, 'url' | 'wireSymbol'> & {
 	url: string;
 	now: () => number;
 	loadParts: (id: string, interval: OkxInterval, signal: AbortSignal) => Promise<Candle[]>;
