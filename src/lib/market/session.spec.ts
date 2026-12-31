@@ -40,8 +40,12 @@ function candlesPayload(
 	return { instrument, timeframe, candles: [{ ...candles[0], close }], stale: false };
 }
 
-function harness(seed: MarketDataSeed = initial) {
+function harness(
+	seed: MarketDataSeed = initial,
+	backfillHistory?: MarketDataTransport['backfillHistory']
+) {
 	const transport = {
+		backfillHistory,
 		loadCandles: vi.fn<MarketDataTransport['loadCandles']>(),
 		listInstruments: vi
 			.fn<MarketDataTransport['listInstruments']>()
@@ -1551,5 +1555,33 @@ it('rejects late Global ticks, status and recovery callbacks even after returnin
 	previous.onStatusChange?.('stale');
 	previous.onRecoveryRequired?.({ reason: 'expired' });
 	expect(h.snapshot).toMatchObject({ status: 'live', candles: [{ close: 106 }] });
+	h.session.dispose();
+});
+
+it('discards a late history page and recovery error after returning to the same OKX Pair and Region', async () => {
+	const instrument = 'OKX:BTC/USDT';
+	const selection = { instrument, timeframe: '1D' } as const;
+	const history = deferred<CandlesResponse>();
+	const recovery = deferred<CandlesResponse>();
+	const backfill = vi
+		.fn<NonNullable<MarketDataTransport['backfillHistory']>>()
+		.mockReturnValueOnce(history.promise)
+		.mockResolvedValue({ ...selection, stale: false, candles: [] });
+	const h = harness({ ...initial, ...selection }, backfill);
+	h.transport.listInstruments.mockRejectedValue(Error('catalog offline'));
+	h.transport.loadCandles
+		.mockReturnValueOnce(recovery.promise)
+		.mockResolvedValueOnce(candlesPayload(instrument, '1D', 102))
+		.mockResolvedValueOnce(candlesPayload(instrument, '1D', 107));
+	h.session.start();
+	const pending = h.session.requestRecovery('resume');
+	await h.session.changeOkxRegion();
+	await h.session.changeOkxRegion();
+	expect(backfill.mock.calls[0][1].aborted).toBe(true);
+	expect(h.transport.loadCandles.mock.calls[0][1].aborted).toBe(true);
+	history.resolve({ ...selection, stale: false, candles: [{ ...candles[0], openTime: 1 }] });
+	recovery.reject(Error('retired connection'));
+	await pending;
+	expect(h.snapshot).toMatchObject({ candles: [{ close: 107 }], error: null, stale: false });
 	h.session.dispose();
 });
