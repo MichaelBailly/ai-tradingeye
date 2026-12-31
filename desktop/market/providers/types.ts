@@ -39,6 +39,12 @@ export interface MarketDataProvider {
 	readonly synthesizesMonthlyFromDaily: boolean;
 	readonly detectsSplitInvalidation?: boolean;
 	ownsInstrument(instrumentId: string): boolean;
+	fetchOlder?(
+		instId: string,
+		timeframe: Timeframe,
+		before: number,
+		signal: AbortSignal
+	): Promise<Candle[]>;
 	fetchCatalog(): Promise<Instrument[]>;
 	fetchCandles(params: ProviderCandleFetchParams): Promise<{ candles: Candle[] }>;
 	liveHub: ProviderLiveHub;

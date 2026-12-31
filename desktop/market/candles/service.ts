@@ -141,6 +141,26 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 			let replace = false;
 			let activeFetched = fetched;
 
+			// Bridge long outages before advancing the latest persisted bucket. Older
+			// history downloads have a separate cursor and cannot repair this gap.
+			if (provider.provider === 'okx' && provider.fetchOlder && latestCached) {
+				const pages: Candle[][] = [fetched];
+				let before = fetched[0].openTime;
+				const signal = deps.signal ?? new AbortController().signal;
+				while (before > latestCached.openTime) {
+					const page = await provider.fetchOlder(
+						wireSymbol ?? symbol.replace('/', '-'),
+						timeframe,
+						before,
+						signal
+					);
+					if (!page.length) break;
+					before = page[0].openTime;
+					pages.push(page.filter((c) => c.openTime > latestCached.openTime));
+				}
+				activeFetched = pages.reverse().flat();
+			}
+
 			if (provider.detectsSplitInvalidation && latestCached) {
 				const overlapped = fetched.find((c) => c.openTime === latestCached.openTime);
 				if (overlapped && isSplitMismatch(latestCached.close, overlapped.close)) {

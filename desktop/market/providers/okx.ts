@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { OKX_BARS, parseOkxCandle, bucket } from './okxCandles.ts';
 export { OKX_BARS, parseOkxCandle } from './okxCandles.ts';
 import { createOkxLiveHub, type OkxLiveOptions } from './okxLive.ts';
@@ -135,6 +136,26 @@ export function createOkxProvider(
 		ownsInstrument(id) {
 			const parsed = parseInstrumentId(id);
 			return parsed?.exchange === 'OKX' && parsed.symbol.includes('/');
+		},
+		async fetchOlder(instId, timeframe, before, signal) {
+			await delay(110, undefined, { signal });
+			const params = new URLSearchParams({
+				instId,
+				bar: OKX_BARS[timeframe],
+				limit: '300',
+				after: String(before * 1000)
+			});
+			const rows = await getData(request, 'market/history-candles?' + params.toString());
+			const older = new Map<number, Candle>();
+			for (const row of rows) {
+				const candle = parseOkxCandle(row);
+				if (candle.openTime >= before) continue;
+				if (!candle.isClosed || bucket(candle.openTime, timeframe) !== candle.openTime)
+					throw Error('Invalid older OKX candle');
+				older.set(candle.openTime, candle);
+			}
+			if (rows.length && !older.size) throw Error('OKX history did not advance');
+			return [...older.values()].sort((a, b) => a.openTime - b.openTime);
 		},
 		async fetchCatalog() {
 			return catalog(await getData(request, 'public/instruments?instType=SPOT'), now());

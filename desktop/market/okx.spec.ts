@@ -153,3 +153,28 @@ it.each([
 		});
 	}
 );
+
+it('bridges a disconnect longer than the recent OKX response back to retained history', async () => {
+	ctx = setup();
+	const selection = { instrument, timeframe: '1D' as const };
+	request.mockResolvedValueOnce(Response.json({ code: '0', data: [row('2024-01-01')] }));
+	await ctx.market.loadCandles(selection);
+	request.mockImplementation((input) => {
+		const url = new URL(input instanceof Request ? input.url : input);
+		if (url.pathname === '/api/v5/market/candles')
+			return respond({ code: '0', data: [row('2024-01-05', '0'), row('2024-01-04')] });
+		if (
+			url.pathname === '/api/v5/market/history-candles' &&
+			url.searchParams.get('after') === String(Date.parse('2024-01-04'))
+		)
+			return respond({
+				code: '0',
+				data: [row('2024-01-03'), row('2024-01-02'), row('2024-01-01')]
+			});
+		throw Error(url.href);
+	});
+	const recovered = await ctx.market.loadCandles(selection);
+	expect(recovered.candles.map((c) => c.openTime)).toEqual([
+		1704067200, 1704153600, 1704240000, 1704326400, 1704412800
+	]);
+});
