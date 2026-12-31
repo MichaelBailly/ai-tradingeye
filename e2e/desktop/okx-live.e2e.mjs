@@ -101,7 +101,8 @@ try {
 	await setOkxMode('delisted', 'eea');
 	await switchRegion('Europe (EEA)');
 	await $('[data-testid="pair-unavailable"]').waitForExist();
-	await wait(async () => (await page.getAttribute('data-latest-close')) === '53555.75');
+	await wait(async () => (await page.getAttribute('data-latest-close')) === '53666');
+	assert.equal(await page.getAttribute('data-latest-volume'), '20');
 	assert.equal(await page.getAttribute('data-stale'), 'true');
 	assert.equal((await control()).recentHost, 'us');
 	await $('button=Change OKX Region').click();
