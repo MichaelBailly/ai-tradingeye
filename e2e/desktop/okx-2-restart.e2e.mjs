@@ -12,6 +12,8 @@ await browser.waitUntil(
 );
 assert.equal(await page.getAttribute('data-latest-close'), '53123.25');
 await $('[data-testid="instrument-switcher-trigger"]').click();
+await $('[data-testid="market-tab-crypto"]').click();
+assert.equal(await $('button=All Exchanges').getAttribute('aria-pressed'), 'true');
 await $('[data-instrument="KRAKEN:BTC/USDT"]').click();
 await browser.waitUntil(
 	async () =>
