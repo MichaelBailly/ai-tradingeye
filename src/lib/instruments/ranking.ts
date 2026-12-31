@@ -199,9 +199,11 @@ export function filterAndRankInstruments(
 	}
 
 	const { upper, normalized, compact } = normalizeQuery(trimmed);
+	const qualifier = upper.includes(':') ? upper.slice(0, upper.indexOf(':')) : null;
 	const scored: Array<{ instrument: Instrument; tier: number }> = [];
 
 	for (const instrument of scoped) {
+		if (qualifier !== null && instrument.exchange !== qualifier) continue;
 		const tier = getSearchMatchTier(instrument, upper, normalized, compact);
 		if (tier !== null) {
 			scored.push({ instrument, tier });

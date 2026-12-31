@@ -105,6 +105,12 @@ describe('Instrument ranking and search', () => {
 		]);
 	});
 
+	it('treats a qualified exchange as a restriction even when another pair matches the compact text', () => {
+		const okx = makeOkxInstrument('BTC', 'USDT');
+		const catalog = [okx, makeKrakenInstrument('OKXBTC', 'USDT')];
+		expect(filterAndRankInstruments(catalog, 'OKX:BTC/USDT')).toEqual([okx]);
+	});
+
 	it('ranks popular USD pairs first, followed by popular EUR pairs, then other USD/EUR and remaining pairs', () => {
 		const ranked = rankInstruments(SAMPLE_INSTRUMENTS);
 		expect(ranked.map((i) => i.id)).toEqual([
