@@ -391,7 +391,7 @@
 					/>
 					<p class="text-[11px] text-[var(--ui-muted,#787b86)]">
 						Default is Delayed SIP (15-minute delayed) with Paper mode. Changing feed clears cached
-						Alpaca Candles while keeping Drawings and Kraken data.
+						Alpaca Candles while keeping Drawings and crypto data.
 					</p>
 				</div>
 			</div>

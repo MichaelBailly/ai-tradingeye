@@ -44,7 +44,12 @@
 	} from '#lib/market/session.ts';
 	import type { DesktopPreferencesManager } from '#lib/preferences/desktop.ts';
 	import type { DrawingTool } from '#lib/types/drawings.ts';
-	import { DEFAULT_INSTRUMENT, type Instrument, type Timeframe } from '#lib/types/market.ts';
+	import {
+		DEFAULT_INSTRUMENT,
+		isAlpacaStock,
+		type Instrument,
+		type Timeframe
+	} from '#lib/types/market.ts';
 
 	interface Props {
 		initialPreferences: DesktopPreferences;
@@ -142,7 +147,7 @@
 	const trackedProviderSettings = $derived(
 		trackProviderSettingsWrites(providerSettings, writeTracker)
 	);
-	const selectedIsStock = $derived(!$market.selectedInstrument.startsWith('KRAKEN:'));
+	const selectedIsAlpacaStock = $derived(isAlpacaStock($market.selectedInstrument));
 
 	const SLEEP_HEARTBEAT_MS = 10_000;
 	const SLEEP_JUMP_THRESHOLD_MS = 30_000;
@@ -315,14 +320,14 @@
 
 	function handleProviderConfigurationApplied(): void {
 		void market.refreshInstruments();
-		if (selectedIsStock) {
+		if (selectedIsAlpacaStock) {
 			void market.reconnectProvider();
 		}
 	}
 
 	function handleProviderCredentialsCleared(): void {
 		void market.refreshInstruments();
-		if (selectedIsStock) {
+		if (selectedIsAlpacaStock) {
 			market.disconnectProvider('Configure Alpaca to continue.', 'provider_unavailable');
 		}
 	}
@@ -466,7 +471,7 @@
 		</div>
 	{/if}
 
-	{#if selectedIsStock && $market.errorCode === 'provider_unavailable' && $market.candles.length > 0}
+	{#if selectedIsAlpacaStock && $market.errorCode === 'provider_unavailable' && $market.candles.length > 0}
 		<div
 			role="status"
 			data-testid="alpaca-unconfigured-banner"
@@ -581,7 +586,7 @@
 							</p>
 						{/if}
 						<div class="mt-3 flex flex-wrap items-center justify-center gap-2">
-							{#if selectedIsStock}
+							{#if selectedIsAlpacaStock}
 								<button
 									type="button"
 									data-testid="configure-alpaca-to-continue-btn"
@@ -609,7 +614,7 @@
 							{/if}
 							<button
 								type="button"
-								class="rounded px-3 py-1.5 text-xs font-medium {selectedIsStock
+								class="rounded px-3 py-1.5 text-xs font-medium {selectedIsAlpacaStock
 									? 'border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] text-[var(--ui-text,#d1d4dc)] hover:border-[var(--ui-border-hover,#4b5162)] hover:text-white'
 									: 'bg-[var(--ui-accent,#2962ff)] text-white hover:bg-[var(--ui-accent-hover,#1e53e5)]'}"
 								onclick={() => void market.refresh()}
