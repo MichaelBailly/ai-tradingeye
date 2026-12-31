@@ -28,7 +28,7 @@ export interface ProviderLiveHub {
 export interface ProviderCandleFetchParams {
 	instrument: string;
 	symbol: string;
-	wireSymbol?: string;
+	signal?: AbortSignal;
 	timeframe: Timeframe;
 	since?: number;
 }
@@ -40,7 +40,7 @@ export interface MarketDataProvider {
 	readonly detectsSplitInvalidation?: boolean;
 	ownsInstrument(instrumentId: string): boolean;
 	fetchOlder?(
-		instId: string,
+		instrument: string,
 		timeframe: Timeframe,
 		before: number,
 		signal: AbortSignal

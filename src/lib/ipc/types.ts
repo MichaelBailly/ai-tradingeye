@@ -193,7 +193,7 @@ export interface DesktopCommands {
 		result: InstrumentsResponse;
 	};
 	load_candles: {
-		args: { instrument: string; timeframe: Timeframe; cachedOnly?: boolean };
+		args: { instrument: string; timeframe: Timeframe; jobId?: string; cachedOnly?: boolean };
 		result: CandlesResponse;
 	};
 	backfill_history: {

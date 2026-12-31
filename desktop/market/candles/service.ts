@@ -28,6 +28,7 @@ export interface CandleServiceDeps {
 
 export interface GetCandlesParams {
 	cachedOnly?: boolean;
+	signal?: AbortSignal;
 	instrument: string;
 	timeframe: Timeframe;
 }
@@ -120,8 +121,12 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 		instrument: string,
 		symbol: string,
 		timeframe: Timeframe,
-		wireSymbol?: string
+		jobSignal?: AbortSignal
 	): Promise<CandlesResponse> {
+		const signal =
+			jobSignal && deps.signal
+				? AbortSignal.any([deps.signal, jobSignal])
+				: (jobSignal ?? deps.signal);
 		const cached = readCachedCandles(instrument, timeframe);
 		const latestCached = cached.length > 0 ? cached[cached.length - 1] : undefined;
 		const latestCachedOpenTime = latestCached?.openTime;
@@ -168,7 +173,7 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 				instrument,
 				symbol,
 				timeframe,
-				wireSymbol,
+				signal,
 				since: latestCachedOpenTime
 			});
 
@@ -180,14 +185,10 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 			if (provider.provider === 'okx' && provider.fetchOlder && latestCached) {
 				const pages: Candle[][] = [fetched];
 				let before = fetched[0].openTime;
-				const signal = deps.signal ?? new AbortController().signal;
+				const pageSignal = signal ?? new AbortController().signal;
 				while (before > latestCached.openTime) {
-					const page = await provider.fetchOlder(
-						wireSymbol ?? symbol.replace('/', '-'),
-						timeframe,
-						before,
-						signal
-					);
+					const page = await provider.fetchOlder(instrument, timeframe, before, pageSignal);
+					pageSignal.throwIfAborted();
 					if (!page.length) break;
 					before = page[0].openTime;
 					pages.push(page.filter((c) => c.openTime > latestCached.openTime));
@@ -213,6 +214,7 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 			const closedFetched = activeFetched.filter((c) => c.isClosed);
 			const formingCandles = activeFetched.filter((c) => !c.isClosed);
 
+			signal?.throwIfAborted();
 			persistClosedCandles(instrument, timeframe, closedFetched, replace);
 			if (replace) provider.liveHub.invalidate?.(instrument, timeframe);
 			syncByKey.set(cacheKey, {
@@ -241,7 +243,7 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 				stale: false
 			};
 		} catch (err) {
-			deps.signal?.throwIfAborted();
+			signal?.throwIfAborted();
 			if (provider.provider === 'okx') deps.snapshots?.restore(instrument, timeframe, cached);
 			if (cached.length > 0) {
 				const message = err instanceof Error ? err.message : 'Unknown upstream error';
@@ -280,15 +282,7 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 					syncByKey.get(instrument + ':' + timeframe)?.formingCandles[0]?.openTime
 			);
 			if (!Number.isSafeInteger(before)) throw Error('Missing recent OKX candles');
-			const wire = db
-				.prepare('SELECT wire_symbol FROM instruments WHERE id=? AND region=?')
-				.get(instrument, regionFor(instrument))?.wire_symbol;
-			const candles = await provider.fetchOlder(
-				String(wire ?? parsed.symbol.replace('/', '-')),
-				timeframe,
-				before,
-				signal
-			);
+			const candles = await provider.fetchOlder(instrument, timeframe, before, signal);
 			signal.throwIfAborted();
 			persistClosedCandles(instrument, timeframe, candles, false, {
 				oldest: candles[0]?.openTime ?? before,
@@ -299,6 +293,7 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 		async getCandles({
 			instrument: rawInstrument,
 			cachedOnly,
+			signal,
 			timeframe
 		}: GetCandlesParams): Promise<CandlesResponse> {
 			const parsed = parseInstrumentId(rawInstrument);
@@ -342,7 +337,7 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 				provider.provider === 'okx'
 					? db
 							.prepare(
-								'SELECT wire_symbol,price_decimals,volume_decimals FROM instruments WHERE id=? AND region=?'
+								'SELECT price_decimals,volume_decimals FROM instruments WHERE id=? AND region=?'
 							)
 							.get(parsed.id, regionFor(parsed.id))
 					: undefined;
@@ -351,7 +346,7 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 				parsed.id,
 				parsed.symbol,
 				timeframe,
-				metadata ? String(metadata.wire_symbol) : undefined
+				signal
 			);
 			return metadata
 				? {

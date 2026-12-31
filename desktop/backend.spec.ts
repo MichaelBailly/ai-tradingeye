@@ -499,3 +499,30 @@ it('stops OKX history retries when a throttled response arrives after a regional
 	const resumed = await backend.command('backfill_history', { ...hourly, jobId: 'new' });
 	expect(resumed.candles.map((c) => c.openTime)).toEqual([10800]);
 });
+
+import { createIpcMarketData } from '#lib/ipc/client.ts';
+it('cancels a superseded OKX gap repair before a late page can change saved history', async () => {
+	const page = Promise.withResolvers<Response>();
+	const started = Promise.withResolvers<AbortSignal | null | undefined>();
+	let recent = 0;
+	const { backend } = setup({
+		fetch: (input, init) => {
+			if (String(input).includes('history-candles')) {
+				started.resolve(init?.signal);
+				return page.promise;
+			}
+			return respondOkx({ code: '0', data: [okxRow(++recent === 1 ? 1 : 4)] });
+		}
+	});
+	const client = createIpcMarketData(backend.command);
+	await backend.command('load_candles', hourly);
+	const controller = new AbortController();
+	const pending = client.loadCandles(hourly, controller.signal);
+	const signal = await started.promise;
+	controller.abort();
+	page.resolve(Response.json({ code: '0', data: [okxRow(3), okxRow(2), okxRow(1)] }));
+	await pending.catch(() => {});
+	expect(signal?.aborted).toBe(true);
+	const saved = await backend.command('load_candles', { ...hourly, cachedOnly: true });
+	expect(saved.candles.map((c) => c.openTime)).toEqual([3600]);
+});

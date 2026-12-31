@@ -15,14 +15,14 @@ export function createOkxLiveHub({
 	webSocketFactory = (address) => new WebSocket(address),
 	wireSymbol,
 	onSnapshot
-}: OkxLiveOptions & { url: string }): ProviderLiveHub {
+}: OkxLiveOptions & { url: string; wireSymbol: (instrument: string) => string }): ProviderLiveHub {
 	const subscriptions = new Set<() => void>();
 	return {
 		dispose() {
 			for (const stop of subscriptions) stop();
 		},
 		subscribe(instrument, timeframe, subscriber) {
-			const instId = wireSymbol?.(instrument) ?? instrument.slice(4).replace('/', '-');
+			const instId = wireSymbol(instrument);
 			const channel = 'candle' + OKX_BARS[timeframe];
 			let active: WebSocketLike | undefined;
 			let retry: ReturnType<typeof setTimeout> | undefined;

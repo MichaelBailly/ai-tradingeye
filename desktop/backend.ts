@@ -88,7 +88,10 @@ export function createDesktopBackend(options: DesktopBackendOptions) {
 			return result;
 		},
 		list_instruments: market.listInstruments,
-		load_candles: market.loadCandles,
+		load_candles: (args) =>
+			args.jobId
+				? archive.withJob(args.jobId, (signal) => market.loadCandles(args, signal))
+				: market.loadCandles(args),
 		subscribe_live: market.subscribeLive,
 		unsubscribe_live: market.unsubscribeLive,
 		ack_live: market.ackLive,

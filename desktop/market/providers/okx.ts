@@ -103,10 +103,12 @@ async function recent(
 	region: OkxRegion,
 	instId: string,
 	timeframe: Timeframe,
-	now: number
+	now: number,
+	signal?: AbortSignal
 ): Promise<Candle[]> {
 	const params = new URLSearchParams({ instId, bar: OKX_BARS[timeframe], limit: '300' });
-	const rows = await getData(request, region, 'market/candles?' + params.toString());
+	const rows = await getData(request, region, 'market/candles?' + params.toString(), signal);
+	signal?.throwIfAborted();
 	const snapshots = new Map<number, Candle>();
 	for (const row of rows) {
 		const candle = parseOkxCandle(row);
@@ -118,7 +120,7 @@ async function recent(
 	if (candles.every((c) => bucket(c.openTime, timeframe) === c.openTime)) return candles;
 	if (timeframe === '1H') throw Error('Misaligned OKX hourly candles');
 	const source = timeframe === '1W' || timeframe === '1M' ? '1D' : '1H';
-	const parts = await recent(request, region, instId, source, now);
+	const parts = await recent(request, region, instId, source, now, signal);
 	return aggregate(parts, TIMEFRAME_SECONDS[source], timeframe, now);
 }
 
@@ -158,6 +160,9 @@ export function createOkxProvider(
 	region: OkxRegion = 'global',
 	live: OkxLiveOptions = {}
 ): MarketDataProvider {
+	function wireSymbol(instrument: string) {
+		return live.wireSymbol?.(instrument) ?? instrument.slice(4).replace('/', '-');
+	}
 	let nextHistoryRequest = 0;
 	async function history(path: string, signal: AbortSignal) {
 		for (let attempt = 0; ; attempt++) {
@@ -189,7 +194,8 @@ export function createOkxProvider(
 		exchanges: ['OKX'],
 		synthesizesMonthlyFromDaily: false,
 		ownsInstrument: (id) => providerOwnsInstrument('okx', id),
-		async fetchOlder(instId, timeframe, before, signal) {
+		async fetchOlder(instrument, timeframe, before, signal) {
+			const instId = wireSymbol(instrument);
 			const params = new URLSearchParams({
 				instId,
 				bar: OKX_BARS[timeframe],
@@ -211,17 +217,22 @@ export function createOkxProvider(
 		async fetchCatalog() {
 			return catalog(await getData(request, region, 'public/instruments?instType=SPOT'), now());
 		},
-		async fetchCandles({ symbol, timeframe, wireSymbol }) {
+		async fetchCandles({ instrument, timeframe, signal }) {
 			return {
 				candles: await recent(
 					request,
 					region,
-					wireSymbol ?? symbol.replace('/', '-'),
+					wireSymbol(instrument),
 					timeframe,
-					now() / 1000
+					now() / 1000,
+					signal
 				)
 			};
 		},
-		liveHub: createOkxLiveHub({ ...live, url: live.url ?? OKX_SERVICES[region].websocket })
+		liveHub: createOkxLiveHub({
+			...live,
+			wireSymbol,
+			url: live.url ?? OKX_SERVICES[region].websocket
+		})
 	};
 }

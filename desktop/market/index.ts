@@ -233,7 +233,7 @@ export function createMarket(
 					}
 				: data;
 		},
-		async load_candles(args): Promise<CandlesResponse> {
+		async load_candles(args, signal?: AbortSignal): Promise<CandlesResponse> {
 			const parsed = selection(args);
 			const service = getServices();
 			if (!service.registry.resolveInstrument(parsed.id)) {
@@ -262,7 +262,10 @@ export function createMarket(
 					};
 				fail('provider_unavailable', 'No provider available for this instrument.');
 			}
-			return (parsed.exchange === 'OKX' ? service.candles : service.otherCandles).getCandles(args);
+			return (parsed.exchange === 'OKX' ? service.candles : service.otherCandles).getCandles({
+				...args,
+				signal
+			});
 		},
 		subscribe_live(args) {
 			const parsed = selection(args);
@@ -327,8 +330,8 @@ export function createMarket(
 			}),
 		listInstruments: (args: DesktopCommands['list_instruments']['args']) =>
 			attempt(() => handlers.list_instruments(args)),
-		loadCandles: (args: DesktopCommands['load_candles']['args']) =>
-			attempt(() => handlers.load_candles(args)),
+		loadCandles: (args: DesktopCommands['load_candles']['args'], signal?: AbortSignal) =>
+			attempt(() => handlers.load_candles(args, signal)),
 		subscribeLive: (args: DesktopCommands['subscribe_live']['args']) =>
 			attempt(() => handlers.subscribe_live(args)),
 		ackLive: (args: DesktopCommands['ack_live']['args']) => attempt(() => handlers.ack_live(args)),
