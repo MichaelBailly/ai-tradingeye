@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import {
 	getUtcWeekStartSeconds,
 	getUtcMonthStartSeconds,
@@ -9,6 +10,12 @@ import {
 } from '#lib/types/market.ts';
 import type { MarketDataProvider } from './types.ts';
 
+class TemporaryFailure extends Error {
+	constructor(readonly retryAfter = 0) {
+		super('Temporary OKX failure');
+	}
+}
+
 async function getData(
 	request: typeof fetch,
 	path: string,
@@ -19,8 +26,20 @@ async function getData(
 			? AbortSignal.any([signal, AbortSignal.timeout(10000)])
 			: AbortSignal.timeout(10000)
 	});
+	const payload: unknown = await response.json().catch(() => null);
+	const code = payload && typeof payload === 'object' && 'code' in payload ? payload.code : null;
+	if (
+		response.status === 429 ||
+		response.status === 408 ||
+		response.status >= 500 ||
+		['50004', '50011', '50013', '50026', '50040'].some((value) => value === code)
+	) {
+		const retry = response.headers.get('retry-after') ?? '0';
+		throw new TemporaryFailure(
+			Number.isFinite(Number(retry)) ? Number(retry) * 1000 : Date.parse(retry) - Date.now() || 0
+		);
+	}
 	if (!response.ok) throw Error('OKX HTTP ' + response.status);
-	const payload: unknown = await response.json();
 	if (
 		!payload ||
 		typeof payload !== 'object' ||
@@ -173,6 +192,32 @@ function aggregate(parts: Candle[], step: number, timeframe: Timeframe, now: num
 }
 
 export function createOkxProvider(request = fetch, now = Date.now): MarketDataProvider {
+	let nextHistoryRequest = 0;
+	async function history(path: string, signal: AbortSignal) {
+		for (let attempt = 0; ; attempt++) {
+			while (nextHistoryRequest > Date.now())
+				await delay(nextHistoryRequest - Date.now(), undefined, { signal });
+			signal.throwIfAborted();
+			nextHistoryRequest = Date.now() + 110;
+			try {
+				return await getData(request, path, signal);
+			} catch (error) {
+				signal.throwIfAborted();
+				const temporary = error instanceof TemporaryFailure;
+				if (
+					!temporary &&
+					!(error instanceof TypeError) &&
+					!(error instanceof Error && error.name === 'TimeoutError')
+				)
+					throw error;
+				nextHistoryRequest =
+					Date.now() +
+					Math.max(temporary ? error.retryAfter : 0, 500 * 2 ** attempt + Math.random() * 200);
+				if (attempt >= 4) throw error;
+			}
+		}
+	}
+
 	return {
 		provider: 'okx',
 		exchanges: ['OKX'],
@@ -188,7 +233,7 @@ export function createOkxProvider(request = fetch, now = Date.now): MarketDataPr
 				limit: '300',
 				after: String(before * 1000)
 			});
-			const rows = await getData(request, 'market/history-candles?' + params.toString(), signal);
+			const rows = await history('market/history-candles?' + params.toString(), signal);
 			const older = new Map<number, Candle>();
 			for (const row of rows) {
 				const candle = parseOkxCandle(row);
