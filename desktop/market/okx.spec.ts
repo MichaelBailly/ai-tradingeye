@@ -174,3 +174,19 @@ it('refreshes OKX independently and keeps the last valid catalog through malform
 		instruments: []
 	});
 });
+
+it('never replaces a newer catalog with a late response from a superseded request', async () => {
+	ctx = setup();
+	const late = Promise.withResolvers<Response>();
+	request
+		.mockReturnValueOnce(late.promise)
+		.mockImplementationOnce(() => respond({ code: '0', data: [pair] }));
+	const older = ctx.market.listInstruments({ provider: 'okx' }).catch(() => null);
+	await ctx.market.listInstruments({ provider: 'okx' });
+	late.resolve(Response.json({ code: '0', data: [] }));
+	await older;
+	request.mockRejectedValueOnce(Error('offline'));
+	expect((await ctx.market.listInstruments({ provider: 'okx' })).instruments).toMatchObject([
+		{ id: instrument }
+	]);
+});

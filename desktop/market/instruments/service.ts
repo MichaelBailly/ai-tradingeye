@@ -40,6 +40,7 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 		now = Date.now
 	} = deps;
 
+	const requests = new Map<DataProvider, symbol>();
 	function readCachedByProvider(provider: DataProvider): {
 		instruments: Instrument[];
 		syncedAt: number | null;
@@ -112,8 +113,12 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 					continue;
 				}
 
+				const request = Symbol();
+				requests.set(provider.provider, request);
 				try {
 					const fresh = await provider.fetchCatalog();
+					if (requests.get(provider.provider) !== request)
+						throw Error('Superseded catalog request');
 					const syncedAt = now();
 					replaceCachedForProvider(provider.provider, fresh, syncedAt);
 					allInstruments.push(...fresh);
@@ -121,6 +126,7 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 						latestSyncedAt = syncedAt;
 					}
 				} catch (err) {
+					if (requests.get(provider.provider) !== request) throw err;
 					deps.signal?.throwIfAborted();
 					if (cached.instruments.length > 0) {
 						anyStale = true;
