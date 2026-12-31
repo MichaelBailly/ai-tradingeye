@@ -33,7 +33,6 @@ export function createProviderRegistry(providers: readonly MarketDataProvider[])
 
 export interface DefaultProviderRegistryOptions {
 	fetch?: FetchFn;
-	okxFetch?: FetchFn;
 	okxRegion?: OkxRegion;
 	krakenLiveHub?: KrakenLiveHub;
 	alpacaConfig?: AlpacaConfig | null;
@@ -46,17 +45,14 @@ export interface DefaultProviderRegistryOptions {
 export function createDefaultProviderRegistry(
 	options: DefaultProviderRegistryOptions = {}
 ): ProviderRegistry {
-	const providers: MarketDataProvider[] = [
-		createKrakenProvider({
-			fetch: options.fetch,
-			liveHub: options.krakenLiveHub
-		}),
-		createOkxProvider(options.okxFetch ?? options.fetch, options.now, options.okxRegion)
-	];
+	return createRegionalRegistryFactory(options)(options.okxRegion, options.fetch);
+}
 
-	if (options.alpacaConfig) {
-		providers.push(
-			createAlpacaProvider({
+// Keep Kraken and Alpaca sessions alive when only the OKX Region changes.
+export function createRegionalRegistryFactory(options: DefaultProviderRegistryOptions) {
+	const kraken = createKrakenProvider({ fetch: options.fetch, liveHub: options.krakenLiveHub });
+	const alpaca = options.alpacaConfig
+		? createAlpacaProvider({
 				config: options.alpacaConfig,
 				fetch: options.fetch,
 				liveHub: options.alpacaLiveHub,
@@ -64,8 +60,9 @@ export function createDefaultProviderRegistry(
 				maxSymbols: options.alpacaMaxSymbols,
 				now: options.now
 			})
-		);
-	}
-
-	return createProviderRegistry(providers);
+		: null;
+	return (region?: OkxRegion, request?: FetchFn) => {
+		const okx = createOkxProvider(request, options.now, region);
+		return createProviderRegistry(alpaca ? [kraken, okx, alpaca] : [kraken, okx]);
+	};
 }

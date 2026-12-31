@@ -311,7 +311,7 @@
 			label="OKX Region"
 			options={REGIONS}
 			value={savedConfig.okxRegion}
-			onChange={(region) => void changeRegion(region)}
+			onChange={(region: ProviderConfiguration['okxRegion']) => void changeRegion(region)}
 		/>
 		<p class="text-[11px] text-[var(--ui-muted,#787b86)]">
 			Built-in — no credentials required. Changes apply immediately.

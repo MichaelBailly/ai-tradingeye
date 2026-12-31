@@ -8,8 +8,7 @@ import type { AlpacaDataFeed, IpcErrorCode, LiveFrame, LiveToken } from '#lib/ip
 import { createKrakenLiveHub, type KrakenLiveHub } from './kraken/liveHub.ts';
 import { createAlpacaConfig } from './alpaca/config.ts';
 import { AlpacaApiError } from './alpaca/client.ts';
-import { createOkxProvider } from './providers/okx.ts';
-import { createProviderRegistry, createDefaultProviderRegistry } from './providers/registry.ts';
+import { createRegionalRegistryFactory } from './providers/registry.ts';
 import type { WebSocketFactory } from './providers/transport.ts';
 import { createCandleService } from './candles/service.ts';
 import { createInstrumentService } from './instruments/service.ts';
@@ -67,10 +66,7 @@ function createServices(
 				signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal
 			});
 	}
-	const initialController = new AbortController();
-	const initialRegistry = createDefaultProviderRegistry({
-		okxRegion,
-		okxFetch: request(initialController.signal),
+	const registryFor = createRegionalRegistryFactory({
 		fetch: request(signal),
 		krakenLiveHub,
 		alpacaWebSocketFactory: transport.alpacaWebSocketFactory,
@@ -83,26 +79,15 @@ function createServices(
 				})
 			: null
 	});
-	const candles = createCandleService({ db, registry: initialRegistry, signal });
-	function regionalServices(region: OkxRegion, regionalController = new AbortController()) {
-		const regionalSignal = AbortSignal.any([signal, regionalController.signal]);
-		const initial = regionalController === initialController;
-		const registry = initial
-			? initialRegistry
-			: createProviderRegistry(
-					initialRegistry
-						.listProviders()
-						.map((provider) =>
-							provider.provider === 'okx'
-								? createOkxProvider(request(regionalSignal), Date.now, region)
-								: provider
-						)
-				);
+	function regionalServices(region: OkxRegion, refreshOkx: boolean) {
+		const regionalController = new AbortController();
+		const regionalSignal = regionalController.signal;
+		const registry = registryFor(region, request(regionalSignal));
 		return {
 			registry,
 			candles: createCandleService({ db, registry, signal: regionalSignal, okxRegion: region }),
 			instruments: createInstrumentService({
-				refreshOkx: !initial,
+				refreshOkx,
 				db,
 				registry,
 				signal: regionalSignal,
@@ -114,7 +99,8 @@ function createServices(
 			}
 		};
 	}
-	let regional = regionalServices(okxRegion, initialController);
+	let regional = regionalServices(okxRegion, false);
+	const otherCandles = createCandleService({ db, registry: regional.registry, signal });
 	return {
 		get registry() {
 			return regional.registry;
@@ -125,15 +111,15 @@ function createServices(
 		get candles() {
 			return regional.candles;
 		},
-		otherCandles: candles,
+		otherCandles,
 		changeOkxRegion(region: OkxRegion) {
 			regional.dispose();
-			regional = regionalServices(region);
+			regional = regionalServices(region, true);
 		},
 		dispose() {
 			controller.abort();
 			regional.dispose();
-			initialRegistry.getProvider('alpaca')?.liveHub.dispose?.();
+			regional.registry.getProvider('alpaca')?.liveHub.dispose?.();
 		}
 	};
 }

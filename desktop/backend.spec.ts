@@ -274,30 +274,33 @@ it('reports unavailable cached Pairs without requesting Alpaca setup', async () 
 it('switches OKX endpoints without credentials and restores only the chosen regional cache offline', async () => {
 	let offline = false;
 	const { backend } = setup({
-		fetch: async (input) => {
+		fetch: (input) => {
 			const url = new URL(input instanceof Request ? input.url : input);
 			if (offline) throw Error('offline');
-			if (url.hostname === 'api.kraken.com') return Response.json({ error: [], result: {} });
+			if (url.hostname === 'api.kraken.com')
+				return Promise.resolve(Response.json({ error: [], result: {} }));
 			const price = { 'openapi.okx.com': '10', 'eea.okx.com': '11', 'us.okx.com': '12' }[
 				url.hostname
 			];
 			if (!price) throw Error(url.hostname);
-			return Response.json({
-				code: '0',
-				data: url.pathname.endsWith('/instruments')
-					? [
-							{
-								instType: 'SPOT',
-								state: 'live',
-								instId: 'BTC-EUR',
-								baseCcy: 'BTC',
-								quoteCcy: 'EUR',
-								tickSz: price === '10' ? '0.01' : '0.1',
-								lotSz: '1'
-							}
-						]
-					: [['1704067200000', '10', '12', '9', price, '1', '1', '1', '1']]
-			});
+			return Promise.resolve(
+				Response.json({
+					code: '0',
+					data: url.pathname.endsWith('/instruments')
+						? [
+								{
+									instType: 'SPOT',
+									state: 'live',
+									instId: 'BTC-EUR',
+									baseCcy: 'BTC',
+									quoteCcy: 'EUR',
+									tickSz: price === '10' ? '0.01' : '0.1',
+									lotSz: '1'
+								}
+							]
+						: [['1704067200000', '10', '12', '9', price, '1', '1', '1', '1']]
+				})
+			);
 		}
 	});
 	const load = () =>
@@ -323,7 +326,7 @@ it('switches OKX endpoints without credentials and restores only the chosen regi
 
 it('cancels obsolete OKX reads and refreshes Global even after a quick round trip', async () => {
 	const catalogStarted = Promise.withResolvers<void>();
-	const delayed = Promise.withResolvers<Response>();
+	const delayed = Promise.withResolvers<void>();
 	const signals: AbortSignal[] = [];
 	let wait = true;
 	let refreshes = 0;
@@ -335,7 +338,24 @@ it('cancels obsolete OKX reads and refreshes Global even after a quick round tri
 			if (wait) {
 				if (init?.signal) signals.push(init.signal);
 				if (url.pathname.endsWith('/instruments')) catalogStarted.resolve();
-				return delayed.promise;
+				return delayed.promise.then(() =>
+					Response.json({
+						code: '0',
+						data: url.pathname.endsWith('/instruments')
+							? [
+									{
+										instType: 'SPOT',
+										state: 'live',
+										instId: 'BTC-EUR',
+										baseCcy: 'BTC',
+										quoteCcy: 'EUR',
+										tickSz: '0.001',
+										lotSz: '1'
+									}
+								]
+							: [['1704067200000', '10', '12', '9', '11', '1', '1', '1', '1']]
+					})
+				);
 			}
 			refreshes++;
 			return Promise.resolve(
@@ -362,7 +382,7 @@ it('cancels obsolete OKX reads and refreshes Global even after a quick round tri
 	await backend.command('set_okx_region', { region: 'eea' });
 	await backend.command('set_okx_region', { region: 'global' });
 	wait = false;
-	delayed.resolve(Response.json({ code: '0', data: [] }));
+	delayed.resolve();
 	await expect(catalog).rejects.toMatchObject({ code: 'provider_failure' });
 	await expect(recent).rejects.toMatchObject({ code: 'provider_failure' });
 	expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
