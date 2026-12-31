@@ -28,6 +28,7 @@ export interface ProviderLiveHub {
 export interface ProviderCandleFetchParams {
 	instrument: string;
 	symbol: string;
+	wireSymbol?: string;
 	timeframe: Timeframe;
 	since?: number;
 }

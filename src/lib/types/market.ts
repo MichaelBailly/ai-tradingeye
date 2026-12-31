@@ -152,6 +152,8 @@ export interface Candle {
 }
 
 export interface CandlesResponse {
+	priceDecimals?: number;
+	volumeDecimals?: number;
 	instrument: string;
 	timeframe: Timeframe;
 	candles: Candle[];

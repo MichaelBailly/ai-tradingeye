@@ -277,8 +277,8 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 						error: payload.error ?? null,
 						errorCode: null,
 						connectionStatus: 'stale',
-						priceDecimals: precision(selection, nextInstrument),
-						volumeDecimals: volumePrecision(selection, nextInstrument)
+						priceDecimals: payload.priceDecimals ?? precision(selection, nextInstrument),
+						volumeDecimals: payload.volumeDecimals ?? volumePrecision(selection, nextInstrument)
 					});
 					scheduleRecoveryRetry(reason, myGeneration);
 					return;
@@ -296,8 +296,8 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					error: payload.error ?? null,
 					errorCode: null,
 					connectionStatus: 'reconnecting',
-					priceDecimals: precision(selection, nextInstrument),
-					volumeDecimals: volumePrecision(selection, nextInstrument)
+					priceDecimals: payload.priceDecimals ?? precision(selection, nextInstrument),
+					volumeDecimals: payload.volumeDecimals ?? volumePrecision(selection, nextInstrument)
 				});
 				if (!identityChanged) {
 					liveClient?.subscribe(state.loadedInstrument, state.loadedTimeframe);
@@ -424,8 +424,8 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					stale: Boolean(payload.stale),
 					error: payload.error ?? null,
 					errorCode: null,
-					priceDecimals: precision(selection, nextInstrument),
-					volumeDecimals: volumePrecision(selection, nextInstrument)
+					priceDecimals: payload.priceDecimals ?? precision(selection, nextInstrument),
+					volumeDecimals: payload.volumeDecimals ?? volumePrecision(selection, nextInstrument)
 				});
 				if (shouldResumeLive && !identityChanged) {
 					liveClient?.subscribe(state.loadedInstrument, state.loadedTimeframe);

@@ -67,3 +67,86 @@ it('discovers active Global spot pairs and retains wire identifiers and tick pre
 		]);
 	}
 });
+
+function row(date: string, confirm = '1') {
+	return [String(Date.parse(date)), '10', '12', '9', '11.123', '7.25', '78', '78', confirm];
+}
+
+it.each([
+	['1H', '1H', '2024-02-29T23:00Z'],
+	['4H', '4H', '2024-02-29T20:00Z'],
+	['1D', '1Dutc', '2024-02-29'],
+	['1W', '1Wutc', '2024-02-26'],
+	['1M', '1Mutc', '2024-02-01']
+] as const)(
+	'loads native OKX %s with saved precision, raw prices and base volume',
+	async (timeframe, bar, start) => {
+		ctx = setup();
+		request.mockImplementation(async (input) => {
+			const url = new URL(String(input));
+			if (url.hostname === 'api.kraken.com') return Response.json({ error: [], result: {} });
+			if (url.pathname === '/api/v5/public/instruments')
+				return Response.json({ code: '0', data: [{ ...pair, instId: 'Btc-TRY' }] });
+			if (
+				url.hostname !== 'openapi.okx.com' ||
+				url.pathname !== '/api/v5/market/candles' ||
+				url.searchParams.get('bar') !== bar ||
+				url.searchParams.get('instId') !== 'Btc-TRY'
+			)
+				throw Error(url.href);
+			return Response.json({
+				code: '0',
+				data: [row(timeframe === '1W' ? '2024-03-04' : '2024-03-01', '0'), row(start)]
+			});
+		});
+		await ctx.market.listInstruments({});
+		ctx.market.reset();
+		await expect(ctx.market.loadCandles({ instrument, timeframe })).resolves.toMatchObject({
+			instrument,
+			timeframe,
+			priceDecimals: 2,
+			volumeDecimals: 8,
+			stale: false,
+			candles: [
+				{
+					openTime: Date.parse(start) / 1000,
+					open: 10,
+					high: 12,
+					low: 9,
+					close: 11.123,
+					volume: 7.25,
+					isClosed: true
+				},
+				{ isClosed: false }
+			]
+		});
+	}
+);
+
+it.each([
+	['1W', '2024-02-26', 7],
+	['1M', '2024-02-01', 29]
+] as const)(
+	'rebuilds misaligned %s using complete UTC days and omits partial past periods',
+	async (timeframe, start, days) => {
+		ctx = setup();
+		const first = Date.parse(start);
+		const daily = Array.from({ length: days + 2 }, (_, i) =>
+			row(new Date(first + (i - 1) * 86400000).toISOString())
+		);
+		request.mockImplementation(async (input) =>
+			Response.json({
+				code: '0',
+				data:
+					new URL(String(input)).searchParams.get('bar') === '1Dutc'
+						? [...daily, daily[1]].reverse()
+						: [row('2024-02-25T16:00Z')]
+			})
+		);
+		await expect(ctx.market.loadCandles({ instrument, timeframe })).resolves.toMatchObject({
+			candles: [
+				{ openTime: first / 1000, isClosed: true, volume: timeframe === '1W' ? 50.75 : 210.25 }
+			]
+		});
+	}
+);

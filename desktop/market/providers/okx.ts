@@ -1,4 +1,12 @@
-import { parseInstrumentId, type Instrument } from '#lib/types/market.ts';
+import {
+	getUtcWeekStartSeconds,
+	getUtcMonthStartSeconds,
+	TIMEFRAME_SECONDS,
+	type Candle,
+	type Timeframe,
+	parseInstrumentId,
+	type Instrument
+} from '#lib/types/market.ts';
 import type { MarketDataProvider } from './types.ts';
 
 async function getData(request: typeof fetch, path: string): Promise<unknown[]> {
@@ -58,6 +66,94 @@ function catalog(rows: unknown[], now: number) {
 	return instruments;
 }
 
+export const OKX_BARS: Record<Timeframe, string> = {
+	'1H': '1H',
+	'4H': '4H',
+	'1D': '1Dutc',
+	'1W': '1Wutc',
+	'1M': '1Mutc'
+};
+
+export function parseOkxCandle(row: unknown): Candle {
+	if (
+		!Array.isArray(row) ||
+		row.length !== 9 ||
+		!row.every(
+			(value) =>
+				typeof value === 'string' && /^\d+(\.\d+)?$/.test(value) && Number.isFinite(Number(value))
+		) ||
+		(row[8] !== '1' && row[8] !== '0')
+	)
+		throw Error('Invalid OKX candle');
+	const [ms, open, high, low, close, volume] = row.map(Number);
+	if (
+		!Number.isSafeInteger(ms) ||
+		ms % 1000 !== 0 ||
+		low > Math.min(open, close) ||
+		high < Math.max(open, close)
+	)
+		throw Error('Invalid OKX candle');
+	return { openTime: ms / 1000, open, high, low, close, volume, isClosed: row[8] === '1' };
+}
+
+function bucket(time: number, timeframe: Timeframe) {
+	if (timeframe === '1W') return getUtcWeekStartSeconds(time);
+	if (timeframe === '1M') return getUtcMonthStartSeconds(time);
+	return Math.floor(time / TIMEFRAME_SECONDS[timeframe]) * TIMEFRAME_SECONDS[timeframe];
+}
+
+async function recent(
+	request: typeof fetch,
+	instId: string,
+	timeframe: Timeframe,
+	now: number
+): Promise<Candle[]> {
+	const params = new URLSearchParams({ instId, bar: OKX_BARS[timeframe], limit: '300' });
+	const rows = await getData(request, 'market/candles?' + params);
+	const snapshots = new Map<number, Candle>();
+	for (const row of rows) {
+		const candle = parseOkxCandle(row);
+		if (!snapshots.get(candle.openTime)?.isClosed) snapshots.set(candle.openTime, candle);
+	}
+	const candles = [...snapshots.values()].sort((a, b) => a.openTime - b.openTime);
+	if (!candles.length) throw Error('Missing OKX candles');
+	if (candles.every((c) => bucket(c.openTime, timeframe) === c.openTime)) return candles;
+	if (timeframe === '1H') throw Error('Misaligned OKX hourly candles');
+	const source = timeframe === '1W' || timeframe === '1M' ? '1D' : '1H';
+	const parts = await recent(request, instId, source, now);
+	return aggregate(parts, TIMEFRAME_SECONDS[source], timeframe, now);
+}
+
+function aggregate(parts: Candle[], step: number, timeframe: Timeframe, now: number) {
+	const result: Candle[] = [];
+	let current: Candle | undefined;
+	let expected = 0;
+	for (const part of parts) {
+		const start = bucket(part.openTime, timeframe);
+		if (part.openTime === start) {
+			current = { ...part };
+			expected = start;
+		}
+		if (!current || expected !== part.openTime || current.openTime !== start) continue;
+		if (expected !== start) {
+			current.high = Math.max(current.high, part.high);
+			current.low = Math.min(current.low, part.low);
+			current.close = part.close;
+			current.volume += part.volume;
+			current.isClosed &&= part.isClosed;
+		}
+		expected += step;
+		if (bucket(expected, timeframe) !== start && current.isClosed && expected <= now) {
+			result.push(current);
+			current = undefined;
+		}
+	}
+	if (current && current.openTime === bucket(now, timeframe) && expected > now)
+		result.push({ ...current, isClosed: false });
+	if (!result.length) throw Error('Incomplete OKX history');
+	return result;
+}
+
 export function createOkxProvider(request = fetch, now = Date.now): MarketDataProvider {
 	return {
 		provider: 'okx',
@@ -70,8 +166,15 @@ export function createOkxProvider(request = fetch, now = Date.now): MarketDataPr
 		async fetchCatalog() {
 			return catalog(await getData(request, 'public/instruments?instType=SPOT'), now());
 		},
-		async fetchCandles() {
-			throw Error('OKX candles unavailable');
+		async fetchCandles({ symbol, timeframe, wireSymbol }) {
+			return {
+				candles: await recent(
+					request,
+					wireSymbol ?? symbol.replace('/', '-'),
+					timeframe,
+					now() / 1000
+				)
+			};
 		},
 		liveHub: {
 			subscribe(_instrument, _timeframe, subscriber) {

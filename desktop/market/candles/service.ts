@@ -5,6 +5,7 @@ import { createDefaultProviderRegistry } from '../providers/registry.ts';
 import type { MarketDataProvider, ProviderRegistry } from '../providers/types.ts';
 import {
 	getUtcMonthStartSeconds,
+	getUtcWeekStartSeconds,
 	parseInstrumentId,
 	TIMEFRAME_SECONDS,
 	type Candle,
@@ -84,7 +85,8 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 		provider: MarketDataProvider,
 		instrument: string,
 		symbol: string,
-		timeframe: Timeframe
+		timeframe: Timeframe,
+		wireSymbol?: string
 	): Promise<CandlesResponse> {
 		const cached = readCachedCandles(instrument, timeframe);
 		const latestCached = cached.length > 0 ? cached[cached.length - 1] : undefined;
@@ -93,9 +95,11 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 		const nowMs = now();
 		const nowSeconds = Math.floor(nowMs / 1000);
 		const currentBucketStart =
-			timeframe === '1M'
-				? getUtcMonthStartSeconds(nowSeconds)
-				: Math.floor(nowSeconds / TIMEFRAME_SECONDS[timeframe]) * TIMEFRAME_SECONDS[timeframe];
+			timeframe === '1W' && provider.provider === 'okx'
+				? getUtcWeekStartSeconds(nowSeconds)
+				: timeframe === '1M'
+					? getUtcMonthStartSeconds(nowSeconds)
+					: Math.floor(nowSeconds / TIMEFRAME_SECONDS[timeframe]) * TIMEFRAME_SECONDS[timeframe];
 		const stepSeconds =
 			timeframe === '1M' ? TIMEFRAME_SECONDS['1D'] * 31 : TIMEFRAME_SECONDS[timeframe];
 		const cacheKey = `${instrument}:${timeframe}`;
@@ -129,6 +133,7 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 				instrument,
 				symbol,
 				timeframe,
+				wireSymbol,
 				since: latestCachedOpenTime
 			});
 
@@ -225,7 +230,28 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 				};
 			}
 
-			return getNativeCandles(provider, parsed.id, parsed.symbol, timeframe);
+			const metadata =
+				provider.provider === 'okx'
+					? db
+							.prepare(
+								'SELECT wire_symbol,price_decimals,volume_decimals FROM instruments WHERE id=?'
+							)
+							.get(parsed.id)
+					: undefined;
+			const response = await getNativeCandles(
+				provider,
+				parsed.id,
+				parsed.symbol,
+				timeframe,
+				metadata ? String(metadata.wire_symbol) : undefined
+			);
+			return metadata
+				? {
+						...response,
+						priceDecimals: Number(metadata.price_decimals),
+						volumeDecimals: Number(metadata.volume_decimals)
+					}
+				: response;
 		}
 	};
 }
