@@ -1,3 +1,4 @@
+import { switchRegion, setOkxMode } from './okxControl.mjs';
 import { $, browser } from './driver.mjs';
 import assert from 'node:assert/strict';
 import process from 'node:process';
@@ -61,6 +62,59 @@ try {
 		async () =>
 			(await status()) === 'live' && (await page.getAttribute('data-latest-close')) === '53444'
 	);
+	await control({ frame: null, history: null });
+	await switchRegion('Europe (EEA)');
+	await wait(
+		async () =>
+			(await page.getAttribute('data-latest-close')) === '53555.75' &&
+			(await control()).sockets.join() === 'wseea.okx.com'
+	);
+	assert.equal((await control()).recentHost, 'eea');
+	await control({ frame: frame(row(0, 53666, 20)) });
+	await wait(
+		async () =>
+			(await status()) === 'live' && (await page.getAttribute('data-latest-close')) === '53666'
+	);
+
+	await control({ frame: null });
+	await setOkxMode('offline', 'us');
+	await switchRegion('US/Australia');
+	await $('[data-testid="market-error-panel"]').waitForExist();
+	assert.equal(await page.getAttribute('data-selected-instrument'), 'OKX:BTC/USDT');
+	assert.equal(await page.getAttribute('data-candle-count'), '0');
+	assert.equal(await $('[data-testid="pair-unavailable"]').isExisting(), false);
+	await wait(async () => (await control()).sockets.length === 0);
+	await setOkxMode('online');
+	await control({
+		history: [row(0, 53777, 5), row(-1, 53700, 10, '1')],
+		frame: frame(row(0, 53888, 6))
+	});
+	await $('button=Retry').click();
+	await wait(
+		async () =>
+			(await status()) === 'live' && (await page.getAttribute('data-latest-close')) === '53888'
+	);
+	assert.deepEqual((await control()).sockets, ['wsus.okx.com']);
+	assert.equal((await control()).recentHost, 'us');
+
+	await control({ frame: null });
+	await setOkxMode('delisted', 'eea');
+	await switchRegion('Europe (EEA)');
+	await $('[data-testid="pair-unavailable"]').waitForExist();
+	await wait(async () => (await page.getAttribute('data-latest-close')) === '53555.75');
+	assert.equal(await page.getAttribute('data-stale'), 'true');
+	assert.equal((await control()).recentHost, 'us');
+	await $('button=Change OKX Region').click();
+	await control({ history: [row(0, 53444, 18), row(-1, 53010, 9, '1')] });
+	await $('button=Global').click();
+	await browser.keys('Escape');
+	await wait(
+		async () =>
+			(await page.getAttribute('data-latest-close')) === '53444' &&
+			(await control()).sockets.join() === 'ws.okx.com'
+	);
+	assert.equal((await control()).recentHost, 'openapi');
+	await setOkxMode('online');
 	await $('[data-testid="instrument-switcher-trigger"]').click();
 	await $('[data-instrument="KRAKEN:BTC/USD"]').click();
 	await $('button=1D').click();

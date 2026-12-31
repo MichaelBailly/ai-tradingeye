@@ -18,7 +18,10 @@ start({
 					: env.TRADINGEYE_E2E_ALPACA_URL;
 			return fetch(base + url.pathname + url.search, init);
 		},
-		okxWebSocketFactory: () => new WebSocket(new URL('/okx/ws', env.TRADINGEYE_E2E_KRAKEN_WS_URL)),
+		okxWebSocketFactory: (url) =>
+			new WebSocket(
+				new URL('/okx/ws?host=' + new URL(url).hostname, env.TRADINGEYE_E2E_KRAKEN_WS_URL)
+			),
 		krakenWebSocketFactory: () => new WebSocket(env.TRADINGEYE_E2E_KRAKEN_WS_URL),
 		alpacaWebSocketFactory: (url) =>
 			new WebSocket(env.TRADINGEYE_E2E_ALPACA_WS_URL + '/' + url.split('/').at(-1))

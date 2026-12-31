@@ -286,6 +286,7 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 
 	const history = { mode: '', held: 0, cancelled: 0, cursors: [] };
 	let okxMode = 'online';
+	let modeHost, recentHost;
 	let gate;
 	const server = http.createServer(async (req, res) => {
 		const parsedUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -353,15 +354,17 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 
 		const okxPath = pathname.startsWith('/okx/') ? pathname.slice(pathname.indexOf('/', 5)) : '';
 		if (pathname === '/control/okx/mode') {
-			okxMode = (await readJsonBody(req)).mode;
+			({ mode: okxMode, host: modeHost } = await readJsonBody(req));
 			gate?.resolve();
 			gate = okxMode === 'hold' ? Promise.withResolvers() : null;
 			res.end('{}');
 			return;
 		}
+		const okxHost = pathname.split('/')[2];
+		const regionalMode = !modeHost || modeHost === okxHost ? okxMode : 'online';
 		if (pathname.startsWith('/okx/')) {
 			if (pathname.endsWith('/instruments')) await gate?.promise;
-			if (okxMode === 'offline') {
+			if (regionalMode === 'offline') {
 				res.writeHead(503);
 				res.end('{}');
 				return;
@@ -416,7 +419,12 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 				}
 			}
 			res.end(
-				JSON.stringify({ subscriptions: [...okxClients].map((c) => c.arg), requests: okxRequests })
+				JSON.stringify({
+					subscriptions: [...okxClients].map((c) => c.arg),
+					requests: okxRequests,
+					recentHost,
+					sockets: [...okxClients].map((c) => c.host)
+				})
 			);
 			return;
 		}
@@ -427,7 +435,7 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 					data: [
 						{
 							instType: 'SPOT',
-							state: okxMode === 'delisted' ? 'suspend' : 'live',
+							state: regionalMode === 'delisted' ? 'suspend' : 'live',
 							instId: 'BTC-USDT',
 							baseCcy: 'BTC',
 							quoteCcy: 'USDT',
@@ -443,6 +451,7 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 			okxPath === '/api/v5/market/candles' &&
 			parsedUrl.searchParams.get('instId') === 'BTC-USDT'
 		) {
+			recentHost = okxHost;
 			const bar = parsedUrl.searchParams.get('bar');
 			if (bar === '1H' && okxHistory) {
 				okxRequests++;
@@ -702,6 +711,7 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 
 		const clientSet = isKraken ? wsClients : isOkx ? okxClients : alpacaWsClients;
 		const client = {
+			host: parsedUrl.searchParams.get('host'),
 			sendText(text) {
 				if (closed || socket.destroyed) return;
 				socket.write(encodeWsFrame(0x1, Buffer.from(text, 'utf8')));
