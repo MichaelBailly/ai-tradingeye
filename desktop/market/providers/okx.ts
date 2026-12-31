@@ -1,10 +1,16 @@
 import { advancesSnapshot } from '#lib/live/snapshot.ts';
 import { setTimeout as delay } from 'node:timers/promises';
-import { OKX_BARS, parseOkxCandle, bucket } from './okxCandles.ts';
+import {
+	OKX_BARS,
+	parseOkxCandle,
+	bucket,
+	constituent,
+	stepSeconds,
+	type OkxInterval
+} from './okxCandles.ts';
 export { OKX_BARS, parseOkxCandle } from './okxCandles.ts';
 import { createOkxLiveHub, type OkxLiveOptions } from './okxLive.ts';
 import {
-	TIMEFRAME_SECONDS,
 	type Candle,
 	type Timeframe,
 	providerOwnsInstrument,
@@ -102,7 +108,7 @@ async function recent(
 	request: typeof fetch,
 	region: OkxRegion,
 	instId: string,
-	timeframe: Timeframe,
+	timeframe: OkxInterval,
 	now: number,
 	signal?: AbortSignal
 ): Promise<Candle[]> {
@@ -118,10 +124,12 @@ async function recent(
 	const candles = [...snapshots.values()].sort((a, b) => a.openTime - b.openTime);
 	if (!candles.length) throw Error('Missing OKX candles');
 	if (candles.every((c) => bucket(c.openTime, timeframe) === c.openTime)) return candles;
-	if (timeframe === '1H') throw Error('Misaligned OKX hourly candles');
-	const source = timeframe === '1W' || timeframe === '1M' ? '1D' : '1H';
+	if (timeframe === '15m') throw Error('Misaligned OKX constituents');
+	const source = constituent(timeframe);
 	const parts = await recent(request, region, instId, source, now, signal);
-	return aggregate(parts, TIMEFRAME_SECONDS[source], timeframe, now);
+	const result = aggregate(parts, stepSeconds(source), timeframe, now);
+	if (!result.length) throw Error('Incomplete OKX history');
+	return result;
 }
 
 function aggregate(parts: Candle[], step: number, timeframe: Timeframe, now: number) {
@@ -150,7 +158,7 @@ function aggregate(parts: Candle[], step: number, timeframe: Timeframe, now: num
 	}
 	if (current && current.openTime === bucket(now, timeframe) && expected > now)
 		result.push({ ...current, isClosed: false });
-	if (!result.length) throw Error('Incomplete OKX history');
+
 	return result;
 }
 
@@ -189,30 +197,55 @@ export function createOkxProvider(
 		}
 	}
 
+	async function older(
+		instId: string,
+		timeframe: OkxInterval,
+		before: number,
+		signal: AbortSignal
+	): Promise<Candle[]> {
+		const params = new URLSearchParams({
+			instId,
+			bar: OKX_BARS[timeframe],
+			limit: '300',
+			after: String(before * 1000)
+		});
+		const rows = await history('market/history-candles?' + params.toString(), signal);
+		signal.throwIfAborted();
+		if (!rows.length) return [];
+		const page = new Map<number, Candle>();
+		for (const row of rows) {
+			const candle = parseOkxCandle(row);
+			if (candle.openTime < before) page.set(candle.openTime, candle);
+		}
+		if (!page.size) throw Error('OKX history did not advance');
+		const candles = [...page.values()].sort((a, b) => a.openTime - b.openTime);
+		if (candles.every((c) => bucket(c.openTime, timeframe) === c.openTime)) {
+			if (candles.some((c) => !c.isClosed)) throw Error('Invalid older OKX candle');
+			return candles;
+		}
+		if (timeframe === '15m') throw Error('Misaligned OKX constituents');
+		const source = constituent(timeframe);
+		let cursor = before;
+		const parts: Candle[] = [];
+		for (;;) {
+			const chunk = await older(instId, source, cursor, signal);
+			if (!chunk.length) return [];
+			parts.unshift(...chunk);
+			cursor = chunk[0].openTime;
+			const complete = aggregate(parts, stepSeconds(source), timeframe, before);
+			if (complete.length) return complete;
+			if (bucket(cursor, timeframe) !== bucket(before - 1, timeframe))
+				throw Error('Incomplete older OKX period');
+		}
+	}
+
 	return {
 		provider: 'okx',
 		exchanges: ['OKX'],
 		synthesizesMonthlyFromDaily: false,
 		ownsInstrument: (id) => providerOwnsInstrument('okx', id),
-		async fetchOlder(instrument, timeframe, before, signal) {
-			const instId = wireSymbol(instrument);
-			const params = new URLSearchParams({
-				instId,
-				bar: OKX_BARS[timeframe],
-				limit: '300',
-				after: String(before * 1000)
-			});
-			const rows = await history('market/history-candles?' + params.toString(), signal);
-			const older = new Map<number, Candle>();
-			for (const row of rows) {
-				const candle = parseOkxCandle(row);
-				if (candle.openTime >= before) continue;
-				if (!candle.isClosed || bucket(candle.openTime, timeframe) !== candle.openTime)
-					throw Error('Invalid older OKX candle');
-				older.set(candle.openTime, candle);
-			}
-			if (rows.length && !older.size) throw Error('OKX history did not advance');
-			return [...older.values()].sort((a, b) => a.openTime - b.openTime);
+		fetchOlder(instrument, timeframe, before, signal) {
+			return older(wireSymbol(instrument), timeframe, before, signal);
 		},
 		async fetchCatalog() {
 			return catalog(await getData(request, region, 'public/instruments?instType=SPOT'), now());

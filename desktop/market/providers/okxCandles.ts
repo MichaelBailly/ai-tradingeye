@@ -5,7 +5,9 @@ import {
 	type Candle,
 	type Timeframe
 } from '#lib/types/market.ts';
-export const OKX_BARS: Record<Timeframe, string> = {
+export type OkxInterval = Timeframe | '15m';
+export const OKX_BARS: Record<OkxInterval, string> = {
+	'15m': '15m',
 	'1H': '1H',
 	'4H': '4H',
 	'1D': '1Dutc',
@@ -43,7 +45,16 @@ export function parseOkxCandle(row: unknown): Candle {
 	};
 }
 
-export function bucket(time: number, timeframe: Timeframe) {
+export function constituent(timeframe: Timeframe) {
+	if (timeframe === '1W' || timeframe === '1M') return '1D';
+	if (timeframe === '1H') return '15m';
+	return '1H';
+}
+export function stepSeconds(source: ReturnType<typeof constituent>) {
+	return source === '15m' ? 900 : TIMEFRAME_SECONDS[source];
+}
+export function bucket(time: number, timeframe: OkxInterval) {
+	if (timeframe === '15m') return Math.floor(time / 900) * 900;
 	if (timeframe === '1W') return getUtcWeekStartSeconds(time);
 	if (timeframe === '1M') return getUtcMonthStartSeconds(time);
 	return Math.floor(time / TIMEFRAME_SECONDS[timeframe]) * TIMEFRAME_SECONDS[timeframe];

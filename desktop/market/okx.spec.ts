@@ -215,3 +215,28 @@ it('never replaces a newer catalog with a late response from a superseded reques
 		{ id: instrument }
 	]);
 });
+
+it('reconstructs older UTC weeks across short daily pages after a misaligned weekly page', async () => {
+	ctx = setup();
+	const selection = { instrument, timeframe: '1W' as const };
+	request.mockImplementation((input) => {
+		const url = new URL(input instanceof Request ? input.url : input);
+		if (url.pathname.endsWith('/candles')) return respond({ code: '0', data: [row('2024-01-08')] });
+		if (url.searchParams.get('bar') === '1Wutc')
+			return respond({ code: '0', data: [row('2023-12-31T16:00Z')] });
+		const cursor = Number(url.searchParams.get('after'));
+		const data =
+			cursor === Date.parse('2024-01-08')
+				? [7, 6, 5]
+				: cursor === Date.parse('2024-01-05')
+					? [4, 3, 2, 1]
+					: [];
+		return respond({ code: '0', data: data.map((day) => row('2024-01-0' + day)) });
+	});
+	await ctx.market.loadCandles(selection);
+	const page = await ctx.market.older(
+		{ ...selection, jobId: 'older' },
+		new AbortController().signal
+	);
+	expect(page.candles).toMatchObject([{ openTime: 1704067200, isClosed: true, volume: 50.75 }]);
+});
