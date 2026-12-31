@@ -200,6 +200,7 @@ export async function installMockDesktopIpc(
 				return {
 					preferences: structuredClone(defaultPrefs),
 					providerConfig: {
+						okxRegion: 'global',
 						alpaca: {
 							configured: opts.alpacaConfigured ?? false,
 							feed: opts.alpacaFeed ?? 'delayed_sip',
@@ -602,6 +603,11 @@ export async function installMockDesktopIpc(
 					}
 					return Promise.resolve({ valid: true as const });
 				},
+				set_okx_region: ({ region }) => {
+					persisted.providerConfig.okxRegion = region;
+					savePersistedState();
+					return structuredClone(persisted.providerConfig);
+				},
 				apply_provider_configuration: (args) => {
 					const input = args.input;
 					if (input.credentials?.keyId === 'PK_BAD_KEY') {
@@ -622,6 +628,7 @@ export async function installMockDesktopIpc(
 					}
 
 					persisted.providerConfig = {
+						...persisted.providerConfig,
 						alpaca: { configured: true, feed: input.feed, paper: input.paper }
 					};
 					savePersistedState();
@@ -629,6 +636,7 @@ export async function installMockDesktopIpc(
 				},
 				clear_provider_credentials: () => {
 					persisted.providerConfig = {
+						...persisted.providerConfig,
 						alpaca: {
 							configured: false,
 							feed: persisted.providerConfig.alpaca.feed,

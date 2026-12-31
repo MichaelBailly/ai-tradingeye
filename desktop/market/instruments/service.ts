@@ -17,6 +17,8 @@ export const INSTRUMENT_CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface InstrumentServiceDeps {
 	db: DatabaseSync;
+	refreshOkx?: boolean;
+	okxRegion?: import('#lib/types/market.ts').OkxRegion;
 	signal?: AbortSignal;
 	registry?: ProviderRegistry;
 	fetch?: FetchFn;
@@ -36,11 +38,15 @@ const PROVIDER_UNAVAILABLE_REASONS: Record<DataProvider, string> = {
 export function createInstrumentService(deps: InstrumentServiceDeps): InstrumentService {
 	const {
 		db,
-		registry = createDefaultProviderRegistry({ fetch: deps.fetch }),
+		registry = createDefaultProviderRegistry({ okxRegion: deps.okxRegion, fetch: deps.fetch }),
 		now = Date.now
 	} = deps;
 
 	const requests = new Map<DataProvider, symbol>();
+	let refreshOkx = deps.refreshOkx;
+	function regionFor(provider: DataProvider) {
+		return provider === 'okx' ? (deps.okxRegion ?? 'global') : 'global';
+	}
 	function readCachedByProvider(provider: DataProvider): {
 		instruments: Instrument[];
 		syncedAt: number | null;
@@ -49,9 +55,9 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 			.prepare(
 				`SELECT id,provider,asset_class AS assetClass,exchange,symbol,
  display_name AS displayName,base,quote,wire_symbol AS wireSymbol,price_decimals AS priceDecimals,
- tick_size AS tickSize,volume_decimals AS volumeDecimals,updated_at AS updatedAt FROM instruments WHERE provider=?`
+ tick_size AS tickSize,volume_decimals AS volumeDecimals,updated_at AS updatedAt FROM instruments WHERE provider=? AND region=?`
 			)
-			.all(provider) as unknown as (Instrument & { updatedAt: number })[];
+			.all(provider, regionFor(provider)) as unknown as (Instrument & { updatedAt: number })[];
 		let syncedAt: number | null = null;
 		const instruments = rows.map(({ updatedAt, tickSize, ...instrument }) => {
 			syncedAt = Math.max(syncedAt ?? 0, updatedAt);
@@ -63,9 +69,12 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 	function replaceCachedForProvider(provider: DataProvider, fresh: Instrument[], syncedAt: number) {
 		deps.signal?.throwIfAborted();
 		transaction(db, () => {
-			db.prepare('DELETE FROM instruments WHERE provider=?').run(provider);
+			db.prepare('DELETE FROM instruments WHERE provider=? AND region=?').run(
+				provider,
+				regionFor(provider)
+			);
 			const insert = db.prepare(
-				`INSERT INTO instruments (id,provider,asset_class,exchange,symbol,display_name,base,quote,wire_symbol,price_decimals,volume_decimals,tick_size,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
+				`INSERT INTO instruments (id,provider,asset_class,exchange,symbol,display_name,base,quote,wire_symbol,price_decimals,volume_decimals,tick_size,updated_at,region) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 			);
 			for (const i of fresh)
 				insert.run(
@@ -81,13 +90,16 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 					i.priceDecimals,
 					i.volumeDecimals,
 					i.tickSize ?? null,
-					syncedAt
+					syncedAt,
+					regionFor(provider)
 				);
 		});
 	}
 
 	return {
 		async getInstruments(requested?: DataProvider): Promise<InstrumentsResponse> {
+			const switching = refreshOkx && !requested;
+			if (!requested || requested === 'okx') refreshOkx = false;
 			const providers = registry
 				.listProviders()
 				.filter((p) => !requested || p.provider === requested);
@@ -97,17 +109,23 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 			const errors: string[] = [];
 
 			for (const provider of providers) {
+				deps.signal?.throwIfAborted();
 				const cached = readCachedByProvider(provider.provider);
 				const currentTime = now();
 
 				if (
-					!requested &&
-					cached.instruments.length > 0 &&
-					cached.syncedAt !== null &&
-					currentTime - cached.syncedAt < INSTRUMENT_CATALOG_TTL_MS
+					switching
+						? provider.provider !== 'okx'
+						: !requested &&
+							cached.instruments.length > 0 &&
+							cached.syncedAt !== null &&
+							currentTime - cached.syncedAt < INSTRUMENT_CATALOG_TTL_MS
 				) {
 					allInstruments.push(...cached.instruments);
-					if (latestSyncedAt === null || cached.syncedAt > latestSyncedAt) {
+					if (
+						cached.syncedAt !== null &&
+						(latestSyncedAt === null || cached.syncedAt > latestSyncedAt)
+					) {
 						latestSyncedAt = cached.syncedAt;
 					}
 					continue;

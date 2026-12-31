@@ -84,7 +84,48 @@ CREATE TABLE provider_settings (
 		region TEXT NOT NULL, instrument TEXT NOT NULL, timeframe TEXT NOT NULL,
 		oldest INTEGER NOT NULL, exhausted INTEGER NOT NULL,
 		PRIMARY KEY(region,instrument,timeframe)
-	);`
+	);`,
+	`
+ALTER TABLE candles RENAME TO previous_candles;
+ALTER TABLE instruments RENAME TO previous_instruments;
+CREATE TABLE candles (
+    instrument TEXT NOT NULL,
+    timeframe TEXT NOT NULL,
+    open_time INTEGER NOT NULL,
+    open REAL NOT NULL,
+    high REAL NOT NULL,
+    low REAL NOT NULL,
+    close REAL NOT NULL,
+    volume REAL NOT NULL,
+    is_closed INTEGER NOT NULL DEFAULT 1,
+    region TEXT NOT NULL DEFAULT 'global',
+    PRIMARY KEY (instrument, timeframe, region, open_time)
+);
+
+CREATE TABLE instruments (
+    id TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    asset_class TEXT NOT NULL,
+    exchange TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    base TEXT,
+    quote TEXT,
+    wire_symbol TEXT NOT NULL,
+    price_decimals INTEGER NOT NULL,
+    volume_decimals INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    tick_size TEXT,
+    region TEXT NOT NULL DEFAULT 'global',
+    PRIMARY KEY (id, region)
+);
+
+INSERT INTO candles SELECT instrument,timeframe,open_time,open,high,low,close,volume,is_closed,'global' FROM previous_candles;
+INSERT INTO instruments SELECT id,provider,asset_class,exchange,symbol,display_name,base,quote,wire_symbol,price_decimals,volume_decimals,updated_at,tick_size,'global' FROM previous_instruments;
+DROP TABLE previous_candles;
+DROP TABLE previous_instruments;
+CREATE TABLE IF NOT EXISTS okx_settings (id INTEGER PRIMARY KEY CHECK(id=1), region TEXT NOT NULL);
+`
 ];
 export function openDatabase(file: string) {
 	const db = new DatabaseSync(file);

@@ -1,6 +1,6 @@
 import { isIpcError } from '#lib/ipc/client.ts';
 import type { DesktopCommands, DesktopHandlers } from '#lib/ipc/types.ts';
-import type { CandlesResponse } from '#lib/types/market.ts';
+import type { OkxRegion, DataProvider, CandlesResponse } from '#lib/types/market.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { filterAndRankInstruments } from '#lib/instruments/ranking.ts';
 import { isAlpacaStock, isTimeframe, parseInstrumentId } from '#lib/types/market.ts';
@@ -8,7 +8,7 @@ import type { AlpacaDataFeed, IpcErrorCode, LiveFrame, LiveToken } from '#lib/ip
 import { createKrakenLiveHub, type KrakenLiveHub } from './kraken/liveHub.ts';
 import { createAlpacaConfig } from './alpaca/config.ts';
 import { AlpacaApiError } from './alpaca/client.ts';
-import { createDefaultProviderRegistry } from './providers/registry.ts';
+import { createRegionalRegistryFactory } from './providers/registry.ts';
 import type { WebSocketFactory } from './providers/transport.ts';
 import { createCandleService } from './candles/service.ts';
 import { createInstrumentService } from './instruments/service.ts';
@@ -56,22 +56,26 @@ function createServices(
 	db: DatabaseSync,
 	settings: Settings | null,
 	transport: Transport,
-	krakenLiveHub: KrakenLiveHub
+	krakenLiveHub: KrakenLiveHub,
+	okxRegion: OkxRegion
 ) {
 	const controller = new AbortController();
 	const signal = controller.signal;
-	const registry = createDefaultProviderRegistry({
-		fetch: (input, init) =>
+	function request(signal: AbortSignal): typeof fetch {
+		return (input, init) =>
 			(transport.fetch ?? fetch)(input, {
 				...init,
 				signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal
-			}),
+			});
+	}
+	const registryFor = createRegionalRegistryFactory({
+		fetch: request(signal),
 		krakenLiveHub,
 		okxWebSocketFactory: transport.okxWebSocketFactory,
 		okxWebSocketUrl: transport.okxWebSocketUrl,
-		okxWireSymbol: (id) =>
-			db.prepare('SELECT wire_symbol FROM instruments WHERE id=?').get(id)?.wire_symbol as
-				string | undefined,
+		okxWireSymbol: (id, region) =>
+			db.prepare('SELECT wire_symbol FROM instruments WHERE id=? AND region=?').get(id, region)
+				?.wire_symbol as string | undefined,
 		alpacaWebSocketFactory: transport.alpacaWebSocketFactory,
 		alpacaConfig: settings
 			? createAlpacaConfig({
@@ -82,13 +86,47 @@ function createServices(
 				})
 			: null
 	});
+	function regionalServices(region: OkxRegion, refreshOkx: boolean) {
+		const regionalController = new AbortController();
+		const regionalSignal = regionalController.signal;
+		const registry = registryFor(region, request(regionalSignal));
+		return {
+			registry,
+			candles: createCandleService({ db, registry, signal: regionalSignal, okxRegion: region }),
+			instruments: createInstrumentService({
+				refreshOkx,
+				db,
+				registry,
+				signal: regionalSignal,
+				okxRegion: region
+			}),
+			dispose() {
+				regionalController.abort();
+				registry.getProvider('okx')?.liveHub.dispose?.();
+			}
+		};
+	}
+	let regional = regionalServices(okxRegion, false);
+	const otherCandles = createCandleService({ db, registry: regional.registry, signal });
 	return {
-		registry,
-		candles: createCandleService({ db, registry, signal }),
-		instruments: createInstrumentService({ db, registry, signal }),
+		get registry() {
+			return regional.registry;
+		},
+		get instruments() {
+			return regional.instruments;
+		},
+		get candles() {
+			return regional.candles;
+		},
+		otherCandles,
+		changeOkxRegion(region: OkxRegion) {
+			regional.dispose();
+			regional = regionalServices(region, true);
+		},
 		dispose() {
 			controller.abort();
-			registry.getProvider('alpaca')?.liveHub.dispose?.();
+			regional.dispose();
+			regional.registry.getProvider('alpaca')?.liveHub.dispose?.();
 		}
 	};
 }
@@ -97,15 +135,23 @@ export function createMarket(
 	db: DatabaseSync,
 	settings: () => Settings | null,
 	send: (frame: LiveFrame) => void,
-	transport: Transport = {}
+	transport: Transport = {},
+	okxRegion: () => OkxRegion = () => 'global'
 ) {
 	let services: ReturnType<typeof createServices> | undefined;
 	let active: ReturnType<typeof createDelivery> | undefined;
 	let generation = 0;
 	let kraken: KrakenLiveHub | undefined;
-	let activeIsAlpaca = false;
+	let activeProvider: DataProvider | undefined;
+	function changeOkxRegion() {
+		if (activeProvider === 'okx') {
+			active?.stop();
+			active = undefined;
+		}
+		services?.changeOkxRegion(okxRegion());
+	}
 	function reconfigure() {
-		if (activeIsAlpaca) {
+		if (activeProvider === 'alpaca') {
 			active?.stop();
 			active = undefined;
 		}
@@ -121,10 +167,8 @@ export function createMarket(
 		kraken = undefined;
 	}
 	function getServices() {
-		kraken ??= createKrakenLiveHub({
-			webSocketFactory: transport.krakenWebSocketFactory
-		});
-		return (services ??= createServices(db, settings(), transport, kraken));
+		kraken ??= createKrakenLiveHub({ webSocketFactory: transport.krakenWebSocketFactory });
+		return (services ??= createServices(db, settings(), transport, kraken, okxRegion()));
 	}
 	function selection(args: DesktopCommands['load_candles']['args']) {
 		const parsed = parseInstrumentId(args.instrument);
@@ -181,7 +225,7 @@ export function createMarket(
 					};
 				fail('provider_unavailable', 'No provider available for this instrument.');
 			}
-			return service.candles.getCandles(args);
+			return (parsed.exchange === 'OKX' ? service.candles : service.otherCandles).getCandles(args);
 		},
 		subscribe_live(args) {
 			const parsed = selection(args);
@@ -192,7 +236,7 @@ export function createMarket(
 				fail('subscription_superseded', 'Subscription has been superseded.');
 			generation = subscription.generation;
 			active?.stop();
-			activeIsAlpaca = provider.provider === 'alpaca';
+			activeProvider = provider.provider;
 			active = createDelivery(subscription, send);
 			active.start(provider.liveHub, parsed.id, args.timeframe);
 			return { subscription };
@@ -235,6 +279,7 @@ export function createMarket(
 		}
 	}
 	return {
+		changeOkxRegion,
 		reconfigure,
 		reset,
 		dispose: reset,

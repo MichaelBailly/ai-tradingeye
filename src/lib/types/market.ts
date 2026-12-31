@@ -7,6 +7,8 @@ export type NativeKrakenTimeframe = Exclude<Timeframe, '1M'>;
 export const DATA_PROVIDERS = ['kraken', 'okx', 'alpaca'] as const;
 
 export type DataProvider = (typeof DATA_PROVIDERS)[number];
+export const OKX_REGIONS = ['global', 'eea', 'us'] as const;
+export type OkxRegion = (typeof OKX_REGIONS)[number];
 
 export const ASSET_CLASSES = ['crypto', 'us_equity'] as const;
 

@@ -157,6 +157,7 @@ export function createIpcMarketData(invoke: DesktopInvoke = electronInvoke): Mar
 	};
 }
 export interface ProviderSettingsClient {
+	setOkxRegion(region: ProviderConfiguration['okxRegion']): Promise<ProviderConfiguration>;
 	getConfiguration(): Promise<ProviderConfiguration>;
 	testConfiguration(input: ProviderConfigurationInput): Promise<TestProviderConfigurationResult>;
 	applyConfiguration(input: ProviderConfigurationInput): Promise<ProviderConfiguration>;
@@ -167,6 +168,7 @@ export function createIpcProviderSettings(
 ): ProviderSettingsClient {
 	const call = bindInvoke(invoke);
 	return {
+		setOkxRegion: (region) => call('set_okx_region', { region }),
 		getConfiguration: () => call('get_provider_configuration', {}),
 		testConfiguration: (input) => call('test_provider_configuration', { input }),
 		applyConfiguration: (input) => call('apply_provider_configuration', { input }),

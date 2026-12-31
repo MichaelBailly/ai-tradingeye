@@ -1,7 +1,8 @@
+import { OKX_SERVICES } from '../okx/region.ts';
 import { createOkxProvider } from './okx.ts';
 import { type AlpacaConfig } from '../alpaca/config.ts';
 import type { KrakenLiveHub } from '../kraken/liveHub.ts';
-import type { DataProvider } from '#lib/types/market.ts';
+import type { OkxRegion, DataProvider } from '#lib/types/market.ts';
 import { createAlpacaProvider } from './alpaca.ts';
 import { createKrakenProvider } from './kraken.ts';
 import type { FetchFn, WebSocketFactory } from './transport.ts';
@@ -33,6 +34,7 @@ export function createProviderRegistry(providers: readonly MarketDataProvider[])
 
 export interface DefaultProviderRegistryOptions {
 	fetch?: FetchFn;
+	okxRegion?: OkxRegion;
 	krakenLiveHub?: KrakenLiveHub;
 	alpacaConfig?: AlpacaConfig | null;
 	alpacaLiveHub?: ProviderLiveHub;
@@ -40,28 +42,21 @@ export interface DefaultProviderRegistryOptions {
 	okxWebSocketUrl?: string;
 	alpacaWebSocketFactory?: WebSocketFactory;
 	alpacaMaxSymbols?: number;
-	okxWireSymbol?: (instrument: string) => string | undefined;
+	okxWireSymbol?: (instrument: string, region: OkxRegion) => string | undefined;
 	now?: () => number;
 }
 
 export function createDefaultProviderRegistry(
 	options: DefaultProviderRegistryOptions = {}
 ): ProviderRegistry {
-	const providers: MarketDataProvider[] = [
-		createKrakenProvider({
-			fetch: options.fetch,
-			liveHub: options.krakenLiveHub
-		}),
-		createOkxProvider(options.fetch, options.now, {
-			webSocketFactory: options.okxWebSocketFactory,
-			url: options.okxWebSocketUrl,
-			wireSymbol: options.okxWireSymbol
-		})
-	];
+	return createRegionalRegistryFactory(options)(options.okxRegion, options.fetch);
+}
 
-	if (options.alpacaConfig) {
-		providers.push(
-			createAlpacaProvider({
+// Keep Kraken and Alpaca sessions alive when only the OKX Region changes.
+export function createRegionalRegistryFactory(options: DefaultProviderRegistryOptions) {
+	const kraken = createKrakenProvider({ fetch: options.fetch, liveHub: options.krakenLiveHub });
+	const alpaca = options.alpacaConfig
+		? createAlpacaProvider({
 				config: options.alpacaConfig,
 				fetch: options.fetch,
 				liveHub: options.alpacaLiveHub,
@@ -69,8 +64,13 @@ export function createDefaultProviderRegistry(
 				maxSymbols: options.alpacaMaxSymbols,
 				now: options.now
 			})
-		);
-	}
-
-	return createProviderRegistry(providers);
+		: null;
+	return (region: OkxRegion = 'global', request?: FetchFn) => {
+		const okx = createOkxProvider(request, options.now, region, {
+			webSocketFactory: options.okxWebSocketFactory,
+			url: options.okxWebSocketUrl ?? OKX_SERVICES[region].websocket,
+			wireSymbol: (instrument) => options.okxWireSymbol?.(instrument, region)
+		});
+		return createProviderRegistry(alpaca ? [kraken, okx, alpaca] : [kraken, okx]);
+	};
 }

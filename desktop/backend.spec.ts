@@ -260,7 +260,9 @@ it('normalizes SQLite failures in market commands to storage_failure', async () 
 
 it('reports unavailable cached Pairs without requesting Alpaca setup', async () => {
 	const { backend, db } = setup();
-	db.exec("INSERT INTO candles VALUES('OTHER:BTC/USD','1D',0,1,1,1,1,0,1)");
+	db.exec(
+		"INSERT INTO candles(instrument,timeframe,open_time,open,high,low,close,volume,is_closed) VALUES('OTHER:BTC/USD','1D',0,1,1,1,1,0,1)"
+	);
 	const result = await backend.command('load_candles', {
 		instrument: 'OTHER:BTC/USD',
 		timeframe: '1D'
@@ -347,4 +349,126 @@ it('continues past history already supplied by a wider recent response after res
 	await backend.command('load_candles', hourly);
 	await backend.command('backfill_history', { ...hourly, jobId: 'next' });
 	expect(cursors).toEqual(['14400000', '7200000']);
+});
+
+it('switches OKX endpoints without credentials and restores only the chosen regional cache offline', async () => {
+	let offline = false;
+	const { backend } = setup({
+		fetch: (input) => {
+			const url = new URL(input instanceof Request ? input.url : input);
+			if (offline) throw Error('offline');
+			if (url.hostname === 'api.kraken.com')
+				return Promise.resolve(Response.json({ error: [], result: {} }));
+			const price = { 'openapi.okx.com': '10', 'eea.okx.com': '11', 'us.okx.com': '12' }[
+				url.hostname
+			];
+			if (!price) throw Error(url.hostname);
+			return Promise.resolve(
+				Response.json({
+					code: '0',
+					data: url.pathname.endsWith('/instruments')
+						? [
+								{
+									instType: 'SPOT',
+									state: 'live',
+									instId: 'BTC-EUR',
+									baseCcy: 'BTC',
+									quoteCcy: 'EUR',
+									tickSz: price === '10' ? '0.01' : '0.1',
+									lotSz: '1'
+								}
+							]
+						: [['1704067200000', '10', '12', '9', price, '1', '1', '1', '1']]
+				})
+			);
+		}
+	});
+	const load = () =>
+		backend.command('load_candles', { instrument: 'OKX:BTC/EUR', timeframe: '1D' });
+	expect(await backend.command('get_provider_configuration', {})).toMatchObject({
+		okxRegion: 'global'
+	});
+	for (const [region, close, priceDecimals] of [
+		['global', 10, 2],
+		['eea', 11, 1],
+		['us', 12, 1],
+		['global', 10, 2],
+		['eea', 11, 1]
+	] as const) {
+		await backend.command('set_okx_region', { region });
+		expect((await backend.command('list_instruments', {})).instruments).toMatchObject([
+			{ priceDecimals }
+		]);
+		expect(await load()).toMatchObject({ candles: [{ close }], stale: offline, priceDecimals });
+		if (region === 'us') offline = true;
+	}
+});
+
+it('cancels obsolete OKX reads and refreshes Global even after a quick round trip', async () => {
+	const catalogStarted = Promise.withResolvers<void>();
+	const delayed = Promise.withResolvers<void>();
+	const signals: AbortSignal[] = [];
+	let wait = true;
+	let refreshes = 0;
+	const { backend } = setup({
+		fetch: (input, init) => {
+			const url = new URL(input instanceof Request ? input.url : input);
+			if (url.hostname === 'api.kraken.com')
+				return Promise.resolve(Response.json({ error: [], result: {} }));
+			if (wait) {
+				if (init?.signal) signals.push(init.signal);
+				if (url.pathname.endsWith('/instruments')) catalogStarted.resolve();
+				return delayed.promise.then(() =>
+					Response.json({
+						code: '0',
+						data: url.pathname.endsWith('/instruments')
+							? [
+									{
+										instType: 'SPOT',
+										state: 'live',
+										instId: 'BTC-EUR',
+										baseCcy: 'BTC',
+										quoteCcy: 'EUR',
+										tickSz: '0.001',
+										lotSz: '1'
+									}
+								]
+							: [['1704067200000', '10', '12', '9', '11', '1', '1', '1', '1']]
+					})
+				);
+			}
+			refreshes++;
+			return Promise.resolve(
+				Response.json({
+					code: '0',
+					data: [
+						{
+							instType: 'SPOT',
+							state: 'live',
+							instId: 'BTC-EUR',
+							baseCcy: 'BTC',
+							quoteCcy: 'EUR',
+							tickSz: '0.01',
+							lotSz: '1'
+						}
+					]
+				})
+			);
+		}
+	});
+	const catalog = backend.command('list_instruments', {});
+	const recent = backend.command('load_candles', { instrument: 'OKX:BTC/EUR', timeframe: '1D' });
+	await catalogStarted.promise;
+	await backend.command('set_okx_region', { region: 'eea' });
+	await backend.command('set_okx_region', { region: 'global' });
+	wait = false;
+	delayed.resolve();
+	await expect(catalog).rejects.toMatchObject({ code: 'provider_failure' });
+	await expect(recent).rejects.toMatchObject({ code: 'provider_failure' });
+	expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
+	await backend.command('list_instruments', {});
+	await backend.command('set_okx_region', { region: 'eea' });
+	await backend.command('set_okx_region', { region: 'global' });
+	await backend.command('list_instruments', {});
+	expect(refreshes).toBe(2);
 });

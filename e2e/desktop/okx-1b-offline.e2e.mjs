@@ -6,7 +6,7 @@ const page = $('[data-testid="desktop-chart-page"]');
 await page.waitForExist({ timeout: 20000 });
 await browser.waitUntil(
 	async () =>
-		(await page.getAttribute('data-latest-close')) === '53123.25' &&
+		(await page.getAttribute('data-latest-close')) === '53555.75' &&
 		(await page.getAttribute('data-drawing-count')) === '1',
 	{ timeout: 15000 }
 );

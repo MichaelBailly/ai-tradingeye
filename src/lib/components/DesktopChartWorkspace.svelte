@@ -691,6 +691,7 @@
 			providerSettings={trackedProviderSettings}
 			catalogError={$market.instrumentsError}
 			initialSection={settingsInitialSection}
+			onOkxRegionChanged={() => market.changeOkxRegion()}
 			onProviderConfigurationApplied={handleProviderConfigurationApplied}
 			onProviderCredentialsCleared={handleProviderCredentialsCleared}
 			onReset={chartAppearance.reset}

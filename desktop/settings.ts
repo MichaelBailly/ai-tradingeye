@@ -8,7 +8,13 @@ import {
 	type DesktopPreferences
 } from '#lib/ipc/types.ts';
 import { DesktopIpcError, isRecord } from '#lib/ipc/client.ts';
-import { isAlpacaStock, isTimeframe, isValidInstrumentId } from '#lib/types/market.ts';
+import {
+	OKX_REGIONS,
+	type OkxRegion,
+	isAlpacaStock,
+	isTimeframe,
+	isValidInstrumentId
+} from '#lib/types/market.ts';
 import { normalizeChartAppearance } from '#lib/chart/appearance.ts';
 import { isValidAppliedRsiSettings } from '#lib/indicators/appliedSettings.ts';
 import { isValidBollingerLength, isValidBollingerMultiplier } from '#lib/chart/bollinger.ts';
@@ -113,9 +119,23 @@ export function providers(db: DatabaseSync, request: typeof fetch) {
 		const value = read();
 		return value.keyId && value.secretKey ? value : null;
 	}
+	function okxRegion(): OkxRegion {
+		const region =
+			db.prepare('SELECT region FROM okx_settings WHERE id=1').get()?.region ?? 'global';
+		if (!OKX_REGIONS.includes(region as OkxRegion)) throw Error('Invalid stored OKX Region');
+		return region as OkxRegion;
+	}
+	function setOkxRegion(region: OkxRegion) {
+		if (!OKX_REGIONS.includes(region))
+			throw new DesktopIpcError('invalid_input', 'Invalid OKX Region.');
+		db.prepare('INSERT OR REPLACE INTO okx_settings(id,region) VALUES(1,?)').run(region);
+	}
 	function publicSettings() {
 		const { feed, paper, keyId, secretKey } = read();
-		return { alpaca: { feed, paper, configured: Boolean(keyId && secretKey) } };
+		return {
+			okxRegion: okxRegion(),
+			alpaca: { feed, paper, configured: Boolean(keyId && secretKey) }
+		};
 	}
 	async function apply(input: ProviderConfigurationInput, test: boolean) {
 		const { feed, paper } = input;
@@ -185,5 +205,5 @@ export function providers(db: DatabaseSync, request: typeof fetch) {
 		).run(Date.now());
 		return publicSettings();
 	}
-	return { settings, publicSettings, apply, clear };
+	return { okxRegion, setOkxRegion, settings, publicSettings, apply, clear };
 }

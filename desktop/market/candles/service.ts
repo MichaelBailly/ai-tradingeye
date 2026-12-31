@@ -16,6 +16,7 @@ import { aggregateDaily } from './rollup.ts';
 
 export interface CandleServiceDeps {
 	db: DatabaseSync;
+	okxRegion?: import('#lib/types/market.ts').OkxRegion;
 	signal?: AbortSignal;
 	registry?: ProviderRegistry;
 	fetch?: FetchFn;
@@ -45,6 +46,7 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 	const {
 		db,
 		registry = createDefaultProviderRegistry({
+			okxRegion: deps.okxRegion,
 			fetch: deps.fetch,
 			now: deps.now
 		}),
@@ -58,12 +60,15 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 		return Math.abs(fetchedClose - cachedClose) > tolerance;
 	}
 
+	function regionFor(instrument: string) {
+		return instrument.startsWith('OKX:') ? (deps.okxRegion ?? 'global') : 'global';
+	}
 	function readCachedCandles(instrument: string, timeframe: string): Candle[] {
 		const rows = db
 			.prepare(
-				`SELECT open_time AS openTime,open,high,low,close,volume FROM candles WHERE instrument=? AND timeframe=? AND is_closed=1 ORDER BY open_time`
+				`SELECT open_time AS openTime,open,high,low,close,volume FROM candles WHERE instrument=? AND timeframe=? AND region=? AND is_closed=1 ORDER BY open_time`
 			)
-			.all(instrument, timeframe);
+			.all(instrument, timeframe, regionFor(instrument));
 		return rows.map((row) => ({ ...row, isClosed: true }) as Candle);
 	}
 	function persistClosedCandles(
@@ -77,18 +82,35 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 		transaction(db, () => {
 			if (progress)
 				db.prepare(
-					"INSERT OR REPLACE INTO okx_history(region,instrument,timeframe,oldest,exhausted) VALUES('global',?,?,?,?)"
-				).run(instrument, timeframe, progress.oldest, Number(progress.exhausted));
-			if (replace)
-				db.prepare('DELETE FROM candles WHERE instrument=? AND timeframe=?').run(
+					'INSERT OR REPLACE INTO okx_history(region,instrument,timeframe,oldest,exhausted) VALUES(?,?,?,?,?)'
+				).run(
+					regionFor(instrument),
 					instrument,
-					timeframe
+					timeframe,
+					progress.oldest,
+					Number(progress.exhausted)
+				);
+			if (replace)
+				db.prepare('DELETE FROM candles WHERE instrument=? AND timeframe=? AND region=?').run(
+					instrument,
+					timeframe,
+					regionFor(instrument)
 				);
 			const insert = db.prepare(
-				`INSERT OR REPLACE INTO candles(instrument,timeframe,open_time,open,high,low,close,volume,is_closed) VALUES(?,?,?,?,?,?,?,?,1)`
+				`INSERT OR REPLACE INTO candles(instrument,timeframe,open_time,open,high,low,close,volume,is_closed,region) VALUES(?,?,?,?,?,?,?,?,1,?)`
 			);
 			for (const c of candles)
-				insert.run(instrument, timeframe, c.openTime, c.open, c.high, c.low, c.close, c.volume);
+				insert.run(
+					instrument,
+					timeframe,
+					c.openTime,
+					c.open,
+					c.high,
+					c.low,
+					c.close,
+					c.volume,
+					regionFor(instrument)
+				);
 		});
 	}
 	async function getNativeCandles(
@@ -238,24 +260,24 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 			if (!parsed || !provider?.fetchOlder) throw Error('Invalid history selection');
 			const progress = db
 				.prepare(
-					"SELECT oldest,exhausted FROM okx_history WHERE region='global' AND instrument=? AND timeframe=?"
+					'SELECT oldest,exhausted FROM okx_history WHERE instrument=? AND timeframe=? AND region=?'
 				)
-				.get(instrument, timeframe);
+				.get(instrument, timeframe, regionFor(instrument));
 			const response = { instrument, timeframe, stale: false };
 			if (progress?.exhausted) return { ...response, candles: [] };
 			const before = Number(
 				db
 					.prepare(
-						'SELECT MIN(open_time) AS oldest FROM candles WHERE instrument=? AND timeframe=?'
+						'SELECT MIN(open_time) AS oldest FROM candles WHERE instrument=? AND timeframe=? AND region=?'
 					)
-					.get(instrument, timeframe)?.oldest ??
+					.get(instrument, timeframe, regionFor(instrument))?.oldest ??
 					progress?.oldest ??
 					syncByKey.get(instrument + ':' + timeframe)?.formingCandles[0]?.openTime
 			);
 			if (!Number.isSafeInteger(before)) throw Error('Missing recent OKX candles');
 			const wire = db
-				.prepare('SELECT wire_symbol FROM instruments WHERE id=?')
-				.get(instrument)?.wire_symbol;
+				.prepare('SELECT wire_symbol FROM instruments WHERE id=? AND region=?')
+				.get(instrument, regionFor(instrument))?.wire_symbol;
 			const candles = await provider.fetchOlder(
 				String(wire ?? parsed.symbol.replace('/', '-')),
 				timeframe,
@@ -315,9 +337,9 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 				provider.provider === 'okx'
 					? db
 							.prepare(
-								'SELECT wire_symbol,price_decimals,volume_decimals FROM instruments WHERE id=?'
+								'SELECT wire_symbol,price_decimals,volume_decimals FROM instruments WHERE id=? AND region=?'
 							)
-							.get(parsed.id)
+							.get(parsed.id, regionFor(parsed.id))
 					: undefined;
 			const response = await getNativeCandles(
 				provider,

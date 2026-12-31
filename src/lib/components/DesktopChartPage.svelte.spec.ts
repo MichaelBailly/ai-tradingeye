@@ -636,13 +636,17 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 
 		const providerSettings = {
 			getConfiguration: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: false, feed: 'delayed_sip' as const, paper: true }
 			}),
 			testConfiguration: vi.fn().mockResolvedValue({ valid: true as const }),
 			applyConfiguration: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: true, feed: 'delayed_sip' as const, paper: true }
 			}),
+			setOkxRegion: vi.fn(),
 			clearCredentials: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: false, feed: 'delayed_sip' as const, paper: true }
 			})
 		};
@@ -1269,13 +1273,17 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 
 		const providerSettings = {
 			getConfiguration: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: true, feed: 'delayed_sip' as const, paper: true }
 			}),
 			testConfiguration: vi.fn().mockResolvedValue({ valid: true as const }),
 			applyConfiguration: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: true, feed: 'iex' as const, paper: true }
 			}),
+			setOkxRegion: vi.fn(),
 			clearCredentials: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: false, feed: 'iex' as const, paper: true }
 			})
 		};
@@ -1407,13 +1415,17 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 
 			const providerSettings = {
 				getConfiguration: vi.fn().mockResolvedValue({
+					okxRegion: 'global' as const,
 					alpaca: { configured: true, feed: 'delayed_sip' as const, paper: true }
 				}),
 				testConfiguration: vi.fn().mockResolvedValue({ valid: true as const }),
 				applyConfiguration: vi.fn().mockResolvedValue({
+					okxRegion: 'global' as const,
 					alpaca: { configured: true, feed: 'iex' as const, paper: true }
 				}),
+				setOkxRegion: vi.fn(),
 				clearCredentials: vi.fn().mockResolvedValue({
+					okxRegion: 'global' as const,
 					alpaca: { configured: false, feed: 'iex' as const, paper: true }
 				})
 			};
@@ -1735,15 +1747,19 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 		});
 
 		const getConfiguration = vi.fn().mockResolvedValue({
+			okxRegion: 'global' as const,
 			alpaca: { configured: false, feed: 'delayed_sip' as const, paper: true }
 		});
 		const providerSettings = {
 			getConfiguration,
 			testConfiguration: vi.fn().mockResolvedValue({ valid: true as const }),
 			applyConfiguration: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: true, feed: 'delayed_sip' as const, paper: true }
 			}),
+			setOkxRegion: vi.fn(),
 			clearCredentials: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: false, feed: 'delayed_sip' as const, paper: true }
 			})
 		};
@@ -1858,6 +1874,7 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 	it('allows non-blocking Settings close during in-flight Alpaca apply and still refreshes instruments and reconnects when it settles', async () => {
 		await page.viewport(1280, 900);
 		let resolveApply!: (value: {
+			okxRegion: 'global';
 			alpaca: { configured: boolean; feed: 'iex'; paper: boolean };
 		}) => void;
 		let listInstrumentCalls = 0;
@@ -1903,18 +1920,22 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 
 		const providerSettings = {
 			getConfiguration: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: true, feed: 'delayed_sip' as const, paper: true }
 			}),
 			testConfiguration: vi.fn().mockResolvedValue({ valid: true as const }),
 			applyConfiguration: vi.fn(
 				() =>
-					new Promise<{ alpaca: { configured: boolean; feed: 'iex'; paper: boolean } }>(
-						(resolve) => {
-							resolveApply = resolve;
-						}
-					)
+					new Promise<{
+						okxRegion: 'global';
+						alpaca: { configured: boolean; feed: 'iex'; paper: boolean };
+					}>((resolve) => {
+						resolveApply = resolve;
+					})
 			),
+			setOkxRegion: vi.fn(),
 			clearCredentials: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: false, feed: 'delayed_sip' as const, paper: true }
 			})
 		};
@@ -1960,7 +1981,10 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 
 		// Settle the write in the background -> workspace still refreshes instruments & reconnects
 		const callsBefore = listInstrumentCalls;
-		resolveApply({ alpaca: { configured: true, feed: 'iex', paper: true } });
+		resolveApply({
+			okxRegion: 'global' as const,
+			alpaca: { configured: true, feed: 'iex', paper: true }
+		});
 		await vi.waitFor(() => {
 			expect(listInstrumentCalls).toBeGreaterThan(callsBefore);
 			expect(subscribes).toHaveLength(2);

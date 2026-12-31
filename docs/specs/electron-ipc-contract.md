@@ -10,16 +10,16 @@ The dedicated `src/lib/ipc/live.ts` protocol subscribes directly to preload `onF
 
 ## Commands
 
-| Commands                                                                                                                                | Adapter / implementation                           |
-| --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `load_preferences`, `save_preferences`                                                                                                  | `src/lib/ipc/client.ts`, `desktop/settings.ts`     |
-| `get_provider_configuration`, `test_provider_configuration`, `apply_provider_configuration`, `clear_provider_credentials`               | `src/lib/ipc/client.ts`, `desktop/settings.ts`     |
-| `list_instruments`, `load_candles`                                                                                                      | `src/lib/ipc/client.ts`, `desktop/market/index.ts` |
-| `backfill_history`, `cancel_history`                                                                                                    | `src/lib/ipc/client.ts`, `desktop/archive.ts`      |
-| `subscribe_live`, `ack_live`, `unsubscribe_live`                                                                                        | `src/lib/ipc/live.ts`, `desktop/market/index.ts`   |
-| `list_drawings`, `create_drawing`, `update_drawing`, `delete_drawing`                                                                   | `src/lib/ipc/client.ts`, `desktop/drawings.ts`     |
-| `list_drawing_templates`, `create_drawing_template`, `rename_drawing_template`, `overwrite_drawing_template`, `delete_drawing_template` | `src/lib/ipc/client.ts`, `desktop/drawings.ts`     |
-| `prepare_shutdown`                                                                                                                      | `src/lib/ipc/client.ts`, `desktop/backend.ts`      |
+| Commands                                                                                                                                    | Adapter / implementation                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `load_preferences`, `save_preferences`                                                                                                      | `src/lib/ipc/client.ts`, `desktop/settings.ts`     |
+| `get_provider_configuration`, `test_provider_configuration`, `apply_provider_configuration`, `clear_provider_credentials`, `set_okx_region` | `src/lib/ipc/client.ts`, `desktop/settings.ts`     |
+| `list_instruments`, `load_candles`                                                                                                          | `src/lib/ipc/client.ts`, `desktop/market/index.ts` |
+| `backfill_history`, `cancel_history`                                                                                                        | `src/lib/ipc/client.ts`, `desktop/archive.ts`      |
+| `subscribe_live`, `ack_live`, `unsubscribe_live`                                                                                            | `src/lib/ipc/live.ts`, `desktop/market/index.ts`   |
+| `list_drawings`, `create_drawing`, `update_drawing`, `delete_drawing`                                                                       | `src/lib/ipc/client.ts`, `desktop/drawings.ts`     |
+| `list_drawing_templates`, `create_drawing_template`, `rename_drawing_template`, `overwrite_drawing_template`, `delete_drawing_template`     | `src/lib/ipc/client.ts`, `desktop/drawings.ts`     |
+| `prepare_shutdown`                                                                                                                          | `src/lib/ipc/client.ts`, `desktop/backend.ts`      |
 
 The backend is initialized lazily by the shell. The chart page loads Settings first, displays fatal storage failures with Retry, and preserves non-fatal Settings warnings in the workspace. The framework-independent `createDesktopBackend` owns typed command dispatch, tracks explicitly declared write promises for `prepare_shutdown`, and resets or disposes market and archive resources on host lifecycle events. Renderer write queues and the guarded close flow remain responsible for flushing drafts and handling uncertain writes.
 

@@ -11,13 +11,20 @@
 	import SettingsField from './SettingsField.svelte';
 
 	interface Props {
+		onOkxRegionChanged?: () => void;
 		providerSettings: ProviderSettingsClient;
 		initialConfiguration?: ProviderConfiguration;
 		onConfigurationApplied?: (config: ProviderConfiguration) => void;
 		onCredentialsCleared?: (config: ProviderConfiguration) => void;
 	}
 
+	const REGIONS = [
+		{ value: 'global', label: 'Global' },
+		{ value: 'eea', label: 'Europe (EEA)' },
+		{ value: 'us', label: 'US/Australia' }
+	] as const;
 	const DEFAULT_CONFIG: ProviderConfiguration = {
+		okxRegion: 'global',
 		alpaca: {
 			configured: false,
 			feed: 'delayed_sip',
@@ -46,6 +53,7 @@
 
 	let {
 		providerSettings,
+		onOkxRegionChanged,
 		initialConfiguration = undefined,
 		onConfigurationApplied = undefined,
 		onCredentialsCleared = undefined
@@ -68,7 +76,23 @@
 	let operationGeneration = 0;
 	let disposed = false;
 
-	const isBusy = $derived(loading || busyAction !== null);
+	let switchingRegion = $state(false);
+	let regionError = $state('');
+	async function changeRegion(region: ProviderConfiguration['okxRegion']) {
+		if (isBusy || region === savedConfig.okxRegion) return;
+		switchingRegion = true;
+		regionError = '';
+		try {
+			const updated = await providerSettings.setOkxRegion(region);
+			onOkxRegionChanged?.();
+			if (!disposed) savedConfig = updated;
+		} catch (error) {
+			if (!disposed) regionError = normalizeIpcError(error).message;
+		} finally {
+			if (!disposed) switchingRegion = false;
+		}
+	}
+	const isBusy = $derived(switchingRegion || loading || busyAction !== null);
 	const accountMode = $derived<'paper' | 'live'>(paper ? 'paper' : 'live');
 
 	function syncDraftFromSaved(config: ProviderConfiguration): void {
@@ -267,18 +291,33 @@
 </script>
 
 <div class="space-y-4">
-	{#each ['Kraken', 'OKX'] as name (name)}
-		<section
-			class="flex items-center justify-between gap-3 rounded border border-[var(--ui-divider,#2a2e39)] bg-[var(--ui-canvas,#131722)] px-3 py-2"
-			aria-label={name + ' Data Provider'}
-			data-testid={name.toLowerCase() + '-provider-row'}
-		>
-			<span class="text-xs font-medium text-white">{name}</span>
-			<span class="text-[11px] text-[var(--ui-muted,#787b86)]">
-				Built-in — no configuration required
-			</span>
-		</section>
-	{/each}
+	<section
+		class="flex items-center justify-between gap-3 rounded border border-[var(--ui-divider,#2a2e39)] bg-[var(--ui-canvas,#131722)] px-3 py-2"
+		aria-label="Kraken Data Provider"
+		data-testid="kraken-provider-row"
+	>
+		<span class="text-xs font-medium text-white">Kraken</span>
+		<span class="text-[11px] text-[var(--ui-muted,#787b86)]">
+			Built-in — no configuration required
+		</span>
+	</section>
+	<fieldset
+		class="space-y-2"
+		data-testid="okx-provider-row"
+		disabled={isBusy || Boolean(loadError)}
+	>
+		<legend class="text-xs font-semibold text-white">OKX Region</legend>
+		<SegmentedControl
+			label="OKX Region"
+			options={REGIONS}
+			value={savedConfig.okxRegion}
+			onChange={(region: ProviderConfiguration['okxRegion']) => void changeRegion(region)}
+		/>
+		<p class="text-[11px] text-[var(--ui-muted,#787b86)]">
+			Built-in — no credentials required. Changes apply immediately.
+		</p>
+		{#if regionError}<p class="text-xs text-[#ef5350]" role="alert">{regionError}</p>{/if}
+	</fieldset>
 
 	<section class="space-y-4 border-t border-[var(--ui-divider,#2a2e39)] pt-4" aria-label="Alpaca">
 		<div class="flex items-center justify-between gap-2">
