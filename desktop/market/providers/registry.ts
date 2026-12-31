@@ -36,8 +36,11 @@ export interface DefaultProviderRegistryOptions {
 	krakenLiveHub?: KrakenLiveHub;
 	alpacaConfig?: AlpacaConfig | null;
 	alpacaLiveHub?: ProviderLiveHub;
+	okxWebSocketFactory?: WebSocketFactory;
+	okxWebSocketUrl?: string;
 	alpacaWebSocketFactory?: WebSocketFactory;
 	alpacaMaxSymbols?: number;
+	okxWireSymbol?: (instrument: string) => string | undefined;
 	now?: () => number;
 }
 
@@ -49,7 +52,11 @@ export function createDefaultProviderRegistry(
 			fetch: options.fetch,
 			liveHub: options.krakenLiveHub
 		}),
-		createOkxProvider(options.fetch, options.now)
+		createOkxProvider(options.fetch, options.now, {
+			webSocketFactory: options.okxWebSocketFactory,
+			url: options.okxWebSocketUrl,
+			wireSymbol: options.okxWireSymbol
+		})
 	];
 
 	if (options.alpacaConfig) {

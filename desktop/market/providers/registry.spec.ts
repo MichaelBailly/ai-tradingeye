@@ -137,3 +137,62 @@ describe('ProviderRegistry', () => {
 		vi.restoreAllMocks();
 	});
 });
+
+it.each([
+	['1H', 'candle1H', '2024-02-29T23:00Z'],
+	['4H', 'candle4H', '2024-02-29T20:00Z'],
+	['1D', 'candle1Dutc', '2024-02-29'],
+	['1W', 'candle1Wutc', '2024-02-26'],
+	['1M', 'candle1Mutc', '2024-02-01']
+] as const)(
+	'streams native OKX %s snapshots before acknowledgement and ignores retired sockets',
+	(timeframe, channel, date) => {
+		const sockets: FakeWebSocket[] = [];
+		const hub = createDefaultProviderRegistry({
+			okxWebSocketFactory: (url) => {
+				const socket = new FakeWebSocket(url);
+				sockets.push(socket);
+				return socket;
+			}
+		}).getProvider('okx')!.liveHub;
+		const instrument = 'OKX:BTC/TRY';
+		const updates: LiveOhlcUpdate[] = [];
+		const subscriber = {
+			onUpdate: (batch: LiveOhlcUpdate[]) => updates.push(...batch),
+			onStatusChange: vi.fn()
+		};
+		const off = hub.subscribe(instrument, timeframe, subscriber);
+		off();
+		const stop = hub.subscribe(instrument, timeframe, subscriber);
+		try {
+			const arg = { channel, instId: 'BTC-TRY' };
+			const socket = sockets[1];
+			socket.open();
+			expect(socket.sent).toEqual([{ op: 'subscribe', args: [arg] }]);
+			const data = [[String(Date.parse(date)), '10', '12', '9', '11.123', '7.25', '78', '78', '0']];
+			sockets[0].emit('message', { data: JSON.stringify({ arg, data }) });
+			socket.emit('message', {
+				data: JSON.stringify({ arg: { ...arg, instId: 'BTC-EUR' }, data })
+			});
+			socket.emit('message', { data: JSON.stringify({ arg, data }) });
+			expect(updates).toEqual([
+				{
+					instrument,
+					timeframe,
+					volumeMode: 'total',
+					openTime: Date.parse(date) / 1000,
+					open: 10,
+					high: 12,
+					low: 9,
+					close: 11.123,
+					volume: 7.25,
+					isClosed: false
+				}
+			]);
+			expect(subscriber.onStatusChange).toHaveBeenLastCalledWith('live');
+		} finally {
+			stop();
+		}
+		expect(sockets.map((s) => s.readyState)).toEqual([3, 3]);
+	}
+);
