@@ -381,7 +381,7 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 			const data = [];
 			if (history.mode && parsedUrl.searchParams.get('bar') === '1H') {
 				const after = Number(parsedUrl.searchParams.get('after'));
-				history.cursors.push(after);
+				history.cursors.push({ host: pathname.split('/')[2], after });
 				if (after === (BASE_TIME - 3600) * 1000 && history.mode === 'hold') {
 					history.held++;
 					res.on('close', () => {

@@ -9,5 +9,11 @@ await browser.waitUntil(async () => (await page.getAttribute('data-candle-count'
 	timeout: 10000
 });
 const { cursors } = await (await fetch(control + '?mode=offline', { method: 'POST' })).json();
-assert.equal(cursors.filter((cursor) => cursor === 1704067200000).length, 1);
+assert.deepEqual(
+	cursors
+		.filter(({ after }) => after === 1704067200000)
+		.map(({ host }) => host)
+		.sort(),
+	['eea', 'openapi']
+);
 assert.equal(await page.getAttribute('data-latest-close'), '53123.25');

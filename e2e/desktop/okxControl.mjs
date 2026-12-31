@@ -1,3 +1,4 @@
+import { $, browser } from './driver.mjs';
 import assert from 'node:assert/strict';
 import process from 'node:process';
 export async function setOkxMode(mode) {
@@ -6,4 +7,11 @@ export async function setOkxMode(mode) {
 		body: JSON.stringify({ mode })
 	});
 	assert.equal(response.status, 200);
+}
+
+export async function switchRegion(label) {
+	await $('[data-testid="settings-btn"]').click();
+	await $('button=Data Providers').click();
+	await $('button=' + label).click();
+	await browser.keys('Escape');
 }
