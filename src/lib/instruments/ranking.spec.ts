@@ -19,6 +19,16 @@ function makeKrakenInstrument(base: string, quote: string, priceDecimals = 2): I
 	};
 }
 
+function makeOkxInstrument(base: string, quote: string): Instrument {
+	return {
+		...makeKrakenInstrument(base, quote),
+		id: `OKX:${base}/${quote}`,
+		provider: 'okx',
+		exchange: 'OKX',
+		wireSymbol: `${base}-${quote}`
+	};
+}
+
 function makeStockInstrument(exchange: string, symbol: string, displayName: string): Instrument {
 	return {
 		id: `${exchange}:${symbol}`,
@@ -58,6 +68,49 @@ const SAMPLE_INSTRUMENTS: Instrument[] = [
 ];
 
 describe('Instrument ranking and search', () => {
+	it('promotes popular stablecoin pairs ahead of less popular USD pairs beyond the picker limit', () => {
+		const catalog = [
+			...Array.from({ length: 160 }, (_, index) => makeKrakenInstrument(`ALT${index}`, 'USD')),
+			makeOkxInstrument('BTC', 'USDT'),
+			makeOkxInstrument('ETH', 'USDC'),
+			makeKrakenInstrument('BTC', 'USDT')
+		];
+		expect(
+			filterAndRankInstruments(catalog, '', 'crypto')
+				.slice(0, 3)
+				.map((i) => i.id)
+		).toEqual(['KRAKEN:BTC/USDT', 'OKX:BTC/USDT', 'OKX:ETH/USDC']);
+	});
+
+	it('scopes duplicate pairs to the selected crypto exchange before limiting results', () => {
+		const kraken = makeKrakenInstrument('BTC', 'USDT');
+		const okx = makeOkxInstrument('BTC', 'USDT');
+		const rare = makeOkxInstrument('ALT', 'JPY');
+		const catalog = [
+			...Array.from({ length: 160 }, (_, index) => makeKrakenInstrument(`ALT${index}`, 'USD')),
+			kraken,
+			okx,
+			rare,
+			...SAMPLE_STOCKS
+		];
+		expect(filterAndRankInstruments(catalog, '', 'crypto', 'OKX')).toEqual([okx, rare]);
+		for (const query of ['BTCUSDT', 'BTC-USDT', 'BTC/USDT']) {
+			expect(filterAndRankInstruments(catalog, query, 'crypto')).toEqual([kraken, okx]);
+			expect(filterAndRankInstruments(catalog, query, 'crypto', 'KRAKEN')).toEqual([kraken]);
+		}
+		expect(filterAndRankInstruments(catalog, 'OKX:BTC/USDT', 'crypto', 'KRAKEN')).toEqual([]);
+		expect(filterAndRankInstruments(catalog, 'OKX:BTC/USDT', 'all', 'KRAKEN')).toEqual([okx]);
+		expect(filterAndRankInstruments(catalog, 'AAPL', 'us_equity', 'OKX').map((i) => i.id)).toEqual([
+			'NASDAQ:AAPL'
+		]);
+	});
+
+	it('treats a qualified exchange as a restriction even when another pair matches the compact text', () => {
+		const okx = makeOkxInstrument('BTC', 'USDT');
+		const catalog = [okx, makeKrakenInstrument('OKXBTC', 'USDT')];
+		expect(filterAndRankInstruments(catalog, 'OKX:BTC/USDT')).toEqual([okx]);
+	});
+
 	it('ranks popular USD pairs first, followed by popular EUR pairs, then other USD/EUR and remaining pairs', () => {
 		const ranked = rankInstruments(SAMPLE_INSTRUMENTS);
 		expect(ranked.map((i) => i.id)).toEqual([

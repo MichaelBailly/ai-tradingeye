@@ -24,7 +24,26 @@ await browser.keys('Escape');
 await setOkxMode('online');
 await trigger.click();
 await warning.waitForExist({ reverse: true });
-await $('button[data-instrument="OKX:BTC/USDT"]').click();
+const cryptoTab = $('[data-testid="market-tab-crypto"]');
+const okxFilter = $('button=OKX');
+await cryptoTab.click();
+await okxFilter.click();
+for (const key of 'btcusdt') await browser.keys(key);
+assert.equal(await $('[data-testid="instrument-search-input"]').getValue(), 'btcusdt');
+const okx = $('[data-instrument="OKX:BTC/USDT"]');
+await okx.waitForDisplayed();
+assert.match(await okx.getText(), /OKX/);
+assert.equal(await $('[data-instrument="KRAKEN:BTC/USDT"]').isExisting(), false);
+await browser.keys('Enter');
+await $('[data-testid="instrument-switcher-popover"]').waitForExist({ reverse: true });
+await $('[data-testid="instrument-switcher-trigger"]').click();
+assert.equal(await okxFilter.getAttribute('aria-pressed'), 'true');
+await $('[data-testid="market-tab-all"]').click();
+assert.equal(await okxFilter.isExisting(), false);
+await $('[data-instrument="KRAKEN:BTC/USDT"]').waitForDisplayed();
+await cryptoTab.click();
+assert.equal(await okxFilter.getAttribute('aria-pressed'), 'true');
+await browser.keys('Escape');
 await $('button=4H').click();
 await browser.waitUntil(
 	async () =>
