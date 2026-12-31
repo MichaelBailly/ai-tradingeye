@@ -253,6 +253,9 @@ function buildAlpacaBars(symbol, timeframe) {
  */
 export async function startFakeProviderServer({ denseCandles = false } = {}) {
 	const wsClients = new Set();
+	const okxClients = new Set();
+	let okxHistory, okxFrame;
+	let okxRequests = 0;
 	let totalConnections = 0;
 	let krakenOhlcRequests = 0;
 	let krakenExtraDailyRow = null;
@@ -384,6 +387,21 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 			res.end(JSON.stringify({ code: '0', data }));
 			return;
 		}
+		if (pathname === '/control/okx/live') {
+			if (req.method === 'POST') {
+				const body = await readJsonBody(req);
+				if ('history' in body) okxHistory = body.history;
+				if ('frame' in body) okxFrame = body.frame;
+				for (const client of okxClients) {
+					if (body.disconnect) client.close();
+					else if (body.frame) client.sendText(JSON.stringify(body.frame));
+				}
+			}
+			res.end(
+				JSON.stringify({ subscriptions: [...okxClients].map((c) => c.arg), requests: okxRequests })
+			);
+			return;
+		}
 		if (pathname === '/okx/api/v5/public/instruments') {
 			res.end(
 				JSON.stringify({
@@ -408,6 +426,11 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 			parsedUrl.searchParams.get('instId') === 'BTC-USDT'
 		) {
 			const bar = parsedUrl.searchParams.get('bar');
+			if (bar === '1H' && okxHistory) {
+				okxRequests++;
+				res.end(JSON.stringify({ code: '0', data: okxHistory }));
+				return;
+			}
 			const data = Array.from({ length: 6 }, (_, i) => {
 				const time =
 					bar === '1Mutc'
@@ -620,7 +643,8 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 		const parsedUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
 		const isKraken = parsedUrl.pathname === '/kraken/ws';
 		const isAlpaca = parsedUrl.pathname.startsWith('/alpaca/ws/');
-		if (!isKraken && !isAlpaca) {
+		const isOkx = parsedUrl.pathname === '/okx/ws';
+		if (!isKraken && !isAlpaca && !isOkx) {
 			socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
 			socket.destroy();
 			return;
@@ -647,7 +671,7 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 
 		if (isKraken) {
 			totalConnections += 1;
-		} else {
+		} else if (isAlpaca) {
 			alpacaTotalConnections += 1;
 			alpacaConnectedFeeds.push(parsedUrl.pathname.replace('/alpaca/ws/', ''));
 			alpacaConfirmed.bars.clear();
@@ -658,7 +682,7 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 		let buffer = Buffer.alloc(0);
 		let closed = false;
 
-		const clientSet = isKraken ? wsClients : alpacaWsClients;
+		const clientSet = isKraken ? wsClients : isOkx ? okxClients : alpacaWsClients;
 		const client = {
 			sendText(text) {
 				if (closed || socket.destroyed) return;
@@ -728,7 +752,16 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 				}
 				if (opcode === 0x1) {
 					try {
+						if (isOkx && payload.toString() === 'ping') {
+							client.sendText('pong');
+							continue;
+						}
 						const msg = JSON.parse(payload.toString('utf8'));
+						if (isOkx && msg.op === 'subscribe') {
+							client.arg = msg.args[0];
+							client.sendText(JSON.stringify({ event: 'subscribe', arg: client.arg }));
+							if (okxFrame) client.sendText(JSON.stringify(okxFrame));
+						}
 						if (isKraken) {
 							if (msg.method === 'subscribe' && msg.params?.channel === 'ohlc') {
 								subscriptions.push({
@@ -820,7 +853,7 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 		alpacaWsUrl: `ws://127.0.0.1:${port}/alpaca/ws`,
 		close: () =>
 			new Promise((resolve) => {
-				for (const client of [...wsClients, ...alpacaWsClients]) {
+				for (const client of [...wsClients, ...alpacaWsClients, ...okxClients]) {
 					client.close();
 				}
 				server.close(() => resolve());

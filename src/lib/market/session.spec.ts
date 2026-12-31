@@ -1344,3 +1344,71 @@ it('prepends OKX intraday pages without replacing newer snapshots and stops at e
 	]);
 	session.dispose();
 });
+
+it('keeps completed and newer OKX snapshots across UTC month rollover and a lagging recovery', async () => {
+	const instrument = 'OKX:BTC/TRY';
+	const timeframe = '1M';
+	const h = harness({ ...initial, instrument, timeframe });
+	h.session.start();
+	const january = { ...candles[0], close: 108, volume: 1200, isClosed: true };
+	const february = {
+		...candles[0],
+		openTime: Date.parse('2024-02-01') / 1000,
+		close: 107,
+		volume: 24
+	};
+	const send = (c: Candle) =>
+		h.callbacks.onUpdate([{ ...c, instrument, timeframe, volumeMode: 'total' }]);
+	send(january);
+	send(candles[0]);
+	send(february);
+	send(february);
+	send({ ...february, close: 101, volume: 19 });
+	expect(h.snapshot.candles).toEqual([january, february]);
+	h.transport.loadCandles.mockResolvedValueOnce({
+		instrument,
+		timeframe,
+		stale: false,
+		candles: [{ ...february, close: 101, volume: 19 }]
+	});
+	await h.session.requestRecovery('resume');
+	expect(h.snapshot.candles).toEqual([january, february]);
+	h.session.dispose();
+});
+
+it('retires the OKX stream immediately on a pending switch and resubscribes on rapid return', async () => {
+	const instrument = 'OKX:BTC/TRY';
+	const h = harness({ ...initial, instrument });
+	h.session.start();
+	const other = deferred<CandlesResponse>();
+	h.transport.loadCandles
+		.mockReturnValueOnce(other.promise)
+		.mockResolvedValueOnce({ ...candlesPayload(instrument, '1D', 104), candles });
+	const pending = h.session.select({ instrument, timeframe: '1H' });
+	h.callbacks.onUpdate([
+		{ ...candles[0], close: 106, volume: 1200, instrument, timeframe: '1D', volumeMode: 'total' }
+	]);
+	expect(h.snapshot.candles[0].close).toBe(105);
+	await h.session.select({ instrument, timeframe: '1D' });
+	other.resolve(candlesPayload(instrument, '1H', 103));
+	await pending;
+	expect(h.live.subscribe).toHaveBeenLastCalledWith(instrument, '1D');
+	expect(h.snapshot.loadedTimeframe).toBe('1D');
+	h.session.dispose();
+});
+
+it('keeps an OKX tick received while the same chart refreshes', async () => {
+	const instrument = 'OKX:BTC/TRY';
+	const h = harness({ ...initial, instrument });
+	h.session.start();
+	const history = deferred<CandlesResponse>();
+	h.transport.loadCandles.mockReturnValueOnce(history.promise);
+	const pending = h.session.refresh();
+	h.callbacks.onUpdate([
+		{ ...candles[0], close: 106, volume: 1200, instrument, timeframe: '1D', volumeMode: 'total' }
+	]);
+	history.resolve({ instrument, timeframe: '1D', candles, stale: false });
+	await pending;
+	expect(h.snapshot.candles[0]).toMatchObject({ close: 106, volume: 1200 });
+	h.session.dispose();
+});

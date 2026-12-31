@@ -96,6 +96,7 @@ export function isValidLiveOhlcUpdate(
 			(value.timeframe === '1M' || value.timeframe === '1W') &&
 			value.partialVolume === undefined);
 	if (!validVolumeMode) return false;
+	if (value.isClosed !== undefined && typeof value.isClosed !== 'boolean') return false;
 	if (value.partialVolume !== undefined && typeof value.partialVolume !== 'boolean') {
 		return false;
 	}

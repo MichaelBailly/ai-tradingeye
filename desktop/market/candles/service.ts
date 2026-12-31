@@ -118,7 +118,8 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 			latestCachedOpenTime + stepSeconds >= currentBucketStart;
 		const isWithinTtl = lastSync !== undefined && nowMs - lastSync.syncedAtMs < cacheTtlMs;
 
-		if (hasUpToDateClosedHistory && isWithinTtl) {
+		// A reconnect may need overlapping snapshots even within the cache TTL.
+		if (provider.provider !== 'okx' && hasUpToDateClosedHistory && isWithinTtl) {
 			const mergedByTime = new Map<number, Candle>();
 			for (const c of cached) {
 				mergedByTime.set(c.openTime, c);
@@ -148,6 +149,26 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 
 			let replace = false;
 			let activeFetched = fetched;
+
+			// Bridge long outages before advancing the latest persisted bucket. Older
+			// history downloads have a separate cursor and cannot repair this gap.
+			if (provider.provider === 'okx' && provider.fetchOlder && latestCached) {
+				const pages: Candle[][] = [fetched];
+				let before = fetched[0].openTime;
+				const signal = deps.signal ?? new AbortController().signal;
+				while (before > latestCached.openTime) {
+					const page = await provider.fetchOlder(
+						wireSymbol ?? symbol.replace('/', '-'),
+						timeframe,
+						before,
+						signal
+					);
+					if (!page.length) break;
+					before = page[0].openTime;
+					pages.push(page.filter((c) => c.openTime > latestCached.openTime));
+				}
+				activeFetched = pages.reverse().flat();
+			}
 
 			if (provider.detectsSplitInvalidation && latestCached) {
 				const overlapped = fetched.find((c) => c.openTime === latestCached.openTime);

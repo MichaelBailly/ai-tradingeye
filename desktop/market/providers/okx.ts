@@ -1,7 +1,8 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { OKX_BARS, parseOkxCandle, bucket } from './okxCandles.ts';
+export { OKX_BARS, parseOkxCandle } from './okxCandles.ts';
+import { createOkxLiveHub, type OkxLiveOptions } from './okxLive.ts';
 import {
-	getUtcWeekStartSeconds,
-	getUtcMonthStartSeconds,
 	TIMEFRAME_SECONDS,
 	type Candle,
 	type Timeframe,
@@ -91,50 +92,6 @@ function catalog(rows: unknown[], now: number) {
 	return instruments;
 }
 
-export const OKX_BARS: Record<Timeframe, string> = {
-	'1H': '1H',
-	'4H': '4H',
-	'1D': '1Dutc',
-	'1W': '1Wutc',
-	'1M': '1Mutc'
-};
-
-export function parseOkxCandle(row: unknown): Candle {
-	if (
-		!Array.isArray(row) ||
-		row.length !== 9 ||
-		!row.every(
-			(value) =>
-				typeof value === 'string' && /^\d+(\.\d+)?$/.test(value) && Number.isFinite(Number(value))
-		) ||
-		(row[8] !== '1' && row[8] !== '0')
-	)
-		throw Error('Invalid OKX candle');
-	const [ms, open, high, low, close, volume] = row.map(Number);
-	if (
-		!Number.isSafeInteger(ms) ||
-		ms % 1000 !== 0 ||
-		low > Math.min(open, close) ||
-		high < Math.max(open, close)
-	)
-		throw Error('Invalid OKX candle');
-	return {
-		openTime: ms / 1000,
-		open,
-		high,
-		low,
-		close,
-		volume,
-		isClosed: row[8] === '1'
-	};
-}
-
-function bucket(time: number, timeframe: Timeframe) {
-	if (timeframe === '1W') return getUtcWeekStartSeconds(time);
-	if (timeframe === '1M') return getUtcMonthStartSeconds(time);
-	return Math.floor(time / TIMEFRAME_SECONDS[timeframe]) * TIMEFRAME_SECONDS[timeframe];
-}
-
 async function recent(
 	request: typeof fetch,
 	instId: string,
@@ -191,7 +148,11 @@ function aggregate(parts: Candle[], step: number, timeframe: Timeframe, now: num
 	return result;
 }
 
-export function createOkxProvider(request = fetch, now = Date.now): MarketDataProvider {
+export function createOkxProvider(
+	request = fetch,
+	now = Date.now,
+	live: OkxLiveOptions = {}
+): MarketDataProvider {
 	let nextHistoryRequest = 0;
 	async function history(path: string, signal: AbortSignal) {
 		for (let attempt = 0; ; attempt++) {
@@ -258,11 +219,6 @@ export function createOkxProvider(request = fetch, now = Date.now): MarketDataPr
 				)
 			};
 		},
-		liveHub: {
-			subscribe(_instrument, _timeframe, subscriber) {
-				subscriber.onStatusChange('stale');
-				return () => {};
-			}
-		}
+		liveHub: createOkxLiveHub(live)
 	};
 }

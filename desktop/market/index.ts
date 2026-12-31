@@ -24,6 +24,8 @@ interface Settings {
 interface Transport {
 	fetch?: typeof fetch;
 	krakenWebSocketFactory?: WebSocketFactory;
+	okxWebSocketFactory?: WebSocketFactory;
+	okxWebSocketUrl?: string;
 	alpacaWebSocketFactory?: WebSocketFactory;
 }
 
@@ -65,6 +67,11 @@ function createServices(
 				signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal
 			}),
 		krakenLiveHub,
+		okxWebSocketFactory: transport.okxWebSocketFactory,
+		okxWebSocketUrl: transport.okxWebSocketUrl,
+		okxWireSymbol: (id) =>
+			db.prepare('SELECT wire_symbol FROM instruments WHERE id=?').get(id)?.wire_symbol as
+				string | undefined,
 		alpacaWebSocketFactory: transport.alpacaWebSocketFactory,
 		alpacaConfig: settings
 			? createAlpacaConfig({
