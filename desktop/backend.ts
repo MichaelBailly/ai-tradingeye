@@ -35,7 +35,13 @@ export function createDesktopBackend(options: DesktopBackendOptions) {
 	const db =
 		typeof options.database === 'string' ? openDatabase(options.database) : options.database;
 	const provider = providers(db, options.network?.fetch ?? fetch);
-	const market = createMarket(db, provider.settings, options.sendFrame, options.network);
+	const market = createMarket(
+		db,
+		provider.settings,
+		options.sendFrame,
+		options.network,
+		provider.okxRegion
+	);
 	const archive = createArchive(db, options.network?.fetch ?? fetch);
 	const writes = new Set<Promise<unknown>>();
 	const drawing = createDrawings(db);
@@ -58,6 +64,13 @@ export function createDesktopBackend(options: DesktopBackendOptions) {
 		prepare_shutdown: async () => {
 			while (writes.size) await Promise.all(writes);
 			return { state: 'ready' };
+		},
+		set_okx_region: ({ region }) => {
+			if (region !== provider.okxRegion()) {
+				provider.setOkxRegion(region);
+				market.changeOkxRegion();
+			}
+			return provider.publicSettings();
 		},
 		get_provider_configuration: () => provider.publicSettings(),
 		test_provider_configuration: async ({ input }) => {

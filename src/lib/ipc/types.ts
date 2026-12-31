@@ -11,7 +11,7 @@ import type {
 	CreateDrawingTemplateInput,
 	DrawingStyleByType
 } from '#lib/types/drawingTemplates.ts';
-import type { CandlesResponse, InstrumentsResponse } from '#lib/types/market.ts';
+import type { OkxRegion, CandlesResponse, InstrumentsResponse } from '#lib/types/market.ts';
 import type { MagnetMode } from '#lib/chart/magnet.ts';
 import type { ChartAppearance } from '#lib/chart/appearance.ts';
 import type {
@@ -98,6 +98,7 @@ export interface AlpacaProviderConfiguration {
 }
 
 export interface ProviderConfiguration {
+	okxRegion: OkxRegion;
 	alpaca: AlpacaProviderConfiguration;
 }
 
@@ -159,6 +160,7 @@ export interface DesktopCommands {
 	load_preferences: { args: Record<string, never>; result: LoadPreferencesResult };
 	save_preferences: { args: { preferences: DesktopPreferences }; result: null };
 	prepare_shutdown: { args: Record<string, never>; result: PrepareShutdownResult };
+	set_okx_region: { args: { region: OkxRegion }; result: ProviderConfiguration };
 	get_provider_configuration: { args: Record<string, never>; result: ProviderConfiguration };
 	test_provider_configuration: {
 		args: { input: ProviderConfigurationInput };
@@ -198,6 +200,7 @@ export interface DesktopCommands {
 // User edits must drain on close. Background archive/cache work is cancelled on disposal.
 export const WRITE_COMMANDS: ReadonlySet<keyof DesktopCommands> = new Set([
 	'save_preferences',
+	'set_okx_region',
 	'apply_provider_configuration',
 	'clear_provider_credentials',
 	'create_drawing',

@@ -270,3 +270,53 @@ it('reports unavailable cached Pairs without requesting Alpaca setup', async () 
 	expect(result).toMatchObject({ stale: true, candles: [{ close: 1 }] });
 	expect(result.error).not.toMatch(/alpaca/i);
 });
+
+it('switches OKX endpoints without credentials and restores only the chosen regional cache offline', async () => {
+	let offline = false;
+	const { backend } = setup({
+		fetch: async (input) => {
+			const url = new URL(input instanceof Request ? input.url : input);
+			if (offline) throw Error('offline');
+			if (url.hostname === 'api.kraken.com') return Response.json({ error: [], result: {} });
+			const price = { 'openapi.okx.com': '10', 'eea.okx.com': '11', 'us.okx.com': '12' }[
+				url.hostname
+			];
+			if (!price) throw Error(url.hostname);
+			return Response.json({
+				code: '0',
+				data: url.pathname.endsWith('/instruments')
+					? [
+							{
+								instType: 'SPOT',
+								state: 'live',
+								instId: 'BTC-EUR',
+								baseCcy: 'BTC',
+								quoteCcy: 'EUR',
+								tickSz: price === '10' ? '0.01' : '0.1',
+								lotSz: '1'
+							}
+						]
+					: [['1704067200000', '10', '12', '9', price, '1', '1', '1', '1']]
+			});
+		}
+	});
+	const load = () =>
+		backend.command('load_candles', { instrument: 'OKX:BTC/EUR', timeframe: '1D' });
+	expect(await backend.command('get_provider_configuration', {})).toMatchObject({
+		okxRegion: 'global'
+	});
+	for (const [region, close, priceDecimals] of [
+		['global', 10, 2],
+		['eea', 11, 1],
+		['us', 12, 1],
+		['global', 10, 2],
+		['eea', 11, 1]
+	] as const) {
+		await backend.command('set_okx_region', { region });
+		expect((await backend.command('list_instruments', {})).instruments).toMatchObject([
+			{ priceDecimals }
+		]);
+		expect(await load()).toMatchObject({ candles: [{ close }], stale: offline, priceDecimals });
+		if (region === 'us') offline = true;
+	}
+});

@@ -16,6 +16,7 @@ import { aggregateDaily } from './rollup.ts';
 
 export interface CandleServiceDeps {
 	db: DatabaseSync;
+	okxRegion?: import('#lib/types/market.ts').OkxRegion;
 	signal?: AbortSignal;
 	registry?: ProviderRegistry;
 	fetch?: FetchFn;
@@ -42,7 +43,11 @@ const DEFAULT_CACHE_TTL_MS = 30_000;
 export function createCandleService(deps: CandleServiceDeps): CandleService {
 	const {
 		db,
-		registry = createDefaultProviderRegistry({ fetch: deps.fetch, now: deps.now }),
+		registry = createDefaultProviderRegistry({
+			okxRegion: deps.okxRegion,
+			fetch: deps.fetch,
+			now: deps.now
+		}),
 		now = () => Date.now(),
 		cacheTtlMs = DEFAULT_CACHE_TTL_MS
 	} = deps;
@@ -53,12 +58,15 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 		return Math.abs(fetchedClose - cachedClose) > tolerance;
 	}
 
+	function regionFor(instrument: string) {
+		return instrument.startsWith('OKX:') ? (deps.okxRegion ?? 'global') : 'global';
+	}
 	function readCachedCandles(instrument: string, timeframe: string): Candle[] {
 		const rows = db
 			.prepare(
-				`SELECT open_time AS openTime,open,high,low,close,volume FROM candles WHERE instrument=? AND timeframe=? AND is_closed=1 ORDER BY open_time`
+				`SELECT open_time AS openTime,open,high,low,close,volume FROM candles WHERE instrument=? AND timeframe=? AND region=? AND is_closed=1 ORDER BY open_time`
 			)
-			.all(instrument, timeframe);
+			.all(instrument, timeframe, regionFor(instrument));
 		return rows.map((row) => ({ ...row, isClosed: true }) as Candle);
 	}
 	function persistClosedCandles(
@@ -70,15 +78,26 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 		deps.signal?.throwIfAborted();
 		transaction(db, () => {
 			if (replace)
-				db.prepare('DELETE FROM candles WHERE instrument=? AND timeframe=?').run(
+				db.prepare('DELETE FROM candles WHERE instrument=? AND timeframe=? AND region=?').run(
 					instrument,
-					timeframe
+					timeframe,
+					regionFor(instrument)
 				);
 			const insert = db.prepare(
-				`INSERT OR REPLACE INTO candles(instrument,timeframe,open_time,open,high,low,close,volume,is_closed) VALUES(?,?,?,?,?,?,?,?,1)`
+				`INSERT OR REPLACE INTO candles(instrument,timeframe,open_time,open,high,low,close,volume,is_closed,region) VALUES(?,?,?,?,?,?,?,?,1,?)`
 			);
 			for (const c of candles)
-				insert.run(instrument, timeframe, c.openTime, c.open, c.high, c.low, c.close, c.volume);
+				insert.run(
+					instrument,
+					timeframe,
+					c.openTime,
+					c.open,
+					c.high,
+					c.low,
+					c.close,
+					c.volume,
+					regionFor(instrument)
+				);
 		});
 	}
 	async function getNativeCandles(
@@ -234,9 +253,9 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 				provider.provider === 'okx'
 					? db
 							.prepare(
-								'SELECT wire_symbol,price_decimals,volume_decimals FROM instruments WHERE id=?'
+								'SELECT wire_symbol,price_decimals,volume_decimals FROM instruments WHERE id=? AND region=?'
 							)
-							.get(parsed.id)
+							.get(parsed.id, regionFor(parsed.id))
 					: undefined;
 			const response = await getNativeCandles(
 				provider,

@@ -7,10 +7,12 @@ import {
 	parseInstrumentId,
 	type Instrument
 } from '#lib/types/market.ts';
+import { OKX_SERVICES } from '../okx/region.ts';
+import type { OkxRegion } from '#lib/types/market.ts';
 import type { MarketDataProvider } from './types.ts';
 
-async function getData(request: typeof fetch, path: string): Promise<unknown[]> {
-	const response = await request('https://openapi.okx.com/api/v5/' + path, {
+async function getData(request: typeof fetch, region: OkxRegion, path: string): Promise<unknown[]> {
+	const response = await request(OKX_SERVICES[region].rest + '/api/v5/' + path, {
 		signal: AbortSignal.timeout(10000)
 	});
 	if (!response.ok) throw Error('OKX HTTP ' + response.status);
@@ -104,12 +106,13 @@ function bucket(time: number, timeframe: Timeframe) {
 
 async function recent(
 	request: typeof fetch,
+	region: OkxRegion,
 	instId: string,
 	timeframe: Timeframe,
 	now: number
 ): Promise<Candle[]> {
 	const params = new URLSearchParams({ instId, bar: OKX_BARS[timeframe], limit: '300' });
-	const rows = await getData(request, 'market/candles?' + params.toString());
+	const rows = await getData(request, region, 'market/candles?' + params.toString());
 	const snapshots = new Map<number, Candle>();
 	for (const row of rows) {
 		const candle = parseOkxCandle(row);
@@ -120,7 +123,7 @@ async function recent(
 	if (candles.every((c) => bucket(c.openTime, timeframe) === c.openTime)) return candles;
 	if (timeframe === '1H') throw Error('Misaligned OKX hourly candles');
 	const source = timeframe === '1W' || timeframe === '1M' ? '1D' : '1H';
-	const parts = await recent(request, instId, source, now);
+	const parts = await recent(request, region, instId, source, now);
 	return aggregate(parts, TIMEFRAME_SECONDS[source], timeframe, now);
 }
 
@@ -154,7 +157,11 @@ function aggregate(parts: Candle[], step: number, timeframe: Timeframe, now: num
 	return result;
 }
 
-export function createOkxProvider(request = fetch, now = Date.now): MarketDataProvider {
+export function createOkxProvider(
+	request = fetch,
+	now = Date.now,
+	region: OkxRegion = 'global'
+): MarketDataProvider {
 	return {
 		provider: 'okx',
 		exchanges: ['OKX'],
@@ -164,12 +171,13 @@ export function createOkxProvider(request = fetch, now = Date.now): MarketDataPr
 			return parsed?.exchange === 'OKX' && parsed.symbol.includes('/');
 		},
 		async fetchCatalog() {
-			return catalog(await getData(request, 'public/instruments?instType=SPOT'), now());
+			return catalog(await getData(request, region, 'public/instruments?instType=SPOT'), now());
 		},
 		async fetchCandles({ symbol, timeframe, wireSymbol }) {
 			return {
 				candles: await recent(
 					request,
+					region,
 					wireSymbol ?? symbol.replace('/', '-'),
 					timeframe,
 					now() / 1000

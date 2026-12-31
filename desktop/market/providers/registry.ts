@@ -1,7 +1,7 @@
 import { createOkxProvider } from './okx.ts';
 import { type AlpacaConfig } from '../alpaca/config.ts';
 import type { KrakenLiveHub } from '../kraken/liveHub.ts';
-import type { DataProvider } from '#lib/types/market.ts';
+import type { OkxRegion, DataProvider } from '#lib/types/market.ts';
 import { createAlpacaProvider } from './alpaca.ts';
 import { createKrakenProvider } from './kraken.ts';
 import type { FetchFn, WebSocketFactory } from './transport.ts';
@@ -33,6 +33,7 @@ export function createProviderRegistry(providers: readonly MarketDataProvider[])
 
 export interface DefaultProviderRegistryOptions {
 	fetch?: FetchFn;
+	okxRegion?: OkxRegion;
 	krakenLiveHub?: KrakenLiveHub;
 	alpacaConfig?: AlpacaConfig | null;
 	alpacaLiveHub?: ProviderLiveHub;
@@ -49,7 +50,7 @@ export function createDefaultProviderRegistry(
 			fetch: options.fetch,
 			liveHub: options.krakenLiveHub
 		}),
-		createOkxProvider(options.fetch, options.now)
+		createOkxProvider(options.fetch, options.now, options.okxRegion)
 	];
 
 	if (options.alpacaConfig) {
