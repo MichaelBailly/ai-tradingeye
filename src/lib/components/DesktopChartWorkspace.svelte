@@ -357,6 +357,7 @@
 				instruments={$market.instruments}
 				loading={$market.loadingInstruments}
 				stale={$market.instrumentsStale}
+				catalogError={$market.instrumentsError}
 				usStocksAvailable={$market.providers.alpaca?.available ??
 					$market.instruments.some((i) => i.assetClass === 'us_equity')}
 				usStocksUnavailableReason={$market.providers.alpaca?.reason}
@@ -471,6 +472,19 @@
 		</div>
 	{/if}
 
+	{#if $market.unavailable}
+		<div
+			role="status"
+			data-testid="pair-unavailable"
+			class="shrink-0 bg-amber-500/10 px-3 py-2 text-xs text-amber-300"
+		>
+			{$market.selectedInstrument} is unavailable. Choose another Pair{$market.selectedInstrument.startsWith(
+				'OKX:'
+			)
+				? ' or change OKX Region'
+				: ''}.
+		</div>
+	{/if}
 	{#if selectedIsAlpacaStock && $market.errorCode === 'provider_unavailable' && $market.candles.length > 0}
 		<div
 			role="status"
@@ -675,6 +689,7 @@
 				preferencesManager.update((current) => ({ ...current, appSkin }))}
 			actions={chartAppearance}
 			providerSettings={trackedProviderSettings}
+			catalogError={$market.instrumentsError}
 			initialSection={settingsInitialSection}
 			onProviderConfigurationApplied={handleProviderConfigurationApplied}
 			onProviderCredentialsCleared={handleProviderCredentialsCleared}

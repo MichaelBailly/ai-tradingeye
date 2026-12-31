@@ -185,7 +185,10 @@ export interface DesktopCommands {
 		args: { query?: string; provider?: DataProvider };
 		result: InstrumentsResponse;
 	};
-	load_candles: { args: { instrument: string; timeframe: Timeframe }; result: CandlesResponse };
+	load_candles: {
+		args: { instrument: string; timeframe: Timeframe; cachedOnly?: boolean };
+		result: CandlesResponse;
+	};
 	backfill_history: {
 		args: { instrument: string; timeframe: Timeframe; jobId: string };
 		result: CandlesResponse;

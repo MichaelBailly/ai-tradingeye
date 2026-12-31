@@ -1338,3 +1338,30 @@ it('publishes healthy catalogs while OKX is pending and retries only the failed 
 	expect(h.snapshot.instrumentsError).toBeNull();
 	expect(h.snapshot.instruments).toHaveLength(2);
 });
+
+it('distinguishes an OKX outage from confirmed removal, preserving the selected chart through late replies', async () => {
+	const instrument = 'OKX:BTC/USDT';
+	const h = harness({ ...initial, instrument });
+	const old = deferred<InstrumentsResponse>();
+	h.transport.listInstruments
+		.mockReturnValueOnce(old.promise)
+		.mockRejectedValueOnce(Error('offline'));
+	const pending = h.session.ensureInstrumentsLoaded({ provider: 'okx' });
+	await h.session.ensureInstrumentsLoaded({ provider: 'okx', force: true });
+	expect(h.snapshot).toMatchObject({
+		selectedInstrument: instrument,
+		candles,
+		instrumentsStale: true,
+		unavailable: false
+	});
+	await h.session.ensureInstrumentsLoaded({ provider: 'okx', force: true });
+	old.reject(Error('obsolete'));
+	await pending;
+	expect(h.snapshot).toMatchObject({
+		selectedInstrument: instrument,
+		candles,
+		instrumentsStale: false,
+		unavailable: true,
+		status: 'stale'
+	});
+});

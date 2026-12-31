@@ -13,6 +13,7 @@ import type {
 import type { LiveClient, LiveClientCallbacks, LiveRecoveryReason } from '#lib/live/client.ts';
 
 export interface MarketSelection {
+	cachedOnly?: boolean;
 	instrument: string;
 	timeframe: Timeframe;
 	priceDecimals?: number;
@@ -30,6 +31,7 @@ export interface MarketDataSeed extends MarketSelection {
 }
 
 export interface MarketDataSnapshot {
+	unavailable: boolean;
 	selectedInstrument: string;
 	selectedTimeframe: Timeframe;
 	loadedInstrument: string;
@@ -66,6 +68,7 @@ export interface MarketDataAdapters {
 /** One page's market state. Construction and subscription never start I/O. */
 export function createMarketDataSession(initial: MarketDataSeed, adapters: MarketDataAdapters) {
 	let state: MarketDataSnapshot = {
+		unavailable: false,
 		selectedInstrument: initial.instrument,
 		loadedInstrument: initial.instrument,
 		selectedTimeframe: initial.timeframe,
@@ -128,8 +131,21 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					? ' catalog stale (cached results)'
 					: ' catalog unavailable')
 		);
+		const selected = state.selectedInstrument;
+		const selectedPair = selected.startsWith(provider.toUpperCase() + ':') && provider !== 'alpaca';
+		const confirmed = selectedPair && payload && !payload.stale && providers[provider]?.available;
+		const unavailable = confirmed
+			? !results.some((item) => item.id === selected)
+			: state.unavailable;
+		if (unavailable && !state.unavailable) {
+			cancelRecovery();
+			cancelArchive();
+			livePaused = true;
+			liveClient?.disconnect();
+		}
 		const match = results.find((item) => item.id === state.loadedInstrument);
 		publish({
+			unavailable,
 			instruments,
 			providers,
 			instrumentsError: failures.join(' · ') || null,
@@ -155,6 +171,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			!adapters.transport.backfillHistory ||
 			disposed ||
 			!liveClient ||
+			state.unavailable ||
 			state.error ||
 			!state.candles.length ||
 			!state.loadedInstrument.startsWith('KRAKEN:') ||
@@ -217,7 +234,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		if (disposed) return;
 		const previous = state;
 		state = { ...state, ...patch };
-		state.status = state.stale ? 'stale' : state.connectionStatus;
+		state.status = state.stale || state.unavailable ? 'stale' : state.connectionStatus;
 		if (
 			!livePaused &&
 			(previous.loadedInstrument !== state.loadedInstrument ||
@@ -261,7 +278,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		}, delay);
 	}
 	function runRecovery(reason: LiveRecoveryReason, expectedGeneration?: number): Promise<void> {
-		if (disposed) return Promise.resolve();
+		if (disposed || state.unavailable) return Promise.resolve();
 		if (
 			candleRequest !== null &&
 			(state.selectedInstrument !== state.loadedInstrument ||
@@ -412,7 +429,8 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					void runRecovery(reason);
 				}
 			});
-			liveClient.connect(state.loadedInstrument, state.loadedTimeframe);
+			if (state.loadedInstrument.startsWith('OKX:')) livePaused = true;
+			else liveClient.connect(state.loadedInstrument, state.loadedTimeframe);
 			startArchive();
 		},
 		dispose() {
@@ -450,6 +468,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			previous?.abort();
 			const ownsRequest = () => !disposed && candleRequest === controller;
 			publish({
+				unavailable: state.unavailable && instrument === state.selectedInstrument,
 				selectedInstrument: instrument,
 				selectedTimeframe: timeframe,
 				loadingInstrument: instrument !== state.loadedInstrument,
@@ -458,7 +477,10 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				errorCode: instrument === state.loadedInstrument ? state.errorCode : null
 			});
 			try {
-				const payload = await adapters.transport.loadCandles(selection, controller.signal);
+				const payload = await adapters.transport.loadCandles(
+					state.unavailable ? { ...selection, cachedOnly: true } : selection,
+					controller.signal
+				);
 				if (!ownsRequest()) return;
 				if (!payload || !Array.isArray(payload.candles)) {
 					throw new Error(payload?.error ?? `Unable to load ${instrument} (${timeframe})`);
@@ -467,8 +489,8 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				const nextTimeframe = payload.timeframe ?? timeframe;
 				const identityChanged =
 					state.loadedInstrument !== nextInstrument || state.loadedTimeframe !== nextTimeframe;
-				const shouldResumeLive = livePaused && !payload.stale;
-				if (shouldResumeLive || (identityChanged && !payload.stale)) {
+				const shouldResumeLive = livePaused && !payload.stale && !state.unavailable;
+				if (shouldResumeLive || (identityChanged && !payload.stale && !state.unavailable)) {
 					livePaused = false;
 				}
 				publishHistory({
@@ -517,6 +539,15 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			}
 		},
 		async refresh() {
+			const selected = state.selectedInstrument;
+			if (
+				selected.startsWith('OKX:') &&
+				(!state.providers.okx || state.providers.okx.stale || state.unavailable)
+			) {
+				await loadCatalog('okx', state.unavailable);
+				if (disposed || state.selectedInstrument !== selected) return;
+			}
+
 			return this.select(
 				{
 					instrument: state.selectedInstrument,
@@ -564,9 +595,21 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		async ensureInstrumentsLoaded(options?: { force?: boolean; provider?: DataProvider }) {
 			if (disposed) return;
 			await Promise.all(
-				(options?.provider ? [options.provider] : DATA_PROVIDERS).map((provider) =>
-					loadCatalog(provider, options?.force === true)
-				)
+				(options?.provider ? [options.provider] : DATA_PROVIDERS).map(async (provider) => {
+					const selected = state.selectedInstrument;
+					const recovering =
+						state.providers[provider]?.stale && selected.startsWith(provider.toUpperCase() + ':');
+					await loadCatalog(provider, options?.force === true);
+					if (
+						recovering &&
+						selected === state.selectedInstrument &&
+						!state.providers[provider]?.stale &&
+						!state.unavailable &&
+						state.stale &&
+						!candleRequest
+					)
+						await this.refresh();
+				})
 			);
 		},
 		async refreshInstruments() {

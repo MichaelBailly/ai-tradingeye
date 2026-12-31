@@ -281,6 +281,8 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 		iexCloseOverride: null
 	};
 
+	let okxMode = 'online';
+	let gate;
 	const server = http.createServer(async (req, res) => {
 		const parsedUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
 		const pathname = parsedUrl.pathname;
@@ -345,6 +347,21 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 			return;
 		}
 
+		if (pathname === '/control/okx/mode') {
+			okxMode = (await readJsonBody(req)).mode;
+			gate?.resolve();
+			gate = okxMode === 'hold' ? Promise.withResolvers() : null;
+			res.end('{}');
+			return;
+		}
+		if (pathname.startsWith('/okx/')) {
+			if (pathname.endsWith('/instruments')) await gate?.promise;
+			if (okxMode === 'offline') {
+				res.writeHead(503);
+				res.end('{}');
+				return;
+			}
+		}
 		if (pathname === '/okx/api/v5/public/instruments') {
 			res.end(
 				JSON.stringify({
@@ -352,7 +369,7 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 					data: [
 						{
 							instType: 'SPOT',
-							state: 'live',
+							state: okxMode === 'delisted' ? 'suspend' : 'live',
 							instId: 'BTC-USDT',
 							baseCcy: 'BTC',
 							quoteCcy: 'USDT',
