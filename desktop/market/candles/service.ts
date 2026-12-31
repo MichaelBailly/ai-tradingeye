@@ -254,7 +254,8 @@ export function createCandleService(deps: CandleServiceDeps): CandleService {
 	}
 
 	return {
-		async older({ instrument, timeframe }, signal) {
+		async older({ instrument, timeframe }, jobSignal) {
+			const signal = deps.signal ? AbortSignal.any([deps.signal, jobSignal]) : jobSignal;
 			const provider = registry.resolveInstrument(instrument);
 			const parsed = parseInstrumentId(instrument);
 			if (!parsed || !provider?.fetchOlder) throw Error('Invalid history selection');

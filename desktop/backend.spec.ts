@@ -472,3 +472,30 @@ it('cancels obsolete OKX reads and refreshes Global even after a quick round tri
 	await backend.command('list_instruments', {});
 	expect(refreshes).toBe(2);
 });
+
+it('stops OKX history retries when a throttled response arrives after a regional round trip', async () => {
+	const started = Promise.withResolvers<void>();
+	const delayed = Promise.withResolvers<Response>();
+	const historyHosts: string[] = [];
+	const { backend } = setup({
+		fetch: (input) => {
+			const url = new URL(input instanceof Request ? input.url : input);
+			if (url.pathname.endsWith('/candles')) return respondOkx({ code: '0', data: [okxRow(4)] });
+			historyHosts.push(url.host);
+			started.resolve();
+			return historyHosts.length === 1
+				? delayed.promise
+				: respondOkx({ code: '0', data: [okxRow(3)] });
+		}
+	});
+	await backend.command('load_candles', hourly);
+	const obsolete = backend.command('backfill_history', { ...hourly, jobId: 'old' });
+	await started.promise;
+	await backend.command('set_okx_region', { region: 'eea' });
+	await backend.command('set_okx_region', { region: 'global' });
+	delayed.resolve(Response.json({ code: '50011', data: [] }));
+	await expect(obsolete).rejects.toMatchObject({ code: 'provider_failure' });
+	expect(historyHosts).toEqual(['openapi.okx.com']);
+	const resumed = await backend.command('backfill_history', { ...hourly, jobId: 'new' });
+	expect(resumed.candles.map((c) => c.openTime)).toEqual([10800]);
+});
