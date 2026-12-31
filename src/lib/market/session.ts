@@ -103,14 +103,44 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			!liveClient ||
 			state.error ||
 			!state.candles.length ||
-			!state.loadedInstrument.startsWith('KRAKEN:') ||
-			!['1D', '1W', '1M'].includes(state.loadedTimeframe)
+			!(
+				state.loadedInstrument.startsWith('OKX:') ||
+				(state.loadedInstrument.startsWith('KRAKEN:') &&
+					['1D', '1W', '1M'].includes(state.loadedTimeframe))
+			)
 		)
 			return;
 		const selection = { instrument: state.loadedInstrument, timeframe: state.loadedTimeframe };
 		const controller = new AbortController();
-		const baseline = new Map(state.candles.map((c) => [c.openTime, c]));
 		archiveRequest = controller;
+		if (selection.instrument.startsWith('OKX:')) {
+			const backfill = adapters.transport.backfillHistory;
+			async function download() {
+				while (!controller.signal.aborted) {
+					const page = await backfill(selection, controller.signal);
+					if (
+						controller.signal.aborted ||
+						page.instrument !== selection.instrument ||
+						page.timeframe !== selection.timeframe ||
+						!page.candles.length
+					)
+						return;
+					const first = state.candles[0].openTime;
+					const older = page.candles.filter((c) => c.openTime < first);
+					if (!older.length) return;
+					publishHistory({
+						loadedInstrument: selection.instrument,
+						loadedTimeframe: selection.timeframe,
+						candles: older.concat(state.candles)
+					});
+				}
+			}
+			void download().catch(() => {
+				if (!controller.signal.aborted) archiveTimer = setTimeout(startArchive, 300_000);
+			});
+			return;
+		}
+		const baseline = new Map(state.candles.map((c) => [c.openTime, c]));
 		void adapters.transport
 			.backfillHistory(selection, controller.signal)
 			.then((payload) => {

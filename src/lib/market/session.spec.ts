@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { LiveClientCallbacks } from '#lib/live/client.ts';
 import {
 	createMarketDataSession,
+	type MarketSelection,
 	type MarketDataSeed,
 	type MarketDataTransport
 } from '#lib/market/session.ts';
@@ -1288,4 +1289,58 @@ it('retries silent archive failure after cooldown and cancels its retry timer on
 	} finally {
 		vi.useRealTimers();
 	}
+});
+
+it('prepends OKX intraday pages without replacing newer snapshots and stops at exhaustion', async () => {
+	const instrument = 'OKX:BTC/USDT';
+	const selection = { instrument, timeframe: '1H' } as const;
+	const old = deferred<CandlesResponse>();
+	const next = deferred<CandlesResponse>();
+	const backfillHistory = vi
+		.fn()
+		.mockReturnValueOnce(old.promise)
+		.mockReturnValueOnce(next.promise)
+		.mockResolvedValue({ ...selection, stale: false, candles: [] });
+	const session = createMarketDataSession(
+		{ ...initial, ...selection },
+		{
+			transport: {
+				loadCandles: vi
+					.fn()
+					.mockImplementation((s: MarketSelection) =>
+						Promise.resolve(candlesPayload(s.instrument, s.timeframe))
+					),
+				listInstruments: vi.fn(),
+				backfillHistory
+			},
+			createLiveClient: () => ({
+				connect() {},
+				subscribe() {},
+				disconnect() {},
+				getStatus: () => 'live'
+			})
+		}
+	);
+	let visible = initial.candles;
+	session.subscribe((s) => (visible = s.candles));
+	session.start();
+	expect(backfillHistory).toHaveBeenCalledOnce();
+	await session.select({ instrument: 'KRAKEN:BTC/USD', timeframe: '1H' });
+	await session.select(selection);
+	expect((backfillHistory.mock.calls[0][1] as AbortSignal).aborted).toBe(true);
+	old.resolve({ ...selection, stale: false, candles: [{ ...candles[0], openTime: 1 }] });
+	next.resolve({
+		...selection,
+		stale: false,
+		candles: [
+			{ ...candles[0], openTime: 2, isClosed: true },
+			{ ...candles[0], close: 1 }
+		]
+	});
+	await vi.waitFor(() => expect(backfillHistory).toHaveBeenCalledTimes(3));
+	expect(visible.map((c) => [c.openTime, c.close])).toEqual([
+		[2, 105],
+		[candles[0].openTime, 200]
+	]);
+	session.dispose();
 });
