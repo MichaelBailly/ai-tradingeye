@@ -61,6 +61,17 @@ export interface MarketDataAdapters {
 	maxRecoveryBackoffMs?: number;
 }
 
+// OKX caches can lag the socket. Spot volume is cumulative within a bucket.
+function repairOkxHistory(current: Candle[], received: Candle[]) {
+	const merged = new Map(current.map((c) => [c.openTime, c]));
+	for (const candle of received) {
+		const prior = merged.get(candle.openTime);
+		if (!prior || (!prior.isClosed && (candle.isClosed || candle.volume > prior.volume)))
+			merged.set(candle.openTime, candle);
+	}
+	return [...merged.values()].sort((a, b) => a.openTime - b.openTime);
+}
+
 /** One page's market state. Construction and subscription never start I/O. */
 export function createMarketDataSession(initial: MarketDataSeed, adapters: MarketDataAdapters) {
 	let state: MarketDataSnapshot = {
@@ -268,11 +279,17 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				}
 				const nextInstrument = payload.instrument ?? selection.instrument;
 				const nextTimeframe = payload.timeframe ?? selection.timeframe;
+				const candles =
+					nextInstrument.startsWith('OKX:') &&
+					nextInstrument === state.loadedInstrument &&
+					nextTimeframe === state.loadedTimeframe
+						? repairOkxHistory(state.candles, payload.candles)
+						: payload.candles;
 				if (payload.stale) {
 					publishHistory({
 						loadedInstrument: nextInstrument,
 						loadedTimeframe: nextTimeframe,
-						candles: payload.candles,
+						candles,
 						stale: true,
 						error: payload.error ?? null,
 						errorCode: null,
@@ -291,7 +308,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				publishHistory({
 					loadedInstrument: nextInstrument,
 					loadedTimeframe: nextTimeframe,
-					candles: payload.candles,
+					candles,
 					stale: false,
 					error: payload.error ?? null,
 					errorCode: null,

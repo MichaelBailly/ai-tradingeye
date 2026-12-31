@@ -22,6 +22,8 @@ export interface LiveOhlcUpdate {
 	 * and must not clobber a larger accumulated volume already loaded from REST.
 	 */
 	partialVolume?: boolean;
+	/** Native snapshots include the provider's completion flag. */
+	isClosed?: boolean;
 }
 
 interface DailyRollupTracker {
@@ -79,7 +81,7 @@ function mergeTotalCandleUpdate(
 					low: update.low,
 					close: update.close,
 					volume: update.volume,
-					isClosed: false
+					isClosed: update.isClosed ?? false
 				}
 			],
 			rollupTracker: null
@@ -100,6 +102,8 @@ function mergeTotalCandleUpdate(
 	}
 
 	if (updateTime === lastTime) {
+		if (update.isClosed !== undefined && (last.isClosed || update.volume < last.volume))
+			return { candles, rollupTracker: null };
 		const updated: Candle = {
 			openTime: last.openTime,
 			open: last.open,
@@ -107,7 +111,7 @@ function mergeTotalCandleUpdate(
 			low: Math.min(last.low, update.low),
 			close: update.close,
 			volume: update.partialVolume ? Math.max(last.volume, update.volume) : update.volume,
-			isClosed: false
+			isClosed: update.isClosed ?? false
 		};
 		const next = candles.slice();
 		next[lastIndex] = updated;
@@ -127,7 +131,7 @@ function mergeTotalCandleUpdate(
 		low: update.low,
 		close: update.close,
 		volume: update.volume,
-		isClosed: false
+		isClosed: update.isClosed ?? false
 	});
 
 	return {

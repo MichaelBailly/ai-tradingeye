@@ -1289,3 +1289,34 @@ it('retries silent archive failure after cooldown and cancels its retry timer on
 		vi.useRealTimers();
 	}
 });
+
+it('keeps completed and newer OKX snapshots across UTC month rollover and a lagging recovery', async () => {
+	const instrument = 'OKX:BTC/TRY';
+	const timeframe = '1M';
+	const h = harness({ ...initial, instrument, timeframe });
+	h.session.start();
+	const january = { ...candles[0], close: 108, volume: 1200, isClosed: true };
+	const february = {
+		...candles[0],
+		openTime: Date.parse('2024-02-01') / 1000,
+		close: 107,
+		volume: 24
+	};
+	const send = (c: Candle) =>
+		h.callbacks.onUpdate([{ ...c, instrument, timeframe, volumeMode: 'total' }]);
+	send(january);
+	send(candles[0]);
+	send(february);
+	send(february);
+	send({ ...february, close: 101, volume: 19 });
+	expect(h.snapshot.candles).toEqual([january, february]);
+	h.transport.loadCandles.mockResolvedValueOnce({
+		instrument,
+		timeframe,
+		stale: false,
+		candles: [{ ...february, close: 101, volume: 19 }]
+	});
+	await h.session.requestRecovery('resume');
+	expect(h.snapshot.candles).toEqual([january, february]);
+	h.session.dispose();
+});
