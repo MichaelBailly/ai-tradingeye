@@ -269,6 +269,9 @@ it('reports unavailable cached Pairs without requesting Alpaca setup', async () 
 	expect(result.error).not.toMatch(/alpaca/i);
 });
 
+function respondOkx(data: unknown) {
+	return Promise.resolve(Response.json(data));
+}
 const hourly = { instrument: 'OKX:BTC/USDT', timeframe: '1H' } as const;
 function okxRow(hour: number, close = '11') {
 	return [String(hour * 3600000), '10', '12', '9', close, '7', '77', '77', '1'];
@@ -276,12 +279,12 @@ function okxRow(hour: number, close = '11') {
 it('resumes OKX history at committed buckets, ignoring overlaps and retaining exhaustion across resets', async () => {
 	const cursors: string[] = [];
 	const { backend } = setup({
-		fetch: async (input) => {
-			const url = new URL(String(input));
-			if (url.pathname.endsWith('/candles')) return Response.json({ code: '0', data: [okxRow(4)] });
+		fetch: (input) => {
+			const url = new URL(input instanceof Request ? input.url : input);
+			if (url.pathname.endsWith('/candles')) return respondOkx({ code: '0', data: [okxRow(4)] });
 			const cursor = url.searchParams.get('after')!;
 			cursors.push(cursor);
-			return Response.json({
+			return respondOkx({
 				code: '0',
 				data: cursor === '14400000' ? [okxRow(4, '10'), okxRow(3), okxRow(3), okxRow(2)] : []
 			});
@@ -308,9 +311,11 @@ it('retries throttled OKX history, leaving a duplicate-only page resumable', asy
 		{ code: '0', data: [okxRow(3)] }
 	];
 	const { backend } = setup({
-		fetch: async (input) =>
-			Response.json(
-				String(input).includes('history-candles') ? pages.shift() : { code: '0', data: [okxRow(4)] }
+		fetch: (input) =>
+			respondOkx(
+				new URL(input instanceof Request ? input.url : input).href.includes('history-candles')
+					? pages.shift()
+					: { code: '0', data: [okxRow(4)] }
 			)
 	});
 	await backend.command('load_candles', hourly);

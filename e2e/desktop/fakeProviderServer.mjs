@@ -281,6 +281,7 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 		iexCloseOverride: null
 	};
 
+	const history = { mode: '', held: 0, cancelled: 0, cursors: [] };
 	const server = http.createServer(async (req, res) => {
 		const parsedUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
 		const pathname = parsedUrl.pathname;
@@ -345,6 +346,44 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 			return;
 		}
 
+		if (pathname === '/control/okx/history') {
+			if (req.method === 'POST') history.mode = parsedUrl.searchParams.get('mode');
+			res.end(JSON.stringify(history));
+			return;
+		}
+		if (history.mode === 'offline' && pathname.startsWith('/okx/api/v5/market/')) {
+			res.writeHead(503);
+			res.end('{}');
+			return;
+		}
+		if (pathname === '/okx/api/v5/market/history-candles') {
+			const data = [];
+			if (history.mode && parsedUrl.searchParams.get('bar') === '1H') {
+				const after = Number(parsedUrl.searchParams.get('after'));
+				history.cursors.push(after);
+				if (after === (BASE_TIME - 3600) * 1000 && history.mode === 'hold') {
+					history.held++;
+					res.on('close', () => {
+						history.cancelled++;
+					});
+					return;
+				}
+				if (after > (BASE_TIME - 7200) * 1000)
+					data.push([
+						String(after - 3600000),
+						'53000',
+						'54000',
+						'52000',
+						'53100',
+						'1',
+						'53100',
+						'53100',
+						'1'
+					]);
+			}
+			res.end(JSON.stringify({ code: '0', data }));
+			return;
+		}
 		if (pathname === '/okx/api/v5/public/instruments') {
 			res.end(
 				JSON.stringify({

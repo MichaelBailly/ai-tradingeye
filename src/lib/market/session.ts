@@ -114,7 +114,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		const controller = new AbortController();
 		archiveRequest = controller;
 		if (selection.instrument.startsWith('OKX:')) {
-			const backfill = adapters.transport.backfillHistory;
+			const backfill = adapters.transport.backfillHistory.bind(adapters.transport);
 			async function download() {
 				while (!controller.signal.aborted) {
 					const page = await backfill(selection, controller.signal);
