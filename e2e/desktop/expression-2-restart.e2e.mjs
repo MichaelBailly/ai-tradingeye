@@ -65,6 +65,42 @@ console.log(
 	);
 	await browser.keys('Escape');
 
+	// Verify the multi-Instrument ratio Drawing survived Electron restart and that reversing the ratio,
+	// changing Exchange, or rewriting division as reciprocal multiplication isolates Drawings
+	await $('[data-testid="instrument-switcher-trigger"]').click();
+	await $('[data-testid="instrument-search-input"]').setValue('BTCUSD / ETHUSD');
+	await browser.keys('Enter');
+	await $('[data-testid="instrument-switcher-popover"]').waitForExist({ reverse: true });
+	await browser.waitUntil(
+		async () =>
+			(await page.getAttribute('data-loaded-instrument')) === 'KRAKEN:BTC/USD / KRAKEN:ETH/USD' &&
+			Number(await page.getAttribute('data-drawing-count')) === 1,
+		{
+			timeout: 15_000,
+			timeoutMsg:
+				'Expected multi-Instrument ratio KRAKEN:BTC/USD / KRAKEN:ETH/USD Drawing to survive Electron restart'
+		}
+	);
+	for (const [draft, canonical] of [
+		['ETHUSD / BTCUSD', 'KRAKEN:ETH/USD / KRAKEN:BTC/USD'],
+		['BTCUSD * (1 / ETHUSD)', 'KRAKEN:BTC/USD * (1 / KRAKEN:ETH/USD)'],
+		['OKX:BTC/USDT / KRAKEN:ETH/USD', 'OKX:BTC/USDT / KRAKEN:ETH/USD']
+	]) {
+		await $('[data-testid="instrument-switcher-trigger"]').click();
+		await $('[data-testid="instrument-search-input"]').setValue(draft);
+		await browser.keys('Enter');
+		await $('[data-testid="instrument-switcher-popover"]').waitForExist({ reverse: true });
+		await browser.waitUntil(
+			async () =>
+				(await page.getAttribute('data-loaded-instrument')) === canonical &&
+				Number(await page.getAttribute('data-drawing-count')) === 0,
+			{
+				timeout: 15_000,
+				timeoutMsg: `Expected ${canonical} to isolate Drawings from KRAKEN:BTC/USD / KRAKEN:ETH/USD`
+			}
+		);
+	}
+
 	// Return to OKX:BTC/USDT * 3 / 2 before switching OKX Region back to Global
 	await $('[data-testid="instrument-switcher-trigger"]').click();
 	await $('[data-testid="instrument-search-input"]').setValue('OKX:BTC/USDT * 3 / 2');

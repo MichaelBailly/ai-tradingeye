@@ -100,6 +100,33 @@ console.log(
 	);
 	await browser.keys('Escape');
 
+	// Create a Drawing on a multi-Instrument ratio (BTCUSD / ETHUSD -> KRAKEN:BTC/USD / KRAKEN:ETH/USD)
+	await $('[data-testid="instrument-switcher-trigger"]').click();
+	await $('[data-testid="instrument-search-input"]').setValue('BTCUSD / ETHUSD');
+	await browser.keys('Enter');
+	await $('[data-testid="instrument-switcher-popover"]').waitForExist({ reverse: true });
+	await browser.waitUntil(
+		async () =>
+			(await page.getAttribute('data-loaded-instrument')) === 'KRAKEN:BTC/USD / KRAKEN:ETH/USD' &&
+			(await page.getAttribute('data-latest-volume')) === '0' &&
+			Number(await page.getAttribute('data-latest-close')) > 10,
+		{
+			timeout: 15_000,
+			timeoutMsg: 'Expected multi-Instrument ratio KRAKEN:BTC/USD / KRAKEN:ETH/USD to load'
+		}
+	);
+	await $('[data-testid="tool-horizontal-line"]').click();
+	await browser
+		.action('pointer', { parameters: { pointerType: 'mouse' } })
+		.move({ origin: canvas, x: 0, y: 0 })
+		.down()
+		.up()
+		.perform();
+	await browser.waitUntil(async () => Number(await page.getAttribute('data-drawing-count')) === 1, {
+		timeout: 10_000,
+		timeoutMsg: 'Expected Horizontal Line drawing to persist on KRAKEN:BTC/USD / KRAKEN:ETH/USD'
+	});
+
 	// Equivalent spelling keeps the same Drawing attached on OKX:BTC/USDT * 3 / 2
 	await $('[data-testid="instrument-switcher-trigger"]').click();
 	await $('[data-testid="instrument-search-input"]').setValue('((okx:btc-usdt * 3) / 2)');

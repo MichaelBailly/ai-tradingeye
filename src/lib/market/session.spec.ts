@@ -3712,7 +3712,8 @@ describe('Chart Expression constituent feed status and failure recovery (#206)',
 					assetClass: 'crypto',
 					base: 'BTC',
 					quote: 'USD',
-					name: 'Bitcoin / US Dollar',
+					displayName: 'BTC/USD',
+					wireSymbol: 'BTC/USD',
 					priceDecimals: 1,
 					volumeDecimals: 4
 				}
@@ -3736,7 +3737,8 @@ describe('Chart Expression constituent feed status and failure recovery (#206)',
 					assetClass: 'crypto',
 					base: 'BTC',
 					quote: 'USDT',
-					name: 'Bitcoin / Tether',
+					displayName: 'BTC/USDT',
+					wireSymbol: 'BTC/USDT',
 					priceDecimals: 1,
 					volumeDecimals: 4
 				}

@@ -14,13 +14,7 @@ const COMPACT_CRYPTO_PAIR_RE =
 	/^[A-Z0-9]{3,}(?:USDT|USDC|USD|EUR|GBP|JPY|CAD|AUD|CHF|BTC|XBT|ETH)$/;
 
 export type ExpressionTokenKind =
-	| 'number'
-	| 'identifier'
-	| 'operator'
-	| 'lparen'
-	| 'rparen'
-	| 'other'
-	| 'eof';
+	'number' | 'identifier' | 'operator' | 'lparen' | 'rparen' | 'other' | 'eof';
 
 export interface ExpressionToken {
 	kind: ExpressionTokenKind;
