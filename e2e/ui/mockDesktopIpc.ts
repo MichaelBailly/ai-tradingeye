@@ -20,6 +20,7 @@ import type {
 	UpdateDrawingInput
 } from '../../src/lib/types/drawings.ts';
 import type { DrawingTemplate } from '../../src/lib/types/drawingTemplates.ts';
+import type { Candle } from '../../src/lib/types/market.ts';
 
 export interface MockDesktopOptions {
 	startupMode?: 'ready' | 'storage_failure_then_ready';
@@ -30,6 +31,7 @@ export interface MockDesktopOptions {
 	initialTimeframe?: '1H' | '4H' | '1D' | '1W' | '1M';
 	preferencesLoadWarning?: string | null;
 	initialPrepareShutdownMode?: 'ready' | 'timeout_then_ready' | 'write_failure_then_ready';
+	customSeries?: Record<string, Candle[]>;
 }
 
 interface PersistedMockState {
@@ -318,6 +320,9 @@ export async function installMockDesktopIpc(
 			];
 
 			function makeSeries(instrument: string, timeframe: string, closeOverride?: number) {
+				if (opts.customSeries?.[instrument]) {
+					return opts.customSeries[instrument].map((candle) => ({ ...candle }));
+				}
 				const basePrice =
 					instrument === 'KRAKEN:ETH/USD'
 						? 3200
