@@ -796,3 +796,90 @@ test('charts a single-Instrument arithmetic expression, updates live Forming Can
 	await expect(page.getByTestId('legend-volume')).toBeVisible();
 	await expect(chartContainer).toHaveAttribute('data-hide-volume', 'false');
 });
+
+test('persists Drawings by canonical Chart Expression identity across spellings, Timeframes, distinct expressions, and ordinary Instruments', async ({
+	page
+}) => {
+	await installMockDesktopIpc(page, { alpacaConfigured: true });
+	await page.goto('/');
+
+	const chartPage = page.getByTestId('desktop-chart-page');
+	const canvas = page.getByTestId('candlestick-canvas');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '0');
+
+	async function placeHorizontalLine(offsetYRatio: number): Promise<void> {
+		const box = await canvas.boundingBox();
+		if (!box) throw new Error('Missing canvas bounding box');
+		await page.getByTestId('tool-horizontal-line').click();
+		await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * offsetYRatio);
+	}
+
+	async function selectExpression(draft: string, expectedCanonical: string): Promise<void> {
+		await page.getByTestId('instrument-switcher-trigger').click();
+		const searchInput = page.getByTestId('instrument-search-input');
+		await searchInput.fill(draft);
+		await searchInput.press('Enter');
+		await expect(chartPage).toHaveAttribute('data-loaded-instrument', expectedCanonical);
+	}
+
+	// 1. Create 1 Drawing on ordinary Instrument KRAKEN:BTC/USD
+	await placeHorizontalLine(0.45);
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '1');
+
+	// 2. Switch to Chart Expression BTCUSD * 3 / 2 — isolated from ordinary BTC/USD
+	await selectExpression('BTCUSD * 3 / 2', 'KRAKEN:BTC/USD * 3 / 2');
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '0');
+
+	// Create 2 Drawings on KRAKEN:BTC/USD * 3 / 2 so counts distinguish it from ordinary BTC/USD
+	await placeHorizontalLine(0.35);
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '1');
+	await placeHorizontalLine(0.6);
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '2');
+
+	// 3. Equivalent spellings (case, whitespace, redundant parens, explicit qualifier) and Timeframes share Drawings
+	for (const tf of ['1H', '4H', '1D'] as const) {
+		await page.getByTestId(`timeframe-btn-${tf}`).click();
+		await expect(chartPage).toHaveAttribute('data-loaded-timeframe', tf);
+		await expect(chartPage).toHaveAttribute('data-drawing-count', '2');
+	}
+
+	for (const equivalent of ['btcusd*3/2', '((KRAKEN:BTC/USD * 3) / 2)', 'kraken:btc-usd * 3 / 2']) {
+		await selectExpression(equivalent, 'KRAKEN:BTC/USD * 3 / 2');
+		await expect(chartPage).toHaveAttribute('data-drawing-count', '2');
+	}
+
+	// 4. Distinct operand order, meaningful grouping, operations, and reciprocal rewrites isolate Drawings
+	const distinctCases: ReadonlyArray<[string, string]> = [
+		['3 * BTCUSD / 2', '3 * KRAKEN:BTC/USD / 2'],
+		['BTCUSD * (3 / 2)', 'KRAKEN:BTC/USD * (3 / 2)'],
+		['BTCUSD * 3 * 2', 'KRAKEN:BTC/USD * 3 * 2'],
+		['BTCUSD * 3 * (1 / 2)', 'KRAKEN:BTC/USD * 3 * (1 / 2)']
+	];
+	for (const [draft, canonical] of distinctCases) {
+		await selectExpression(draft, canonical);
+		await expect(chartPage).toHaveAttribute('data-drawing-count', '0');
+	}
+
+	// 5. Distinct Exchange choices own separate Drawings even for the same Pair
+	await selectExpression('OKX:BTC/USDT * 2', 'OKX:BTC/USDT * 2');
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '0');
+	await placeHorizontalLine(0.5);
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '1');
+
+	await selectExpression('KRAKEN:BTC/USDT * 2', 'KRAKEN:BTC/USDT * 2');
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '0');
+
+	await selectExpression('(okx:btc-usdt*2)', 'OKX:BTC/USDT * 2');
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '1');
+
+	// 6. Switching away and back restores both ordinary Instrument Drawings and expression Drawings
+	await page.getByTestId('instrument-switcher-trigger').click();
+	await page.getByTestId('instrument-search-input').fill('BTC/USD');
+	await page.getByTestId('instrument-search-input').press('Enter');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '1');
+
+	await selectExpression('((kraken:btc/usd * 3) / 2)', 'KRAKEN:BTC/USD * 3 / 2');
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '2');
+});

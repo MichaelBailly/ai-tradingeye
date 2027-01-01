@@ -238,6 +238,32 @@ export async function installMockDesktopIpc(
 					volumeDecimals: 8
 				},
 				{
+					id: 'KRAKEN:BTC/USDT',
+					provider: 'kraken',
+					assetClass: 'crypto',
+					exchange: 'KRAKEN',
+					symbol: 'BTC/USDT',
+					displayName: 'BTC/USDT',
+					base: 'BTC',
+					quote: 'USDT',
+					wireSymbol: 'BTC/USDT',
+					priceDecimals: 1,
+					volumeDecimals: 8
+				},
+				{
+					id: 'OKX:BTC/USDT',
+					provider: 'okx',
+					assetClass: 'crypto',
+					exchange: 'OKX',
+					symbol: 'BTC/USDT',
+					displayName: 'BTC/USDT',
+					base: 'BTC',
+					quote: 'USDT',
+					wireSymbol: 'BTC-USDT',
+					priceDecimals: 1,
+					volumeDecimals: 8
+				},
+				{
 					id: 'KRAKEN:ETH/USD',
 					provider: 'kraken',
 					assetClass: 'crypto',
@@ -389,7 +415,7 @@ export async function installMockDesktopIpc(
 					const q = asString(args.query).trim().toLowerCase();
 					const alpacaAvailable = persisted.providerConfig.alpaca.configured;
 					const available = INSTRUMENTS.filter(
-						(i) => i.provider === 'kraken' || alpacaAvailable
+						(i) => i.provider === 'kraken' || i.provider === 'okx' || alpacaAvailable
 					).filter(
 						(i) =>
 							!q ||
@@ -403,6 +429,7 @@ export async function installMockDesktopIpc(
 						syncedAt: Date.now(),
 						providers: {
 							kraken: { available: true },
+							okx: { available: true },
 							alpaca: alpacaAvailable
 								? { available: true }
 								: { available: false, reason: 'Configure Alpaca in settings to enable US Stocks' }
@@ -431,7 +458,7 @@ export async function installMockDesktopIpc(
 					loadCandlesCalls += 1;
 					const instrument = asString(args.instrument, 'KRAKEN:BTC/USD');
 					const timeframe = args.timeframe;
-					const isStock = !instrument.startsWith('KRAKEN:');
+					const isStock = !instrument.startsWith('KRAKEN:') && !instrument.startsWith('OKX:');
 					if (isStock && !persisted.providerConfig.alpaca.configured) {
 						return Promise.reject(
 							makeIpcError(
