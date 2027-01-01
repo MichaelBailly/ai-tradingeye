@@ -807,7 +807,11 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				}
 				const primaryPayload = payloads[0];
 				if (anyStale) {
-					if (targetExpr && state.candles.length > 0 && targetSelection === state.loadedInstrument) {
+					if (
+						targetExpr &&
+						state.candles.length > 0 &&
+						targetSelection === state.loadedInstrument
+					) {
 						publish({
 							stale: true,
 							error: firstError,
@@ -1098,7 +1102,8 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					}
 				}
 				const hadExpressionStale = targetExpr !== null && state.stale;
-				const shouldResumeLive = (livePaused || hadExpressionStale) && !anyStale && !state.unavailable;
+				const shouldResumeLive =
+					(livePaused || hadExpressionStale) && !anyStale && !state.unavailable;
 				if (shouldResumeLive || (identityChanged && !anyStale && !state.unavailable)) {
 					livePaused = false;
 				}

@@ -150,6 +150,7 @@
 	);
 	const selectedExpression = $derived(parseResolvedExpression($market.selectedInstrument));
 	const selectedIsExpression = $derived(isChartExpression($market.selectedInstrument));
+	const loadedIsExpression = $derived(isChartExpression($market.loadedInstrument));
 	const selectedHasOkx = $derived(
 		selectedExpression
 			? selectedExpression.instruments.some((id) => id.startsWith('OKX:'))
@@ -354,7 +355,7 @@
 	function handleProviderCredentialsCleared(): void {
 		void market.ensureInstrumentsLoaded({ provider: 'alpaca', force: true });
 		if (selectedIsAlpacaStock) {
-			market.disconnectProvider('Configure Alpaca to continue.', 'provider_unavailable');
+			market.disconnectProvider('Configure Alpaca to continue.', 'provider_unavailable', 'alpaca');
 		}
 	}
 </script>
@@ -435,7 +436,11 @@
 			>
 				<SettingsGearIcon />
 			</button>
-			<ConnectionStatusBadge status={$market.status} error={$market.error} />
+			<ConnectionStatusBadge
+				status={$market.status}
+				error={$market.error}
+				constituents={loadedIsExpression ? $market.constituentStatuses : []}
+			/>
 			{#if $market.stale && $market.candles.length > 0}
 				<button
 					type="button"
