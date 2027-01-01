@@ -121,6 +121,14 @@ export function isChartExpression(selection: string): boolean {
 	return parseResolvedExpression(selection) !== null;
 }
 
+export function canonicalizeChartSelection(selection: string): string | null {
+	const parsedInstrument = parseInstrumentId(selection);
+	if (parsedInstrument) return parsedInstrument.id;
+
+	const parsedExpression = parseResolvedExpression(selection);
+	return parsedExpression ? parsedExpression.canonical : null;
+}
+
 export function isValidChartSelection(selection: string): boolean {
-	return isValidInstrumentId(selection) || isChartExpression(selection);
+	return canonicalizeChartSelection(selection) !== null;
 }
