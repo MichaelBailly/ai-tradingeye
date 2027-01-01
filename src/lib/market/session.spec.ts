@@ -6,7 +6,13 @@ import {
 	type MarketDataSeed,
 	type MarketDataTransport
 } from '#lib/market/session.ts';
-import type { Candle, CandlesResponse, InstrumentsResponse, Timeframe } from '#lib/types/market.ts';
+import {
+	isGapCandle,
+	type Candle,
+	type CandlesResponse,
+	type InstrumentsResponse,
+	type Timeframe
+} from '#lib/types/market.ts';
 
 const candles: Candle[] = [
 	{ openTime: 1704067200, open: 100, high: 110, low: 90, close: 105, volume: 1000, isClosed: false }
@@ -2267,6 +2273,101 @@ describe('Multi-Instrument Chart Expressions in Market Data Session', () => {
 		expect(h.snapshot.loadedInstrument).toBe('KRAKEN:BTC/USD');
 		expect(h.snapshot.candles[0].close).toBe(40_500);
 		expect(h.snapshot.status).not.toBe('stale');
+
+		h.session.dispose();
+	});
+
+	it('reserves explained gap slots for AAPL / (NVDA - 100) when NVDA ranges 90-120, 90-100, or 100-120 while omitting market closures', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		// Fri, Mon (90-120 gap), Tue (90-100 gap), Wed (100-120 gap), Thu (defined) — Sat/Sun omitted
+		const fri = 1704412800; // 2024-01-05
+		const mon = 1704672000; // 2024-01-08 (weekend omitted between fri and mon)
+		const tue = 1704758400; // 2024-01-09
+		const wed = 1704844800; // 2024-01-10
+		const thu = 1704931200; // 2024-01-11
+
+		const aaplCandles: Candle[] = [
+			{ openTime: fri, open: 200, high: 220, low: 190, close: 210, volume: 100, isClosed: true },
+			{ openTime: mon, open: 200, high: 220, low: 190, close: 210, volume: 100, isClosed: true },
+			{ openTime: tue, open: 200, high: 220, low: 190, close: 210, volume: 100, isClosed: true },
+			{ openTime: wed, open: 200, high: 220, low: 190, close: 210, volume: 100, isClosed: true },
+			{ openTime: thu, open: 200, high: 220, low: 190, close: 210, volume: 100, isClosed: false }
+		];
+		const nvdaCandles: Candle[] = [
+			{ openTime: fri, open: 110, high: 120, low: 105, close: 115, volume: 100, isClosed: true },
+			// Interior zero: 90..120 -> denom [-10, 20]
+			{ openTime: mon, open: 95, high: 120, low: 90, close: 110, volume: 100, isClosed: true },
+			// Upper endpoint zero: 90..100 -> denom [-10, 0]
+			{ openTime: tue, open: 92, high: 100, low: 90, close: 98, volume: 100, isClosed: true },
+			// Lower endpoint zero: 100..120 -> denom [0, 20]
+			{ openTime: wed, open: 105, high: 120, low: 100, close: 115, volume: 100, isClosed: true },
+			// Strictly negative denom: 80..95 -> denom [-20, -5]
+			{ openTime: thu, open: 90, high: 95, low: 80, close: 85, volume: 100, isClosed: false }
+		];
+
+		h.transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'NASDAQ:AAPL')
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: aaplCandles,
+					stale: false
+				});
+			return Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: nvdaCandles,
+				stale: false
+			});
+		});
+
+		await h.session.select({
+			instrument: 'NASDAQ:AAPL / (NASDAQ:NVDA - 100)',
+			timeframe: '1D'
+		});
+
+		const result = h.snapshot.candles;
+		expect(result.map((c) => c.openTime)).toEqual([fri, mon, tue, wed, thu]);
+
+		// Friday is defined
+		expect(isGapCandle(result[0])).toBe(false);
+		expect(result[0].open).toBeCloseTo(200 / 10, 10);
+		expect(result[0].close).toBeCloseTo(210 / 15, 10);
+
+		// Monday (90-120), Tuesday (90-100), Wednesday (100-120) are reserved explained gap slots
+		for (const idx of [1, 2, 3]) {
+			expect(isGapCandle(result[idx])).toBe(true);
+			expect(result[idx].gapReason).toMatch(/denominator.*zero/i);
+			expect(result[idx].isClosed).toBe(true);
+			expect(result[idx].volume).toBe(0);
+		}
+
+		// Thursday is defined (negative denominator range [-20, -5])
+		expect(isGapCandle(result[4])).toBe(false);
+		expect(result[4].open).toBeCloseTo(200 / -10, 10);
+		expect(result[4].close).toBeCloseTo(210 / -15, 10);
+		expect(result[4].isClosed).toBe(false);
+
+		// Live update widening Thursday NVDA high to 100 turns the Forming Candle into an explained gap
+		const nvdaClient = h.clientFor('NASDAQ:NVDA')!;
+		nvdaClient.callbacks.onUpdate([
+			{
+				instrument: 'NASDAQ:NVDA',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime: thu,
+				open: 90,
+				high: 100,
+				low: 80,
+				close: 95,
+				volume: 150
+			}
+		]);
+		expect(isGapCandle(h.snapshot.candles[4])).toBe(true);
+		expect(h.snapshot.candles[4].gapReason).toMatch(/denominator.*zero/i);
+		expect(h.snapshot.candles[4].isClosed).toBe(false);
 
 		h.session.dispose();
 	});

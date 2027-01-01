@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Candle, Instrument } from '#lib/types/market.ts';
+import { isGapCandle, type Candle, type Instrument } from '#lib/types/market.ts';
 import {
 	evaluateExpressionCandle,
 	extractOperandAtCursor,
@@ -569,8 +569,82 @@ describe('Chart Expressions', () => {
 		const selfDivAcrossZero = resolveChartExpression('(AAPL - 200) / (AAPL - 200)', CATALOG);
 		expect(selfDivAcrossZero.ok).toBe(true);
 		if (!selfDivAcrossZero.ok) return;
-		expect(
-			evaluateExpressionCandle(selfDivAcrossZero.value.ast, { 'NASDAQ:AAPL': aapl })
-		).toBeNull();
+		const selfDivGap = evaluateExpressionCandle(selfDivAcrossZero.value.ast, {
+			'NASDAQ:AAPL': aapl
+		});
+		expect(selfDivGap).not.toBeNull();
+		expect(isGapCandle(selfDivGap)).toBe(true);
+		expect(selfDivGap?.openTime).toBe(1704067200);
+		expect(selfDivGap?.isClosed).toBe(true);
+		expect(selfDivGap?.gapReason).toMatch(/zero/i);
+	});
+
+	it('reserves an explained gap Candle when a denominator range contains zero, including either endpoint', () => {
+		const resolved = resolveChartExpression('AAPL / (NVDA - 100)', CATALOG);
+		expect(resolved.ok).toBe(true);
+		if (!resolved.ok) return;
+
+		const aapl: Candle = {
+			openTime: 1704067200,
+			open: 200,
+			high: 220,
+			low: 190,
+			close: 210,
+			volume: 100,
+			isClosed: true
+		};
+
+		// Zero strictly inside range (90..120), upper endpoint (90..100), lower endpoint (100..120)
+		for (const [low, high, open, close] of [
+			[90, 120, 95, 110],
+			[90, 100, 92, 98],
+			[100, 120, 105, 115]
+		] as const) {
+			const nvda: Candle = {
+				openTime: 1704067200,
+				open,
+				high,
+				low,
+				close,
+				volume: 100,
+				isClosed: true
+			};
+			const result = evaluateExpressionCandle(resolved.value.ast, {
+				'NASDAQ:AAPL': aapl,
+				'NASDAQ:NVDA': nvda
+			});
+			expect(result).not.toBeNull();
+			expect(isGapCandle(result)).toBe(true);
+			expect(result?.openTime).toBe(1704067200);
+			expect(result?.volume).toBe(0);
+			expect(result?.isClosed).toBe(true);
+			expect(result?.gapReason).toMatch(/denominator.*zero/i);
+		}
+
+		// Strictly positive denominator range (101..120) produces a defined Candle
+		const positiveNvda: Candle = {
+			openTime: 1704067200,
+			open: 110,
+			high: 120,
+			low: 101,
+			close: 105,
+			volume: 100,
+			isClosed: false
+		};
+		const defined = evaluateExpressionCandle(resolved.value.ast, {
+			'NASDAQ:AAPL': aapl,
+			'NASDAQ:NVDA': positiveNvda
+		});
+		expect(defined).not.toBeNull();
+		expect(isGapCandle(defined)).toBe(false);
+		expect(defined?.gapReason).toBeUndefined();
+		expect(defined?.open).toBe(20);
+		expect(defined?.close).toBe(42);
+		expect(defined?.low).toBeCloseTo(190 / 20, 10);
+		expect(defined?.high).toBeCloseTo(220 / 1, 10);
+		expect(defined?.isClosed).toBe(false);
+
+		// Missing constituent still returns null (omitted period, not an undefined-calculation gap)
+		expect(evaluateExpressionCandle(resolved.value.ast, { 'NASDAQ:AAPL': aapl })).toBeNull();
 	});
 });
