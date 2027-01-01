@@ -212,28 +212,38 @@ export function resolveFibonacciGeometry(
 	});
 	if (anchors.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return null;
 	const [zero, one] = style.reverse ? [points[1], points[0]] : points;
-	const levels = style.levels
-		.filter((level) => level.enabled)
-		.flatMap((level) => {
-			const price =
-				priceScale.mode === 'log'
-					? Math.exp(
-							Math.log(zero.price) + (Math.log(one.price) - Math.log(zero.price)) * level.ratio
-						)
-					: zero.price + (one.price - zero.price) * level.ratio;
-			if (price <= 0 || !Number.isFinite(price)) return [];
-			const y = priceToY(price, priceScale.min, priceScale.max, layout.plotHeight, priceScale.mode);
-			return Number.isFinite(y)
-				? [
-						{
-							ratio: level.ratio,
-							price,
-							y,
-							color: style.useSingleColor ? style.singleColor : level.color
-						}
-					]
-				: [];
-		});
+	const logAnchorsValid = priceScale.mode !== 'log' || (zero.price > 0 && one.price > 0);
+	const levels = !logAnchorsValid
+		? []
+		: style.levels
+				.filter((level) => level.enabled)
+				.flatMap((level) => {
+					const price =
+						priceScale.mode === 'log'
+							? Math.exp(
+									Math.log(zero.price) + (Math.log(one.price) - Math.log(zero.price)) * level.ratio
+								)
+							: zero.price + (one.price - zero.price) * level.ratio;
+					if (!Number.isFinite(price) || (priceScale.mode === 'log' && price <= 0)) return [];
+					const normalizedPrice = price === 0 ? 0 : price;
+					const y = priceToY(
+						normalizedPrice,
+						priceScale.min,
+						priceScale.max,
+						layout.plotHeight,
+						priceScale.mode
+					);
+					return Number.isFinite(y)
+						? [
+								{
+									ratio: level.ratio,
+									price: normalizedPrice,
+									y,
+									color: style.useSingleColor ? style.singleColor : level.color
+								}
+							]
+						: [];
+				});
 	let left = Math.min(anchors[0].x, anchors[1].x);
 	let right = Math.max(anchors[0].x, anchors[1].x);
 	if (!style.extendLeft && !style.extendRight && right - left < 24) {
@@ -442,18 +452,20 @@ export function moveDrawingPoints(
 		case 'horizontal_line': {
 			const { priceScale } = context;
 			const basePrice = drawing.points[0].price;
-			const ratio = Math.max(move.currentPrice / move.startPrice, MIN_DRAWING_PRICE / basePrice);
-			const deltaPrice = Math.max(
-				move.currentPrice - move.startPrice,
-				MIN_DRAWING_PRICE - basePrice
-			);
+			if (priceScale.mode === 'log') {
+				const ratio = Math.max(move.currentPrice / move.startPrice, MIN_DRAWING_PRICE / basePrice);
+				return [
+					{
+						time: drawing.points[0].time,
+						price: Math.max(MIN_DRAWING_PRICE, basePrice * ratio)
+					}
+				];
+			}
+			const nextPrice = basePrice + (move.currentPrice - move.startPrice);
 			return [
 				{
 					time: drawing.points[0].time,
-					price: Math.max(
-						MIN_DRAWING_PRICE,
-						priceScale.mode === 'log' ? basePrice * ratio : basePrice + deltaPrice
-					)
+					price: nextPrice === 0 ? 0 : nextPrice
 				}
 			];
 		}
@@ -472,29 +484,31 @@ export function moveDrawingPoints(
 					? points[1].time
 					: (indexToTimestamp(move.initialSlots[1] + move.deltaSlots, candles, timeframe) ??
 						points[1].time);
-			const lowestPrice = Math.min(points[0].price, points[1].price);
-			// Constrain the shared transform so reaching the floor preserves the Drawing's shape.
-			const ratio = Math.max(move.currentPrice / move.startPrice, MIN_DRAWING_PRICE / lowestPrice);
-			const deltaPrice = Math.max(
-				move.currentPrice - move.startPrice,
-				MIN_DRAWING_PRICE - lowestPrice
-			);
-			// Per-point guards only correct floating-point rounding at the shared boundary.
+			if (priceScale.mode === 'log') {
+				const lowestPrice = Math.min(points[0].price, points[1].price);
+				// Constrain the shared transform so reaching the floor preserves the Drawing's shape.
+				const ratio = Math.max(
+					move.currentPrice / move.startPrice,
+					MIN_DRAWING_PRICE / lowestPrice
+				);
+				// Per-point guards only correct floating-point rounding at the shared boundary.
+				return [
+					{
+						time: time0,
+						price: Math.max(MIN_DRAWING_PRICE, points[0].price * ratio)
+					},
+					{
+						time: time1,
+						price: Math.max(MIN_DRAWING_PRICE, points[1].price * ratio)
+					}
+				];
+			}
+			const deltaPrice = move.currentPrice - move.startPrice;
+			const price0 = points[0].price + deltaPrice;
+			const price1 = points[1].price + deltaPrice;
 			return [
-				{
-					time: time0,
-					price: Math.max(
-						MIN_DRAWING_PRICE,
-						priceScale.mode === 'log' ? points[0].price * ratio : points[0].price + deltaPrice
-					)
-				},
-				{
-					time: time1,
-					price: Math.max(
-						MIN_DRAWING_PRICE,
-						priceScale.mode === 'log' ? points[1].price * ratio : points[1].price + deltaPrice
-					)
-				}
+				{ time: time0, price: price0 === 0 ? 0 : price0 },
+				{ time: time1, price: price1 === 0 ? 0 : price1 }
 			];
 		}
 	}

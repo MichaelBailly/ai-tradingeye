@@ -787,13 +787,14 @@ describe('ChartController (dirty state, preferences, formatting)', () => {
 			)
 		).toBeNull();
 
-		// Huge downward pixel offset on linear scale produces non-positive price and is rejected
-		expect(
-			controller.projectDrawingCopy(
-				{ type: 'rectangle', points: source.points, style: source.style },
-				10000
-			)
-		).toBeNull();
+		// Downward pixel offset on linear scale may produce negative finite prices
+		const shiftedNegative = controller.projectDrawingCopy(
+			{ type: 'rectangle', points: source.points, style: source.style },
+			10000
+		);
+		expect(shiftedNegative).not.toBeNull();
+		expect(shiftedNegative?.points[0].price).toBeLessThan(0);
+		expect(shiftedNegative?.points[1].price).toBeLessThan(0);
 
 		// Non-positive source price on logarithmic scale is rejected
 		controller.setPriceScaleMode('log');
