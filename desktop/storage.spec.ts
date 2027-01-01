@@ -7,7 +7,12 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { openDatabase, transaction } from './database.ts';
 import { createDrawings } from './drawings.ts';
-import { DEFAULT_HORIZONTAL_LINE_STYLE, DEFAULT_RECTANGLE_STYLE } from '#lib/types/drawings.ts';
+import {
+	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
+	DEFAULT_HORIZONTAL_LINE_STYLE,
+	DEFAULT_RAY_STYLE,
+	DEFAULT_RECTANGLE_STYLE
+} from '#lib/types/drawings.ts';
 import { importHistory, dailyRows } from './zip.ts';
 it('rolls back writes, upgrades legacy weeks and refuses newer schemas', () => {
 	const dir = mkdtempSync(join(tmpdir(), 'migration-'));
@@ -493,6 +498,140 @@ it('persists Drawings by canonical Chart Expression identity, isolates distinct 
 			).toEqual([
 				expect.objectContaining({ id: ratioForward.id, instrument: 'NASDAQ:AAPL / NASDAQ:NVDA' })
 			]);
+		} finally {
+			reopened.close();
+		}
+	} finally {
+		rmSync(dir, { recursive: true });
+	}
+});
+
+it('creates, updates, and persists Drawings with zero, negative, and cross-zero prices across reopen', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'signed-drawings-'));
+	const file = join(dir, 'test.db');
+	const instrument = 'NASDAQ:AAPL - NASDAQ:NVDA';
+	try {
+		const db = openDatabase(file);
+		const drawings = createDrawings(db);
+
+		const hlineZero = drawings.createDrawing({
+			input: {
+				instrument,
+				type: 'horizontal_line',
+				points: [{ time: 1_704_067_200, price: 0 }],
+				style: DEFAULT_HORIZONTAL_LINE_STYLE
+			}
+		});
+		const hlineNeg = drawings.createDrawing({
+			input: {
+				instrument,
+				type: 'horizontal_line',
+				points: [{ time: 1_704_067_200, price: -42.75 }],
+				style: DEFAULT_HORIZONTAL_LINE_STYLE
+			}
+		});
+		const rectCrossZero = drawings.createDrawing({
+			input: {
+				instrument,
+				type: 'rectangle',
+				points: [
+					{ time: 1_704_067_200, price: -25.5 },
+					{ time: 1_704_153_600, price: 15.25 }
+				],
+				style: DEFAULT_RECTANGLE_STYLE
+			}
+		});
+		const rayNeg = drawings.createDrawing({
+			input: {
+				instrument,
+				type: 'ray',
+				points: [
+					{ time: 1_704_067_200, price: -100 },
+					{ time: 1_704_153_600, price: 0 }
+				],
+				style: DEFAULT_RAY_STYLE
+			}
+		});
+		const fibCrossZero = drawings.createDrawing({
+			input: {
+				instrument,
+				type: 'fibonacci_retracement',
+				points: [
+					{ time: 1_704_067_200, price: -50 },
+					{ time: 1_704_153_600, price: 50 }
+				],
+				style: DEFAULT_FIBONACCI_RETRACEMENT_STYLE
+			}
+		});
+
+		// Update a Drawing to negative and zero coordinates
+		const updatedRect = drawings.updateDrawing({
+			id: rectCrossZero.id,
+			input: {
+				points: [
+					{ time: 1_704_067_200, price: -60 },
+					{ time: 1_704_153_600, price: 0 }
+				]
+			}
+		});
+		expect(updatedRect.points).toEqual([
+			{ time: 1_704_067_200, price: -60 },
+			{ time: 1_704_153_600, price: 0 }
+		]);
+
+		// Non-finite prices are still rejected
+		for (const badPrice of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+			expect(() =>
+				drawings.createDrawing({
+					input: {
+						instrument,
+						type: 'horizontal_line',
+						points: [{ time: 1_704_067_200, price: badPrice }],
+						style: DEFAULT_HORIZONTAL_LINE_STYLE
+					}
+				})
+			).toThrow(/finite/i);
+		}
+
+		db.close();
+
+		const reopened = openDatabase(file);
+		try {
+			const loaded = createDrawings(reopened).listDrawings({ instrument }).drawings;
+			expect(loaded).toHaveLength(5);
+			expect(loaded).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						id: hlineZero.id,
+						points: [{ time: 1_704_067_200, price: 0 }]
+					}),
+					expect.objectContaining({
+						id: hlineNeg.id,
+						points: [{ time: 1_704_067_200, price: -42.75 }]
+					}),
+					expect.objectContaining({
+						id: rectCrossZero.id,
+						points: [
+							{ time: 1_704_067_200, price: -60 },
+							{ time: 1_704_153_600, price: 0 }
+						]
+					}),
+					expect.objectContaining({
+						id: rayNeg.id,
+						points: [
+							{ time: 1_704_067_200, price: -100 },
+							{ time: 1_704_153_600, price: 0 }
+						]
+					}),
+					expect.objectContaining({
+						id: fibCrossZero.id,
+						points: [
+							{ time: 1_704_067_200, price: -50 },
+							{ time: 1_704_153_600, price: 50 }
+						]
+					})
+				])
+			);
 		} finally {
 			reopened.close();
 		}

@@ -14,7 +14,7 @@ export type DrawingTool = 'pointer' | DrawingType;
 export interface DrawingPoint {
 	/** UTC Unix timestamp in seconds */
 	time: number;
-	/** Exact positive price level */
+	/** Exact finite price level (may be negative, zero, or positive) */
 	price: number;
 }
 
@@ -229,10 +229,10 @@ export function validateDrawingPoint(raw: unknown): ValidationResult<DrawingPoin
 	if (typeof time !== 'number' || !Number.isFinite(time) || time < 0) {
 		return { ok: false, error: 'Point time must be a non-negative finite Unix timestamp.' };
 	}
-	if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) {
-		return { ok: false, error: 'Point price must be a positive finite number.' };
+	if (typeof price !== 'number' || !Number.isFinite(price)) {
+		return { ok: false, error: 'Point price must be a finite number.' };
 	}
-	return { ok: true, value: { time: Math.round(time), price } };
+	return { ok: true, value: { time: Math.round(time), price: price === 0 ? 0 : price } };
 }
 
 export function validateDrawingPoints(raw: unknown): ValidationResult<DrawingPoints> {
