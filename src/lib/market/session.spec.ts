@@ -1882,24 +1882,24 @@ describe('Multi-Instrument Chart Expressions in Market Data Session', () => {
 			isClosed: false
 		};
 
-		h.transport.loadCandles.mockImplementation(async (sel) => {
+		h.transport.loadCandles.mockImplementation((sel) => {
 			if (sel.instrument === 'NASDAQ:AAPL') {
-				return {
+				return Promise.resolve({
 					instrument: 'NASDAQ:AAPL',
 					timeframe: sel.timeframe,
 					candles: [aaplCandle],
 					stale: false
-				};
+				});
 			}
 			if (sel.instrument === 'NASDAQ:NVDA') {
-				return {
+				return Promise.resolve({
 					instrument: 'NASDAQ:NVDA',
 					timeframe: sel.timeframe,
 					candles: [nvdaCandle],
 					stale: false
-				};
+				});
 			}
-			throw new Error(`Unexpected instrument ${sel.instrument}`);
+			return Promise.reject(new Error(`Unexpected instrument ${sel.instrument}`));
 		});
 
 		await h.session.select({ instrument: 'NASDAQ:AAPL / NASDAQ:NVDA', timeframe: '1D' });
@@ -1995,12 +1995,14 @@ describe('Multi-Instrument Chart Expressions in Market Data Session', () => {
 			isClosed: true
 		});
 
-		h.transport.loadCandles.mockImplementation(async (sel) => ({
-			instrument: sel.instrument,
-			timeframe: sel.timeframe,
-			candles: [candleFor(sel.instrument === 'OKX:BTC/USDT' ? 100 : 200)],
-			stale: false
-		}));
+		h.transport.loadCandles.mockImplementation((sel) =>
+			Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [candleFor(sel.instrument === 'OKX:BTC/USDT' ? 100 : 200)],
+				stale: false
+			})
+		);
 
 		// Repeated same Instrument: AAPL - AAPL -> 1 loadCandles call, 1 active subscription, flat at 0
 		await h.session.select({ instrument: 'NASDAQ:AAPL - NASDAQ:AAPL', timeframe: '1D' });
@@ -2066,27 +2068,27 @@ describe('Multi-Instrument Chart Expressions in Market Data Session', () => {
 			isClosed: false
 		};
 
-		h.transport.loadCandles.mockImplementation(async (sel) => {
+		h.transport.loadCandles.mockImplementation((sel) => {
 			if (sel.instrument === 'NASDAQ:AAPL')
-				return {
+				return Promise.resolve({
 					instrument: sel.instrument,
 					timeframe: sel.timeframe,
 					candles: [aaplCandle],
 					stale: false
-				};
+				});
 			if (sel.instrument === 'NASDAQ:NVDA')
-				return {
+				return Promise.resolve({
 					instrument: sel.instrument,
 					timeframe: sel.timeframe,
 					candles: [nvdaCandle],
 					stale: false
-				};
-			return {
+				});
+			return Promise.resolve({
 				instrument: sel.instrument,
 				timeframe: sel.timeframe,
 				candles: [btcCandle],
 				stale: false
-			};
+			});
 		});
 
 		await h.session.select({ instrument: 'NASDAQ:AAPL / NASDAQ:NVDA', timeframe: '1D' });

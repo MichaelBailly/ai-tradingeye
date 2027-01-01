@@ -541,17 +541,17 @@ describe('createIpcLiveClient', () => {
 				listeners.delete(handler);
 			};
 		};
-		const invoke: DesktopInvoke = async (cmd, args) => {
+		const invoke: DesktopInvoke = (cmd: string, args?: Record<string, unknown>) => {
 			if (cmd === 'subscribe_live') {
-				return { subscription: args!.subscription as LiveToken } as never;
+				return Promise.resolve({ subscription: args?.subscription as LiveToken });
 			}
 			if (cmd === 'ack_live') {
-				return { state: 'active' } as never;
+				return Promise.resolve({ state: 'active' }) as never;
 			}
 			if (cmd === 'unsubscribe_live') {
-				return null as never;
+				return Promise.resolve(null);
 			}
-			throw new Error(`Unexpected command: ${cmd}`);
+			return Promise.reject(new Error(`Unexpected command: ${cmd}`));
 		};
 
 		const aUpdates: LiveOhlcUpdate[][] = [];
