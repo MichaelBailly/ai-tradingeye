@@ -556,6 +556,7 @@
 		{priceDecimals}
 		{volumeDecimals}
 		hideVolume={isExpression}
+		theoreticalBounds={isExpression}
 		assetClass={effectiveAssetClass}
 		backdropColor={effectiveTopBg}
 		bullishColor={chartAppearance.candles.body.bullish}

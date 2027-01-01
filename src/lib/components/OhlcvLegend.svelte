@@ -14,6 +14,7 @@
 		priceDecimals?: number;
 		volumeDecimals?: number;
 		hideVolume?: boolean;
+		theoreticalBounds?: boolean;
 		assetClass?: AssetClass;
 		backdropColor?: string;
 		bullishColor?: string;
@@ -27,6 +28,7 @@
 		priceDecimals = undefined,
 		volumeDecimals = undefined,
 		hideVolume = false,
+		theoreticalBounds = false,
 		assetClass = undefined,
 		backdropColor = DEFAULT_BACKGROUND_APPEARANCE.solidColor,
 		bullishColor = DEFAULT_CANDLES_APPEARANCE.body.bullish,
@@ -76,13 +78,19 @@
 				{formatPrice(candle.open, priceDecimals, assetClass)}
 			</span>
 		</span>
-		<span class="text-[var(--ui-muted,#787b86)]">
+		<span
+			class="text-[var(--ui-muted,#787b86)]"
+			title={theoreticalBounds ? 'Theoretical high bound' : undefined}
+		>
 			H
 			<span style:color={valueColor} data-testid="legend-high">
 				{formatPrice(candle.high, priceDecimals, assetClass)}
 			</span>
 		</span>
-		<span class="text-[var(--ui-muted,#787b86)]">
+		<span
+			class="text-[var(--ui-muted,#787b86)]"
+			title={theoreticalBounds ? 'Theoretical low bound' : undefined}
+		>
 			L
 			<span style:color={valueColor} data-testid="legend-low">
 				{formatPrice(candle.low, priceDecimals, assetClass)}
@@ -104,5 +112,14 @@
 				</span>
 			</span>
 		{/if}
+	{/if}
+	{#if theoreticalBounds}
+		<span
+			data-testid="legend-theoretical-bounds"
+			title="High and low wicks are theoretical bounds calculated from constituent Candle ranges"
+			class="rounded border border-[var(--ui-border,#363a45)] px-1.5 py-0.5 font-sans text-[10px] text-[var(--ui-muted,#787b86)]"
+		>
+			Theoretical bounds
+		</span>
 	{/if}
 </div>
