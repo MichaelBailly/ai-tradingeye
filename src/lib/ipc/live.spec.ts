@@ -530,6 +530,47 @@ describe('createIpcLiveClient', () => {
 		h.client.disconnect();
 	});
 
+	it('triggers upstream_reconnect recovery when initial stale transitions to live or delayed', async () => {
+		const h = createHarness({ autoResolveSubscribe: true, autoResolveAck: { state: 'active' } });
+		h.client.connect('KRAKEN:BTC/USD', '1H');
+		await flushMicrotasks();
+
+		const sub1 = h.subscribes[0];
+		// Emit stale BEFORE ever reaching live/delayed
+		sub1.onEvent.onmessage?.({
+			subscription: sub1.subscription,
+			sequence: 1,
+			records: [{ kind: 'status', status: 'stale' }]
+		});
+		await flushMicrotasks();
+		expect(h.recoveries).toHaveLength(0);
+		expect(h.client.getStatus()).toBe('stale');
+
+		// Later transitions to live -> must trigger upstream_reconnect and block trailing OHLC
+		sub1.onEvent.onmessage?.({
+			subscription: sub1.subscription,
+			sequence: 2,
+			records: [
+				{ kind: 'status', status: 'live' },
+				{ kind: 'ohlc', update: sampleUpdate({ close: 44_000 }) }
+			]
+		});
+		await flushMicrotasks();
+
+		expect(h.recoveries).toEqual([
+			{
+				reason: 'upstream_reconnect',
+				token: sub1.subscription,
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1H'
+			}
+		]);
+		expect(h.updates).toHaveLength(0);
+		expect(h.client.getActiveToken()).toBeNull();
+
+		h.client.disconnect();
+	});
+
 	it('ignores frames addressed to other concurrent subscriptions on a shared frame bus', async () => {
 		const listeners = new Set<(frame: LiveFrame) => void>();
 		const broadcast = (frame: LiveFrame) => {

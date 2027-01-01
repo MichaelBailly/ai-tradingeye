@@ -462,14 +462,16 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 					flushOhlc();
 					const nextStatus = record.status;
 					if (nextStatus === 'live' || nextStatus === 'delayed') {
-						if (hasEstablishedUpstream && sawUpstreamInterruption) {
+						if (sawUpstreamInterruption) {
 							providerStatus = 'reconnecting';
 							invalidateForContinuityLoss('upstream_reconnect', token, true);
 							return;
 						}
 						hasEstablishedUpstream = true;
 						sawUpstreamInterruption = false;
-					} else if (nextStatus === 'reconnecting' || nextStatus === 'stale') {
+					} else if (nextStatus === 'stale') {
+						sawUpstreamInterruption = true;
+					} else if (nextStatus === 'reconnecting') {
 						if (hasEstablishedUpstream) {
 							sawUpstreamInterruption = true;
 						}

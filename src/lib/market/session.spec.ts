@@ -3591,4 +3591,185 @@ describe('Chart Expression constituent feed status and failure recovery (#206)',
 
 		h.session.dispose();
 	});
+
+	it('recovers automatically when a constituent emits initial stale before reaching live or delayed', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const openTime = 1704067200;
+		const candleFor = (close: number): Candle => ({
+			openTime,
+			open: close,
+			high: close + 10,
+			low: close - 10,
+			close,
+			volume: 100,
+			isClosed: false
+		});
+
+		let loadCount = 0;
+		h.transport.loadCandles.mockImplementation((sel) => {
+			loadCount += 1;
+			const btcClose = loadCount > 2 ? 42_000 : 40_000;
+			return Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [candleFor(sel.instrument === 'KRAKEN:BTC/USD' ? btcClose : 200)],
+				stale: false
+			});
+		});
+
+		await h.session.select({ instrument: 'KRAKEN:BTC/USD / NASDAQ:AAPL', timeframe: '1D' });
+		expect(h.snapshot.candles[0].close).toBe(200);
+
+		// NASDAQ:AAPL emits stale BEFORE ever reaching live/delayed
+		h.clientFor('KRAKEN:BTC/USD')!.callbacks.onStatusChange?.('live');
+		h.clientFor('NASDAQ:AAPL')!.callbacks.onStatusChange?.('stale');
+
+		expect(h.snapshot.stale).toBe(true);
+		expect(h.snapshot.status).toBe('stale');
+		expect(h.snapshot.constituentStatuses).toEqual([
+			expect.objectContaining({ instrument: 'KRAKEN:BTC/USD', stale: false, unavailable: false }),
+			expect.objectContaining({ instrument: 'NASDAQ:AAPL', stale: true, unavailable: true })
+		]);
+
+		// Later NASDAQ:AAPL transitions to delayed -> must automatically trigger recovery,
+		// reload complete history, clear constituentIssues and state.stale, and resume live updates
+		h.clientFor('NASDAQ:AAPL')!.callbacks.onStatusChange?.('delayed');
+
+		await vi.waitFor(() => {
+			expect(h.snapshot.stale).toBe(false);
+			expect(h.snapshot.error).toBeNull();
+			expect(h.snapshot.candles[0].close).toBe(210); // 42000 / 200
+		});
+		expect(h.snapshot.constituentStatuses.every((c) => !c.stale && !c.unavailable)).toBe(true);
+
+		// Live updates resume automatically without manual Retry
+		h.clientFor('KRAKEN:BTC/USD')!.callbacks.onStatusChange?.('live');
+		h.clientFor('NASDAQ:AAPL')!.callbacks.onStatusChange?.('delayed');
+		h.clientFor('KRAKEN:BTC/USD')!.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				openTime,
+				open: 42_000,
+				high: 44_000,
+				low: 41_990,
+				close: 44_000,
+				volume: 120,
+				volumeMode: 'total'
+			}
+		]);
+		expect(h.snapshot.candles[0].close).toBe(220); // 44000 / 200
+
+		h.session.dispose();
+	});
+
+	it('preserves state.unavailable across cross-provider catalog confirmations when another Exchange constituent is missing', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const openTime = 1704067200;
+		const candleFor = (close: number): Candle => ({
+			openTime,
+			open: close,
+			high: close + 10,
+			low: close - 10,
+			close,
+			volume: 100,
+			isClosed: false
+		});
+
+		h.transport.loadCandles.mockImplementation((sel) =>
+			Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [candleFor(sel.instrument === 'KRAKEN:MISSING/USD' ? 100 : 50_000)],
+				stale: false
+			})
+		);
+
+		const krakenCatalog = deferred<InstrumentsResponse>();
+		const okxCatalog = deferred<InstrumentsResponse>();
+		const alpacaCatalog = deferred<InstrumentsResponse>();
+		h.transport.listInstruments.mockImplementation((_signal, provider) => {
+			if (provider === 'kraken') return krakenCatalog.promise;
+			if (provider === 'okx') return okxCatalog.promise;
+			return alpacaCatalog.promise;
+		});
+
+		await h.session.select({ instrument: 'KRAKEN:MISSING/USD / OKX:BTC/USDT', timeframe: '1D' });
+		void h.session.refreshInstruments();
+
+		// Kraken confirms KRAKEN:MISSING/USD is NOT in its catalog
+		krakenCatalog.resolve({
+			instruments: [
+				{
+					id: 'KRAKEN:BTC/USD',
+					symbol: 'BTC/USD',
+					exchange: 'KRAKEN',
+					provider: 'kraken',
+					assetClass: 'crypto',
+					base: 'BTC',
+					quote: 'USD',
+					name: 'Bitcoin / US Dollar',
+					priceDecimals: 1,
+					volumeDecimals: 4
+				}
+			],
+			stale: false,
+			syncedAt: Date.now(),
+			providers: { kraken: { available: true, stale: false } }
+		});
+		await vi.waitFor(() => {
+			expect(h.snapshot.unavailable).toBe(true);
+		});
+
+		// OKX then confirms OKX:BTC/USDT IS present -> must NOT clear state.unavailable!
+		okxCatalog.resolve({
+			instruments: [
+				{
+					id: 'OKX:BTC/USDT',
+					symbol: 'BTC/USDT',
+					exchange: 'OKX',
+					provider: 'okx',
+					assetClass: 'crypto',
+					base: 'BTC',
+					quote: 'USDT',
+					name: 'Bitcoin / Tether',
+					priceDecimals: 1,
+					volumeDecimals: 4
+				}
+			],
+			stale: false,
+			syncedAt: Date.now(),
+			providers: { okx: { available: true, stale: false } }
+		});
+		alpacaCatalog.resolve({
+			instruments: [],
+			stale: false,
+			syncedAt: Date.now(),
+			providers: { alpaca: { available: true, stale: false } }
+		});
+		await vi.waitFor(() => {
+			expect(h.snapshot.loadingInstruments).toBe(false);
+		});
+
+		expect(h.snapshot.unavailable).toBe(true);
+		expect(h.snapshot.status).toBe('stale');
+		expect(h.snapshot.constituentStatuses).toEqual([
+			expect.objectContaining({
+				instrument: 'KRAKEN:MISSING/USD',
+				unavailable: true,
+				stale: true
+			}),
+			expect.objectContaining({
+				instrument: 'OKX:BTC/USDT',
+				unavailable: false,
+				stale: false
+			})
+		]);
+
+		h.session.dispose();
+	});
 });
