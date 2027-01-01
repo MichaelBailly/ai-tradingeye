@@ -150,6 +150,11 @@
 	);
 	const selectedExpression = $derived(parseResolvedExpression($market.selectedInstrument));
 	const selectedIsExpression = $derived(isChartExpression($market.selectedInstrument));
+	const selectedHasOkx = $derived(
+		selectedExpression
+			? selectedExpression.instruments.some((id) => id.startsWith('OKX:'))
+			: $market.selectedInstrument.startsWith('OKX:')
+	);
 	const selectedIsAlpacaStock = $derived(
 		selectedExpression
 			? selectedExpression.instruments.some((id) => isAlpacaStock(id))
@@ -508,7 +513,7 @@
 				class="underline hover:text-white"
 				onclick={() => void switcherRef?.openMenu()}>Choose another Pair</button
 			>
-			{#if $market.selectedInstrument.startsWith('OKX:')}
+			{#if selectedHasOkx}
 				<button type="button" class="underline hover:text-white" onclick={openProviderSettings}
 					>Change OKX Region</button
 				>

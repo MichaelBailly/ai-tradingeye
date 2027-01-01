@@ -1794,4 +1794,131 @@ describe('Single-Instrument Chart Expressions in Market Data Session', () => {
 		]);
 		h.session.dispose();
 	});
+
+	it('restores a persisted OKX Chart Expression across region switches without substituting unavailable Instruments', async () => {
+		const globalCandle: Candle = {
+			openTime: 1704067200,
+			open: 50000,
+			high: 52000,
+			low: 48000,
+			close: 51000,
+			volume: 20,
+			isClosed: true
+		};
+		const eeaCandle: Candle = {
+			openTime: 1704067200,
+			open: 52000,
+			high: 54000,
+			low: 50000,
+			close: 53000,
+			volume: 15,
+			isClosed: true
+		};
+		const h = harness({
+			instrument: 'OKX:BTC/USDT * 3 / 2',
+			timeframe: '4H',
+			candles: [],
+			stale: false,
+			error: null,
+			instruments: [],
+			instrumentsStale: false
+		});
+
+		h.transport.listInstruments.mockResolvedValueOnce({
+			instruments: [
+				{
+					id: 'OKX:BTC/USDT',
+					provider: 'okx',
+					assetClass: 'crypto',
+					exchange: 'OKX',
+					symbol: 'BTC/USDT',
+					displayName: 'BTC/USDT',
+					base: 'BTC',
+					quote: 'USDT',
+					wireSymbol: 'BTC-USDT',
+					priceDecimals: 1,
+					volumeDecimals: 8
+				}
+			],
+			stale: false,
+			syncedAt: 1,
+			providers: { okx: { available: true, stale: false } }
+		});
+		h.transport.loadCandles.mockResolvedValueOnce({
+			instrument: 'OKX:BTC/USDT',
+			timeframe: '4H',
+			candles: [globalCandle],
+			stale: false
+		});
+
+		h.session.start();
+		await h.session.refresh();
+
+		expect(h.snapshot).toMatchObject({
+			selectedInstrument: 'OKX:BTC/USDT * 3 / 2',
+			loadedInstrument: 'OKX:BTC/USDT * 3 / 2',
+			loadedTimeframe: '4H',
+			unavailable: false,
+			candles: [{ openTime: 1704067200, open: 75000, high: 78000, low: 72000, close: 76500, volume: 0, isClosed: true }]
+		});
+
+		// Switching OKX Region reloads regional history while keeping expression identity unchanged
+		h.transport.listInstruments.mockResolvedValueOnce({
+			instruments: [
+				{
+					id: 'OKX:BTC/USDT',
+					provider: 'okx',
+					assetClass: 'crypto',
+					exchange: 'OKX',
+					symbol: 'BTC/USDT',
+					displayName: 'BTC/USDT',
+					base: 'BTC',
+					quote: 'USDT',
+					wireSymbol: 'BTC-USDT',
+					priceDecimals: 1,
+					volumeDecimals: 8
+				}
+			],
+			stale: false,
+			syncedAt: 2,
+			providers: { okx: { available: true, stale: false } }
+		});
+		h.transport.loadCandles.mockResolvedValueOnce({
+			instrument: 'OKX:BTC/USDT',
+			timeframe: '4H',
+			candles: [eeaCandle],
+			stale: false
+		});
+
+		await h.session.changeOkxRegion();
+		expect(h.snapshot).toMatchObject({
+			selectedInstrument: 'OKX:BTC/USDT * 3 / 2',
+			loadedInstrument: 'OKX:BTC/USDT * 3 / 2',
+			unavailable: false,
+			candles: [{ openTime: 1704067200, open: 78000, high: 81000, low: 75000, close: 79500, volume: 0, isClosed: true }]
+		});
+
+		// When the constituent is unavailable in the new region, mark unavailable and never substitute
+		h.transport.listInstruments.mockResolvedValueOnce({
+			instruments: [],
+			stale: false,
+			syncedAt: 3,
+			providers: { okx: { available: true, stale: false } }
+		});
+		h.transport.loadCandles.mockResolvedValueOnce({
+			instrument: 'OKX:BTC/USDT',
+			timeframe: '4H',
+			candles: [eeaCandle],
+			stale: true
+		});
+
+		await h.session.changeOkxRegion();
+		expect(h.snapshot).toMatchObject({
+			selectedInstrument: 'OKX:BTC/USDT * 3 / 2',
+			loadedInstrument: 'OKX:BTC/USDT * 3 / 2',
+			unavailable: true,
+			status: 'stale'
+		});
+		h.session.dispose();
+	});
 });
