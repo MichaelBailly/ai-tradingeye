@@ -797,6 +797,95 @@ test('charts a single-Instrument arithmetic expression, updates live Forming Can
 	await expect(chartContainer).toHaveAttribute('data-hide-volume', 'false');
 });
 
+test('supports expression-aware cursor editing, Exchange disambiguation, compact header reopening, and Escape cancellation', async ({
+	page
+}) => {
+	await installMockDesktopIpc(page, { alpacaConfigured: true });
+	await page.goto('/');
+
+	const chartPage = page.getByTestId('desktop-chart-page');
+	const activeHeader = page.getByTestId('active-instrument');
+	const searchInput = page.getByTestId('instrument-search-input');
+
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+	// Open with slash shortcut and apply a unique single-Instrument expression
+	await page.keyboard.press('/');
+	await expect(searchInput).toBeFocused();
+	await searchInput.fill('BTCUSD * 3 / 2');
+	await searchInput.press('Enter');
+
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD * 3 / 2');
+	await expect(activeHeader).toHaveText('BTCUSD * 3 / 2');
+
+	// Click header to reopen fully qualified text, then replace only the first operand via autocomplete
+	await page.getByTestId('instrument-switcher-trigger').click();
+	await expect(searchInput).toHaveValue('KRAKEN:BTC/USD * 3 / 2');
+
+	await searchInput.evaluate((el: HTMLInputElement) => {
+		el.setSelectionRange(0, 'KRAKEN:BTC/USD'.length);
+	});
+	await page.keyboard.type('eth');
+	await expect(searchInput).toHaveValue('eth * 3 / 2');
+	await expect(page.getByTestId('instrument-option')).toHaveCount(1);
+	await expect(page.getByTestId('instrument-option').first()).toHaveAttribute(
+		'data-instrument',
+		'KRAKEN:ETH/USD'
+	);
+
+	await searchInput.press('ArrowDown');
+	await searchInput.press('Enter');
+	await expect(searchInput).toHaveValue('ETHUSD * 3 / 2');
+	await searchInput.press('Enter');
+
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:ETH/USD * 3 / 2');
+	await expect(activeHeader).toHaveText('ETHUSD * 3 / 2');
+
+	// Open with Ctrl+K and resolve an ambiguous Exchange operand in place
+	await page.keyboard.press('Control+k');
+	await expect(searchInput).toBeVisible();
+	await searchInput.fill('BTCUSDT * 2');
+	await searchInput.press('Enter');
+
+	await expect(page.getByTestId('expression-error')).toBeVisible();
+	await expect(searchInput).toHaveAttribute('aria-invalid', 'true');
+	await expect(searchInput).toHaveValue('BTCUSDT * 2');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:ETH/USD * 3 / 2');
+
+	// Pick OKX:BTC/USDT via keyboard navigation (ArrowDown -> KRAKEN, ArrowDown -> OKX, Enter)
+	await searchInput.press('ArrowDown');
+	await searchInput.press('ArrowDown');
+	await searchInput.press('Enter');
+	await expect(searchInput).toHaveValue('OKX:BTC/USDT * 2');
+	await expect(page.getByTestId('expression-error')).toHaveCount(0);
+
+	// Apply and verify compact header keeps the Exchange qualifier while click reopens fully qualified
+	await searchInput.press('Enter');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'OKX:BTC/USDT * 2');
+	await expect(activeHeader).toHaveText('OKX:BTCUSDT * 2');
+
+	await page.getByTestId('instrument-switcher-trigger').click();
+	await expect(searchInput).toHaveValue('OKX:BTC/USDT * 2');
+
+	// Invalid draft preserves draft and chart; Escape cancels cleanly
+	await searchInput.fill('AAPL / NOPE');
+	await searchInput.press('Enter');
+	await expect(page.getByTestId('expression-error')).toBeVisible();
+	await expect(searchInput).toHaveValue('AAPL / NOPE');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'OKX:BTC/USDT * 2');
+
+	await searchInput.press('Escape');
+	await expect(searchInput).toHaveCount(0);
+	await expect(activeHeader).toHaveText('OKX:BTCUSDT * 2');
+
+	// Ordinary hyphenated Pair search still selects plain Instrument
+	await page.getByTestId('instrument-switcher-trigger').click();
+	await searchInput.fill('BTC-USD');
+	await searchInput.press('Enter');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+	await expect(activeHeader).toHaveText('KRAKEN:BTC/USD');
+});
+
 test('supports signed prices, adaptive precision for tiny ratios, zoom, and automatic log scale restoration', async ({
 	page
 }) => {

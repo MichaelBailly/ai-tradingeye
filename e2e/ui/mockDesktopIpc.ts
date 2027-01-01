@@ -251,6 +251,32 @@ export async function installMockDesktopIpc(
 					volumeDecimals: 8
 				},
 				{
+					id: 'KRAKEN:BTC/USDT',
+					provider: 'kraken',
+					assetClass: 'crypto',
+					exchange: 'KRAKEN',
+					symbol: 'BTC/USDT',
+					displayName: 'BTC/USDT',
+					base: 'BTC',
+					quote: 'USDT',
+					wireSymbol: 'BTC/USDT',
+					priceDecimals: 1,
+					volumeDecimals: 8
+				},
+				{
+					id: 'OKX:BTC/USDT',
+					provider: 'okx',
+					assetClass: 'crypto',
+					exchange: 'OKX',
+					symbol: 'BTC/USDT',
+					displayName: 'BTC/USDT',
+					base: 'BTC',
+					quote: 'USDT',
+					wireSymbol: 'BTC-USDT',
+					priceDecimals: 1,
+					volumeDecimals: 8
+				},
+				{
 					id: 'NASDAQ:AAPL',
 					provider: 'alpaca',
 					assetClass: 'us_equity',
@@ -260,6 +286,19 @@ export async function installMockDesktopIpc(
 					base: null,
 					quote: null,
 					wireSymbol: 'AAPL',
+					priceDecimals: 2,
+					volumeDecimals: 0
+				},
+				{
+					id: 'NASDAQ:NVDA',
+					provider: 'alpaca',
+					assetClass: 'us_equity',
+					exchange: 'NASDAQ',
+					symbol: 'NVDA',
+					displayName: 'NVIDIA Corporation',
+					base: null,
+					quote: null,
+					wireSymbol: 'NVDA',
 					priceDecimals: 2,
 					volumeDecimals: 0
 				},
