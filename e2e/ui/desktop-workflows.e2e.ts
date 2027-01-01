@@ -884,6 +884,141 @@ test('persists Drawings by canonical Chart Expression identity across spellings,
 	await expect(chartPage).toHaveAttribute('data-drawing-count', '2');
 });
 
+test('charts multi-Instrument ratios with theoretical bounds disclosure and simultaneous live delivery', async ({
+	page
+}) => {
+	await installMockDesktopIpc(page, { alpacaConfigured: true, alpacaFeed: 'iex' });
+	await page.goto('/');
+
+	const chartPage = page.getByTestId('desktop-chart-page');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+	await expect(page.getByTestId('legend-theoretical-bounds')).toHaveCount(0);
+
+	// Enter AAPL / NVDA and confirm multi-Instrument chart + visible theoretical bounds disclosure
+	await page.getByTestId('instrument-switcher-trigger').click();
+	const searchInput = page.getByTestId('instrument-search-input');
+	await searchInput.fill('AAPL / NVDA');
+	await searchInput.press('Enter');
+
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'NASDAQ:AAPL / NASDAQ:NVDA');
+	await expect(page.getByTestId('legend-theoretical-bounds')).toBeVisible();
+	await expect(page.getByTestId('legend-theoretical-bounds')).toContainText('Theoretical bounds');
+	await expect(page.getByTestId('legend-volume')).toHaveCount(0);
+
+	// Push simultaneous live updates for AAPL [200, 220, 190, 210] and NVDA [100, 120, 90, 105]
+	const ts = await page.evaluate(() =>
+		(
+			window as unknown as {
+				__MOCK_DESKTOP__: {
+					getTimestamps: () => { currentDayOpenSec: number };
+				};
+			}
+		).__MOCK_DESKTOP__.getTimestamps()
+	);
+	await page.evaluate((openTime) => {
+		const mock = (
+			window as unknown as {
+				__MOCK_DESKTOP__: {
+					pushLiveFrame: (seq: number, records: unknown[], instrument?: string) => void;
+				};
+			}
+		).__MOCK_DESKTOP__;
+		mock.pushLiveFrame(
+			2,
+			[
+				{
+					kind: 'ohlc',
+					update: {
+						instrument: 'NASDAQ:AAPL',
+						timeframe: '1D',
+						volumeMode: 'total',
+						openTime,
+						open: 200,
+						high: 220,
+						low: 190,
+						close: 210,
+						volume: 1000
+					}
+				}
+			],
+			'NASDAQ:AAPL'
+		);
+		mock.pushLiveFrame(
+			2,
+			[
+				{
+					kind: 'ohlc',
+					update: {
+						instrument: 'NASDAQ:NVDA',
+						timeframe: '1D',
+						volumeMode: 'total',
+						openTime,
+						open: 100,
+						high: 120,
+						low: 90,
+						close: 105,
+						volume: 2000
+					}
+				}
+			],
+			'NASDAQ:NVDA'
+		);
+	}, ts.currentDayOpenSec);
+
+	await expect(chartPage).toHaveAttribute('data-latest-close', '2');
+
+	// Update NVDA alone and verify the forming ratio recalculates using AAPL's latest bucket values
+	await page.evaluate((openTime) => {
+		const mock = (
+			window as unknown as {
+				__MOCK_DESKTOP__: {
+					pushLiveFrame: (seq: number, records: unknown[], instrument?: string) => void;
+				};
+			}
+		).__MOCK_DESKTOP__;
+		mock.pushLiveFrame(
+			3,
+			[
+				{
+					kind: 'ohlc',
+					update: {
+						instrument: 'NASDAQ:NVDA',
+						timeframe: '1D',
+						volumeMode: 'total',
+						openTime,
+						open: 100,
+						high: 120,
+						low: 90,
+						close: 100,
+						volume: 2500
+					}
+				}
+			],
+			'NASDAQ:NVDA'
+		);
+	}, ts.currentDayOpenSec);
+
+	await expect(chartPage).toHaveAttribute('data-latest-close', '2.1');
+
+	// Chart the same Pair on two Exchanges explicitly
+	await page.getByTestId('instrument-switcher-trigger').click();
+	await page.getByTestId('instrument-search-input').fill('KRAKEN:BTCUSDT / OKX:BTCUSDT');
+	await page.getByTestId('instrument-search-input').press('Enter');
+	await expect(chartPage).toHaveAttribute(
+		'data-loaded-instrument',
+		'KRAKEN:BTC/USDT / OKX:BTC/USDT'
+	);
+	await expect(page.getByTestId('legend-theoretical-bounds')).toBeVisible();
+
+	// Switch back to plain BTC/USD and confirm theoretical bounds disclosure is removed
+	await page.getByTestId('instrument-switcher-trigger').click();
+	await page.getByTestId('instrument-search-input').fill('BTC/USD');
+	await page.getByTestId('instrument-search-input').press('Enter');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+	await expect(page.getByTestId('legend-theoretical-bounds')).toHaveCount(0);
+	await expect(page.getByTestId('legend-volume')).toBeVisible();
+});
+
 test('supports expression-aware cursor editing, Exchange disambiguation, compact header reopening, and Escape cancellation', async ({
 	page
 }) => {

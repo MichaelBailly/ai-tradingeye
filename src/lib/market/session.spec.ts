@@ -1942,3 +1942,332 @@ describe('Single-Instrument Chart Expressions in Market Data Session', () => {
 		h.session.dispose();
 	});
 });
+
+function multiHarness(seed: MarketDataSeed = initial) {
+	const transport = {
+		loadCandles: vi.fn<MarketDataTransport['loadCandles']>(),
+		listInstruments: vi
+			.fn<MarketDataTransport['listInstruments']>()
+			.mockResolvedValue({ instruments: [], stale: false, syncedAt: null })
+	};
+	const clients: Array<{
+		callbacks: LiveClientCallbacks;
+		live: {
+			connect: ReturnType<typeof vi.fn>;
+			subscribe: ReturnType<typeof vi.fn>;
+			disconnect: ReturnType<typeof vi.fn>;
+			getStatus: () => 'reconnecting';
+		};
+		activeInstrument: string | null;
+		activeTimeframe: Timeframe | null;
+	}> = [];
+	const createLiveClient = vi.fn((options: LiveClientCallbacks) => {
+		const entry = {
+			callbacks: options,
+			activeInstrument: null as string | null,
+			activeTimeframe: null as Timeframe | null,
+			live: {
+				connect: vi.fn((instrument: string, timeframe: Timeframe) => {
+					entry.activeInstrument = instrument;
+					entry.activeTimeframe = timeframe;
+				}),
+				subscribe: vi.fn((instrument: string, timeframe: Timeframe) => {
+					entry.activeInstrument = instrument;
+					entry.activeTimeframe = timeframe;
+				}),
+				disconnect: vi.fn(() => {
+					entry.activeInstrument = null;
+					entry.activeTimeframe = null;
+				}),
+				getStatus: () => 'reconnecting' as const
+			}
+		};
+		clients.push(entry);
+		return entry.live;
+	});
+	const session = createMarketDataSession(seed, { transport, createLiveClient });
+	let snapshot!: import('#lib/market/session.ts').MarketDataSnapshot;
+	session.subscribe((value) => {
+		snapshot = value;
+	});
+	return {
+		session,
+		transport,
+		clients,
+		createLiveClient,
+		get snapshot() {
+			return snapshot;
+		},
+		clientFor(instrument: string) {
+			return [...clients].reverse().find((c) => c.activeInstrument === instrument);
+		}
+	};
+}
+
+describe('Multi-Instrument Chart Expressions in Market Data Session', () => {
+	it('charts AAPL / NVDA with exact theoretical bounds, updates on either live feed, and closes only when all inputs close', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const openTime = 1704067200;
+		const aaplCandle: Candle = {
+			openTime,
+			open: 200,
+			high: 220,
+			low: 190,
+			close: 210,
+			volume: 1_000_000,
+			isClosed: false
+		};
+		const nvdaCandle: Candle = {
+			openTime,
+			open: 100,
+			high: 120,
+			low: 90,
+			close: 105,
+			volume: 2_000_000,
+			isClosed: false
+		};
+
+		h.transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'NASDAQ:AAPL') {
+				return Promise.resolve({
+					instrument: 'NASDAQ:AAPL',
+					timeframe: sel.timeframe,
+					candles: [aaplCandle],
+					stale: false
+				});
+			}
+			if (sel.instrument === 'NASDAQ:NVDA') {
+				return Promise.resolve({
+					instrument: 'NASDAQ:NVDA',
+					timeframe: sel.timeframe,
+					candles: [nvdaCandle],
+					stale: false
+				});
+			}
+			return Promise.reject(new Error(`Unexpected instrument ${sel.instrument}`));
+		});
+
+		await h.session.select({ instrument: 'NASDAQ:AAPL / NASDAQ:NVDA', timeframe: '1D' });
+
+		expect(h.snapshot.loadedInstrument).toBe('NASDAQ:AAPL / NASDAQ:NVDA');
+		expect(h.snapshot.candles).toEqual([
+			{
+				openTime,
+				open: 2,
+				high: 220 / 90,
+				low: 190 / 120,
+				close: 2,
+				volume: 0,
+				isClosed: false
+			}
+		]);
+
+		const aaplClient = h.clientFor('NASDAQ:AAPL');
+		const nvdaClient = h.clientFor('NASDAQ:NVDA');
+		expect(aaplClient).toBeDefined();
+		expect(nvdaClient).toBeDefined();
+
+		// Both feeds become live
+		aaplClient!.callbacks.onStatusChange?.('live');
+		nvdaClient!.callbacks.onStatusChange?.('live');
+		expect(h.snapshot.status).toBe('live');
+
+		// AAPL updates and closes while NVDA is still forming -> ratio recalculates and stays forming
+		aaplClient!.callbacks.onUpdate([
+			{
+				instrument: 'NASDAQ:AAPL',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime,
+				open: 200,
+				high: 240,
+				low: 190,
+				close: 231,
+				volume: 1_200_000,
+				isClosed: true
+			}
+		]);
+		expect(h.snapshot.candles[0]).toEqual({
+			openTime,
+			open: 2,
+			high: 240 / 90,
+			low: 190 / 120,
+			close: 231 / 105,
+			volume: 0,
+			isClosed: false
+		});
+
+		// NVDA updates and closes -> ratio recalculates and now closes
+		nvdaClient!.callbacks.onUpdate([
+			{
+				instrument: 'NASDAQ:NVDA',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime,
+				open: 100,
+				high: 120,
+				low: 80,
+				close: 110,
+				volume: 2_500_000,
+				isClosed: true
+			}
+		]);
+		expect(h.snapshot.candles[0]).toEqual({
+			openTime,
+			open: 2,
+			high: 240 / 80,
+			low: 190 / 120,
+			close: 231 / 110,
+			volume: 0,
+			isClosed: true
+		});
+
+		h.session.dispose();
+	});
+
+	it('subscribes once per distinct Instrument for repeated references and separately for the same Pair on two Exchanges', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const openTime = 1704067200;
+		const candleFor = (price: number): Candle => ({
+			openTime,
+			open: price,
+			high: price + 20,
+			low: price - 10,
+			close: price + 10,
+			volume: 500,
+			isClosed: true
+		});
+
+		h.transport.loadCandles.mockImplementation((sel) =>
+			Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [candleFor(sel.instrument === 'OKX:BTC/USDT' ? 100 : 200)],
+				stale: false
+			})
+		);
+
+		// Repeated same Instrument: AAPL - AAPL -> 1 loadCandles call, 1 active subscription, flat at 0
+		await h.session.select({ instrument: 'NASDAQ:AAPL - NASDAQ:AAPL', timeframe: '1D' });
+		expect(h.transport.loadCandles).toHaveBeenCalledTimes(1);
+		expect(h.clients.filter((c) => c.activeInstrument !== null)).toHaveLength(1);
+		expect(h.snapshot.candles[0]).toMatchObject({ open: 0, high: 0, low: 0, close: 0 });
+
+		// Repeated in multi-Instrument expression: AAPL / (AAPL + NVDA) -> 2 distinct loads & subscriptions
+		h.transport.loadCandles.mockClear();
+		await h.session.select({
+			instrument: 'NASDAQ:AAPL / (NASDAQ:AAPL + NASDAQ:NVDA)',
+			timeframe: '1D'
+		});
+		expect(h.transport.loadCandles).toHaveBeenCalledTimes(2);
+		expect(h.clients.filter((c) => c.activeInstrument !== null)).toHaveLength(2);
+
+		// Same Pair on two Exchanges: KRAKEN:BTC/USDT / OKX:BTC/USDT -> 2 separate subscriptions
+		h.transport.loadCandles.mockClear();
+		await h.session.select({ instrument: 'KRAKEN:BTC/USDT / OKX:BTC/USDT', timeframe: '1D' });
+		expect(h.transport.loadCandles).toHaveBeenCalledTimes(2);
+		expect(h.clientFor('KRAKEN:BTC/USDT')).toBeDefined();
+		expect(h.clientFor('OKX:BTC/USDT')).toBeDefined();
+		expect(h.snapshot.candles[0]).toMatchObject({
+			open: 200 / 100,
+			close: 210 / 110,
+			low: 190 / 120,
+			high: 220 / 90
+		});
+
+		h.session.dispose();
+	});
+
+	it('ignores late history and live events from superseded multi-Instrument selections', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const openTime = 1704067200;
+		const aaplCandle: Candle = {
+			openTime,
+			open: 200,
+			high: 220,
+			low: 190,
+			close: 210,
+			volume: 100,
+			isClosed: false
+		};
+		const nvdaCandle: Candle = {
+			openTime,
+			open: 100,
+			high: 120,
+			low: 90,
+			close: 105,
+			volume: 100,
+			isClosed: false
+		};
+		const btcCandle: Candle = {
+			openTime,
+			open: 40_000,
+			high: 41_000,
+			low: 39_000,
+			close: 40_500,
+			volume: 50,
+			isClosed: false
+		};
+
+		h.transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'NASDAQ:AAPL')
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [aaplCandle],
+					stale: false
+				});
+			if (sel.instrument === 'NASDAQ:NVDA')
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [nvdaCandle],
+					stale: false
+				});
+			return Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [btcCandle],
+				stale: false
+			});
+		});
+
+		await h.session.select({ instrument: 'NASDAQ:AAPL / NASDAQ:NVDA', timeframe: '1D' });
+		const oldNvdaClient = h.clientFor('NASDAQ:NVDA')!;
+		expect(oldNvdaClient).toBeDefined();
+
+		// Switch to plain KRAKEN:BTC/USD -> extra NVDA client is disconnected
+		await h.session.select({ instrument: 'KRAKEN:BTC/USD', timeframe: '1D' });
+		expect(oldNvdaClient.live.disconnect).toHaveBeenCalled();
+		expect(h.snapshot.loadedInstrument).toBe('KRAKEN:BTC/USD');
+		expect(h.snapshot.candles[0].close).toBe(40_500);
+
+		// Late live update & status from retired NVDA client must be ignored
+		oldNvdaClient.callbacks.onUpdate([
+			{
+				instrument: 'NASDAQ:NVDA',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime,
+				open: 100,
+				high: 150,
+				low: 80,
+				close: 140,
+				volume: 999
+			}
+		]);
+		oldNvdaClient.callbacks.onStatusChange?.('stale');
+
+		expect(h.snapshot.loadedInstrument).toBe('KRAKEN:BTC/USD');
+		expect(h.snapshot.candles[0].close).toBe(40_500);
+		expect(h.snapshot.status).not.toBe('stale');
+
+		h.session.dispose();
+	});
+});

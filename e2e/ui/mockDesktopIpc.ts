@@ -238,19 +238,6 @@ export async function installMockDesktopIpc(
 					volumeDecimals: 8
 				},
 				{
-					id: 'KRAKEN:ETH/USD',
-					provider: 'kraken',
-					assetClass: 'crypto',
-					exchange: 'KRAKEN',
-					symbol: 'ETH/USD',
-					displayName: 'ETH/USD',
-					base: 'ETH',
-					quote: 'USD',
-					wireSymbol: 'ETH/USD',
-					priceDecimals: 2,
-					volumeDecimals: 8
-				},
-				{
 					id: 'KRAKEN:BTC/USDT',
 					provider: 'kraken',
 					assetClass: 'crypto',
@@ -274,6 +261,19 @@ export async function installMockDesktopIpc(
 					quote: 'USDT',
 					wireSymbol: 'BTC-USDT',
 					priceDecimals: 1,
+					volumeDecimals: 8
+				},
+				{
+					id: 'KRAKEN:ETH/USD',
+					provider: 'kraken',
+					assetClass: 'crypto',
+					exchange: 'KRAKEN',
+					symbol: 'ETH/USD',
+					displayName: 'ETH/USD',
+					base: 'ETH',
+					quote: 'USD',
+					wireSymbol: 'ETH/USD',
+					priceDecimals: 2,
 					volumeDecimals: 8
 				},
 				{
@@ -321,11 +321,17 @@ export async function installMockDesktopIpc(
 				const basePrice =
 					instrument === 'KRAKEN:ETH/USD'
 						? 3200
-						: instrument === 'NASDAQ:AAPL'
-							? 210
-							: instrument === 'NYSE:BRK.B'
-								? 435
-								: 42000;
+						: instrument === 'KRAKEN:BTC/USDT'
+							? 42100
+							: instrument === 'OKX:BTC/USDT'
+								? 42000
+								: instrument === 'NASDAQ:AAPL'
+									? 210
+									: instrument === 'NASDAQ:NVDA'
+										? 105
+										: instrument === 'NYSE:BRK.B'
+											? 435
+											: 42000;
 				if (timeframe === '1M') {
 					return [
 						{
@@ -377,7 +383,7 @@ export async function installMockDesktopIpc(
 			}
 
 			let close: (() => void) | undefined;
-			let frame: ((payload: unknown) => void) | undefined;
+			const frameListeners = new Set<(payload: unknown) => void>();
 			let startupRetried = false;
 			let loadCandlesCalls = 0;
 			let finishHistory: (() => void) | null = null;
@@ -400,7 +406,9 @@ export async function installMockDesktopIpc(
 				sequence: number,
 				records: unknown[]
 			): void {
-				frame?.({ subscription: sub.token, sequence, records });
+				for (const listener of [...frameListeners]) {
+					listener({ subscription: sub.token, sequence, records });
+				}
 			}
 			const handlers: DesktopHandlers = {
 				load_preferences: () => {
@@ -697,11 +705,12 @@ export async function installMockDesktopIpc(
 						ackedSequences: []
 					};
 					liveSubscriptions.push(sub);
-					const initialStatus = instrument.startsWith('KRAKEN:')
-						? 'live'
-						: persisted.providerConfig.alpaca.feed === 'delayed_sip'
-							? 'delayed'
-							: 'live';
+					const initialStatus =
+						instrument.startsWith('KRAKEN:') || instrument.startsWith('OKX:')
+							? 'live'
+							: persisted.providerConfig.alpaca.feed === 'delayed_sip'
+								? 'delayed'
+								: 'live';
 					queueMicrotask(() => {
 						emitToChannel(sub, 1, [{ kind: 'status', status: initialStatus }]);
 					});
@@ -754,9 +763,9 @@ export async function installMockDesktopIpc(
 				},
 				onFrame(fn: (frame: LiveFrame) => void) {
 					const handler = (value: unknown) => fn(value as LiveFrame);
-					frame = handler;
+					frameListeners.add(handler);
 					return () => {
-						if (frame === handler) frame = undefined;
+						frameListeners.delete(handler);
 					};
 				},
 				onClose(fn: typeof close) {
@@ -774,8 +783,10 @@ export async function installMockDesktopIpc(
 					if (!finishHistory) throw new Error('No archive job');
 					finishHistory();
 				},
-				pushLiveFrame(sequence: number, records: unknown[]) {
-					const active = liveSubscriptions.at(-1);
+				pushLiveFrame(sequence: number, records: unknown[], instrument?: string) {
+					const active = instrument
+						? [...liveSubscriptions].reverse().find((s) => s.instrument === instrument)
+						: liveSubscriptions.at(-1);
 					if (!active) throw new Error('No active live subscription');
 					emitToChannel(active, sequence, records);
 				},

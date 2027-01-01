@@ -579,6 +579,7 @@
 		hideVolume={isExpression}
 		adaptivePrecision={isExpression}
 		priceStep={adaptivePriceStep}
+		theoreticalBounds={isExpression}
 		assetClass={effectiveAssetClass}
 		backdropColor={effectiveTopBg}
 		bullishColor={chartAppearance.candles.body.bullish}
