@@ -215,3 +215,54 @@ it('finishes Kraken catalog refresh during an OKX Region change', async () => {
 	);
 	await expect(catalog).resolves.toMatchObject({ stale: false, instruments: [{ id: instrument }] });
 });
+
+it('supports concurrent live subscriptions across Instruments and isolates unsubscribe and provider resets', async () => {
+	const { market, send } = ctx;
+	const krakenSub = { id: 'sub-kraken', generation: 1 };
+	const okxSub = { id: 'sub-okx', generation: 2 };
+
+	await market.subscribeLive({
+		instrument: 'KRAKEN:BTC/USD',
+		timeframe: '1D',
+		subscription: krakenSub
+	});
+	await market.subscribeLive({
+		instrument: 'OKX:BTC/USDT',
+		timeframe: '1D',
+		subscription: okxSub
+	});
+
+	// Both subscriptions remain active and acknowledge independently
+	expect(await market.ackLive({ subscription: krakenSub, sequence: 1 })).toEqual({
+		state: 'active'
+	});
+	expect(await market.ackLive({ subscription: okxSub, sequence: 1 })).toEqual({
+		state: 'active'
+	});
+	expect(send.mock.calls.some(([frame]) => frame.subscription.id === krakenSub.id)).toBe(true);
+	expect(send.mock.calls.some(([frame]) => frame.subscription.id === okxSub.id)).toBe(true);
+
+	// Changing OKX Region stops only the OKX subscription while keeping Kraken active
+	market.changeOkxRegion();
+	expect(await market.ackLive({ subscription: okxSub, sequence: 1 })).toEqual({
+		state: 'expired'
+	});
+	expect(await market.ackLive({ subscription: krakenSub, sequence: 1 })).toEqual({
+		state: 'active'
+	});
+
+	// Re-subscribing a second concurrent stream and unsubscribing only one keeps the other active
+	const krakenSub2 = { id: 'sub-kraken-2', generation: 3 };
+	await market.subscribeLive({
+		instrument: 'KRAKEN:ETH/USD',
+		timeframe: '1D',
+		subscription: krakenSub2
+	});
+	await market.unsubscribeLive({ subscription: krakenSub });
+	expect(await market.ackLive({ subscription: krakenSub, sequence: 1 })).toEqual({
+		state: 'expired'
+	});
+	expect(await market.ackLive({ subscription: krakenSub2, sequence: 1 })).toEqual({
+		state: 'active'
+	});
+});

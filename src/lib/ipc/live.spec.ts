@@ -529,6 +529,96 @@ describe('createIpcLiveClient', () => {
 
 		h.client.disconnect();
 	});
+
+	it('ignores frames addressed to other concurrent subscriptions on a shared frame bus', async () => {
+		const listeners = new Set<(frame: LiveFrame) => void>();
+		const broadcast = (frame: LiveFrame) => {
+			for (const listener of [...listeners]) listener(frame);
+		};
+		const onFrame = (handler: (frame: LiveFrame) => void) => {
+			listeners.add(handler);
+			return () => {
+				listeners.delete(handler);
+			};
+		};
+		const invoke: DesktopInvoke = (cmd: string, args?: Record<string, unknown>) => {
+			if (cmd === 'subscribe_live') {
+				return Promise.resolve({ subscription: args?.subscription as LiveToken });
+			}
+			if (cmd === 'ack_live') {
+				return Promise.resolve({ state: 'active' }) as never;
+			}
+			if (cmd === 'unsubscribe_live') {
+				return Promise.resolve(null);
+			}
+			return Promise.reject(new Error(`Unexpected command: ${cmd}`));
+		};
+
+		const aUpdates: LiveOhlcUpdate[][] = [];
+		const bUpdates: LiveOhlcUpdate[][] = [];
+		const aRecoveries: LiveRecoveryEvent[] = [];
+		const bRecoveries: LiveRecoveryEvent[] = [];
+
+		const clientA = realCreateIpcLiveClient({
+			invoke,
+			onFrame,
+			createTokenId: () => 'sub-a',
+			onUpdate: (batch) => aUpdates.push(batch),
+			onRecoveryRequired: (event) => aRecoveries.push(event)
+		});
+		const clientB = realCreateIpcLiveClient({
+			invoke,
+			onFrame,
+			createTokenId: () => 'sub-b',
+			onUpdate: (batch) => bUpdates.push(batch),
+			onRecoveryRequired: (event) => bRecoveries.push(event)
+		});
+
+		clientA.connect('NASDAQ:AAPL', '1D');
+		clientB.connect('NASDAQ:NVDA', '1D');
+		await flushMicrotasks();
+
+		const tokenA = clientA.getActiveToken()!;
+		const tokenB = clientB.getActiveToken()!;
+		expect(tokenA.id).toBe('sub-a');
+		expect(tokenB.id).toBe('sub-b');
+
+		broadcast({
+			subscription: tokenA,
+			sequence: 1,
+			records: [
+				{ kind: 'status', status: 'live' },
+				{
+					kind: 'ohlc',
+					update: sampleUpdate({ instrument: 'NASDAQ:AAPL', timeframe: '1D', close: 210 })
+				}
+			]
+		});
+		broadcast({
+			subscription: tokenB,
+			sequence: 1,
+			records: [
+				{ kind: 'status', status: 'live' },
+				{
+					kind: 'ohlc',
+					update: sampleUpdate({ instrument: 'NASDAQ:NVDA', timeframe: '1D', close: 105 })
+				}
+			]
+		});
+		await flushMicrotasks();
+
+		expect(aRecoveries).toEqual([]);
+		expect(bRecoveries).toEqual([]);
+		expect(aUpdates).toHaveLength(1);
+		expect(aUpdates[0][0].close).toBe(210);
+		expect(bUpdates).toHaveLength(1);
+		expect(bUpdates[0][0].close).toBe(105);
+		expect(clientA.getStatus()).toBe('live');
+		expect(clientB.getStatus()).toBe('live');
+
+		clientA.disconnect();
+		clientB.disconnect();
+	});
 });
 
 let testChannel: { onmessage: ((frame: LiveFrame) => void) | null } = { onmessage: null };

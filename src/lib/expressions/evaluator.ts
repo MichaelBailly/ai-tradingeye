@@ -37,6 +37,28 @@ function evalScalar(node: ResolvedExpressionNode, prices: Record<string, number>
 	}
 }
 
+function areSameNode(a: ResolvedExpressionNode, b: ResolvedExpressionNode): boolean {
+	if (a.type !== b.type) return false;
+	switch (a.type) {
+		case 'number':
+			return a.value === (b as typeof a).value;
+		case 'instrument':
+			return a.id === (b as typeof a).id;
+		case 'unary':
+			return (
+				a.operator === (b as typeof a).operator && areSameNode(a.operand, (b as typeof a).operand)
+			);
+		case 'binary': {
+			const other = b as typeof a;
+			return (
+				a.operator === other.operator &&
+				areSameNode(a.left, other.left) &&
+				areSameNode(a.right, other.right)
+			);
+		}
+	}
+}
+
 function evalInterval(
 	node: ResolvedExpressionNode,
 	ranges: Record<string, Interval>
@@ -63,6 +85,9 @@ function evalInterval(
 				case '+':
 					return { min: left.min + right.min, max: left.max + right.max };
 				case '-':
+					if (areSameNode(node.left, node.right)) {
+						return { min: 0, max: 0 };
+					}
 					return { min: left.min - right.max, max: left.max - right.min };
 				case '*': {
 					const products = [
@@ -75,6 +100,9 @@ function evalInterval(
 				}
 				case '/': {
 					if (right.min <= 0 && right.max >= 0) return null;
+					if (areSameNode(node.left, node.right)) {
+						return { min: 1, max: 1 };
+					}
 					const quotients = [
 						left.min / right.min,
 						left.min / right.max,
