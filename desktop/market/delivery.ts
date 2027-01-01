@@ -94,6 +94,7 @@ export function createDelivery(subscription: LiveToken, send: (frame: LiveFrame)
 			}
 			return health;
 		},
+		isActive: () => health.state === 'active',
 		stop
 	};
 }

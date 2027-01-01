@@ -1,3 +1,4 @@
+export { getExpressionPeriodOpenTime } from './alignment.ts';
 export {
 	extractOperandAtCursor,
 	formatCompactExpression,
@@ -7,6 +8,7 @@ export {
 } from './editing.ts';
 export { evaluateExpressionCandle } from './evaluator.ts';
 export {
+	canonicalizeChartSelection,
 	collectExpressionInstruments,
 	formatCanonicalExpression,
 	isChartExpression,

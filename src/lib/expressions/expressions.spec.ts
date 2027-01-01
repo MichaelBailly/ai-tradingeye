@@ -573,4 +573,111 @@ describe('Chart Expressions', () => {
 			evaluateExpressionCandle(selfDivAcrossZero.value.ast, { 'NASDAQ:AAPL': aapl })
 		).toBeNull();
 	});
+
+	it('accepts up to 512 characters and rejects 513 characters with actionable feedback', () => {
+		// Exact 512-char draft using unqualified BTCUSD (canonical expands to 520 chars)
+		const exact512 = 'BTCUSD + 100' + ' + 1'.repeat(125);
+		expect(exact512.length).toBe(512);
+		const ok512 = resolveChartExpression(exact512, CATALOG);
+		expect(ok512.ok).toBe(true);
+		if (!ok512.ok) return;
+		expect(ok512.value.instruments).toEqual(['KRAKEN:BTC/USD']);
+		// Canonical form from a valid 512-char input must remain valid at identity/persistence boundaries
+		expect(parseResolvedExpression(ok512.value.canonical)?.canonical).toBe(ok512.value.canonical);
+		expect(isValidChartSelection(ok512.value.canonical)).toBe(true);
+
+		// 513 characters must be rejected
+		const over513 = 'BTCUSD + 1000' + ' + 1'.repeat(125);
+		expect(over513.length).toBe(513);
+		const fail513 = resolveChartExpression(over513, CATALOG);
+		expect(fail513.ok).toBe(false);
+		if (!fail513.ok) {
+			expect(fail513.error.code).toBe('limit_exceeded');
+			expect(fail513.error.message).toContain('512');
+			expect(fail513.error.start).toBe(512);
+			expect(fail513.error.end).toBe(513);
+		}
+
+		// Non-canonical padded string > 512 chars and over-limit canonical strings are rejected
+		expect(isValidChartSelection(' '.repeat(500) + 'KRAKEN:BTC/USD * 2')).toBe(false);
+		expect(isValidChartSelection('KRAKEN:BTC/USD + 1000' + ' + 1'.repeat(125))).toBe(false);
+	});
+
+	it('accepts up to 16 levels of nested parentheses and rejects 17 levels', () => {
+		const depth16 = `${'('.repeat(16)}BTCUSD * 2${')'.repeat(16)}`;
+		const ok16 = resolveChartExpression(depth16, CATALOG);
+		expect(ok16.ok).toBe(true);
+		if (ok16.ok) {
+			expect(ok16.value.canonical).toBe('KRAKEN:BTC/USD * 2');
+		}
+
+		// Sequential non-nested pairs (> 16 pairs, depth 1) are accepted
+		const sequential = Array.from({ length: 18 }, (_, i) => `(BTCUSD + ${i + 1})`).join(' + ');
+		expect(resolveChartExpression(sequential, CATALOG).ok).toBe(true);
+
+		// 17 nested levels are rejected with span pointing to the 17th "("
+		const depth17 = `${'('.repeat(17)}BTCUSD * 2${')'.repeat(17)}`;
+		const fail17 = resolveChartExpression(depth17, CATALOG);
+		expect(fail17.ok).toBe(false);
+		if (!fail17.ok) {
+			expect(fail17.error.code).toBe('limit_exceeded');
+			expect(fail17.error.message).toContain('16');
+			expect(fail17.error.start).toBe(16);
+			expect(fail17.error.end).toBe(17);
+		}
+
+		expect(
+			parseResolvedExpression(`${'('.repeat(17)}KRAKEN:BTC/USD * 2${')'.repeat(17)}`)
+		).toBeNull();
+	});
+
+	it('accepts up to 10 distinct Instruments (deduplicating repeats, counting Exchanges separately) and rejects 11', () => {
+		const largeCatalog: Instrument[] = [
+			...CATALOG,
+			makeStock('NASDAQ', 'MSFT', 'Microsoft Corp.'),
+			makeStock('NASDAQ', 'GOOG', 'Alphabet Inc.'),
+			makeStock('NASDAQ', 'AMZN', 'Amazon.com Inc.'),
+			makeStock('NASDAQ', 'META', 'Meta Platforms Inc.'),
+			makeStock('NASDAQ', 'TSLA', 'Tesla Inc.')
+		];
+
+		// 10 distinct Instruments (including KRAKEN:BTC/USDT and OKX:BTC/USDT as 2 distinct) + repeats
+		const tenDistinctWithRepeats =
+			'BTCUSD + KRAKEN:BTCUSDT + OKX:BTCUSDT + ETHUSD + AAPL + NVDA + BRK.B + MSFT + GOOG + AMZN + AAPL + BTCUSD';
+		const ok10 = resolveChartExpression(tenDistinctWithRepeats, largeCatalog);
+		expect(ok10.ok).toBe(true);
+		if (!ok10.ok) return;
+		expect(ok10.value.instruments).toHaveLength(10);
+		expect(ok10.value.instruments).toContain('KRAKEN:BTC/USDT');
+		expect(ok10.value.instruments).toContain('OKX:BTC/USDT');
+		expect(isValidChartSelection(ok10.value.canonical)).toBe(true);
+
+		// 11th distinct Instrument is rejected with span pointing to the 11th Instrument
+		const elevenDistinct = `${tenDistinctWithRepeats} + META`;
+		const fail11 = resolveChartExpression(elevenDistinct, largeCatalog);
+		expect(fail11.ok).toBe(false);
+		if (!fail11.ok) {
+			expect(fail11.error.code).toBe('limit_exceeded');
+			expect(fail11.error.message).toContain('10');
+			expect(fail11.error.token).toBe('META');
+			expect(elevenDistinct.slice(fail11.error.start, fail11.error.end)).toBe('META');
+		}
+
+		// Canonical expression with 11 distinct Instruments is rejected by parseResolvedExpression
+		const elevenCanonical = [
+			'KRAKEN:BTC/USD',
+			'KRAKEN:BTC/USDT',
+			'OKX:BTC/USDT',
+			'KRAKEN:ETH/USD',
+			'NASDAQ:AAPL',
+			'NASDAQ:NVDA',
+			'NYSE:BRK.B',
+			'NASDAQ:MSFT',
+			'NASDAQ:GOOG',
+			'NASDAQ:AMZN',
+			'NASDAQ:META'
+		].join(' + ');
+		expect(parseResolvedExpression(elevenCanonical)).toBeNull();
+		expect(isValidChartSelection(elevenCanonical)).toBe(false);
+	});
 });

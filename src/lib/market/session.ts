@@ -1,5 +1,7 @@
 import {
 	evaluateExpressionCandle,
+	getExpressionPeriodOpenTime,
+	isValidChartSelection,
 	parseResolvedExpression,
 	type ResolvedExpression
 } from '#lib/expressions/index.ts';
@@ -129,7 +131,8 @@ function extractErrorCode(error: unknown): string | null {
 function evaluateExpressionSeries(
 	rawByInstrument: ReadonlyMap<string, Candle[]>,
 	expression: ResolvedExpression | null,
-	fallbackInstrument: string
+	fallbackInstrument: string,
+	timeframe: Timeframe
 ): Candle[] {
 	if (!expression) {
 		return rawByInstrument.get(fallbackInstrument) ?? [];
@@ -147,25 +150,34 @@ function evaluateExpressionSeries(
 		return evaluated;
 	}
 
-	const maps = ids.map(
-		(id) => new Map((rawByInstrument.get(id) ?? []).map((c) => [c.openTime, c]))
-	);
-	const primary = rawByInstrument.get(ids[0]) ?? [];
-	const evaluated: Candle[] = [];
+	const maps = ids.map((id) => {
+		const byPeriod = new Map<number, Candle>();
+		for (const candle of rawByInstrument.get(id) ?? []) {
+			byPeriod.set(getExpressionPeriodOpenTime(id, candle.openTime, timeframe), candle);
+		}
+		return byPeriod;
+	});
 
-	for (const candle of primary) {
-		const record: Record<string, Candle> = { [ids[0]]: candle };
+	const sharedPeriods: number[] = [];
+	for (const periodOpenTime of maps[0].keys()) {
 		let complete = true;
 		for (let i = 1; i < ids.length; i += 1) {
-			const match = maps[i].get(candle.openTime);
-			if (!match) {
+			if (!maps[i].has(periodOpenTime)) {
 				complete = false;
 				break;
 			}
-			record[ids[i]] = match;
 		}
-		if (!complete) continue;
-		const next = evaluateExpressionCandle(expression.ast, record, candle.openTime);
+		if (complete) sharedPeriods.push(periodOpenTime);
+	}
+	sharedPeriods.sort((a, b) => a - b);
+
+	const evaluated: Candle[] = [];
+	for (const periodOpenTime of sharedPeriods) {
+		const record: Record<string, Candle> = {};
+		for (let i = 0; i < ids.length; i += 1) {
+			record[ids[i]] = maps[i].get(periodOpenTime)!;
+		}
+		const next = evaluateExpressionCandle(expression.ast, record, periodOpenTime);
 		if (next) evaluated.push(next);
 	}
 	return evaluated;
@@ -209,7 +221,12 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		loadedInstrument: initial.instrument,
 		selectedTimeframe: initial.timeframe,
 		loadedTimeframe: initial.timeframe,
-		candles: evaluateExpressionSeries(rawCandlesByInstrument, loadedExpression, initial.instrument),
+		candles: evaluateExpressionSeries(
+			rawCandlesByInstrument,
+			loadedExpression,
+			initial.instrument,
+			initial.timeframe
+		),
 		priceDecimals: loadedExpression ? undefined : initial.priceDecimals,
 		volumeDecimals: loadedExpression ? undefined : initial.volumeDecimals,
 		stale: initial.stale,
@@ -374,10 +391,13 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					const page = await backfill(sourceSelection, controller.signal);
 					const currentRaw = rawCandlesByInstrument.get(loadedSource) ?? [];
 					if (
+						disposed ||
 						controller.signal.aborted ||
+						archiveRequests.get(loadedSource) !== controller ||
 						page.instrument !== loadedSource ||
 						page.timeframe !== sourceSelection.timeframe ||
 						state.loadedInstrument !== loadedSelection ||
+						state.loadedTimeframe !== sourceSelection.timeframe ||
 						!page.candles.length ||
 						!currentRaw.length
 					)
@@ -591,7 +611,8 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		const evaluated = evaluateExpressionSeries(
 			rawCandlesByInstrument,
 			loadedExpression,
-			patch.loadedInstrument
+			patch.loadedInstrument,
+			patch.loadedTimeframe
 		);
 		publish({ ...patch, candles: evaluated });
 	}
@@ -614,7 +635,8 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				candles: evaluateExpressionSeries(
 					rawCandlesByInstrument,
 					loadedExpression,
-					state.loadedInstrument
+					state.loadedInstrument,
+					state.loadedTimeframe
 				)
 			});
 		}
@@ -939,6 +961,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		async select(selection: MarketSelection, options?: { force?: boolean }) {
 			if (disposed) return;
 			const { instrument, timeframe } = selection;
+			if (!isValidChartSelection(instrument)) return;
 			const force = options?.force === true;
 			const sameSelection =
 				instrument === state.selectedInstrument && timeframe === state.selectedTimeframe;

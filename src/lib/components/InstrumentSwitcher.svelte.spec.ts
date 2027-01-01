@@ -531,4 +531,86 @@ describe('InstrumentSwitcher.svelte', () => {
 		await page.getByTestId('instrument-switcher-trigger').click();
 		await expect.element(searchInput).toHaveValue('KRAKEN:BTC/USDT / OKX:BTC/USDT');
 	});
+
+	it('accepts expressions at exact complexity limits (10 Instruments, 512 chars, 16 parens) and rejects one above each with inline feedback', async () => {
+		const onSelect = vi.fn();
+		const onSelectExpression = vi.fn();
+		const limitCatalog: Instrument[] = [
+			...EXPRESSION_CATALOG,
+			makeStock('NASDAQ', 'MSFT', 'Microsoft Corp.'),
+			makeStock('NASDAQ', 'GOOG', 'Alphabet Inc.'),
+			makeStock('NASDAQ', 'AMZN', 'Amazon.com Inc.'),
+			makeStock('NASDAQ', 'META', 'Meta Platforms Inc.')
+		];
+
+		await render(InstrumentSwitcher, {
+			target: createHost(),
+			props: {
+				activeInstrument: 'KRAKEN:BTC/USD',
+				instruments: limitCatalog,
+				onSelect,
+				onSelectExpression
+			}
+		});
+
+		const trigger = page.getByTestId('instrument-switcher-trigger');
+		const searchInput = page.getByTestId('instrument-search-input');
+		const errorBanner = page.getByTestId('expression-error');
+
+		// 1. 513 chars rejected, 512 chars accepted
+		await trigger.click();
+		const over513 = `BTCUSD + 1000${' + 1'.repeat(125)}`;
+		expect(over513.length).toBe(513);
+		await userEvent.fill(searchInput, over513);
+		await userEvent.keyboard('{Enter}');
+		await expect.element(errorBanner).toBeVisible();
+		await expect
+			.element(errorBanner)
+			.toHaveTextContent('Expression exceeds the maximum length of 512 characters.');
+		expect(onSelectExpression).not.toHaveBeenCalled();
+
+		const exact512 = `BTCUSD + 100${' + 1'.repeat(125)}`;
+		expect(exact512.length).toBe(512);
+		await userEvent.fill(searchInput, exact512);
+		await userEvent.keyboard('{Enter}');
+		expect(onSelectExpression).toHaveBeenCalledTimes(1);
+		expect(onSelectExpression).toHaveBeenLastCalledWith(
+			`KRAKEN:BTC/USD + 100${' + 1'.repeat(125)}`
+		);
+		await expect.element(searchInput).not.toBeInTheDocument();
+
+		// 2. 17 paren levels rejected, 16 paren levels accepted
+		await trigger.click();
+		await userEvent.fill(searchInput, `${'('.repeat(17)}BTCUSD * 2${')'.repeat(17)}`);
+		await userEvent.keyboard('{Enter}');
+		await expect.element(errorBanner).toBeVisible();
+		await expect
+			.element(errorBanner)
+			.toHaveTextContent('Parentheses cannot be nested more than 16 levels deep.');
+		expect(onSelectExpression).toHaveBeenCalledTimes(1);
+
+		await userEvent.fill(searchInput, `${'('.repeat(16)}BTCUSD * 2${')'.repeat(16)}`);
+		await userEvent.keyboard('{Enter}');
+		expect(onSelectExpression).toHaveBeenCalledTimes(2);
+		expect(onSelectExpression).toHaveBeenLastCalledWith('KRAKEN:BTC/USD * 2');
+		await expect.element(searchInput).not.toBeInTheDocument();
+
+		// 3. 11 distinct Instruments rejected, 10 distinct Instruments (with repeats & separate Exchanges) accepted
+		const tenDistinctWithRepeats =
+			'BTCUSD + KRAKEN:BTCUSDT + OKX:BTCUSDT + ETHUSD + AAPL + NVDA + BRK.B + MSFT + GOOG + AMZN + AAPL';
+		await trigger.click();
+		await userEvent.fill(searchInput, `${tenDistinctWithRepeats} + META`);
+		await userEvent.keyboard('{Enter}');
+		await expect.element(errorBanner).toBeVisible();
+		await expect
+			.element(errorBanner)
+			.toHaveTextContent('Expressions can include at most 10 distinct Instruments.');
+		expect(onSelectExpression).toHaveBeenCalledTimes(2);
+
+		await userEvent.fill(searchInput, tenDistinctWithRepeats);
+		await userEvent.keyboard('{Enter}');
+		expect(onSelectExpression).toHaveBeenCalledTimes(3);
+		await expect.element(searchInput).not.toBeInTheDocument();
+		expect(onSelect).not.toHaveBeenCalled();
+	});
 });

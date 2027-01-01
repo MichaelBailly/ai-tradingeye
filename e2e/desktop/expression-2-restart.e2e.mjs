@@ -16,16 +16,20 @@ console.log(
 			(await page.getAttribute('data-loaded-instrument')) === 'OKX:BTC/USDT * 3 / 2' &&
 			(await page.getAttribute('data-loaded-timeframe')) === '4H' &&
 			(await page.getAttribute('data-latest-close')) === '80333.625' &&
-			(await page.getAttribute('data-latest-volume')) === '0',
+			(await page.getAttribute('data-latest-volume')) === '0' &&
+			Number(await page.getAttribute('data-drawing-count')) === 1,
 		{
 			timeout: 20_000,
 			timeoutMsg:
-				'Expected OKX:BTC/USDT * 3 / 2 (4H) with EEA regional close 80333.625 to restore after restart'
+				'Expected OKX:BTC/USDT * 3 / 2 (4H) with EEA regional close 80333.625 and its persisted Drawing to restore after restart'
 		}
 	);
-	assert.equal(await $('[data-testid="active-instrument"]').getText(), 'OKX:BTC/USDT * 3 / 2');
+	assert.match(
+		await $('[data-testid="active-instrument"]').getText(),
+		/^(?:OKX:)?BTCUSDT \* 3 \/ 2$/
+	);
 
-	// Switch OKX Region back to Global and confirm regional history updates while identity stays unchanged
+	// Switch OKX Region back to Global and confirm regional history updates while identity & Drawings stay unchanged
 	await $('[data-testid="settings-btn"]').click();
 	await $('button=Data Providers').click();
 	assert.equal(await $('button=Europe (EEA)').getAttribute('aria-pressed'), 'true');
@@ -33,10 +37,66 @@ console.log(
 	await browser.keys('Escape');
 
 	await browser.waitUntil(
-		async () => (await page.getAttribute('data-latest-close')) === '79684.875',
+		async () =>
+			(await page.getAttribute('data-latest-close')) === '79684.875' &&
+			Number(await page.getAttribute('data-drawing-count')) === 1,
 		{
 			timeout: 15_000,
-			timeoutMsg: 'Expected Global regional scaled close 79684.875 after switching back to Global'
+			timeoutMsg:
+				'Expected Global regional scaled close 79684.875 and persisted Drawing after switching back to Global'
+		}
+	);
+
+	// Verify distinct expressions (grouping, reciprocal rewrite, Exchange) and ordinary Instrument isolate Drawings after restart
+	for (const [draft, canonical] of [
+		['OKX:BTC/USDT * (3 / 2)', 'OKX:BTC/USDT * (3 / 2)'],
+		['OKX:BTC/USDT * 3 * (1 / 2)', 'OKX:BTC/USDT * 3 * (1 / 2)'],
+		['KRAKEN:BTC/USDT * 3 / 2', 'KRAKEN:BTC/USDT * 3 / 2']
+	]) {
+		await $('[data-testid="instrument-switcher-trigger"]').click();
+		await $('[data-testid="instrument-search-input"]').setValue(draft);
+		await browser.keys('Enter');
+		await $('[data-testid="instrument-switcher-popover"]').waitForExist({ reverse: true });
+		await browser.waitUntil(
+			async () =>
+				(await page.getAttribute('data-loaded-instrument')) === canonical &&
+				Number(await page.getAttribute('data-drawing-count')) === 0,
+			{
+				timeout: 15_000,
+				timeoutMsg: `Expected ${canonical} to isolate Drawings after restart`
+			}
+		);
+	}
+
+	// Ordinary Instrument OKX:BTC/USDT is also isolated from OKX:BTC/USDT * 3 / 2
+	await $('[data-testid="instrument-switcher-trigger"]').click();
+	await $('[data-testid="instrument-search-input"]').setValue('OKX:BTC/USDT');
+	const okxOption = $('[data-instrument="OKX:BTC/USDT"]');
+	await okxOption.waitForDisplayed({ timeout: 15_000 });
+	await okxOption.click();
+	await browser.waitUntil(
+		async () =>
+			(await page.getAttribute('data-loaded-instrument')) === 'OKX:BTC/USDT' &&
+			Number(await page.getAttribute('data-drawing-count')) === 0,
+		{
+			timeout: 15_000,
+			timeoutMsg: 'Expected ordinary OKX:BTC/USDT to isolate Drawings from OKX:BTC/USDT * 3 / 2'
+		}
+	);
+
+	// Returning via an equivalent spelling restores the persisted Chart Expression Drawing
+	await $('[data-testid="instrument-switcher-trigger"]').click();
+	await $('[data-testid="instrument-search-input"]').setValue('((okx:btc/usdt*3)/2)');
+	await browser.keys('Enter');
+	await $('[data-testid="instrument-switcher-popover"]').waitForExist({ reverse: true });
+	await browser.waitUntil(
+		async () =>
+			(await page.getAttribute('data-loaded-instrument')) === 'OKX:BTC/USDT * 3 / 2' &&
+			Number(await page.getAttribute('data-drawing-count')) === 1,
+		{
+			timeout: 15_000,
+			timeoutMsg:
+				'Expected returning to ((okx:btc/usdt*3)/2) to restore the persisted Drawing after restart'
 		}
 	);
 
