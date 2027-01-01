@@ -1441,6 +1441,176 @@ test('aligns mixed-market BTCUSD / AAPL across DST, skips weekends, updates afte
 	await expect(chartPage).toHaveAttribute('data-latest-close', '470');
 });
 
+test('enforces expression complexity limits at and beyond each boundary without disrupting active deliveries', async ({
+	page
+}) => {
+	const extraStocks = ['MSFT', 'GOOG', 'AMZN', 'META'].map((symbol) => ({
+		id: `NASDAQ:${symbol}`,
+		provider: 'alpaca' as const,
+		assetClass: 'us_equity' as const,
+		exchange: 'NASDAQ',
+		symbol,
+		displayName: `${symbol} Inc.`,
+		base: null,
+		quote: null,
+		wireSymbol: symbol,
+		priceDecimals: 2,
+		volumeDecimals: 0
+	}));
+
+	await installMockDesktopIpc(page, {
+		alpacaConfigured: true,
+		extraInstruments: extraStocks
+	});
+	await page.goto('/');
+
+	const chartPage = page.getByTestId('desktop-chart-page');
+	const trigger = page.getByTestId('instrument-switcher-trigger');
+	const searchInput = page.getByTestId('instrument-search-input');
+	const errorBanner = page.getByTestId('expression-error');
+
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+	const getLiveState = () =>
+		page.evaluate(() =>
+			(
+				window as unknown as {
+					__MOCK_DESKTOP__: {
+						getLiveState: () => {
+							subscriptions: Array<{ instrument: string }>;
+							activeSubscriptions: Array<{ instrument: string }>;
+							unsubscribedCount: number;
+							loadCandlesCalls: number;
+						};
+					};
+				}
+			).__MOCK_DESKTOP__.getLiveState()
+		);
+
+	// Wait for initial live subscription to settle and open switcher once so catalog is populated
+	await expect.poll(async () => (await getLiveState()).activeSubscriptions.length).toBe(1);
+	await trigger.click();
+	await expect(page.getByTestId('instrument-option').first()).toBeVisible();
+
+	const baseline = await getLiveState();
+
+	// 1. Reject one above each limit: 513 chars, 17 parens, 11 distinct Instruments (counting Exchanges separately)
+	const over513 = `BTCUSD + 1000${' + 1'.repeat(125)}`;
+	expect(over513.length).toBe(513);
+	await searchInput.fill(over513);
+	await searchInput.press('Enter');
+	await expect(errorBanner).toBeVisible();
+	await expect(errorBanner).toContainText('512');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+	await searchInput.fill(`${'('.repeat(17)}BTCUSD * 2${')'.repeat(17)}`);
+	await searchInput.press('Enter');
+	await expect(errorBanner).toBeVisible();
+	await expect(errorBanner).toContainText('16');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+	const tenDistinctWithRepeats =
+		'BTCUSD + KRAKEN:BTCUSDT + OKX:BTCUSDT + ETHUSD + AAPL + NVDA + BRK.B + MSFT + GOOG + AMZN + AAPL + BTCUSD';
+	await searchInput.fill(`${tenDistinctWithRepeats} + META`);
+	await searchInput.press('Enter');
+	await expect(errorBanner).toBeVisible();
+	await expect(errorBanner).toContainText('10');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+	// Rejected drafts must not start market requests or disrupt active deliveries
+	const afterRejections = await getLiveState();
+	expect(afterRejections.loadCandlesCalls).toBe(baseline.loadCandlesCalls);
+	expect(afterRejections.subscriptions.length).toBe(baseline.subscriptions.length);
+	expect(afterRejections.unsubscribedCount).toBe(baseline.unsubscribedCount);
+
+	// Active delivery on KRAKEN:BTC/USD still updates after rejections
+	await searchInput.press('Escape');
+	const ts = await page.evaluate(() =>
+		(
+			window as unknown as {
+				__MOCK_DESKTOP__: { getTimestamps: () => { currentDayOpenSec: number } };
+			}
+		).__MOCK_DESKTOP__.getTimestamps()
+	);
+	await page.evaluate((openTime) => {
+		(
+			window as unknown as {
+				__MOCK_DESKTOP__: {
+					pushLiveFrame: (seq: number, records: unknown[], instrument?: string) => void;
+				};
+			}
+		).__MOCK_DESKTOP__.pushLiveFrame(
+			2,
+			[
+				{
+					kind: 'ohlc',
+					update: {
+						instrument: 'KRAKEN:BTC/USD',
+						timeframe: '1D',
+						volumeMode: 'total',
+						openTime,
+						open: 42920,
+						high: 43200,
+						low: 42900,
+						close: 43123.5,
+						volume: 150
+					}
+				}
+			],
+			'KRAKEN:BTC/USD'
+		);
+	}, ts.currentDayOpenSec);
+	await expect(page.getByTestId('legend-close')).toHaveText('43,123.5');
+
+	// 2. Accept exact 16 levels of parentheses
+	await trigger.click();
+	await searchInput.fill(`${'('.repeat(16)}BTCUSD * 2${')'.repeat(16)}`);
+	await searchInput.press('Enter');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD * 2');
+
+	// 3. Accept exact 512 characters
+	const exact512 = `BTCUSD + 100${' + 1'.repeat(125)}`;
+	expect(exact512.length).toBe(512);
+	await trigger.click();
+	await searchInput.fill(exact512);
+	await searchInput.press('Enter');
+	await expect(chartPage).toHaveAttribute(
+		'data-loaded-instrument',
+		`KRAKEN:BTC/USD + 100${' + 1'.repeat(125)}`
+	);
+
+	// 4. Accept exact 10 distinct Instruments (with repeats & separate Exchanges) -> exactly 10 loads & 10 active subscriptions
+	const beforeTen = await getLiveState();
+	await trigger.click();
+	await searchInput.fill(tenDistinctWithRepeats);
+	await searchInput.press('Enter');
+	await expect.poll(async () => (await getLiveState()).activeSubscriptions.length).toBe(10);
+	const atTen = await getLiveState();
+	expect(atTen.loadCandlesCalls - beforeTen.loadCandlesCalls).toBe(10);
+	const activeIds = atTen.activeSubscriptions.map((s) => s.instrument).sort();
+	expect(activeIds).toEqual([
+		'KRAKEN:BTC/USD',
+		'KRAKEN:BTC/USDT',
+		'KRAKEN:ETH/USD',
+		'NASDAQ:AAPL',
+		'NASDAQ:AMZN',
+		'NASDAQ:GOOG',
+		'NASDAQ:MSFT',
+		'NASDAQ:NVDA',
+		'NYSE:BRK.B',
+		'OKX:BTC/USDT'
+	]);
+
+	// 5. Switching back to a plain Instrument releases all 9 obsolete extra subscriptions
+	await trigger.click();
+	await searchInput.fill('ETH/USD');
+	await searchInput.press('Enter');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:ETH/USD');
+	await expect
+		.poll(async () => (await getLiveState()).activeSubscriptions.map((s) => s.instrument))
+		.toEqual(['KRAKEN:ETH/USD']);
+});
+
 test('explains undefined-calculation gaps in AAPL / (NVDA - 100), resets Indicators across gaps, and preserves weekend continuity (#208)', async ({
 	page
 }) => {

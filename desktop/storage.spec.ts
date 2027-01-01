@@ -500,3 +500,81 @@ it('persists Drawings by canonical Chart Expression identity, isolates distinct 
 		rmSync(dir, { recursive: true });
 	}
 });
+
+it('enforces expression complexity limits at preferences and drawings persistence boundaries', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'expr-limits-'));
+	const prefsFile = join(dir, 'preferences.json');
+	const db = openDatabase(':memory:');
+	try {
+		const drawings = createDrawings(db);
+
+		const tenInstruments = [
+			'KRAKEN:BTC/USD',
+			'KRAKEN:BTC/USDT',
+			'OKX:BTC/USDT',
+			'KRAKEN:ETH/USD',
+			'NASDAQ:AAPL',
+			'NASDAQ:NVDA',
+			'NYSE:BRK.B',
+			'NASDAQ:MSFT',
+			'NASDAQ:GOOG',
+			'NASDAQ:AMZN'
+		];
+		const tenExpr = tenInstruments.join(' + ');
+		const elevenExpr = `${tenExpr} + NASDAQ:META`;
+		const depth16 = `${'('.repeat(16)}KRAKEN:BTC/USD * 2${')'.repeat(16)}`;
+		const depth17 = `${'('.repeat(17)}KRAKEN:BTC/USD * 2${')'.repeat(17)}`;
+		// Canonical form of a 512-char unqualified draft ("BTCUSD + 100" + " + 1".repeat(125))
+		const valid512Canonical = `KRAKEN:BTC/USD + 100${' + 1'.repeat(125)}`;
+		// Over-limit canonical (> 512 even in compact form)
+		const over512Canonical = `KRAKEN:BTC/USD + 1000${' + 1'.repeat(125)}`;
+
+		// Preferences accept at exact limits
+		for (const accepted of [tenExpr, depth16, valid512Canonical]) {
+			savePreferences(prefsFile, { ...DEFAULT_DESKTOP_PREFERENCES, instrument: accepted });
+			const loaded = loadPreferences(prefsFile);
+			expect(loaded.warning).toBeNull();
+			expect(loaded.preferences.instrument).toBe(
+				accepted === depth16 ? 'KRAKEN:BTC/USD * 2' : accepted
+			);
+		}
+
+		// Preferences reject one above each limit
+		for (const rejected of [elevenExpr, depth17, over512Canonical]) {
+			expect(() =>
+				savePreferences(prefsFile, { ...DEFAULT_DESKTOP_PREFERENCES, instrument: rejected })
+			).toThrow('Invalid preferences.');
+		}
+
+		// Drawings accept at exact limits and reject one above each limit
+		const created = drawings.createDrawing({
+			input: {
+				instrument: tenExpr,
+				type: 'horizontal_line',
+				points: [{ time: 1704067200, price: 100 }],
+				style: DEFAULT_HORIZONTAL_LINE_STYLE
+			}
+		});
+		expect(drawings.listDrawings({ instrument: tenExpr }).drawings).toEqual([created]);
+		expect(drawings.listDrawings({ instrument: valid512Canonical }).drawings).toEqual([]);
+
+		for (const rejected of [elevenExpr, depth17, over512Canonical]) {
+			expect(() => drawings.listDrawings({ instrument: rejected })).toThrow(
+				'Invalid drawing request.'
+			);
+			expect(() =>
+				drawings.createDrawing({
+					input: {
+						instrument: rejected,
+						type: 'horizontal_line',
+						points: [{ time: 1704067200, price: 100 }],
+						style: DEFAULT_HORIZONTAL_LINE_STYLE
+					}
+				})
+			).toThrow();
+		}
+	} finally {
+		db.close();
+		rmSync(dir, { recursive: true });
+	}
+});

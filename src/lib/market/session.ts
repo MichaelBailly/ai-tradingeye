@@ -1,6 +1,7 @@
 import {
 	evaluateExpressionCandle,
 	getExpressionPeriodOpenTime,
+	isValidChartSelection,
 	parseResolvedExpression,
 	type ResolvedExpression
 } from '#lib/expressions/index.ts';
@@ -818,6 +819,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		async select(selection: MarketSelection, options?: { force?: boolean }) {
 			if (disposed) return;
 			const { instrument, timeframe } = selection;
+			if (!isValidChartSelection(instrument)) return;
 			const force = options?.force === true;
 			const sameSelection =
 				instrument === state.selectedInstrument && timeframe === state.selectedTimeframe;

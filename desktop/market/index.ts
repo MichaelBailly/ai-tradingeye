@@ -1,4 +1,5 @@
 import { createOkxSnapshots } from './okx/snapshots.ts';
+import { MAX_EXPRESSION_INSTRUMENTS } from '#lib/expressions/index.ts';
 import { isIpcError } from '#lib/ipc/client.ts';
 import type { DesktopCommands, DesktopHandlers } from '#lib/ipc/types.ts';
 import type { OkxRegion, DataProvider, CandlesResponse } from '#lib/types/market.ts';
@@ -182,6 +183,13 @@ export function createMarket(
 	>();
 	let generation = 0;
 	let kraken: KrakenLiveHub | undefined;
+	function pruneInactive() {
+		for (const [id, entry] of active) {
+			if (!entry.delivery.isActive()) {
+				active.delete(id);
+			}
+		}
+	}
 	function stopProvider(provider: DataProvider) {
 		for (const [id, entry] of active) {
 			if (entry.provider === provider) {
@@ -280,6 +288,12 @@ export function createMarket(
 			const subscription = readToken(args.subscription);
 			if (subscription.generation <= generation)
 				fail('subscription_superseded', 'Subscription has been superseded.');
+			pruneInactive();
+			if (!active.has(subscription.id) && active.size >= MAX_EXPRESSION_INSTRUMENTS)
+				fail(
+					'invalid_input',
+					`Active live subscription limit (${MAX_EXPRESSION_INSTRUMENTS}) exceeded.`
+				);
 			generation = subscription.generation;
 			active.get(subscription.id)?.delivery.stop();
 			const delivery = createDelivery(subscription, send);
