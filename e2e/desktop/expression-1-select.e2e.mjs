@@ -58,13 +58,10 @@ console.log(
 		.up()
 		.perform();
 
-	await browser.waitUntil(
-		async () => Number(await page.getAttribute('data-drawing-count')) === 1,
-		{
-			timeout: 10_000,
-			timeoutMsg: 'Expected Horizontal Line drawing to be persisted for OKX:BTC/USDT * 3 / 2'
-		}
-	);
+	await browser.waitUntil(async () => Number(await page.getAttribute('data-drawing-count')) === 1, {
+		timeout: 10_000,
+		timeoutMsg: 'Expected Horizontal Line drawing to be persisted for OKX:BTC/USDT * 3 / 2'
+	});
 
 	// Equivalent spelling keeps the same Drawing attached
 	await $('[data-testid="instrument-switcher-trigger"]').click();

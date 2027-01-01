@@ -1800,11 +1800,11 @@ it('canonicalizes Chart Expression identity across create and loadInstrument whi
 		instrument: '((kraken:btc/usd  *  3) / 2)',
 		storage: null,
 		persistence: {
-			load: async (instrument) => {
+			load: (instrument) => {
 				loadedKeys.push(instrument);
-				return structuredClone(store.get(instrument) ?? []);
+				return Promise.resolve(structuredClone(store.get(instrument) ?? []));
 			},
-			create: async (input) => {
+			create: (input) => {
 				createdKeys.push(input.instrument);
 				const saved: Drawing = {
 					...input,
@@ -1814,7 +1814,7 @@ it('canonicalizes Chart Expression identity across create and loadInstrument whi
 					updatedAt: seq
 				};
 				store.set(input.instrument, [...(store.get(input.instrument) ?? []), saved]);
-				return saved;
+				return Promise.resolve(saved);
 			},
 			update: () => Promise.resolve(),
 			delete: () => Promise.resolve()

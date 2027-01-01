@@ -480,9 +480,11 @@ it('persists Drawings by canonical Chart Expression identity, isolates distinct 
 		const reopened = openDatabase(file);
 		try {
 			const reopenedDrawings = createDrawings(reopened);
-			expect(reopenedDrawings.listDrawings({ instrument: 'OKX:BTC/USDT * 3 / 2' }).drawings).toEqual(
-				[expect.objectContaining({ id: createdExpr.id, instrument: 'OKX:BTC/USDT * 3 / 2' })]
-			);
+			expect(
+				reopenedDrawings.listDrawings({ instrument: 'OKX:BTC/USDT * 3 / 2' }).drawings
+			).toEqual([
+				expect.objectContaining({ id: createdExpr.id, instrument: 'OKX:BTC/USDT * 3 / 2' })
+			]);
 			expect(reopenedDrawings.listDrawings({ instrument: 'OKX:BTC/USDT' }).drawings).toEqual([
 				expect.objectContaining({ id: createdPlain.id, instrument: 'OKX:BTC/USDT' })
 			]);

@@ -94,9 +94,7 @@ export function createDrawings(db: DatabaseSync) {
 				const invalid = new DesktopIpcError('invalid_input', 'Invalid drawing request.');
 
 				const canonical =
-					typeof args.instrument === 'string'
-						? canonicalizeChartSelection(args.instrument)
-						: null;
+					typeof args.instrument === 'string' ? canonicalizeChartSelection(args.instrument) : null;
 				if (!canonical) throw invalid;
 				return {
 					instrument: canonical,

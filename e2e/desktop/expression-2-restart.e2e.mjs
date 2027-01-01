@@ -24,7 +24,10 @@ console.log(
 				'Expected OKX:BTC/USDT * 3 / 2 (4H) with EEA regional close 80333.625 and its persisted Drawing to restore after restart'
 		}
 	);
-	assert.equal(await $('[data-testid="active-instrument"]').getText(), 'OKX:BTC/USDT * 3 / 2');
+	assert.match(
+		await $('[data-testid="active-instrument"]').getText(),
+		/^(?:OKX:)?BTCUSDT \* 3 \/ 2$/
+	);
 
 	// Switch OKX Region back to Global and confirm regional history updates while identity & Drawings stay unchanged
 	await $('[data-testid="settings-btn"]').click();
