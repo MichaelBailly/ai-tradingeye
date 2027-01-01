@@ -1,4 +1,8 @@
-import { ALPACA_US_EQUITY_EXCHANGES, parseInstrumentId, type Instrument } from '#lib/types/market.ts';
+import {
+	ALPACA_US_EQUITY_EXCHANGES,
+	parseInstrumentId,
+	type Instrument
+} from '#lib/types/market.ts';
 import { parseResolvedExpression } from './identity.ts';
 import { matchInstrumentOperand } from './resolve.ts';
 import type { ResolvedExpressionNode } from './types.ts';
