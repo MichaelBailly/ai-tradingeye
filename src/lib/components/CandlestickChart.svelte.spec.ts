@@ -479,7 +479,7 @@ describe('CandlestickChart.svelte', () => {
 			await expect.element(page.getByTestId('legend-high')).toHaveTextContent('45,100.0');
 			await expect.element(page.getByTestId('legend-low')).toHaveTextContent('44,150.0');
 			await expect.element(page.getByTestId('legend-close')).toHaveTextContent('44,850.0');
-			await expect.element(page.getByTestId('legend-change')).toHaveTextContent('+1.01%');
+			await expect.element(page.getByTestId('legend-change')).toHaveTextContent('+450.00 (+1.01%)');
 			await expect.element(page.getByTestId('legend-volume')).toHaveTextContent('2.00K');
 
 			// Crosshair pill rendered on canvas and controller has active crosshair
@@ -3406,7 +3406,8 @@ describe('Magnet Mode visible feedback', () => {
 					timeframe: '1D',
 					candles: positiveTinyCandles,
 					priceScalePreferences: { autoFit: true, mode: 'log' },
-					onPriceScaleChange: (prefs) => savedPreferences.push(prefs),
+					onPriceScaleChange: (prefs: { autoFit: boolean; mode: 'linear' | 'log' }) =>
+						savedPreferences.push(prefs),
 					controller,
 					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD / 1000000000', drawings: [] }),
 					indicatorSettings: testIndicatorSettings()

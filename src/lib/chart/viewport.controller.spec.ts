@@ -226,20 +226,12 @@ describe('ViewportModel transitions', () => {
 		expect(model.priceScale.mode).toBe('log');
 
 		// Live Forming Candle dips to 0
-		model.updateCandlesLive([
-			base[0],
-			base[1],
-			{ ...base[2], low: 0, close: 0 }
-		]);
+		model.updateCandlesLive([base[0], base[1], { ...base[2], low: 0, close: 0 }]);
 		expect(model.priceScale.mode).toBe('linear');
 		expect(model.priceScale.preferredMode).toBe('log');
 
 		// Live Forming Candle recovers strictly positive
-		model.updateCandlesLive([
-			base[0],
-			base[1],
-			{ ...base[2], low: 8, close: 15 }
-		]);
+		model.updateCandlesLive([base[0], base[1], { ...base[2], low: 8, close: 15 }]);
 		expect(model.priceScale.mode).toBe('log');
 		expect(model.priceScale.preferredMode).toBe('log');
 	});

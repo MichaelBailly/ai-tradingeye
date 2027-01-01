@@ -600,7 +600,12 @@
 			<span>Bollinger Bands ({bollinger.length}, {bollinger.multiplier})</span>
 			<span class="text-[#4285f4]">
 				Upper {bollingerValue
-					? formatPrice(bollingerValue.upper, priceDecimals, effectiveAssetClass, priceFormatOptions)
+					? formatPrice(
+							bollingerValue.upper,
+							priceDecimals,
+							effectiveAssetClass,
+							priceFormatOptions
+						)
 					: '—'}
 			</span>
 			<span class="text-[#f5b942]">
@@ -615,7 +620,12 @@
 			</span>
 			<span class="text-[#4285f4]">
 				Lower {bollingerValue
-					? formatPrice(bollingerValue.lower, priceDecimals, effectiveAssetClass, priceFormatOptions)
+					? formatPrice(
+							bollingerValue.lower,
+							priceDecimals,
+							effectiveAssetClass,
+							priceFormatOptions
+						)
 					: '—'}
 			</span>
 			{#if !bollingerValue}<span>Insufficient history</span>{/if}

@@ -651,11 +651,7 @@ export class ViewportModel {
 			this.adaptivePrecision
 		);
 		const adaptiveStep = this.adaptivePrecision
-			? estimatePriceScaleStep(
-					this._priceScale.min,
-					this._priceScale.max,
-					this._layout.plotHeight
-				)
+			? estimatePriceScaleStep(this._priceScale.min, this._priceScale.max, this._layout.plotHeight)
 			: undefined;
 		const timeTicks = computeTimeTicks(
 			this._candles,

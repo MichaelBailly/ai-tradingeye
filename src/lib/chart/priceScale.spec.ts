@@ -58,7 +58,16 @@ describe('formatPrice', () => {
 
 describe('computePriceTicks adaptive zoom precision', () => {
 	it('produces distinct nonzero tick labels for tiny ratios and tightly zoomed ranges', () => {
-		const tinyTicks = computePriceTicks(0.0000001, 0.0000002, 400, 48, 'linear', undefined, undefined, true);
+		const tinyTicks = computePriceTicks(
+			0.0000001,
+			0.0000002,
+			400,
+			48,
+			'linear',
+			undefined,
+			undefined,
+			true
+		);
 		expect(tinyTicks.length).toBeGreaterThanOrEqual(2);
 		const tinyLabels = new Set(tinyTicks.map((t) => t.label));
 		expect(tinyLabels.size).toBe(tinyTicks.length);
@@ -112,7 +121,12 @@ describe('fitPriceRange magnitude-aware flat-series padding', () => {
 	});
 
 	it('preserves negative flat series padding proportional to magnitude', () => {
-		const negRange = fitPriceRange(flatCandles(-0.02), { startIndex: 0, endIndex: 4 }, 0.08, 'linear');
+		const negRange = fitPriceRange(
+			flatCandles(-0.02),
+			{ startIndex: 0, endIndex: 4 },
+			0.08,
+			'linear'
+		);
 		expect(negRange.min).toBeCloseTo(-0.0202, 8);
 		expect(negRange.max).toBeCloseTo(-0.0198, 8);
 	});

@@ -269,11 +269,7 @@ export class ChartController {
 		state.hideVolume = this.hideVolume;
 		const magnetTarget = this.interaction.getMagnetTarget(state);
 		const adaptiveStep = this.model.isAdaptivePrecision
-			? estimatePriceScaleStep(
-					state.priceScale.min,
-					state.priceScale.max,
-					state.layout.plotHeight
-				)
+			? estimatePriceScaleStep(state.priceScale.min, state.priceScale.max, state.layout.plotHeight)
 			: undefined;
 		return {
 			...state,

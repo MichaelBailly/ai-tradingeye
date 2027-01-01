@@ -819,7 +819,10 @@ test('supports signed prices, adaptive precision for tiny ratios, zoom, and auto
 	await page.getByTestId('instrument-search-input').fill('BTCUSD / 100000000000');
 	await page.getByTestId('instrument-search-input').press('Enter');
 
-	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD / 100000000000');
+	await expect(chartPage).toHaveAttribute(
+		'data-loaded-instrument',
+		'KRAKEN:BTC/USD / 100000000000'
+	);
 	const tinyClose = await page.getByTestId('legend-close').textContent();
 	expect(tinyClose).toBeTruthy();
 	expect(tinyClose!.trim()).not.toBe('0');
