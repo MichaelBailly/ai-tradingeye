@@ -13,19 +13,23 @@ A dialog for viewing and changing **Settings** for the application, the chart, a
 _Avoid_: Settings modal, settings popup
 
 **Exchange**:
-The trading venue for a cryptocurrency **Pair** (e.g., `KRAKEN`) or the primary listing venue for a US **Stock** (e.g., `NASDAQ`, `NYSE`, `ARCA`).
+The trading venue for a cryptocurrency **Pair** (e.g., `KRAKEN`, `OKX`) or the primary listing venue for a US **Stock** (e.g., `NASDAQ`, `NYSE`, `ARCA`).
 _Avoid_: Data Provider, broker, feed
 
 **Data Provider**:
-An upstream market-data source that supplies **Instrument** metadata, historical **Candles**, and live updates (e.g., Kraken, Alpaca).
+An upstream market-data source that supplies **Instrument** metadata, historical **Candles**, and live updates (e.g., Kraken, OKX, Alpaca).
 _Avoid_: Exchange, venue
+
+**OKX Region**:
+The regional market-data service used for OKX (Global, Europe, or US/Australia). A **Pair** can be available in multiple OKX Regions and remains the same **Instrument** across them.
+_Avoid_: Exchange, time zone
 
 **Instrument**:
 A chartable financial asset on an **Exchange** — either a cryptocurrency **Pair** on a crypto **Exchange** (e.g., `KRAKEN:BTC/USD`) or a **Stock** on a stock **Exchange** (e.g., `NASDAQ:AAPL`).
 _Avoid_: Symbol, coin, market, asset
 
 **Pair**:
-A tradable cryptocurrency pair quoted as base asset over quote asset (e.g., `BTC/USD`), traded on a crypto **Exchange**.
+A spot trading pair quoted as base asset over quote asset on a cryptocurrency **Exchange**. The same assets traded on different **Exchanges** form distinct **Instruments** (e.g., `KRAKEN:BTC/USDT` and `OKX:BTC/USDT`).
 _Avoid_: Ticker, coin, instrument, market
 
 **Stock**:
@@ -37,7 +41,7 @@ The exchange symbol identifying a **Stock** (e.g., `AAPL`, `BRK.B`, `SPY`).
 _Avoid_: Pair, code
 
 **Timeframe**:
-The duration represented by each **Candle** (`1H`, `4H`, `1D`, `1W`, or `1M`). Kraken **Pair** buckets follow UTC boundaries; their weekly buckets start Monday at 00:00 UTC. **Stock** buckets follow their **Data Provider**’s market calendar.
+The duration represented by each **Candle** (`1H`, `4H`, `1D`, `1W`, or `1M`). Kraken and OKX **Pairs** follow UTC boundaries, with weeks starting Monday at 00:00 UTC and months starting on the first day at 00:00 UTC. **Stock** buckets follow their **Data Provider**’s market calendar.
 _Avoid_: Interval, resolution, granularity, period
 
 **Candle**:
