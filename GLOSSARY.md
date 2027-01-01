@@ -1,6 +1,6 @@
 # Chart Viewer
 
-A single-chart market price viewer displaying OHLCV candlesticks across cryptocurrencies and US equities over multiple timeframes with interactive pan and zoom.
+A single-chart viewer for cryptocurrency and US equity prices and arithmetic expressions combining them across multiple timeframes.
 
 ## Language
 
@@ -28,6 +28,10 @@ _Avoid_: Exchange, time zone
 A chartable financial asset on an **Exchange** — either a cryptocurrency **Pair** on a crypto **Exchange** (e.g., `KRAKEN:BTC/USD`) or a **Stock** on a stock **Exchange** (e.g., `NASDAQ:AAPL`).
 _Avoid_: Symbol, coin, market, asset
 
+**Chart Expression**:
+An arithmetic combination of one or more **Instrument** prices and optional numeric constants, charted as a single series. Each price retains its **Exchange** and quoted currency, with no implicit currency conversion.
+_Avoid_: Synthetic Instrument, formula, Indicator
+
 **Pair**:
 A spot trading pair quoted as base asset over quote asset on a cryptocurrency **Exchange**. The same assets traded on different **Exchanges** form distinct **Instruments** (e.g., `KRAKEN:BTC/USDT` and `OKX:BTC/USDT`).
 _Avoid_: Ticker, coin, instrument, market
@@ -45,11 +49,11 @@ The duration represented by each **Candle** (`1H`, `4H`, `1D`, `1W`, or `1M`). K
 _Avoid_: Interval, resolution, granularity, period
 
 **Candle**:
-An OHLCV price summary (open, high, low, close, volume) for an **Instrument** over a single **Timeframe** bucket.
+A summary of open, high, low and close prices over a single **Timeframe** bucket. An **Instrument** Candle includes traded volume, while a **Chart Expression** Candle has theoretical bounds for its high and low and no volume.
 _Avoid_: Bar, kline, candlestick, tick
 
 **Forming Candle**:
-The currently active, unclosed **Candle** for an **Instrument** and **Timeframe** whose high, low, close, and volume update in real time or on a delayed feed.
+The active, unclosed **Candle** whose values update as real-time or delayed prices arrive.
 _Avoid_: Live bar, current candle, pending candle
 
 **Viewport**:
@@ -73,7 +77,7 @@ A coordinated visual treatment of the application’s controls, **Settings Dialo
 _Avoid_: Chart Appearance, Chart theme
 
 **Drawing**:
-A user-created geometric annotation anchored to an **Instrument** by UTC timestamp and price, visible across all **Timeframes** of that **Instrument**.
+A user-created geometric annotation anchored by UTC timestamp and price to an **Instrument** or **Chart Expression**, visible across its **Timeframes**.
 _Avoid_: Annotation, overlay, shape, object
 
 **Magnet Mode**:
@@ -89,7 +93,7 @@ A named, reusable, complete set of settings for one **Drawing** type, excluding 
 _Avoid_: Drawing preset, Drawing copy
 
 **Indicator**:
-A chart study derived from **Candle** price or volume data for an **Instrument** and **Timeframe**, displayed alongside price or in a separate pane.
+A chart study derived from **Candle** price or volume data for an **Instrument** or **Chart Expression** at a given **Timeframe**, displayed alongside price or in a separate pane.
 _Avoid_: Signal, Drawing
 
 **Indicator Parameters**:
