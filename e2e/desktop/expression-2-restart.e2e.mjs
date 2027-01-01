@@ -29,6 +29,57 @@ console.log(
 		/^(?:OKX:)?BTCUSDT \* 3 \/ 2$/
 	);
 
+	// Verify the negative-anchor Drawing on OKX:BTC/USDT - 60000 survived the real Electron restart (same EEA region so line is at canvas center)
+	await $('[data-testid="instrument-switcher-trigger"]').click();
+	await $('[data-testid="instrument-search-input"]').setValue('OKX:BTC/USDT - 60000');
+	await browser.keys('Enter');
+	await $('[data-testid="instrument-switcher-popover"]').waitForExist({ reverse: true });
+	await browser.waitUntil(
+		async () =>
+			(await page.getAttribute('data-loaded-instrument')) === 'OKX:BTC/USDT - 60000' &&
+			Number(await page.getAttribute('data-drawing-count')) === 1,
+		{
+			timeout: 15_000,
+			timeoutMsg:
+				'Expected negative-anchor Drawing on OKX:BTC/USDT - 60000 to survive Electron restart'
+		}
+	);
+	const canvas = await $('[data-testid="candlestick-canvas"]');
+	await canvas.waitForDisplayed({ timeout: 10_000 });
+	await browser
+		.action('pointer', { parameters: { pointerType: 'mouse' } })
+		.move({ origin: canvas, x: 0, y: 0 })
+		.down()
+		.up()
+		.perform();
+	const signedSettingsBtn = $(
+		'[data-testid="horizontal-line-floating-toolbar"] [data-testid="toolbar-settings-btn"]'
+	);
+	await signedSettingsBtn.waitForDisplayed({ timeout: 10_000 });
+	await signedSettingsBtn.click();
+	const signedPriceInput = $('[data-testid="settings-price-1"]');
+	await signedPriceInput.waitForDisplayed({ timeout: 10_000 });
+	assert.ok(
+		Number(await signedPriceInput.getValue()) < 0,
+		'Expected restored Horizontal Line anchor to remain negative after restart'
+	);
+	await browser.keys('Escape');
+
+	// Return to OKX:BTC/USDT * 3 / 2 before switching OKX Region back to Global
+	await $('[data-testid="instrument-switcher-trigger"]').click();
+	await $('[data-testid="instrument-search-input"]').setValue('OKX:BTC/USDT * 3 / 2');
+	await browser.keys('Enter');
+	await $('[data-testid="instrument-switcher-popover"]').waitForExist({ reverse: true });
+	await browser.waitUntil(
+		async () =>
+			(await page.getAttribute('data-loaded-instrument')) === 'OKX:BTC/USDT * 3 / 2' &&
+			Number(await page.getAttribute('data-drawing-count')) === 1,
+		{
+			timeout: 15_000,
+			timeoutMsg: 'Expected return to OKX:BTC/USDT * 3 / 2 with its persisted Drawing'
+		}
+	);
+
 	// Switch OKX Region back to Global and confirm regional history updates while identity & Drawings stay unchanged
 	await $('[data-testid="settings-btn"]').click();
 	await $('button=Data Providers').click();

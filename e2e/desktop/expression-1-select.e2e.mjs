@@ -63,13 +63,57 @@ console.log(
 		timeoutMsg: 'Expected Horizontal Line drawing to be persisted for OKX:BTC/USDT * 3 / 2'
 	});
 
-	// Equivalent spelling keeps the same Drawing attached
+	// Create a signed Drawing with a negative anchor on a negative expression (OKX:BTC/USDT - 60000)
+	await $('[data-testid="instrument-switcher-trigger"]').click();
+	await $('[data-testid="instrument-search-input"]').setValue('OKX:BTC/USDT - 60000');
+	await browser.keys('Enter');
+	await $('[data-testid="instrument-switcher-popover"]').waitForExist({ reverse: true });
+	await browser.waitUntil(
+		async () =>
+			(await page.getAttribute('data-loaded-instrument')) === 'OKX:BTC/USDT - 60000' &&
+			Number(await page.getAttribute('data-latest-close')) < 0,
+		{
+			timeout: 15_000,
+			timeoutMsg: 'Expected OKX:BTC/USDT - 60000 to load with negative prices'
+		}
+	);
+	await $('[data-testid="tool-horizontal-line"]').click();
+	await browser
+		.action('pointer', { parameters: { pointerType: 'mouse' } })
+		.move({ origin: canvas, x: 0, y: 0 })
+		.down()
+		.up()
+		.perform();
+	await browser.waitUntil(async () => Number(await page.getAttribute('data-drawing-count')) === 1, {
+		timeout: 10_000,
+		timeoutMsg: 'Expected negative-price Horizontal Line drawing to persist on OKX:BTC/USDT - 60000'
+	});
+	// Confirm placed price is negative in Horizontal Line Settings modal
+	await $(
+		'[data-testid="horizontal-line-floating-toolbar"] [data-testid="toolbar-settings-btn"]'
+	).click();
+	const signedPriceInput = $('[data-testid="settings-price-1"]');
+	await signedPriceInput.waitForDisplayed({ timeout: 5_000 });
+	assert.ok(
+		Number(await signedPriceInput.getValue()) < 0,
+		'Expected placed Horizontal Line anchor to be negative'
+	);
+	await browser.keys('Escape');
+
+	// Equivalent spelling keeps the same Drawing attached on OKX:BTC/USDT * 3 / 2
 	await $('[data-testid="instrument-switcher-trigger"]').click();
 	await $('[data-testid="instrument-search-input"]').setValue('((okx:btc-usdt * 3) / 2)');
 	await browser.keys('Enter');
 	await $('[data-testid="instrument-switcher-popover"]').waitForExist({ reverse: true });
-	assert.equal(await page.getAttribute('data-loaded-instrument'), 'OKX:BTC/USDT * 3 / 2');
-	assert.equal(await page.getAttribute('data-drawing-count'), '1');
+	await browser.waitUntil(
+		async () =>
+			(await page.getAttribute('data-loaded-instrument')) === 'OKX:BTC/USDT * 3 / 2' &&
+			Number(await page.getAttribute('data-drawing-count')) === 1,
+		{
+			timeout: 15_000,
+			timeoutMsg: 'Expected OKX:BTC/USDT * 3 / 2 to keep its persisted Drawing'
+		}
+	);
 
 	const configDir = process.env.TRADINGEYE_E2E_CONFIG_DIR;
 	assert.ok(configDir, 'Expected TRADINGEYE_E2E_CONFIG_DIR to be set');
