@@ -2420,4 +2420,400 @@ describe('Mixed-market Chart Expression alignment and shared history', () => {
 
 		h.session.dispose();
 	});
+
+	it('updates daily BTCUSD / AAPL after Apple closes, closes with Bitcoin, skips the weekend, and resumes on the next shared date across DST', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const friUtc = utc('2025-03-07T00:00:00Z');
+		const friNy = utc('2025-03-07T05:00:00Z'); // EST
+		const satUtc = utc('2025-03-08T00:00:00Z');
+		const sunUtc = utc('2025-03-09T00:00:00Z'); // US spring-forward DST
+		const monUtc = utc('2025-03-10T00:00:00Z');
+		const monNy = utc('2025-03-10T04:00:00Z'); // EDT
+
+		h.transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'KRAKEN:BTC/USD') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [
+						{
+							openTime: friUtc,
+							open: 90_000,
+							high: 92_000,
+							low: 88_000,
+							close: 91_000,
+							volume: 500,
+							isClosed: false
+						}
+					],
+					stale: false
+				});
+			}
+			return Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [
+					{
+						openTime: friNy,
+						open: 200,
+						high: 210,
+						low: 195,
+						close: 205,
+						volume: 1_000_000,
+						isClosed: false
+					}
+				],
+				stale: false
+			});
+		});
+
+		await h.session.select({ instrument: 'KRAKEN:BTC/USD / NASDAQ:AAPL', timeframe: '1D' });
+		const btcClient = h.clientFor('KRAKEN:BTC/USD')!;
+		const aaplClient = h.clientFor('NASDAQ:AAPL')!;
+
+		btcClient.callbacks.onStatusChange?.('live');
+		aaplClient.callbacks.onStatusChange?.('live');
+		expect(h.snapshot.status).toBe('live');
+		expect(h.snapshot.candles).toHaveLength(1);
+		expect(h.snapshot.candles[0]).toMatchObject({
+			openTime: friUtc,
+			open: 90_000 / 200,
+			close: 91_000 / 205,
+			isClosed: false
+		});
+
+		// Apple closes for Friday at 16:00 EST (21:00 UTC) -> ratio stays forming until Bitcoin closes
+		aaplClient.callbacks.onUpdate([
+			{
+				instrument: 'NASDAQ:AAPL',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime: friNy,
+				open: 200,
+				high: 210,
+				low: 195,
+				close: 200,
+				volume: 1_500_000,
+				isClosed: true
+			}
+		]);
+		aaplClient.callbacks.onStatusChange?.('market_closed');
+
+		expect(h.snapshot.status).toBe('live');
+		expect(h.snapshot.candles[0]).toMatchObject({
+			openTime: friUtc,
+			close: 91_000 / 200,
+			isClosed: false
+		});
+
+		// Bitcoin keeps moving after Apple closes -> Friday ratio recalculates using Apple's close
+		btcClient.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime: friUtc,
+				open: 90_000,
+				high: 94_000,
+				low: 88_000,
+				close: 94_000,
+				volume: 700
+			}
+		]);
+		expect(h.snapshot.candles[0]).toMatchObject({
+			openTime: friUtc,
+			high: 94_000 / 195,
+			close: 94_000 / 200,
+			isClosed: false
+		});
+
+		// Bitcoin rolls over to Saturday & Sunday -> Friday closes, weekend is omitted (no carry-forward)
+		btcClient.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime: satUtc,
+				open: 94_000,
+				high: 95_000,
+				low: 93_000,
+				close: 94_500,
+				volume: 200
+			}
+		]);
+		expect(h.snapshot.candles).toHaveLength(1);
+		expect(h.snapshot.candles[0]).toMatchObject({
+			openTime: friUtc,
+			close: 94_000 / 200,
+			isClosed: true
+		});
+
+		btcClient.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime: sunUtc,
+				open: 94_500,
+				high: 96_000,
+				low: 94_000,
+				close: 95_500,
+				volume: 250
+			}
+		]);
+		expect(h.snapshot.candles).toHaveLength(1);
+
+		// Monday begins for Bitcoin (UTC), still waiting for Apple
+		btcClient.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime: monUtc,
+				open: 96_000,
+				high: 98_000,
+				low: 95_000,
+				close: 97_000,
+				volume: 300
+			}
+		]);
+		expect(h.snapshot.candles).toHaveLength(1);
+
+		// Monday opens for Apple (now EDT: 04:00:00Z) -> ratio resumes on the next shared date
+		aaplClient.callbacks.onStatusChange?.('live');
+		aaplClient.callbacks.onUpdate([
+			{
+				instrument: 'NASDAQ:AAPL',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime: monNy,
+				open: 200,
+				high: 204,
+				low: 196,
+				close: 202,
+				volume: 400_000,
+				isClosed: false
+			}
+		]);
+		expect(h.snapshot.candles.map((c) => c.openTime)).toEqual([friUtc, monUtc]);
+		expect(h.snapshot.candles[1]).toMatchObject({
+			openTime: monUtc,
+			open: 96_000 / 200,
+			high: 98_000 / 196,
+			low: 95_000 / 204,
+			close: 97_000 / 202,
+			isClosed: false
+		});
+
+		h.session.dispose();
+	});
+
+	it('expands shared history as constituent backfill arrives while preserving live updates and cancels obsolete backfill on selection change', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const wedUtc = utc('2025-03-05T00:00:00Z');
+		const thuUtc = utc('2025-03-06T00:00:00Z');
+		const friUtc = utc('2025-03-07T00:00:00Z');
+		const wedNy = utc('2025-03-05T05:00:00Z');
+		const thuNy = utc('2025-03-06T05:00:00Z');
+		const friNy = utc('2025-03-07T05:00:00Z');
+
+		const backfillDeferred = deferred<CandlesResponse>();
+		let backfillSignal: AbortSignal | undefined;
+		const backfillHistory = vi.fn((sel: MarketSelection, signal: AbortSignal) => {
+			backfillSignal = signal;
+			return backfillDeferred.promise;
+		});
+		h.transport.backfillHistory = backfillHistory;
+
+		// Initial load: AAPL already has Wed–Fri; Kraken BTC/USD initially only has Fri
+		h.transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'KRAKEN:BTC/USD') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [
+						{
+							openTime: friUtc,
+							open: 90_000,
+							high: 92_000,
+							low: 88_000,
+							close: 91_000,
+							volume: 500,
+							isClosed: false
+						}
+					],
+					stale: false
+				});
+			}
+			if (sel.instrument === 'NASDAQ:AAPL') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [
+						{
+							openTime: wedNy,
+							open: 190,
+							high: 195,
+							low: 185,
+							close: 192,
+							volume: 900_000,
+							isClosed: true
+						},
+						{
+							openTime: thuNy,
+							open: 192,
+							high: 200,
+							low: 190,
+							close: 198,
+							volume: 950_000,
+							isClosed: true
+						},
+						{
+							openTime: friNy,
+							open: 200,
+							high: 205,
+							low: 195,
+							close: 200,
+							volume: 1_000_000,
+							isClosed: false
+						}
+					],
+					stale: false
+				});
+			}
+			return Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [
+					{
+						openTime: friUtc,
+						open: 3_000,
+						high: 3_100,
+						low: 2_900,
+						close: 3_050,
+						volume: 400,
+						isClosed: false
+					}
+				],
+				stale: false
+			});
+		});
+
+		await h.session.select({ instrument: 'KRAKEN:BTC/USD / NASDAQ:AAPL', timeframe: '1D' });
+		expect(h.snapshot.candles.map((c) => c.openTime)).toEqual([friUtc]);
+		expect(backfillHistory).toHaveBeenCalledTimes(1);
+		expect(backfillHistory.mock.calls[0][0]).toEqual({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1D'
+		});
+		expect(backfillSignal?.aborted).toBe(false);
+
+		// Live tick updates Friday BTC while Kraken backfill is in flight
+		const btcClient = h.clientFor('KRAKEN:BTC/USD')!;
+		btcClient.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime: friUtc,
+				open: 90_000,
+				high: 95_000,
+				low: 88_000,
+				close: 94_000,
+				volume: 700
+			}
+		]);
+		expect(h.snapshot.candles[0].close).toBe(94_000 / 200);
+
+		// Kraken backfill arrives with Wed–Fri (including older stale Fri close) -> intersection expands to Wed–Fri while preserving live Fri!
+		backfillDeferred.resolve({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1D',
+			candles: [
+				{
+					openTime: wedUtc,
+					open: 86_000,
+					high: 88_000,
+					low: 84_000,
+					close: 87_000,
+					volume: 400,
+					isClosed: true
+				},
+				{
+					openTime: thuUtc,
+					open: 87_000,
+					high: 90_000,
+					low: 86_000,
+					close: 89_000,
+					volume: 450,
+					isClosed: true
+				},
+				{
+					openTime: friUtc,
+					open: 90_000,
+					high: 91_000,
+					low: 89_000,
+					close: 90_500,
+					volume: 300,
+					isClosed: true
+				}
+			],
+			stale: false
+		});
+		await Promise.resolve();
+		await Promise.resolve();
+
+		expect(h.snapshot.candles.map((c) => c.openTime)).toEqual([wedUtc, thuUtc, friUtc]);
+		expect(h.snapshot.candles[0].open).toBe(86_000 / 190);
+		expect(h.snapshot.candles[1].open).toBe(87_000 / 192);
+		expect(h.snapshot.candles[2].close).toBe(94_000 / 200);
+		expect(h.snapshot.candles[2].isClosed).toBe(false);
+
+		// Now switch to OKX:BTC/USDT / NASDAQ:AAPL with pending OKX backfill, then switch away -> obsolete backfill is aborted & ignored
+		const okxBackfillDeferred = deferred<CandlesResponse>();
+		let okxBackfillSignal: AbortSignal | undefined;
+		h.transport.backfillHistory = vi.fn((sel: MarketSelection, signal: AbortSignal) => {
+			if (sel.instrument === 'OKX:BTC/USDT') {
+				okxBackfillSignal = signal;
+				return okxBackfillDeferred.promise;
+			}
+			return new Promise<CandlesResponse>(() => {});
+		});
+
+		await h.session.select({ instrument: 'OKX:BTC/USDT / NASDAQ:AAPL', timeframe: '1D' });
+		expect(okxBackfillSignal?.aborted).toBe(false);
+
+		await h.session.select({ instrument: 'KRAKEN:ETH/USD', timeframe: '1D' });
+		expect(okxBackfillSignal?.aborted).toBe(true);
+
+		// Late obsolete OKX backfill resolution must not mutate the new selection
+		okxBackfillDeferred.resolve({
+			instrument: 'OKX:BTC/USDT',
+			timeframe: '1D',
+			candles: [
+				{
+					openTime: wedUtc,
+					open: 86_000,
+					high: 88_000,
+					low: 84_000,
+					close: 87_000,
+					volume: 400,
+					isClosed: true
+				}
+			],
+			stale: false
+		});
+		await Promise.resolve();
+		await Promise.resolve();
+
+		expect(h.snapshot.loadedInstrument).toBe('KRAKEN:ETH/USD');
+		expect(h.snapshot.candles).toHaveLength(1);
+		expect(h.snapshot.candles[0].close).toBe(3_050);
+
+		h.session.dispose();
+	});
 });

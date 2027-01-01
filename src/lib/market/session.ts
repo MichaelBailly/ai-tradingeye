@@ -347,10 +347,13 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					const page = await backfill(sourceSelection, controller.signal);
 					const currentRaw = rawCandlesByInstrument.get(loadedSource) ?? [];
 					if (
+						disposed ||
 						controller.signal.aborted ||
+						archiveRequests.get(loadedSource) !== controller ||
 						page.instrument !== loadedSource ||
 						page.timeframe !== sourceSelection.timeframe ||
 						state.loadedInstrument !== loadedSelection ||
+						state.loadedTimeframe !== sourceSelection.timeframe ||
 						!page.candles.length ||
 						!currentRaw.length
 					)
