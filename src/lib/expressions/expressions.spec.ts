@@ -243,4 +243,188 @@ describe('Chart Expressions', () => {
 		expect(isExpressionDraft('BTCUSD / 0', CATALOG)).toBe(true);
 		expect(isExpressionDraft('(BTCUSD + 1)', CATALOG)).toBe(true);
 	});
+
+	it('evaluates AAPL / NVDA with separate open/close and exact theoretical bounds per ADR-0024', () => {
+		const resolved = resolveChartExpression('AAPL / NVDA', CATALOG);
+		expect(resolved.ok).toBe(true);
+		if (!resolved.ok) return;
+
+		expect(resolved.value.canonical).toBe('NASDAQ:AAPL / NASDAQ:NVDA');
+		expect(resolved.value.instruments).toEqual(['NASDAQ:AAPL', 'NASDAQ:NVDA']);
+
+		const aapl: Candle = {
+			openTime: 1704067200,
+			open: 200,
+			high: 220,
+			low: 190,
+			close: 210,
+			volume: 1_000_000,
+			isClosed: true
+		};
+		const nvda: Candle = {
+			openTime: 1704067200,
+			open: 100,
+			high: 120,
+			low: 90,
+			close: 105,
+			volume: 2_000_000,
+			isClosed: true
+		};
+
+		const ratio = evaluateExpressionCandle(resolved.value.ast, {
+			'NASDAQ:AAPL': aapl,
+			'NASDAQ:NVDA': nvda
+		});
+		expect(ratio).toEqual({
+			openTime: 1704067200,
+			open: 2,
+			high: 220 / 90,
+			low: 190 / 120,
+			close: 2,
+			volume: 0,
+			isClosed: true
+		});
+
+		// Candle remains forming (isClosed: false) until every constituent is closed
+		const partial = evaluateExpressionCandle(resolved.value.ast, {
+			'NASDAQ:AAPL': { ...aapl, isClosed: true },
+			'NASDAQ:NVDA': { ...nvda, isClosed: false }
+		});
+		expect(partial?.isClosed).toBe(false);
+	});
+
+	it('combines signed ranges correctly for nested arithmetic, weighted baskets, and cross-Exchange Pairs', () => {
+		const aapl: Candle = {
+			openTime: 1704067200,
+			open: 200,
+			high: 220,
+			low: 190,
+			close: 210,
+			volume: 100,
+			isClosed: true
+		};
+		const nvda: Candle = {
+			openTime: 1704067200,
+			open: 100,
+			high: 120,
+			low: 90,
+			close: 105,
+			volume: 100,
+			isClosed: true
+		};
+
+		// Weighted basket: 0.6 * AAPL + 0.4 * NVDA
+		const basket = resolveChartExpression('0.6 * AAPL + 0.4 * NVDA', CATALOG);
+		expect(basket.ok).toBe(true);
+		if (!basket.ok) return;
+		expect(
+			evaluateExpressionCandle(basket.value.ast, {
+				'NASDAQ:AAPL': aapl,
+				'NASDAQ:NVDA': nvda
+			})
+		).toEqual({
+			openTime: 1704067200,
+			open: 0.6 * 200 + 0.4 * 100,
+			high: 0.6 * 220 + 0.4 * 120,
+			low: 0.6 * 190 + 0.4 * 90,
+			close: 0.6 * 210 + 0.4 * 105,
+			volume: 0,
+			isClosed: true
+		});
+
+		// Mixed-sign product: (AAPL - 250) in [-60, -30], (NVDA - 110) in [-20, 10]
+		// Endpoints: (-60)*(-20)=1200, (-60)*(10)=-600, (-30)*(-20)=600, (-30)*(10)=-300 -> [-600, 1200]
+		const nestedSigned = resolveChartExpression('(AAPL - 250) * (NVDA - 110)', CATALOG);
+		expect(nestedSigned.ok).toBe(true);
+		if (!nestedSigned.ok) return;
+		expect(
+			evaluateExpressionCandle(nestedSigned.value.ast, {
+				'NASDAQ:AAPL': aapl,
+				'NASDAQ:NVDA': nvda
+			})
+		).toEqual({
+			openTime: 1704067200,
+			open: (200 - 250) * (100 - 110),
+			high: 1200,
+			low: -600,
+			close: (210 - 250) * (105 - 110),
+			volume: 0,
+			isClosed: true
+		});
+
+		// Negative denominator: AAPL / (NVDA - 150) where NVDA - 150 in [-60, -30]
+		// Endpoints: 190/-60 = -19/6, 190/-30 = -19/3, 220/-60 = -11/3, 220/-30 = -22/3
+		const negDenom = resolveChartExpression('AAPL / (NVDA - 150)', CATALOG);
+		expect(negDenom.ok).toBe(true);
+		if (!negDenom.ok) return;
+		expect(
+			evaluateExpressionCandle(negDenom.value.ast, {
+				'NASDAQ:AAPL': aapl,
+				'NASDAQ:NVDA': nvda
+			})
+		).toEqual({
+			openTime: 1704067200,
+			open: 200 / -50,
+			high: 190 / -60,
+			low: 220 / -30,
+			close: 210 / -45,
+			volume: 0,
+			isClosed: true
+		});
+
+		// Same Pair on two Exchanges
+		const crossExchange = resolveChartExpression('KRAKEN:BTCUSDT / OKX:BTCUSDT', CATALOG);
+		expect(crossExchange.ok).toBe(true);
+		if (!crossExchange.ok) return;
+		expect(crossExchange.value.canonical).toBe('KRAKEN:BTC/USDT / OKX:BTC/USDT');
+		expect(crossExchange.value.instruments).toEqual(['KRAKEN:BTC/USDT', 'OKX:BTC/USDT']);
+	});
+
+	it('preserves exact simple identities for AAPL - AAPL and AAPL / AAPL where defined', () => {
+		const aapl: Candle = {
+			openTime: 1704067200,
+			open: 200,
+			high: 220,
+			low: 190,
+			close: 210,
+			volume: 100,
+			isClosed: true
+		};
+
+		const selfSub = resolveChartExpression('AAPL - AAPL', CATALOG);
+		expect(selfSub.ok).toBe(true);
+		if (!selfSub.ok) return;
+		expect(selfSub.value.instruments).toEqual(['NASDAQ:AAPL']);
+		expect(evaluateExpressionCandle(selfSub.value.ast, { 'NASDAQ:AAPL': aapl })).toEqual({
+			openTime: 1704067200,
+			open: 0,
+			high: 0,
+			low: 0,
+			close: 0,
+			volume: 0,
+			isClosed: true
+		});
+
+		const selfDiv = resolveChartExpression('AAPL / AAPL', CATALOG);
+		expect(selfDiv.ok).toBe(true);
+		if (!selfDiv.ok) return;
+		expect(selfDiv.value.instruments).toEqual(['NASDAQ:AAPL']);
+		expect(evaluateExpressionCandle(selfDiv.value.ast, { 'NASDAQ:AAPL': aapl })).toEqual({
+			openTime: 1704067200,
+			open: 1,
+			high: 1,
+			low: 1,
+			close: 1,
+			volume: 0,
+			isClosed: true
+		});
+
+		// Undefined when denominator range includes zero (e.g. (AAPL - 200) / (AAPL - 200) with range [-10, 20])
+		const selfDivAcrossZero = resolveChartExpression('(AAPL - 200) / (AAPL - 200)', CATALOG);
+		expect(selfDivAcrossZero.ok).toBe(true);
+		if (!selfDivAcrossZero.ok) return;
+		expect(
+			evaluateExpressionCandle(selfDivAcrossZero.value.ast, { 'NASDAQ:AAPL': aapl })
+		).toBeNull();
+	});
 });
