@@ -115,7 +115,9 @@ function renderChartBase(
 	}
 
 	// 2b. Semi-transparent volume histogram in the bottom ~18% of the plot area
-	drawVolumeOverlay(ctx, candles, viewportRange, viewport, layout, theme, neon);
+	if (!state.hideVolume) {
+		drawVolumeOverlay(ctx, candles, viewportRange, viewport, layout, theme, neon);
+	}
 
 	drawBollinger(ctx, state, neon);
 

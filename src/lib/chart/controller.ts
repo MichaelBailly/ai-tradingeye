@@ -89,6 +89,7 @@ export class ChartController {
 	}
 
 	private dirty = true;
+	private hideVolume = false;
 	private listeners = new Set<() => void>();
 
 	subscribe(listener: () => void): () => void {
@@ -147,6 +148,12 @@ export class ChartController {
 
 	setAssetClass(assetClass: AssetClass | undefined): void {
 		return this.model.setAssetClass(assetClass);
+	}
+
+	setHideVolume(hideVolume: boolean): void {
+		if (this.hideVolume === hideVolume) return;
+		this.hideVolume = hideVolume;
+		this.markDirty();
 	}
 
 	setTimezone(timezone: TimezoneMode): void {
@@ -255,6 +262,7 @@ export class ChartController {
 			activeTool: this.interaction.activeTool
 		});
 		state.lockAllDrawings = this.interaction.lockAllDrawings;
+		state.hideVolume = this.hideVolume;
 		const magnetTarget = this.interaction.getMagnetTarget(state);
 		return {
 			...state,

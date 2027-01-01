@@ -13,6 +13,7 @@
 		candle: Candle | null;
 		priceDecimals?: number;
 		volumeDecimals?: number;
+		hideVolume?: boolean;
 		assetClass?: AssetClass;
 		backdropColor?: string;
 		bullishColor?: string;
@@ -25,6 +26,7 @@
 		candle,
 		priceDecimals = undefined,
 		volumeDecimals = undefined,
+		hideVolume = false,
 		assetClass = undefined,
 		backdropColor = DEFAULT_BACKGROUND_APPEARANCE.solidColor,
 		bullishColor = DEFAULT_CANDLES_APPEARANCE.body.bullish,
@@ -95,10 +97,12 @@
 		<span style:color={valueColor} data-testid="legend-change">
 			{formatPercentChange(candle.open, candle.close)}
 		</span>
-		<span class="text-[var(--ui-muted,#787b86)]">
-			Vol <span class="text-[var(--ui-text,#d1d4dc)]" data-testid="legend-volume">
-				{formatVolume(candle.volume, volumeDecimals)}
+		{#if !hideVolume}
+			<span class="text-[var(--ui-muted,#787b86)]">
+				Vol <span class="text-[var(--ui-text,#d1d4dc)]" data-testid="legend-volume">
+					{formatVolume(candle.volume, volumeDecimals)}
+				</span>
 			</span>
-		</span>
+		{/if}
 	{/if}
 </div>

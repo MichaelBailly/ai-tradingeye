@@ -88,6 +88,7 @@ export interface ChartRenderState {
 	bollinger?: (BollingerSettings & { values: readonly (BollingerValue | null)[] }) | null;
 	rsi?: RsiState | null;
 	priceDecimals?: number;
+	hideVolume?: boolean;
 	assetClass?: AssetClass;
 	candles: readonly Candle[];
 	timeframe: Timeframe;

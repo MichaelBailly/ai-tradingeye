@@ -1,6 +1,11 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import {
+		isChartExpression,
+		isExpressionDraft,
+		resolveChartExpression
+	} from '#lib/expressions/index.ts';
+	import {
 		filterAndRankInstruments,
 		type MarketFilter,
 		type CryptoExchangeFilter
@@ -19,6 +24,7 @@
 		usStocksAvailable?: boolean;
 		usStocksUnavailableReason?: string;
 		onSelect: (instrument: Instrument) => void;
+		onSelectExpression?: (expression: string) => void;
 		onOpen?: () => void;
 		onConfigureAlpaca?: () => void;
 	}
@@ -46,12 +52,14 @@
 		usStocksAvailable = true,
 		usStocksUnavailableReason = ALPACA_UNCONFIGURED_HINT,
 		onSelect,
+		onSelectExpression = undefined,
 		onOpen,
 		onConfigureAlpaca = undefined
 	}: Props = $props();
 
 	let open = $state(false);
 	let query = $state('');
+	let expressionError = $state<string | null>(null);
 	let activeMarket = $state<MarketFilter>('all');
 	let activeExchange = $state<CryptoExchangeFilter>('all');
 	let highlightedIndex = $state(0);
@@ -83,12 +91,16 @@
 	async function openSwitcher(): Promise<void> {
 		if (!open) {
 			open = true;
-			query = '';
+			query = isChartExpression(activeInstrument) ? activeInstrument : '';
+			expressionError = null;
 			highlightedIndex = 0;
 			onOpen?.();
 		}
 		await tick();
 		inputEl?.focus();
+		if (query) {
+			inputEl?.select();
+		}
 	}
 
 	export function openMenu(): Promise<void> {
@@ -98,12 +110,18 @@
 	function closeSwitcher(): void {
 		open = false;
 		query = '';
+		expressionError = null;
 		highlightedIndex = 0;
 	}
 
 	function selectInstrument(instrument: Instrument): void {
 		closeSwitcher();
 		onSelect(instrument);
+	}
+
+	function selectExpression(expression: string): void {
+		closeSwitcher();
+		onSelectExpression?.(expression);
 	}
 
 	function scrollHighlightedIntoView(index: number): void {
@@ -138,6 +156,15 @@
 
 		if (event.key === 'Enter') {
 			event.preventDefault();
+			if (isExpressionDraft(query, instruments)) {
+				const resolved = resolveChartExpression(query, instruments);
+				if (!resolved.ok) {
+					expressionError = resolved.error.message;
+					return;
+				}
+				selectExpression(resolved.value.canonical);
+				return;
+			}
 			const chosen = filteredInstruments[highlightedIndex];
 			if (chosen) {
 				selectInstrument(chosen);
@@ -224,16 +251,26 @@
 					type="text"
 					data-testid="instrument-search-input"
 					data-suppress-chart-shortcuts="true"
-					placeholder="Search instruments (e.g. BTC/USD, AAPL, Apple)..."
+					placeholder="Search instruments or expression (e.g. BTCUSD * 3 / 2)..."
 					aria-label="Search instruments"
 					autocomplete="off"
 					spellcheck="false"
 					onkeydown={handleInputKeydown}
 					oninput={() => {
+						expressionError = null;
 						highlightedIndex = 0;
 					}}
 					class="w-full rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2.5 py-1.5 text-xs text-white placeholder-[var(--ui-muted,#787b86)] focus:border-[var(--ui-accent,#2962ff)] focus:ring-0 focus:outline-none"
 				/>
+				{#if expressionError}
+					<div
+						role="alert"
+						data-testid="expression-error"
+						class="mt-1.5 rounded border border-[#ef5350]/50 bg-[#ef5350]/10 px-2 py-1 text-[11px] text-[#ef5350]"
+					>
+						{expressionError}
+					</div>
+				{/if}
 			</div>
 
 			<div

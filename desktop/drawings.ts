@@ -12,7 +12,7 @@ import {
 	validateDrawingTemplateName,
 	isDrawingType
 } from '#lib/types/drawingTemplates.ts';
-import { isValidInstrumentId } from '#lib/types/market.ts';
+import { isValidChartSelection } from '#lib/expressions/index.ts';
 import { DesktopIpcError } from '#lib/ipc/client.ts';
 import { transaction } from './database.ts';
 
@@ -94,7 +94,7 @@ export function createDrawings(db: DatabaseSync) {
 				const invalid = new DesktopIpcError('invalid_input', 'Invalid drawing request.');
 
 				const { instrument } = args;
-				if (typeof instrument !== 'string' || !isValidInstrumentId(instrument)) throw invalid;
+				if (typeof instrument !== 'string' || !isValidChartSelection(instrument)) throw invalid;
 				return {
 					instrument,
 					drawings: db

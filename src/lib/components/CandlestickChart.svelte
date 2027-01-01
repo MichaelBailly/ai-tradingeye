@@ -48,6 +48,7 @@
 	import type { BollingerValue } from '#lib/chart/bollinger.ts';
 	import RsiSettingsModal from './RsiSettingsModal.svelte';
 	import SettingsGearIcon from './SettingsGearIcon.svelte';
+	import { isChartExpression } from '#lib/expressions/index.ts';
 	import {
 		parseInstrumentId,
 		type AssetClass,
@@ -178,7 +179,9 @@
 		void editing.delete(id);
 	}
 
+	const isExpression = $derived(isChartExpression(instrument));
 	const effectiveAssetClass = $derived.by((): AssetClass | undefined => {
+		if (isExpression) return undefined;
 		if (assetClass) return assetClass;
 		const parsed = parseInstrumentId(instrument);
 		if (!parsed) return undefined;
@@ -271,6 +274,7 @@
 	function syncPriceDecimals() {
 		controller.setPriceDecimals(priceDecimals);
 		controller.setAssetClass(effectiveAssetClass);
+		controller.setHideVolume(isExpression);
 	}
 
 	$effect(syncTimeframe);
@@ -539,6 +543,7 @@
 	data-instrument={instrument}
 	data-timeframe={timeframe}
 	data-price-decimals={priceDecimals ?? ''}
+	data-hide-volume={isExpression ? 'true' : 'false'}
 	data-stale={stale ? 'true' : 'false'}
 	data-last-price={lastPriceLabel}
 	data-countdown={countdownLabel}
@@ -550,6 +555,7 @@
 		candle={legendCandle}
 		{priceDecimals}
 		{volumeDecimals}
+		hideVolume={isExpression}
 		assetClass={effectiveAssetClass}
 		backdropColor={effectiveTopBg}
 		bullishColor={chartAppearance.candles.body.bullish}

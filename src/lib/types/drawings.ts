@@ -1,3 +1,4 @@
+import { parseResolvedExpression } from '#lib/expressions/index.ts';
 import { parseInstrumentId } from './market';
 
 export const DRAWING_TYPES = [
@@ -445,13 +446,14 @@ export function validateCreateDrawingInput(raw: unknown): ValidationResult<Creat
 		return { ok: false, error: 'instrument must be a non-empty string.' };
 	}
 	const parsedInstrument = parseInstrumentId(raw.instrument);
-	if (!parsedInstrument) {
+	const parsedExpression = parsedInstrument ? null : parseResolvedExpression(raw.instrument);
+	if (!parsedInstrument && !parsedExpression) {
 		return {
 			ok: false,
 			error: 'instrument must be an exchange-qualified identifier (e.g. KRAKEN:BTC/USD).'
 		};
 	}
-	const instrument = parsedInstrument.id;
+	const instrument = parsedInstrument ? parsedInstrument.id : parsedExpression!.canonical;
 	if (raw.locked !== undefined && typeof raw.locked !== 'boolean')
 		return { ok: false, error: 'locked must be a boolean.' };
 	const locked = raw.locked ?? false;

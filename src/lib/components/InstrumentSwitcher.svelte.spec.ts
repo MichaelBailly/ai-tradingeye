@@ -278,4 +278,69 @@ describe('InstrumentSwitcher.svelte', () => {
 			.element(hint)
 			.toHaveTextContent('Configure Alpaca in Provider Settings to enable US Stocks');
 	});
+
+	it('resolves a single-Instrument Chart Expression on Enter and preserves plain Instrument searches', async () => {
+		const onSelect = vi.fn();
+		const onSelectExpression = vi.fn();
+		await render(InstrumentSwitcher, {
+			target: createHost(),
+			props: {
+				activeInstrument: 'KRAKEN:BTC/USD',
+				instruments: MIXED_INSTRUMENTS,
+				onSelect,
+				onSelectExpression
+			}
+		});
+
+		await page.getByTestId('instrument-switcher-trigger').click();
+		const searchInput = page.getByTestId('instrument-search-input');
+
+		// Plain pair search with slash still selects the plain Instrument
+		await userEvent.fill(searchInput, 'BTC/USD');
+		await userEvent.keyboard('{Enter}');
+		expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'KRAKEN:BTC/USD' }));
+		expect(onSelectExpression).not.toHaveBeenCalled();
+
+		// Enter a Chart Expression: BTCUSD * 3 / 2
+		await page.getByTestId('instrument-switcher-trigger').click();
+		await userEvent.fill(searchInput, 'BTCUSD * 3 / 2');
+		await userEvent.keyboard('{Enter}');
+
+		expect(onSelectExpression).toHaveBeenCalledTimes(1);
+		expect(onSelectExpression).toHaveBeenCalledWith('KRAKEN:BTC/USD * 3 / 2');
+		await expect.element(searchInput).not.toBeInTheDocument();
+	});
+
+	it('shows an inline error for malformed expressions, constants alone, and constant-zero divisors without replacing selection', async () => {
+		const onSelect = vi.fn();
+		const onSelectExpression = vi.fn();
+		await render(InstrumentSwitcher, {
+			target: createHost(),
+			props: {
+				activeInstrument: 'KRAKEN:BTC/USD',
+				instruments: MIXED_INSTRUMENTS,
+				onSelect,
+				onSelectExpression
+			}
+		});
+
+		await page.getByTestId('instrument-switcher-trigger').click();
+		const searchInput = page.getByTestId('instrument-search-input');
+
+		for (const invalid of ['BTCUSD *', '42', 'BTCUSD / 0']) {
+			await userEvent.fill(searchInput, invalid);
+			await userEvent.keyboard('{Enter}');
+			const errorBanner = page.getByTestId('expression-error');
+			await expect.element(errorBanner).toBeVisible();
+			await expect.element(searchInput).toBeVisible();
+			expect(onSelect).not.toHaveBeenCalled();
+			expect(onSelectExpression).not.toHaveBeenCalled();
+		}
+
+		// Escape cancels without changing selection
+		await userEvent.keyboard('{Escape}');
+		await expect.element(searchInput).not.toBeInTheDocument();
+		expect(onSelect).not.toHaveBeenCalled();
+		expect(onSelectExpression).not.toHaveBeenCalled();
+	});
 });

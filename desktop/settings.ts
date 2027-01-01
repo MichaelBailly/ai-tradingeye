@@ -8,12 +8,12 @@ import {
 	type DesktopPreferences
 } from '#lib/ipc/types.ts';
 import { DesktopIpcError, isRecord } from '#lib/ipc/client.ts';
+import { isValidChartSelection } from '#lib/expressions/index.ts';
 import {
 	OKX_REGIONS,
 	type OkxRegion,
 	isAlpacaStock,
-	isTimeframe,
-	isValidInstrumentId
+	isTimeframe
 } from '#lib/types/market.ts';
 import { normalizeChartAppearance } from '#lib/chart/appearance.ts';
 import { isValidAppliedRsiSettings } from '#lib/indicators/appliedSettings.ts';
@@ -31,7 +31,7 @@ function preferences(raw: unknown) {
 	if (
 		!isRecord(raw) ||
 		typeof raw.instrument !== 'string' ||
-		!isValidInstrumentId(raw.instrument) ||
+		!isValidChartSelection(raw.instrument) ||
 		typeof raw.timeframe !== 'string' ||
 		!isTimeframe(raw.timeframe)
 	)
