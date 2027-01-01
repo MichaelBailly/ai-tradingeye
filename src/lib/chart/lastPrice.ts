@@ -56,6 +56,8 @@ export function resolveLastPrice(params: {
 	priceDecimals?: number;
 	assetClass?: AssetClass;
 	showCountdown?: boolean;
+	adaptivePrecision?: boolean;
+	priceStep?: number;
 }): LastPriceState | null {
 	const {
 		candles,
@@ -65,7 +67,9 @@ export function resolveLastPrice(params: {
 		nowMs,
 		priceDecimals,
 		assetClass,
-		showCountdown = true
+		showCountdown = true,
+		adaptivePrecision = false,
+		priceStep
 	} = params;
 	if (candles.length === 0 || layout.plotWidth <= 0 || layout.plotHeight <= 0) {
 		return null;
@@ -85,7 +89,12 @@ export function resolveLastPrice(params: {
 		price: last.close,
 		y,
 		isBullish,
-		priceLabel: formatPrice(last.close, priceDecimals, assetClass),
+		priceLabel: formatPrice(
+			last.close,
+			priceDecimals,
+			assetClass,
+			adaptivePrecision ? { adaptive: true, step: priceStep } : undefined
+		),
 		countdownLabel: showCountdown ? formatCandleCountdown(timeframe, nowMs, last.openTime) : null,
 		isVisible: y >= 0 && y <= layout.plotHeight
 	};

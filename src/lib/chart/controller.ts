@@ -1,6 +1,6 @@
 import type { DrawingEditing } from '#lib/drawings/editing.ts';
 import type { MagnetMode } from '#lib/chart/magnet.ts';
-import { formatPrice } from '#lib/chart/priceScale.ts';
+import { estimatePriceScaleStep, formatPrice } from '#lib/chart/priceScale.ts';
 import {
 	ChartInteraction,
 	type InteractionCommand,
@@ -150,6 +150,10 @@ export class ChartController {
 		return this.model.setAssetClass(assetClass);
 	}
 
+	setAdaptivePrecision(adaptive: boolean): void {
+		return this.model.setAdaptivePrecision(adaptive);
+	}
+
 	setHideVolume(hideVolume: boolean): void {
 		if (this.hideVolume === hideVolume) return;
 		this.hideVolume = hideVolume;
@@ -264,6 +268,13 @@ export class ChartController {
 		state.lockAllDrawings = this.interaction.lockAllDrawings;
 		state.hideVolume = this.hideVolume;
 		const magnetTarget = this.interaction.getMagnetTarget(state);
+		const adaptiveStep = this.model.isAdaptivePrecision
+			? estimatePriceScaleStep(
+					state.priceScale.min,
+					state.priceScale.max,
+					state.layout.plotHeight
+				)
+			: undefined;
 		return {
 			...state,
 			magnetTarget,
@@ -272,7 +283,12 @@ export class ChartController {
 					? {
 							...state.crosshair,
 							...magnetTarget,
-							priceLabel: formatPrice(magnetTarget.price, state.priceDecimals, state.assetClass)
+							priceLabel: formatPrice(
+								magnetTarget.price,
+								state.priceDecimals,
+								state.assetClass,
+								this.model.isAdaptivePrecision ? { adaptive: true, step: adaptiveStep } : undefined
+							)
 						}
 					: state.crosshair
 		};
