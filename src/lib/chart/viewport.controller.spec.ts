@@ -282,7 +282,7 @@ describe('ViewportModel transitions', () => {
 			drawings: [],
 			draftDrawing: null,
 			selectedDrawingId: null,
-			activeTool: 'select'
+			activeTool: 'pointer'
 		});
 		const gapX = model.indexToX(3);
 		const definedX = model.indexToX(2);

@@ -208,12 +208,7 @@
 	);
 	const lastPriceLabel = $derived(
 		lastDefinedCandle
-			? formatPrice(
-					lastDefinedCandle.close,
-					priceDecimals,
-					effectiveAssetClass,
-					priceFormatOptions
-				)
+			? formatPrice(lastDefinedCandle.close, priceDecimals, effectiveAssetClass, priceFormatOptions)
 			: ''
 	);
 	const countdownLabel = $derived(

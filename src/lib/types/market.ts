@@ -165,11 +165,11 @@ export interface Candle {
 export function isGapCandle(candle: Candle | null | undefined): boolean {
 	return Boolean(
 		candle &&
-			(candle.gapReason !== undefined ||
-				!Number.isFinite(candle.open) ||
-				!Number.isFinite(candle.high) ||
-				!Number.isFinite(candle.low) ||
-				!Number.isFinite(candle.close))
+		(candle.gapReason !== undefined ||
+			!Number.isFinite(candle.open) ||
+			!Number.isFinite(candle.high) ||
+			!Number.isFinite(candle.low) ||
+			!Number.isFinite(candle.close))
 	);
 }
 

@@ -21,7 +21,6 @@ import type {
 } from '../../src/lib/types/drawings.ts';
 import type { Candle } from '../../src/lib/types/market.ts';
 import type { DrawingTemplate } from '../../src/lib/types/drawingTemplates.ts';
-import type { Candle } from '../../src/lib/types/market.ts';
 
 export interface MockDesktopOptions {
 	startupMode?: 'ready' | 'storage_failure_then_ready';

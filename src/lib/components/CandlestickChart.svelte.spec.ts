@@ -3475,11 +3475,51 @@ describe('Magnet Mode visible feedback', () => {
 				1705622400 // 10: Fri
 			];
 			const series: Candle[] = [
-				{ openTime: timestamps[0], open: 10, high: 11, low: 9, close: 10, volume: 0, isClosed: true },
-				{ openTime: timestamps[1], open: 11, high: 12, low: 10, close: 12, volume: 0, isClosed: true },
-				{ openTime: timestamps[2], open: 12, high: 14, low: 11, close: 14, volume: 0, isClosed: true },
-				{ openTime: timestamps[3], open: 14, high: 15, low: 13, close: 15, volume: 0, isClosed: true },
-				{ openTime: timestamps[4], open: 15, high: 17, low: 14, close: 16, volume: 0, isClosed: true },
+				{
+					openTime: timestamps[0],
+					open: 10,
+					high: 11,
+					low: 9,
+					close: 10,
+					volume: 0,
+					isClosed: true
+				},
+				{
+					openTime: timestamps[1],
+					open: 11,
+					high: 12,
+					low: 10,
+					close: 12,
+					volume: 0,
+					isClosed: true
+				},
+				{
+					openTime: timestamps[2],
+					open: 12,
+					high: 14,
+					low: 11,
+					close: 14,
+					volume: 0,
+					isClosed: true
+				},
+				{
+					openTime: timestamps[3],
+					open: 14,
+					high: 15,
+					low: 13,
+					close: 15,
+					volume: 0,
+					isClosed: true
+				},
+				{
+					openTime: timestamps[4],
+					open: 15,
+					high: 17,
+					low: 14,
+					close: 16,
+					volume: 0,
+					isClosed: true
+				},
 				{
 					openTime: timestamps[5],
 					open: Number.NaN,
@@ -3490,10 +3530,42 @@ describe('Magnet Mode visible feedback', () => {
 					isClosed: true,
 					gapReason: 'Denominator range includes zero'
 				},
-				{ openTime: timestamps[6], open: 20, high: 21, low: 19, close: 20, volume: 0, isClosed: true },
-				{ openTime: timestamps[7], open: 20, high: 21, low: 18, close: 18, volume: 0, isClosed: true },
-				{ openTime: timestamps[8], open: 18, high: 19, low: 15, close: 16, volume: 0, isClosed: true },
-				{ openTime: timestamps[9], open: 16, high: 17, low: 13, close: 14, volume: 0, isClosed: true },
+				{
+					openTime: timestamps[6],
+					open: 20,
+					high: 21,
+					low: 19,
+					close: 20,
+					volume: 0,
+					isClosed: true
+				},
+				{
+					openTime: timestamps[7],
+					open: 20,
+					high: 21,
+					low: 18,
+					close: 18,
+					volume: 0,
+					isClosed: true
+				},
+				{
+					openTime: timestamps[8],
+					open: 18,
+					high: 19,
+					low: 15,
+					close: 16,
+					volume: 0,
+					isClosed: true
+				},
+				{
+					openTime: timestamps[9],
+					open: 16,
+					high: 17,
+					low: 13,
+					close: 14,
+					volume: 0,
+					isClosed: true
+				},
 				{
 					openTime: timestamps[10],
 					open: 14,
@@ -3529,7 +3601,13 @@ describe('Magnet Mode visible feedback', () => {
 
 			// Hover over the undefined-calculation gap slot (index 5)
 			const gapX = slotX(controller, 5);
-			controller.interact({ type: 'pointermove', pointerId: 1, pointerType: 'mouse', x: gapX, y: 120 });
+			controller.interact({
+				type: 'pointermove',
+				pointerId: 1,
+				pointerType: 'mouse',
+				x: gapX,
+				y: 120
+			});
 			await nextPaint();
 
 			await expect
