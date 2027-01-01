@@ -1141,3 +1141,215 @@ test('supports signed prices, adaptive precision for tiny ratios, zoom, and auto
 	await expect(chartContainer).toHaveAttribute('data-preferred-price-scale-mode', 'log');
 	await expect(logBtn).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('aligns mixed-market BTCUSD / AAPL across DST, skips weekends, updates after Apple closes, and expands shared history', async ({
+	page
+}) => {
+	const utc = (iso: string) => Math.floor(Date.parse(iso) / 1000);
+	const wedUtc = utc('2025-03-05T00:00:00Z');
+	const thuUtc = utc('2025-03-06T00:00:00Z');
+	const friUtc = utc('2025-03-07T00:00:00Z');
+	const satUtc = utc('2025-03-08T00:00:00Z');
+	const sunUtc = utc('2025-03-09T00:00:00Z');
+	const monUtc = utc('2025-03-10T00:00:00Z');
+
+	const wedNy = utc('2025-03-05T05:00:00Z');
+	const thuNy = utc('2025-03-06T05:00:00Z');
+	const friNy = utc('2025-03-07T05:00:00Z');
+	const monNy = utc('2025-03-10T04:00:00Z'); // post spring-forward DST (EDT)
+
+	await installMockDesktopIpc(page, {
+		alpacaConfigured: true,
+		alpacaFeed: 'iex',
+		customSeriesByKey: {
+			'KRAKEN:BTC/USD:1D': [
+				{
+					openTime: friUtc,
+					open: 90_000,
+					high: 92_000,
+					low: 88_000,
+					close: 90_000,
+					volume: 500,
+					isClosed: true
+				},
+				{
+					openTime: satUtc,
+					open: 90_000,
+					high: 93_000,
+					low: 89_000,
+					close: 92_000,
+					volume: 300,
+					isClosed: true
+				},
+				{
+					openTime: sunUtc,
+					open: 92_000,
+					high: 94_000,
+					low: 91_000,
+					close: 93_000,
+					volume: 350,
+					isClosed: true
+				},
+				{
+					openTime: monUtc,
+					open: 90_000,
+					high: 92_000,
+					low: 88_000,
+					close: 90_000,
+					volume: 400,
+					isClosed: false
+				}
+			],
+			'NASDAQ:AAPL:1D': [
+				{
+					openTime: wedNy,
+					open: 190,
+					high: 195,
+					low: 185,
+					close: 192,
+					volume: 900_000,
+					isClosed: true
+				},
+				{
+					openTime: thuNy,
+					open: 192,
+					high: 200,
+					low: 190,
+					close: 198,
+					volume: 950_000,
+					isClosed: true
+				},
+				{
+					openTime: friNy,
+					open: 200,
+					high: 205,
+					low: 195,
+					close: 200,
+					volume: 1_000_000,
+					isClosed: true
+				},
+				{
+					openTime: monNy,
+					open: 200,
+					high: 204,
+					low: 196,
+					close: 200,
+					volume: 800_000,
+					isClosed: false
+				}
+			]
+		},
+		customBackfillByKey: {
+			'KRAKEN:BTC/USD:1D': [
+				{
+					openTime: wedUtc,
+					open: 86_000,
+					high: 88_000,
+					low: 84_000,
+					close: 87_000,
+					volume: 400,
+					isClosed: true
+				},
+				{
+					openTime: thuUtc,
+					open: 87_000,
+					high: 90_000,
+					low: 86_000,
+					close: 89_000,
+					volume: 450,
+					isClosed: true
+				},
+				{
+					openTime: friUtc,
+					open: 90_000,
+					high: 92_000,
+					low: 88_000,
+					close: 90_000,
+					volume: 500,
+					isClosed: true
+				}
+			]
+		}
+	});
+	await page.goto('/');
+
+	const chartPage = page.getByTestId('desktop-chart-page');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+	// Chart BTCUSD / AAPL -> only Friday & Monday match (Sat/Sun omitted, EST/EDT aligned)
+	await page.getByTestId('instrument-switcher-trigger').click();
+	await page.getByTestId('instrument-search-input').fill('BTCUSD / AAPL');
+	await page.getByTestId('instrument-search-input').press('Enter');
+
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD / NASDAQ:AAPL');
+	await expect(chartPage).toHaveAttribute('data-candle-count', '2');
+	await expect(chartPage).toHaveAttribute('data-latest-close', '450');
+
+	// Apple closes while Bitcoin keeps ticking -> ratio continues updating after Apple closes
+	await page.evaluate(
+		({ monNyTime, monUtcTime }) => {
+			const mock = (
+				window as unknown as {
+					__MOCK_DESKTOP__: {
+						pushLiveFrame: (seq: number, records: unknown[], instrument?: string) => void;
+					};
+				}
+			).__MOCK_DESKTOP__;
+			mock.pushLiveFrame(
+				2,
+				[
+					{
+						kind: 'ohlc',
+						update: {
+							instrument: 'NASDAQ:AAPL',
+							timeframe: '1D',
+							volumeMode: 'total',
+							openTime: monNyTime,
+							open: 200,
+							high: 204,
+							low: 196,
+							close: 200,
+							volume: 1_100_000,
+							isClosed: true
+						}
+					},
+					{ kind: 'status', status: 'market_closed' }
+				],
+				'NASDAQ:AAPL'
+			);
+			mock.pushLiveFrame(
+				2,
+				[
+					{
+						kind: 'ohlc',
+						update: {
+							instrument: 'KRAKEN:BTC/USD',
+							timeframe: '1D',
+							volumeMode: 'total',
+							openTime: monUtcTime,
+							open: 90_000,
+							high: 94_000,
+							low: 88_000,
+							close: 94_000,
+							volume: 650
+						}
+					}
+				],
+				'KRAKEN:BTC/USD'
+			);
+		},
+		{ monNyTime: monNy, monUtcTime: monUtc }
+	);
+
+	await expect(chartPage).toHaveAttribute('data-latest-close', '470');
+	await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'live');
+
+	// Resolve Kraken archive backfill -> shared history expands from 2 to 4 Candles while keeping live close
+	await page.evaluate(() =>
+		(
+			window as unknown as { __MOCK_DESKTOP__: { finishHistory(): void } }
+		).__MOCK_DESKTOP__.finishHistory()
+	);
+	await expect(chartPage).toHaveAttribute('data-candle-count', '4');
+	await expect(chartPage).toHaveAttribute('data-latest-close', '470');
+});
