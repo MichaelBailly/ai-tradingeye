@@ -3358,4 +3358,95 @@ describe('Magnet Mode visible feedback', () => {
 			host.remove();
 		}
 	});
+
+	it('renders signed changes, adaptive tiny prices, and auto-falls back from log to linear without overwriting persisted log preference', async () => {
+		const host = document.createElement('div');
+		host.style.width = '900px';
+		host.style.height = '500px';
+		document.body.appendChild(host);
+
+		try {
+			const baseTime = 1704067200;
+			const savedPreferences: { autoFit: boolean; mode: 'linear' | 'log' }[] = [];
+			const positiveTinyCandles: Candle[] = Array.from({ length: 10 }, (_, i) => ({
+				openTime: baseTime + i * 86400,
+				open: 0.000012345 + i * 1e-8,
+				high: 0.000012355 + i * 1e-8,
+				low: 0.00001234 + i * 1e-8,
+				close: 0.00001235 + i * 1e-8,
+				volume: 0,
+				isClosed: i < 9
+			}));
+			const signedCandles: Candle[] = [
+				{
+					openTime: baseTime,
+					open: -15,
+					high: -8,
+					low: -18,
+					close: -10,
+					volume: 0,
+					isClosed: true
+				},
+				{
+					openTime: baseTime + 86400,
+					open: -10,
+					high: -4,
+					low: -12,
+					close: -5,
+					volume: 0,
+					isClosed: false
+				}
+			];
+
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
+			const view = await render(CandlestickChart, {
+				target: host,
+				props: {
+					instrument: 'KRAKEN:BTC/USD / 1000000000',
+					timeframe: '1D',
+					candles: positiveTinyCandles,
+					priceScalePreferences: { autoFit: true, mode: 'log' },
+					onPriceScaleChange: (prefs) => savedPreferences.push(prefs),
+					controller,
+					editing: testDrawingEditing({ instrument: 'KRAKEN:BTC/USD / 1000000000', drawings: [] }),
+					indicatorSettings: testIndicatorSettings()
+				}
+			});
+			await nextPaint();
+
+			// Tiny positive ratio preserves 6 significant digits and stays on log scale
+			await expect.element(page.getByTestId('legend-close')).not.toHaveTextContent('0.000000');
+			await expect.element(page.getByTestId('toggle-log')).toHaveAttribute('aria-pressed', 'true');
+			expect(controller.getRenderState().priceScale.mode).toBe('log');
+
+			// Switch to signed expression crossing below zero -> auto-linear without clobbering log pref
+			await view.rerender({
+				instrument: 'KRAKEN:BTC/USD - 45000',
+				candles: signedCandles
+			});
+			await nextPaint();
+
+			await expect.element(page.getByTestId('legend-open')).toHaveTextContent('-10');
+			await expect.element(page.getByTestId('legend-close')).toHaveTextContent('-5');
+			await expect.element(page.getByTestId('legend-change')).toHaveTextContent('+5 (—)');
+			await expect.element(page.getByTestId('toggle-log')).toHaveAttribute('aria-pressed', 'false');
+			expect(controller.getRenderState().priceScale.mode).toBe('linear');
+			expect(controller.getRenderState().priceScale.preferredMode).toBe('log');
+			expect(savedPreferences.some((p) => p.mode === 'linear')).toBe(false);
+
+			// Switch back to positive expression -> logarithmic preference restores automatically
+			await view.rerender({
+				instrument: 'KRAKEN:BTC/USD / 1000000000',
+				candles: positiveTinyCandles
+			});
+			await nextPaint();
+
+			await expect.element(page.getByTestId('toggle-log')).toHaveAttribute('aria-pressed', 'true');
+			expect(controller.getRenderState().priceScale.mode).toBe('log');
+
+			await view.unmount();
+		} finally {
+			host.remove();
+		}
+	});
 });
