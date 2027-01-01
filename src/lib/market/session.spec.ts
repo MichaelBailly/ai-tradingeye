@@ -2270,4 +2270,114 @@ describe('Multi-Instrument Chart Expressions in Market Data Session', () => {
 
 		h.session.dispose();
 	});
+
+	it('enforces the 10-Instrument subscription budget, deduplicates repeats, rejects over-limit selections without disrupting active deliveries, and cleans up on switch and disposal', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const openTime = 1704067200;
+		const tenInstruments = [
+			'KRAKEN:BTC/USD',
+			'KRAKEN:BTC/USDT',
+			'OKX:BTC/USDT',
+			'KRAKEN:ETH/USD',
+			'NASDAQ:AAPL',
+			'NASDAQ:NVDA',
+			'NYSE:BRK.B',
+			'NASDAQ:MSFT',
+			'NASDAQ:GOOG',
+			'NASDAQ:AMZN'
+		];
+
+		h.transport.loadCandles.mockImplementation((sel) =>
+			Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [
+					{
+						openTime,
+						open: 10,
+						high: 12,
+						low: 8,
+						close: 10,
+						volume: 100,
+						isClosed: false
+					}
+				],
+				stale: false
+			})
+		);
+
+		// 10 distinct Instruments (including KRAKEN:BTC/USDT and OKX:BTC/USDT counted separately) + 2 repeats = 12 terms
+		const tenExprWithRepeats = `${tenInstruments.join(' + ')} + NASDAQ:AAPL + KRAKEN:BTC/USD`;
+		await h.session.select({ instrument: tenExprWithRepeats, timeframe: '1D' });
+
+		// Exactly 10 distinct history loads and 10 active live subscriptions
+		expect(h.transport.loadCandles).toHaveBeenCalledTimes(10);
+		const activeClientsAtTen = h.clients.filter((c) => c.activeInstrument !== null);
+		expect(activeClientsAtTen).toHaveLength(10);
+		expect(h.clientFor('KRAKEN:BTC/USDT')).toBeDefined();
+		expect(h.clientFor('OKX:BTC/USDT')).toBeDefined();
+		// 12 terms * 10 = 120
+		expect(h.snapshot.candles[0].close).toBe(120);
+
+		// Updating repeated Instrument NASDAQ:AAPL (appears twice) from 10 to 15 increases close by +10 -> 130
+		const aaplClient = h.clientFor('NASDAQ:AAPL')!;
+		aaplClient.callbacks.onUpdate([
+			{
+				instrument: 'NASDAQ:AAPL',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime,
+				open: 10,
+				high: 16,
+				low: 8,
+				close: 15,
+				volume: 150
+			}
+		]);
+		expect(h.snapshot.candles[0].close).toBe(130);
+
+		// Attempting to select an over-limit 11-Instrument expression must NOT start requests or disrupt active deliveries
+		h.transport.loadCandles.mockClear();
+		const elevenExpr = `${tenInstruments.join(' + ')} + NASDAQ:META`;
+		await h.session.select({ instrument: elevenExpr, timeframe: '1D' });
+		expect(h.transport.loadCandles).not.toHaveBeenCalled();
+		expect(h.snapshot.loadedInstrument).toBe(tenExprWithRepeats);
+		expect(h.clients.filter((c) => c.activeInstrument !== null)).toHaveLength(10);
+
+		// Active live delivery still updates after the rejected selection
+		aaplClient.callbacks.onUpdate([
+			{
+				instrument: 'NASDAQ:AAPL',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime,
+				open: 10,
+				high: 20,
+				low: 8,
+				close: 20,
+				volume: 200
+			}
+		]);
+		expect(h.snapshot.candles[0].close).toBe(140);
+
+		// Switching to a 2-Instrument expression releases all 9 previous extra subscriptions
+		const previousExtraClients = activeClientsAtTen.slice(1);
+		await h.session.select({ instrument: 'NASDAQ:AAPL / NASDAQ:NVDA', timeframe: '1D' });
+		for (const retired of previousExtraClients) {
+			expect(retired.live.disconnect).toHaveBeenCalled();
+		}
+		expect(h.clients.filter((c) => c.activeInstrument !== null)).toHaveLength(2);
+
+		// Switching back to a 10-Instrument expression then disposing releases ALL 10 active subscriptions
+		await h.session.select({ instrument: tenExprWithRepeats, timeframe: '1D' });
+		const activeBeforeDispose = h.clients.filter((c) => c.activeInstrument !== null);
+		expect(activeBeforeDispose).toHaveLength(10);
+		h.session.dispose();
+		for (const client of activeBeforeDispose) {
+			expect(client.live.disconnect).toHaveBeenCalled();
+		}
+		expect(h.clients.filter((c) => c.activeInstrument !== null)).toHaveLength(0);
+	});
 });
