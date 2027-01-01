@@ -1164,6 +1164,38 @@ describe('Magnet Mode target eligibility', () => {
 		expect(controller.getRenderState().draftDrawing?.points[0]).toEqual(pointAt(controller, x, y));
 	});
 
+	it('snaps to zero and negative OHLC values on a linear Price Scale', () => {
+		const editing = testDrawingEditing({ instrument: 'NASDAQ:AAPL - NASDAQ:NVDA' });
+		const controller = new ChartController(editing);
+		controller.resize(1000, 600);
+		controller.setCandles([
+			{
+				openTime: 1704067200,
+				open: -20,
+				high: 0,
+				low: -50,
+				close: -10,
+				volume: 0,
+				isClosed: true
+			}
+		]);
+		editing.setActiveTool('ray');
+		controller.setMagnetMode({ enabled: true, strength: 'strong' });
+
+		const x = slotX(controller, 0);
+		magnetHover(controller, x, scaleY(controller, -48));
+		expect(controller.getRenderState().magnetTarget?.price).toBe(-50);
+
+		magnetHover(controller, x, scaleY(controller, -1));
+		expect(controller.getRenderState().magnetTarget?.price).toBe(0);
+
+		magnetPress(controller, x, scaleY(controller, -18));
+		expect(controller.getRenderState().draftDrawing?.points[0]).toEqual({
+			time: 1704067200,
+			price: -20
+		});
+	});
+
 	it('filters clipped OHLC targets and falls back to free placement when all are clipped', () => {
 		const { controller, editing } = magnetChart();
 		controller.setAutoFit(false);
