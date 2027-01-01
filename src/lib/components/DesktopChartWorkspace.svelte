@@ -681,10 +681,10 @@
 					chartAppearance={$chartAppearance}
 					nightDrive={$preferencesManager.preferences.appSkin.nightDrive}
 					indicatorSettings={settings}
-					rsiPaneHeight={restored.rsiPaneHeight}
+					rsiPaneHeight={$preferencesManager.preferences.rsiPaneHeight}
 					onRsiPaneHeightChange={handleRsiPaneHeightChange}
 					magnetMode={$preferencesManager.preferences.magnetMode}
-					priceScalePreferences={restored.priceScale}
+					priceScalePreferences={$preferencesManager.preferences.priceScale}
 					onPriceScaleChange={handlePriceScaleChange}
 					instrument={$market.loadedInstrument}
 					timeframe={$market.loadedTimeframe}

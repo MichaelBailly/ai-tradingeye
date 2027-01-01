@@ -796,3 +796,121 @@ test('charts a single-Instrument arithmetic expression, updates live Forming Can
 	await expect(page.getByTestId('legend-volume')).toBeVisible();
 	await expect(chartContainer).toHaveAttribute('data-hide-volume', 'false');
 });
+
+test('supports signed prices, adaptive precision for tiny ratios, zoom, and automatic log scale restoration', async ({
+	page
+}) => {
+	await installMockDesktopIpc(page, { alpacaConfigured: true });
+	await page.goto('/');
+
+	const chartPage = page.getByTestId('desktop-chart-page');
+	const chartContainer = page.locator('.chart-container');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+	// Enable logarithmic Price Scale preference on an all-positive chart
+	const logBtn = page.getByTestId('toggle-log');
+	await logBtn.click();
+	await expect(logBtn).toHaveAttribute('aria-pressed', 'true');
+	await expect(chartContainer).toHaveAttribute('data-price-scale-mode', 'log');
+	await expect(chartContainer).toHaveAttribute('data-preferred-price-scale-mode', 'log');
+
+	// 1. Tiny scaled expression: values around 4.3e-7 must stay distinguishable from zero
+	await page.getByTestId('instrument-switcher-trigger').click();
+	await page.getByTestId('instrument-search-input').fill('BTCUSD / 100000000000');
+	await page.getByTestId('instrument-search-input').press('Enter');
+
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD / 100000000000');
+	const tinyClose = await page.getByTestId('legend-close').textContent();
+	expect(tinyClose).toBeTruthy();
+	expect(tinyClose!.trim()).not.toBe('0');
+	expect(tinyClose!.trim()).not.toBe('0.000000');
+	expect(tinyClose!.trim()).toMatch(/e-7$/);
+
+	// Zoom in on the chart and price scale without collapsing tiny values
+	const canvas = page.getByTestId('candlestick-canvas');
+	const box = await canvas.boundingBox();
+	if (!box) throw new Error('Missing canvas bounding box');
+	await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+	await page.mouse.wheel(0, -180);
+	// Vertical drag on the Price Scale gutter (rightmost 76px)
+	const priceScaleX = box.x + box.width - 30;
+	await page.mouse.move(priceScaleX, box.y + box.height * 0.5);
+	await page.mouse.down();
+	await page.mouse.move(priceScaleX, box.y + box.height * 0.35, { steps: 4 });
+	await page.mouse.up();
+	await expect(page.getByTestId('legend-close')).not.toHaveText('0');
+	// Reset auto-fit via double-click on Price Scale
+	await page.mouse.dblclick(priceScaleX, box.y + box.height * 0.5);
+
+	// 2. Shifted expression crossing zero & negative: auto-switches to linear without losing log preference
+	// Mock BTC/USD latest 1D candle opens at 42920, so subtracting 42930 sets open to -10
+	await page.getByTestId('instrument-switcher-trigger').click();
+	await page.getByTestId('instrument-search-input').fill('BTCUSD - 42930');
+	await page.getByTestId('instrument-search-input').press('Enter');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD - 42930');
+
+	const ts = await page.evaluate(() =>
+		(
+			window as unknown as {
+				__MOCK_DESKTOP__: { getTimestamps: () => { currentDayOpenSec: number } };
+			}
+		).__MOCK_DESKTOP__.getTimestamps()
+	);
+	await page.evaluate((openTime) => {
+		(
+			window as unknown as {
+				__MOCK_DESKTOP__: { pushLiveFrame: (seq: number, records: unknown[]) => void };
+			}
+		).__MOCK_DESKTOP__.pushLiveFrame(2, [
+			{
+				kind: 'ohlc',
+				update: {
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1D',
+					volumeMode: 'total',
+					openTime,
+					open: 42920,
+					high: 42935,
+					low: 42915,
+					close: 42925,
+					volume: 100
+				}
+			}
+		]);
+	}, ts.currentDayOpenSec);
+
+	// Move from -10 to -5 shows +5 absolute change and em dash percentage change
+	await expect(page.getByTestId('legend-open')).toHaveText('-10');
+	await expect(page.getByTestId('legend-close')).toHaveText('-5');
+	await expect(page.getByTestId('legend-change')).toHaveText('+5 (—)');
+
+	// Auto-fallback to linear while preserving persisted log preference
+	await expect(chartContainer).toHaveAttribute('data-price-scale-mode', 'linear');
+	await expect(chartContainer).toHaveAttribute('data-preferred-price-scale-mode', 'log');
+	await expect(logBtn).toHaveAttribute('aria-pressed', 'false');
+
+	await expect
+		.poll(async () =>
+			page.evaluate(
+				() =>
+					(
+						window as unknown as {
+							__MOCK_DESKTOP__: {
+								getPersistedPreferences: () => { priceScale: { mode: string } };
+							};
+						}
+					).__MOCK_DESKTOP__.getPersistedPreferences().priceScale.mode
+			)
+		)
+		.toBe('log');
+
+	// 3. Switch back to positive scaled expression -> logarithmic preference automatically restores
+	await page.getByTestId('instrument-switcher-trigger').click();
+	await page.getByTestId('instrument-search-input').fill('BTCUSD / 1000000000');
+	await page.getByTestId('instrument-search-input').press('Enter');
+
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD / 1000000000');
+	await expect(chartContainer).toHaveAttribute('data-price-scale-mode', 'log');
+	await expect(chartContainer).toHaveAttribute('data-preferred-price-scale-mode', 'log');
+	await expect(logBtn).toHaveAttribute('aria-pressed', 'true');
+});
