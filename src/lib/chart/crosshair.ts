@@ -20,6 +20,8 @@ export function resolveCrosshair(params: {
 	timeframe?: Timeframe;
 	priceDecimals?: number;
 	assetClass?: AssetClass;
+	adaptivePrecision?: boolean;
+	priceStep?: number;
 }): CrosshairState | null {
 	const {
 		pointer,
@@ -30,7 +32,9 @@ export function resolveCrosshair(params: {
 		timezone,
 		timeframe = '1D',
 		priceDecimals,
-		assetClass
+		assetClass,
+		adaptivePrecision = false,
+		priceStep
 	} = params;
 
 	if (
@@ -73,7 +77,12 @@ export function resolveCrosshair(params: {
 		x,
 		y,
 		price,
-		priceLabel: formatPrice(price, priceDecimals, assetClass),
+		priceLabel: formatPrice(
+			price,
+			priceDecimals,
+			assetClass,
+			adaptivePrecision ? { adaptive: true, step: priceStep } : undefined
+		),
 		timeLabel: formatCrosshairTime(openTime, timezone, timeframe)
 	};
 }

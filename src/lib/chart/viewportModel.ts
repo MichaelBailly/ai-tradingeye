@@ -4,6 +4,7 @@ import { resolveLastPrice } from '#lib/chart/lastPrice.ts';
 import { DEFAULT_RSI_PANE_HEIGHT, clampRsiPaneHeight } from '#lib/chart/rsiPaneHeight.ts';
 import {
 	computePriceTicks,
+	estimatePriceScaleStep,
 	fitPriceRange,
 	fitPriceRangeCenteredOnPrice,
 	priceToY,
@@ -77,14 +78,17 @@ export class ViewportModel {
 		rightIndex: DEFAULT_RIGHT_OFFSET_SLOTS,
 		candleStep: DEFAULT_CANDLE_STEP_PX
 	};
+	private _preferredPriceScaleMode: PriceScaleMode = 'linear';
 	private _priceScale: PriceScaleState = {
 		mode: 'linear',
+		preferredMode: 'linear',
 		autoFit: true,
 		min: 0,
 		max: 100
 	};
 	private priceDecimals: number | undefined = undefined;
 	private assetClass: AssetClass | undefined = undefined;
+	private adaptivePrecision = false;
 	private timezone: TimezoneMode = 'local';
 	private _timeframe: Timeframe = '1D';
 	private nowMs: number | null = null;
@@ -256,6 +260,16 @@ export class ViewportModel {
 		if (this.assetClass === assetClass) return;
 		this.assetClass = assetClass;
 		this.markDirty();
+	}
+
+	setAdaptivePrecision(adaptive: boolean): void {
+		if (this.adaptivePrecision === adaptive) return;
+		this.adaptivePrecision = adaptive;
+		this.markDirty();
+	}
+
+	get isAdaptivePrecision(): boolean {
+		return this.adaptivePrecision;
 	}
 
 	setTimezone(timezone: TimezoneMode): void {
@@ -455,7 +469,8 @@ export class ViewportModel {
 			};
 		} else {
 			const mid = (min + max) / 2;
-			const halfSpan = Math.max(((max - min) / 2) * safeFactor, 1e-6);
+			const minHalfSpan = Math.max(Math.abs(mid) * 1e-9, 1e-15);
+			const halfSpan = Math.max(((max - min) / 2) * safeFactor, minHalfSpan);
 			this._priceScale = {
 				...this._priceScale,
 				autoFit: false,
@@ -497,21 +512,42 @@ export class ViewportModel {
 	}
 
 	setPriceScaleMode(mode: PriceScaleMode): void {
-		if (this._priceScale.mode === mode) return;
+		if (this._preferredPriceScaleMode === mode && this._priceScale.preferredMode === mode) return;
+		this._preferredPriceScaleMode = mode;
+		if (this.pendingInitialPriceFit) {
+			this._priceScale = {
+				...this._priceScale,
+				mode,
+				preferredMode: mode
+			};
+			this.markDirty();
+			return;
+		}
+		const viewportRange = getVisibleIndexRange(
+			this._viewport,
+			this._layout.plotWidth,
+			this._candles.length
+		);
+		const effectiveMode: PriceScaleMode =
+			mode === 'log' && !this.hasNonPositiveVisibleCandles(viewportRange) ? 'log' : 'linear';
 		this._priceScale = {
 			...this._priceScale,
-			mode
+			mode: effectiveMode,
+			preferredMode: mode
 		};
 		if (this._priceScale.autoFit) {
-			this.updateAutoPriceScale();
-		} else if (mode === 'log' && (this._priceScale.min <= 0 || this._priceScale.max <= 0)) {
+			this.applyFittedPriceRange();
+		} else if (
+			effectiveMode === 'log' &&
+			(this._priceScale.min <= 0 || this._priceScale.max <= 0)
+		) {
 			this.applyFittedPriceRange();
 		}
 		this.markDirty();
 	}
 
 	togglePriceScaleMode(): PriceScaleMode {
-		const next: PriceScaleMode = this._priceScale.mode === 'linear' ? 'log' : 'linear';
+		const next: PriceScaleMode = this._preferredPriceScaleMode === 'linear' ? 'log' : 'linear';
 		this.setPriceScaleMode(next);
 		return next;
 	}
@@ -611,8 +647,12 @@ export class ViewportModel {
 			48,
 			this._priceScale.mode,
 			this.priceDecimals,
-			this.assetClass
+			this.assetClass,
+			this.adaptivePrecision
 		);
+		const adaptiveStep = this.adaptivePrecision
+			? estimatePriceScaleStep(this._priceScale.min, this._priceScale.max, this._layout.plotHeight)
+			: undefined;
 		const timeTicks = computeTimeTicks(
 			this._candles,
 			this._viewport,
@@ -630,7 +670,9 @@ export class ViewportModel {
 			timezone: this.timezone,
 			timeframe: this._timeframe,
 			priceDecimals: this.priceDecimals,
-			assetClass: this.assetClass
+			assetClass: this.assetClass,
+			adaptivePrecision: this.adaptivePrecision,
+			priceStep: adaptiveStep
 		});
 		const lastPrice = resolveLastPrice({
 			candles: this._candles,
@@ -640,7 +682,9 @@ export class ViewportModel {
 			nowMs: this.nowMs ?? Date.now(),
 			priceDecimals: this.priceDecimals,
 			assetClass: this.assetClass,
-			showCountdown: this.showCountdown
+			showCountdown: this.showCountdown,
+			adaptivePrecision: this.adaptivePrecision,
+			priceStep: adaptiveStep
 		});
 
 		return {
@@ -666,20 +710,48 @@ export class ViewportModel {
 		this.pendingInitialPriceFit = false;
 	}
 
-	private fitCurrentPriceRange(viewportRange: ViewportIndexSlice): { min: number; max: number } {
-		const fitCandles = this.candlesWithVisibleBounds(viewportRange, this._priceScale.mode);
+	private hasNonPositiveVisibleCandles(viewportRange: ViewportIndexSlice): boolean {
+		if (this._candles.length === 0 || viewportRange.endIndex < viewportRange.startIndex) {
+			return false;
+		}
+		for (let i = viewportRange.startIndex; i <= viewportRange.endIndex; i++) {
+			const c = this._candles[i];
+			if (!c) continue;
+			if (
+				(Number.isFinite(c.low) && c.low <= 0) ||
+				(Number.isFinite(c.open) && c.open <= 0) ||
+				(Number.isFinite(c.close) && c.close <= 0) ||
+				(Number.isFinite(c.high) && c.high <= 0)
+			) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private resolveEffectiveMode(
+		viewportRange: ViewportIndexSlice,
+		allowAutoRefit: boolean
+	): PriceScaleMode {
+		if (this._preferredPriceScaleMode !== 'log') return 'linear';
+		if (this.hasNonPositiveVisibleCandles(viewportRange)) return 'linear';
+		if (!allowAutoRefit && (this._priceScale.min <= 0 || this._priceScale.max <= 0)) {
+			return 'linear';
+		}
+		return 'log';
+	}
+
+	private fitCurrentPriceRange(
+		viewportRange: ViewportIndexSlice,
+		mode: PriceScaleMode
+	): { min: number; max: number } {
+		const fitCandles = this.candlesWithVisibleBounds(viewportRange, mode);
 
 		if (this.centerPriceOnLastCandle && this._candles.length > 0) {
 			const lastCandle = this._candles[this._candles.length - 1];
-			return fitPriceRangeCenteredOnPrice(
-				fitCandles,
-				viewportRange,
-				lastCandle.close,
-				0.08,
-				this._priceScale.mode
-			);
+			return fitPriceRangeCenteredOnPrice(fitCandles, viewportRange, lastCandle.close, 0.08, mode);
 		}
-		return fitPriceRange(fitCandles, viewportRange, 0.08, this._priceScale.mode);
+		return fitPriceRange(fitCandles, viewportRange, 0.08, mode);
 	}
 
 	private applyFittedPriceRange(): void {
@@ -688,17 +760,38 @@ export class ViewportModel {
 			this._layout.plotWidth,
 			this._candles.length
 		);
-		const fitted = this.fitCurrentPriceRange(viewportRange);
+		const effectiveMode = this.resolveEffectiveMode(viewportRange, true);
+		const fitted = this.fitCurrentPriceRange(viewportRange, effectiveMode);
 		this._priceScale = {
 			...this._priceScale,
+			mode: effectiveMode,
+			preferredMode: this._preferredPriceScaleMode,
 			min: fitted.min,
 			max: fitted.max
 		};
 	}
 
 	private updateAutoPriceScale(): void {
-		if (!this._priceScale.autoFit) return;
-		this.applyFittedPriceRange();
+		if (this._priceScale.autoFit) {
+			this.applyFittedPriceRange();
+			return;
+		}
+		const viewportRange = getVisibleIndexRange(
+			this._viewport,
+			this._layout.plotWidth,
+			this._candles.length
+		);
+		const effectiveMode = this.resolveEffectiveMode(viewportRange, false);
+		if (
+			effectiveMode !== this._priceScale.mode ||
+			this._priceScale.preferredMode !== this._preferredPriceScaleMode
+		) {
+			this._priceScale = {
+				...this._priceScale,
+				mode: effectiveMode,
+				preferredMode: this._preferredPriceScaleMode
+			};
+		}
 	}
 
 	private clampRightIndex(rightIndex: number): number {

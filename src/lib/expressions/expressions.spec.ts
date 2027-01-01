@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type { Candle, Instrument } from '#lib/types/market.ts';
 import {
 	evaluateExpressionCandle,
+	extractOperandAtCursor,
 	formatCanonicalExpression,
+	formatCompactExpression,
+	formatInsertedOperand,
 	isChartExpression,
 	isExpressionDraft,
 	isValidChartSelection,
 	parseResolvedExpression,
+	replaceOperandAtCursor,
 	resolveChartExpression
 } from '#lib/expressions/index.ts';
 
@@ -242,5 +246,147 @@ describe('Chart Expressions', () => {
 		expect(isExpressionDraft('42', CATALOG)).toBe(true);
 		expect(isExpressionDraft('BTCUSD / 0', CATALOG)).toBe(true);
 		expect(isExpressionDraft('(BTCUSD + 1)', CATALOG)).toBe(true);
+
+		// Compact arithmetic between complete operands and trailing operators after complete operands
+		expect(isExpressionDraft('AAPL/NVDA', CATALOG)).toBe(true);
+		expect(isExpressionDraft('AAPL-NVDA', CATALOG)).toBe(true);
+		expect(isExpressionDraft('BRK.B / AAPL', CATALOG)).toBe(true);
+		expect(isExpressionDraft('BRK.B/AAPL', CATALOG)).toBe(true);
+		expect(isExpressionDraft('AAPL/', CATALOG)).toBe(true);
+		expect(isExpressionDraft('AAPL-', CATALOG)).toBe(true);
+		expect(isExpressionDraft('BTCUSD/', CATALOG)).toBe(true);
+		expect(isExpressionDraft('BTC-', CATALOG)).toBe(false);
+		expect(isExpressionDraft('KRAKEN:BTC/', CATALOG)).toBe(false);
+	});
+
+	it('resolves compact arithmetic and dotted Tickers across Stocks and Exchanges', () => {
+		const ratio = resolveChartExpression('AAPL/NVDA', CATALOG);
+		expect(ratio.ok).toBe(true);
+		if (ratio.ok) expect(ratio.value.canonical).toBe('NASDAQ:AAPL / NASDAQ:NVDA');
+
+		const spread = resolveChartExpression('AAPL-NVDA', CATALOG);
+		expect(spread.ok).toBe(true);
+		if (spread.ok) expect(spread.value.canonical).toBe('NASDAQ:AAPL - NASDAQ:NVDA');
+
+		const dotted = resolveChartExpression('BRK.B / AAPL', CATALOG);
+		expect(dotted.ok).toBe(true);
+		if (dotted.ok) expect(dotted.value.canonical).toBe('NYSE:BRK.B / NASDAQ:AAPL');
+
+		const exchangeCompare = resolveChartExpression('KRAKEN:BTCUSDT / OKX:BTCUSDT', CATALOG);
+		expect(exchangeCompare.ok).toBe(true);
+		if (exchangeCompare.ok) {
+			expect(exchangeCompare.value.canonical).toBe('KRAKEN:BTC/USDT / OKX:BTC/USDT');
+		}
+	});
+
+	it('extracts and replaces only the operand at the cursor across arithmetic expressions', () => {
+		// Left and right operands in compact arithmetic
+		expect(extractOperandAtCursor('AAPL/NVDA', 2)).toEqual({
+			query: 'AAPL',
+			start: 0,
+			end: 4,
+			isNumber: false
+		});
+		expect(extractOperandAtCursor('AAPL/NVDA', 7)).toEqual({
+			query: 'NVDA',
+			start: 5,
+			end: 9,
+			isNumber: false
+		});
+
+		// Empty operand slot right after trailing operator
+		expect(extractOperandAtCursor('AAPL / ', 7)).toEqual({
+			query: '',
+			start: 7,
+			end: 7,
+			isNumber: false
+		});
+		expect(extractOperandAtCursor('AAPL/', 5)).toEqual({
+			query: '',
+			start: 5,
+			end: 5,
+			isNumber: false
+		});
+
+		// Exchange-qualified crypto pair keeps its internal slash intact
+		expect(extractOperandAtCursor('KRAKEN:BTC/USDT / OKX:BTC/USDT', 10)).toEqual({
+			query: 'KRAKEN:BTC/USDT',
+			start: 0,
+			end: 15,
+			isNumber: false
+		});
+		expect(extractOperandAtCursor('KRAKEN:BTC/USDT / OKX:BTC/USDT', 24)).toEqual({
+			query: 'OKX:BTC/USDT',
+			start: 18,
+			end: 30,
+			isNumber: false
+		});
+
+		// Partial Exchange qualifier and dotted Ticker
+		expect(extractOperandAtCursor('AAPL / KRAKEN:', 14)).toEqual({
+			query: 'KRAKEN:',
+			start: 7,
+			end: 14,
+			isNumber: false
+		});
+		expect(extractOperandAtCursor('BRK.B / AAPL', 3)).toEqual({
+			query: 'BRK.B',
+			start: 0,
+			end: 5,
+			isNumber: false
+		});
+
+		// Numeric literal is flagged as isNumber
+		expect(extractOperandAtCursor('BTCUSD * 3 / 2', 10)).toEqual({
+			query: '3',
+			start: 9,
+			end: 10,
+			isNumber: true
+		});
+
+		// Replacing only the targeted operand keeps the rest of the draft untouched
+		const span = extractOperandAtCursor('AAPL / nv', 9);
+		expect(replaceOperandAtCursor('AAPL / nv', span, 'NVDA')).toEqual({
+			text: 'AAPL / NVDA',
+			cursor: 11
+		});
+
+		const leftSpan = extractOperandAtCursor('BRK / NVDA', 3);
+		expect(replaceOperandAtCursor('BRK / NVDA', leftSpan, 'BRK.B')).toEqual({
+			text: 'BRK.B / NVDA',
+			cursor: 5
+		});
+	});
+
+	it('formats inserted operands compactly when unique and Exchange-qualified when ambiguous or prefixed', () => {
+		const btcUsd = CATALOG.find((i) => i.id === 'KRAKEN:BTC/USD')!;
+		const krakenBtcUsdt = CATALOG.find((i) => i.id === 'KRAKEN:BTC/USDT')!;
+		const aapl = CATALOG.find((i) => i.id === 'NASDAQ:AAPL')!;
+
+		expect(formatInsertedOperand(btcUsd, CATALOG, 'btc')).toBe('BTCUSD');
+		expect(formatInsertedOperand(btcUsd, CATALOG, 'KRAKEN:BTC')).toBe('KRAKEN:BTC/USD');
+		expect(formatInsertedOperand(krakenBtcUsdt, CATALOG, 'btcusdt')).toBe('KRAKEN:BTC/USDT');
+		expect(formatInsertedOperand(aapl, CATALOG, 'aap')).toBe('AAPL');
+	});
+
+	it('formats compact expression headers with Exchange qualifiers only where needed', () => {
+		// Plain Instruments remain unchanged
+		expect(formatCompactExpression('KRAKEN:BTC/USD', CATALOG)).toBe('KRAKEN:BTC/USD');
+
+		// Unique operands omit Exchange qualifiers and use compact Pair names
+		expect(formatCompactExpression('KRAKEN:BTC/USD * 3 / 2', CATALOG)).toBe('BTCUSD * 3 / 2');
+		expect(formatCompactExpression('NASDAQ:AAPL / NASDAQ:NVDA', CATALOG)).toBe('AAPL / NVDA');
+		expect(formatCompactExpression('NYSE:BRK.B / NASDAQ:AAPL', CATALOG)).toBe('BRK.B / AAPL');
+
+		// Ambiguous operands retain Exchange qualifiers
+		expect(formatCompactExpression('KRAKEN:BTC/USDT / OKX:BTC/USDT', CATALOG)).toBe(
+			'KRAKEN:BTCUSDT / OKX:BTCUSDT'
+		);
+		expect(formatCompactExpression('KRAKEN:BTC/USDT / KRAKEN:ETH/USD', CATALOG)).toBe(
+			'KRAKEN:BTCUSDT / ETHUSD'
+		);
+
+		// Empty catalog preserves qualifiers safely
+		expect(formatCompactExpression('KRAKEN:BTC/USD * 3 / 2', [])).toBe('KRAKEN:BTCUSD * 3 / 2');
 	});
 });

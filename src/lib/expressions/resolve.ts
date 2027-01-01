@@ -29,11 +29,17 @@ export function matchInstrumentOperand(
 	instruments: readonly Instrument[]
 ): Instrument[] {
 	const aliased = normalizeSymbolAlias(rawToken);
+	if (!aliased || /^[/-]|[/-]$/.test(aliased)) {
+		return [];
+	}
 	if (aliased.includes(':')) {
 		const normalizedId = normalizeInstrumentParam(aliased);
 		const colonIdx = aliased.indexOf(':');
 		const exchange = aliased.slice(0, colonIdx);
 		const rawSymbol = aliased.slice(colonIdx + 1);
+		if (!rawSymbol || /^[/-]|[/-]$/.test(rawSymbol)) {
+			return [];
+		}
 		const compactTarget = rawSymbol.replace(/[-/]/g, '');
 
 		return instruments.filter((item) => {
@@ -78,15 +84,11 @@ export function isExpressionDraft(query: string, instruments: readonly Instrumen
 		if (matchInstrumentOperand(trimmed, instruments).length > 0) {
 			return false;
 		}
-		// Partial pair search like "BTC/" or "BTC-" with no whitespace and no right operand
-		if (/^[A-Za-z0-9:]+[/-]$/.test(trimmed)) {
-			return false;
-		}
 		// Whitespace around operator or right side is a number (e.g. "BTCUSD / 2", "AAPL/2", "AAPL - 10")
 		if (/\s[/-]|[/-]\s|[/-]\s*\d/.test(trimmed)) {
 			return true;
 		}
-		// Check if it's a prefix of any Instrument symbol/id (e.g. "BTC/U")
+		// Check if it's a prefix of any Instrument symbol/id (e.g. "BTC/", "BTC-", "BTC/U", "KRAKEN:BTC/")
 		const upper = normalizeSymbolAlias(trimmed).replace(/-/g, '/');
 		const matchesPrefix = instruments.some(
 			(item) =>

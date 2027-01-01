@@ -34,6 +34,7 @@ export type PriceScaleMode = 'linear' | 'log';
 
 export interface PriceScaleState {
 	mode: PriceScaleMode;
+	preferredMode?: PriceScaleMode;
 	autoFit: boolean;
 	min: number;
 	max: number;

@@ -182,4 +182,70 @@ describe('ViewportModel transitions', () => {
 		model.updateCandlesLive([older, ...original]);
 		expect(model.indexToX(101)).toBeCloseTo(before, 8);
 	});
+
+	it('auto-switches logarithmic preference to linear on non-positive visible candles and restores log when compatible', () => {
+		const model = createViewportModel();
+		model.resize(276, 228); // plotWidth = 200 => 20 candles visible at default step 10
+		model.setPriceScaleMode('log');
+
+		// 30 earlier positive candles, followed by 30 candles crossing zero/negative
+		const mixed = candles([
+			...Array.from({ length: 30 }, (_, i) => 10 + i),
+			...Array.from({ length: 30 }, (_, i) => 5 - i)
+		]);
+		model.setCandles(mixed);
+
+		// Latest visible candles include negative values -> effective mode is linear, preferred stays log
+		expect(model.priceScale.mode).toBe('linear');
+		expect(model.priceScale.preferredMode).toBe('log');
+		expect(model.priceScale.min).toBeLessThan(0);
+
+		// Pan left into strictly positive history -> effective mode automatically restores to log
+		model.panBySlots(-50);
+		expect(model.priceScale.mode).toBe('log');
+		expect(model.priceScale.preferredMode).toBe('log');
+		expect(model.priceScale.min).toBeGreaterThan(0);
+
+		// Pan back right into non-positive values -> falls back to linear again
+		model.panBySlots(50);
+		expect(model.priceScale.mode).toBe('linear');
+		expect(model.priceScale.preferredMode).toBe('log');
+
+		// Switching to an all-positive series restores logarithmic scale automatically
+		model.setCandles(candles([100, 120, 140]));
+		expect(model.priceScale.mode).toBe('log');
+		expect(model.priceScale.preferredMode).toBe('log');
+	});
+
+	it('auto-falls back to linear when a live update introduces a non-positive value and restores when positive again', () => {
+		const model = createViewportModel();
+		model.resize(900, 500);
+		model.setPriceScaleMode('log');
+		const base = candles([10, 12, 14]);
+		model.setCandles(base);
+		expect(model.priceScale.mode).toBe('log');
+
+		// Live Forming Candle dips to 0
+		model.updateCandlesLive([base[0], base[1], { ...base[2], low: 0, close: 0 }]);
+		expect(model.priceScale.mode).toBe('linear');
+		expect(model.priceScale.preferredMode).toBe('log');
+
+		// Live Forming Candle recovers strictly positive
+		model.updateCandlesLive([base[0], base[1], { ...base[2], low: 8, close: 15 }]);
+		expect(model.priceScale.mode).toBe('log');
+		expect(model.priceScale.preferredMode).toBe('log');
+	});
+
+	it('preserves tiny price scale spans during manual vertical scaling without clamping to 1e-6', () => {
+		const model = createViewportModel();
+		model.resize(900, 500);
+		model.setCandles(candles([1e-8, 1.2e-8, 1.5e-8]));
+		const initialSpan = model.priceScale.max - model.priceScale.min;
+		expect(initialSpan).toBeGreaterThan(0);
+		expect(initialSpan).toBeLessThan(1e-7);
+
+		model.scalePriceByFactor(0.5);
+		const zoomedSpan = model.priceScale.max - model.priceScale.min;
+		expect(zoomedSpan).toBeCloseTo(initialSpan * 0.5, 14);
+	});
 });

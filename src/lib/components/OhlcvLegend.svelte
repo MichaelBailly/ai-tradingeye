@@ -4,7 +4,7 @@
 		DEFAULT_CANDLES_APPEARANCE
 	} from '#lib/chart/appearance.ts';
 	import { hexToRgba } from '#lib/chart/drawings.ts';
-	import { formatPrice } from '#lib/chart/priceScale.ts';
+	import { formatCandleChange, formatPrice } from '#lib/chart/priceScale.ts';
 	import type { AssetClass, Candle, Timeframe } from '#lib/types/market.ts';
 
 	interface Props {
@@ -14,6 +14,8 @@
 		priceDecimals?: number;
 		volumeDecimals?: number;
 		hideVolume?: boolean;
+		adaptivePrecision?: boolean;
+		priceStep?: number;
 		assetClass?: AssetClass;
 		backdropColor?: string;
 		bullishColor?: string;
@@ -27,6 +29,8 @@
 		priceDecimals = undefined,
 		volumeDecimals = undefined,
 		hideVolume = false,
+		adaptivePrecision = false,
+		priceStep = undefined,
 		assetClass = undefined,
 		backdropColor = DEFAULT_BACKGROUND_APPEARANCE.solidColor,
 		bullishColor = DEFAULT_CANDLES_APPEARANCE.body.bullish,
@@ -46,12 +50,9 @@
 		return volume.toFixed(4);
 	}
 
-	function formatPercentChange(open: number, close: number): string {
-		const pct = open !== 0 ? ((close - open) / open) * 100 : 0;
-		const sign = pct >= 0 ? '+' : '';
-		return `${sign}${pct.toFixed(2)}%`;
-	}
-
+	const priceFormatOptions = $derived(
+		adaptivePrecision ? { adaptive: true, step: priceStep } : undefined
+	);
 	const isBullish = $derived(candle ? candle.close >= candle.open : true);
 	const valueColor = $derived(isBullish ? bullishColor : bearishColor);
 	const legendBackdropStyle = $derived(hexToRgba(backdropColor, 0.75));
@@ -73,29 +74,29 @@
 		<span class="text-[var(--ui-muted,#787b86)]">
 			O
 			<span style:color={valueColor} data-testid="legend-open">
-				{formatPrice(candle.open, priceDecimals, assetClass)}
+				{formatPrice(candle.open, priceDecimals, assetClass, priceFormatOptions)}
 			</span>
 		</span>
 		<span class="text-[var(--ui-muted,#787b86)]">
 			H
 			<span style:color={valueColor} data-testid="legend-high">
-				{formatPrice(candle.high, priceDecimals, assetClass)}
+				{formatPrice(candle.high, priceDecimals, assetClass, priceFormatOptions)}
 			</span>
 		</span>
 		<span class="text-[var(--ui-muted,#787b86)]">
 			L
 			<span style:color={valueColor} data-testid="legend-low">
-				{formatPrice(candle.low, priceDecimals, assetClass)}
+				{formatPrice(candle.low, priceDecimals, assetClass, priceFormatOptions)}
 			</span>
 		</span>
 		<span class="text-[var(--ui-muted,#787b86)]">
 			C
 			<span style:color={valueColor} data-testid="legend-close">
-				{formatPrice(candle.close, priceDecimals, assetClass)}
+				{formatPrice(candle.close, priceDecimals, assetClass, priceFormatOptions)}
 			</span>
 		</span>
 		<span style:color={valueColor} data-testid="legend-change">
-			{formatPercentChange(candle.open, candle.close)}
+			{formatCandleChange(candle.open, candle.close, priceDecimals, assetClass, priceFormatOptions)}
 		</span>
 		{#if !hideVolume}
 			<span class="text-[var(--ui-muted,#787b86)]">
