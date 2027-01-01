@@ -1859,7 +1859,17 @@ describe('Single-Instrument Chart Expressions in Market Data Session', () => {
 			loadedInstrument: 'OKX:BTC/USDT * 3 / 2',
 			loadedTimeframe: '4H',
 			unavailable: false,
-			candles: [{ openTime: 1704067200, open: 75000, high: 78000, low: 72000, close: 76500, volume: 0, isClosed: true }]
+			candles: [
+				{
+					openTime: 1704067200,
+					open: 75000,
+					high: 78000,
+					low: 72000,
+					close: 76500,
+					volume: 0,
+					isClosed: true
+				}
+			]
 		});
 
 		// Switching OKX Region reloads regional history while keeping expression identity unchanged
@@ -1895,7 +1905,17 @@ describe('Single-Instrument Chart Expressions in Market Data Session', () => {
 			selectedInstrument: 'OKX:BTC/USDT * 3 / 2',
 			loadedInstrument: 'OKX:BTC/USDT * 3 / 2',
 			unavailable: false,
-			candles: [{ openTime: 1704067200, open: 78000, high: 81000, low: 75000, close: 79500, volume: 0, isClosed: true }]
+			candles: [
+				{
+					openTime: 1704067200,
+					open: 78000,
+					high: 81000,
+					low: 75000,
+					close: 79500,
+					volume: 0,
+					isClosed: true
+				}
+			]
 		});
 
 		// When the constituent is unavailable in the new region, mark unavailable and never substitute

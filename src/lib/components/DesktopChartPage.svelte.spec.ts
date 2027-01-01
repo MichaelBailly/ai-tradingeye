@@ -2028,9 +2028,9 @@ it('blocks workspace on fatal storage failure and recovers via Retry', async () 
 			listInstruments: () => Promise.resolve({ instruments: CATALOG, stale: false, syncedAt: null })
 		}
 	});
-	await expect.element(page.getByTestId('desktop-boot-error-code')).toHaveTextContent(
-		'storage_failure'
-	);
+	await expect
+		.element(page.getByTestId('desktop-boot-error-code'))
+		.toHaveTextContent('storage_failure');
 	await expect.element(page.getByTestId('desktop-chart-page')).not.toBeInTheDocument();
 	await page.getByRole('button', { name: 'Retry', exact: true }).click();
 	await expect.element(page.getByTestId('desktop-chart-page')).toBeVisible();
