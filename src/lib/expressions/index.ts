@@ -1,3 +1,10 @@
+export {
+	extractOperandAtCursor,
+	formatCompactExpression,
+	formatInsertedOperand,
+	replaceOperandAtCursor,
+	type OperandSpan
+} from './editing.ts';
 export { evaluateExpressionCandle } from './evaluator.ts';
 export {
 	collectExpressionInstruments,

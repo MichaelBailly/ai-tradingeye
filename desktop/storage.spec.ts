@@ -114,6 +114,65 @@ it('restores versioned preferences, excludes secrets and preserves the previous 
 	}
 });
 
+it('persists and canonicalizes resolved Chart Expression selections while rejecting unqualified or invalid expressions', () => {
+	const directory = mkdtempSync(join(tmpdir(), 'expr-preferences-'));
+	const file = join(directory, 'preferences.json');
+	try {
+		const prefs = structuredClone(DEFAULT_DESKTOP_PREFERENCES);
+
+		// Cosmetic variations (case, spacing, redundant parens) normalize to canonical structure
+		savePreferences(file, {
+			...prefs,
+			instrument: '((okx:btc/usdt  *  3) / 2)',
+			timeframe: '4H'
+		});
+		expect(loadPreferences(file)).toEqual({
+			preferences: {
+				...prefs,
+				instrument: 'OKX:BTC/USDT * 3 / 2',
+				timeframe: '4H'
+			},
+			warning: null
+		});
+		expect(readFileSync(file, 'utf8')).toContain('"instrument":"OKX:BTC/USDT * 3 / 2"');
+
+		// Meaningful grouping is preserved distinctly from left-associative grouping
+		savePreferences(file, {
+			...prefs,
+			instrument: 'OKX:BTC/USDT * (3 / 2)',
+			timeframe: '1W'
+		});
+		expect(loadPreferences(file).preferences).toMatchObject({
+			instrument: 'OKX:BTC/USDT * (3 / 2)',
+			timeframe: '1W'
+		});
+
+		// Unqualified, constant-only, and divide-by-zero expressions are rejected without clobbering disk
+		for (const invalid of ['BTCUSD * 3 / 2', 'BTC/USDT * 2', '3 * 2', 'KRAKEN:BTC/USD / 0']) {
+			expect(() => savePreferences(file, { ...prefs, instrument: invalid })).toThrow(
+				'Invalid preferences'
+			);
+		}
+		expect(loadPreferences(file).preferences).toMatchObject({
+			instrument: 'OKX:BTC/USDT * (3 / 2)',
+			timeframe: '1W'
+		});
+
+		// Switching back to an ordinary Instrument persists cleanly
+		savePreferences(file, {
+			...prefs,
+			instrument: 'KRAKEN:ETH/USD',
+			timeframe: '1D'
+		});
+		expect(loadPreferences(file).preferences).toMatchObject({
+			instrument: 'KRAKEN:ETH/USD',
+			timeframe: '1D'
+		});
+	} finally {
+		rmSync(directory, { recursive: true });
+	}
+});
+
 it('round trips Drawing Lock and rejects invalid lock values', () => {
 	const db = openDatabase(':memory:');
 	try {

@@ -1,0 +1,72 @@
+import { $, browser } from './driver.mjs';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
+
+console.log(
+	'selects a qualified single-Instrument Chart Expression, switches OKX Region, and persists canonical selection and Timeframe'
+);
+{
+	const page = $('[data-testid="desktop-chart-page"]');
+	await page.waitForExist({ timeout: 20_000 });
+
+	// Open switcher and wait for OKX catalog to load before submitting a qualified OKX expression
+	await $('[data-testid="instrument-switcher-trigger"]').click();
+	await $('[data-instrument="OKX:BTC/USDT"]').waitForExist({ timeout: 15_000 });
+
+	const searchInput = $('[data-testid="instrument-search-input"]');
+	await searchInput.setValue('OKX:BTC/USDT * 3 / 2');
+	await browser.keys('Enter');
+	await $('[data-testid="instrument-switcher-popover"]').waitForExist({ reverse: true });
+
+	await $('button=4H').click();
+	await browser.waitUntil(
+		async () =>
+			(await page.getAttribute('data-loaded-instrument')) === 'OKX:BTC/USDT * 3 / 2' &&
+			(await page.getAttribute('data-loaded-timeframe')) === '4H' &&
+			(await page.getAttribute('data-latest-close')) === '79684.875' &&
+			(await page.getAttribute('data-latest-volume')) === '0',
+		{
+			timeout: 15_000,
+			timeoutMsg: 'Expected OKX:BTC/USDT * 3 / 2 (4H) to load with Global scaled close 79684.875'
+		}
+	);
+
+	// Switch OKX Region to Europe (EEA) and verify separate regional history without changing expression identity
+	await $('[data-testid="settings-btn"]').click();
+	await $('button=Data Providers').click();
+	await $('button=Europe (EEA)').click();
+	await browser.keys('Escape');
+
+	await browser.waitUntil(
+		async () => (await page.getAttribute('data-latest-close')) === '80333.625',
+		{
+			timeout: 15_000,
+			timeoutMsg: 'Expected EEA regional scaled close 80333.625 after switching OKX Region'
+		}
+	);
+
+	const configDir = process.env.TRADINGEYE_E2E_CONFIG_DIR;
+	assert.ok(configDir, 'Expected TRADINGEYE_E2E_CONFIG_DIR to be set');
+	const prefsPath = path.join(configDir, 'preferences.json');
+	await browser.waitUntil(
+		async () => {
+			if (!fs.existsSync(prefsPath)) return false;
+			try {
+				const raw = JSON.parse(fs.readFileSync(prefsPath, 'utf8'));
+				return (
+					raw.version === 1 &&
+					raw.preferences?.instrument === 'OKX:BTC/USDT * 3 / 2' &&
+					raw.preferences?.timeframe === '4H'
+				);
+			} catch {
+				return false;
+			}
+		},
+		{
+			timeout: 15_000,
+			timeoutMsg: 'Expected preferences.json to persist OKX:BTC/USDT * 3 / 2 and 4H'
+		}
+	);
+}
