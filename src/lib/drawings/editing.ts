@@ -1,4 +1,5 @@
 import { writable } from 'svelte/store';
+import { canonicalizeChartSelection } from '#lib/expressions/index.ts';
 import {
 	loadDefaultRectangleStyle,
 	loadDefaultRayStyle,
@@ -260,13 +261,16 @@ export function createDrawingEditing(options: {
 	onDrawingDefaultsChange?: (defaults: DrawingDefaults) => void;
 	scheduler?: { schedule(callback: () => void, delay: number): () => void };
 }) {
+	function normalizeSelectionKey(instrument: string) {
+		return canonicalizeChartSelection(instrument) ?? instrument;
+	}
 	const state = {
 		activeTool: 'pointer' as DrawingTool,
 		draftDrawing: null as DrawingDraft | null,
 		dragDrawing: null as Drawing | null,
 		dragPoints: null as Drawing['points'] | null,
 		lockAllDrawings: false,
-		instrument: options.instrument,
+		instrument: normalizeSelectionKey(options.instrument),
 		drawings: options.drawings ?? [],
 		selectedDrawingId: null as string | null,
 		settingsDrawingId: null as string | null,
@@ -700,10 +704,11 @@ export function createDrawingEditing(options: {
 	}
 	// Controlled-list chart hosts retain their existing contract.
 	function replace(
-		instrument: string,
+		rawInstrument: string,
 		drawings: Drawing[],
 		identityReplacement?: { temporaryId: string; savedId: string } | null
 	) {
+		const instrument = normalizeSelectionKey(rawInstrument);
 		if (identityReplacement) {
 			const { temporaryId, savedId } = identityReplacement;
 			if (state.selectedDrawingId === temporaryId) state.selectedDrawingId = savedId;
@@ -719,7 +724,8 @@ export function createDrawingEditing(options: {
 		setList(instrument, drawings);
 		activate(instrument);
 	}
-	async function loadInstrument(instrument: string) {
+	async function loadInstrument(rawInstrument: string) {
+		const instrument = normalizeSelectionKey(rawInstrument);
 		if (state.instrument === instrument) state.loadError = null;
 		activate(instrument);
 		const started = revision;
