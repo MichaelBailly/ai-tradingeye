@@ -414,12 +414,11 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 		}
 
 		const frameToken = rawFrame.subscription;
-		if (
-			!isLiveToken(frameToken) ||
-			frameToken.id !== token.id ||
-			frameToken.generation !== token.generation
-		) {
+		if (!isLiveToken(frameToken)) {
 			invalidateForContinuityLoss('invalid_frame', token, true);
+			return;
+		}
+		if (frameToken.id !== token.id || frameToken.generation !== token.generation) {
 			return;
 		}
 
