@@ -626,7 +626,9 @@ describe('Chart Expressions', () => {
 			expect(fail17.error.end).toBe(17);
 		}
 
-		expect(parseResolvedExpression(`${'('.repeat(17)}KRAKEN:BTC/USD * 2${')'.repeat(17)}`)).toBeNull();
+		expect(
+			parseResolvedExpression(`${'('.repeat(17)}KRAKEN:BTC/USD * 2${')'.repeat(17)}`)
+		).toBeNull();
 	});
 
 	it('accepts up to 10 distinct Instruments (deduplicating repeats, counting Exchanges separately) and rejects 11', () => {

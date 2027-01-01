@@ -1584,9 +1584,7 @@ test('enforces expression complexity limits at and beyond each boundary without 
 	await trigger.click();
 	await searchInput.fill(tenDistinctWithRepeats);
 	await searchInput.press('Enter');
-	await expect
-		.poll(async () => (await getLiveState()).activeSubscriptions.length)
-		.toBe(10);
+	await expect.poll(async () => (await getLiveState()).activeSubscriptions.length).toBe(10);
 	const atTen = await getLiveState();
 	expect(atTen.loadCandlesCalls - beforeTen.loadCandlesCalls).toBe(10);
 	const activeIds = atTen.activeSubscriptions.map((s) => s.instrument).sort();

@@ -574,7 +574,9 @@ describe('InstrumentSwitcher.svelte', () => {
 		await userEvent.fill(searchInput, exact512);
 		await userEvent.keyboard('{Enter}');
 		expect(onSelectExpression).toHaveBeenCalledTimes(1);
-		expect(onSelectExpression).toHaveBeenLastCalledWith(`KRAKEN:BTC/USD + 100${' + 1'.repeat(125)}`);
+		expect(onSelectExpression).toHaveBeenLastCalledWith(
+			`KRAKEN:BTC/USD + 100${' + 1'.repeat(125)}`
+		);
 		await expect.element(searchInput).not.toBeInTheDocument();
 
 		// 2. 17 paren levels rejected, 16 paren levels accepted
