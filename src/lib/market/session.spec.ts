@@ -1628,3 +1628,170 @@ it('accepts a confirmed OKX correction even when its total is lower', () => {
 	expect(h.snapshot.candles).toEqual([confirmed]);
 	h.session.dispose();
 });
+
+describe('Single-Instrument Chart Expressions in Market Data Session', () => {
+	it('scales OHLC prices by 1.5, zeroes volume, and updates the Forming Candle across all five Timeframes', async () => {
+		const h = harness();
+		h.session.start();
+
+		const baseCandle: Candle = {
+			openTime: 1704067200,
+			open: 100,
+			high: 120,
+			low: 90,
+			close: 110,
+			volume: 420,
+			isClosed: false
+		};
+
+		const timeframes: Timeframe[] = ['1H', '4H', '1D', '1W', '1M'];
+		for (const timeframe of timeframes) {
+			h.transport.loadCandles.mockResolvedValueOnce({
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe,
+				candles: [baseCandle],
+				stale: false
+			});
+
+			await h.session.select({ instrument: 'KRAKEN:BTC/USD * 3 / 2', timeframe });
+
+			expect(h.transport.loadCandles).toHaveBeenLastCalledWith(
+				expect.objectContaining({ instrument: 'KRAKEN:BTC/USD', timeframe }),
+				expect.any(AbortSignal)
+			);
+			expect(h.live.subscribe).toHaveBeenLastCalledWith('KRAKEN:BTC/USD', timeframe);
+			expect(h.snapshot).toMatchObject({
+				selectedInstrument: 'KRAKEN:BTC/USD * 3 / 2',
+				loadedInstrument: 'KRAKEN:BTC/USD * 3 / 2',
+				loadedTimeframe: timeframe,
+				candles: [
+					{
+						openTime: 1704067200,
+						open: 150,
+						high: 180,
+						low: 135,
+						close: 165,
+						volume: 0,
+						isClosed: false
+					}
+				]
+			});
+
+			// Live update on the underlying KRAKEN:BTC/USD updates the Forming Candle scaled by 1.5
+			h.callbacks.onUpdate([
+				{
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe,
+					volumeMode: timeframe === '1W' || timeframe === '1M' ? 'daily' : 'total',
+					openTime: 1704067200,
+					open: 100,
+					high: 140,
+					low: 80,
+					close: 130,
+					volume: 550,
+					isClosed: false
+				}
+			]);
+
+			expect(h.snapshot.candles[0]).toEqual({
+				openTime: 1704067200,
+				open: 150,
+				high: 210,
+				low: 120,
+				close: 195,
+				volume: 0,
+				isClosed: false
+			});
+		}
+
+		// Switching back to plain KRAKEN:BTC/USD restores unscaled OHLC and volume
+		h.transport.loadCandles.mockResolvedValueOnce({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1M',
+			candles: [baseCandle],
+			stale: false,
+			priceDecimals: 1,
+			volumeDecimals: 8
+		});
+		await h.session.select({ instrument: 'KRAKEN:BTC/USD', timeframe: '1M' });
+		expect(h.snapshot).toMatchObject({
+			loadedInstrument: 'KRAKEN:BTC/USD',
+			candles: [baseCandle]
+		});
+		h.session.dispose();
+	});
+
+	it('scales archived history backfill for single-Instrument expressions', async () => {
+		const backfill = vi.fn<NonNullable<MarketDataTransport['backfillHistory']>>();
+		backfill.mockResolvedValueOnce({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1D',
+			candles,
+			stale: false
+		});
+		const h = harness(initial, backfill);
+		h.session.start();
+
+		const latest: Candle = {
+			openTime: 1704153600,
+			open: 200,
+			high: 220,
+			low: 180,
+			close: 210,
+			volume: 100,
+			isClosed: false
+		};
+		const older: Candle = {
+			openTime: 1704067200,
+			open: 100,
+			high: 120,
+			low: 90,
+			close: 110,
+			volume: 80,
+			isClosed: true
+		};
+
+		h.transport.loadCandles.mockResolvedValueOnce({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1D',
+			candles: [latest],
+			stale: false
+		});
+		backfill.mockResolvedValueOnce({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1D',
+			candles: [older, latest],
+			stale: false
+		});
+
+		await h.session.select({ instrument: 'KRAKEN:BTC/USD * 3 / 2', timeframe: '1D' });
+		await Promise.resolve();
+		await Promise.resolve();
+
+		expect(backfill).toHaveBeenCalledWith(
+			{ instrument: 'KRAKEN:BTC/USD', timeframe: '1D' },
+			expect.any(AbortSignal)
+		);
+		expect(h.snapshot.candles).toEqual([
+			{
+				openTime: 1704067200,
+				open: 150,
+				high: 180,
+				low: 135,
+				close: 165,
+				volume: 0,
+				isClosed: true
+			},
+			{
+				openTime: 1704153600,
+				open: 300,
+				high: 330,
+				low: 270,
+				close: 315,
+				volume: 0,
+				isClosed: false
+			}
+		]);
+		h.session.dispose();
+	});
+});
