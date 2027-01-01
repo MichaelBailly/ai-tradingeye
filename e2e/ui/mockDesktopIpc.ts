@@ -19,8 +19,8 @@ import type {
 	RectangleStyle,
 	UpdateDrawingInput
 } from '../../src/lib/types/drawings.ts';
+import type { Candle, Instrument } from '../../src/lib/types/market.ts';
 import type { DrawingTemplate } from '../../src/lib/types/drawingTemplates.ts';
-import type { Instrument } from '../../src/lib/types/market.ts';
 
 export interface MockDesktopOptions {
 	startupMode?: 'ready' | 'storage_failure_then_ready';
@@ -32,6 +32,8 @@ export interface MockDesktopOptions {
 	preferencesLoadWarning?: string | null;
 	initialPrepareShutdownMode?: 'ready' | 'timeout_then_ready' | 'write_failure_then_ready';
 	extraInstruments?: Instrument[];
+	customSeriesByKey?: Record<string, Candle[]>;
+	customBackfillByKey?: Record<string, Candle[]>;
 }
 
 interface PersistedMockState {
@@ -463,6 +465,17 @@ export async function installMockDesktopIpc(
 				backfill_history: (args) => {
 					return new Promise<DesktopCommands['backfill_history']['result']>((resolve) => {
 						finishHistory = () => {
+							const key = `${asString(args.instrument)}:${asString(args.timeframe)}`;
+							const custom = opts.customBackfillByKey?.[key];
+							if (custom) {
+								resolve({
+									instrument: args.instrument,
+									timeframe: args.timeframe,
+									candles: structuredClone(custom),
+									stale: false
+								});
+								return;
+							}
 							const series = makeSeries(asString(args.instrument), asString(args.timeframe));
 							const older = { ...series[0], openTime: series[0].openTime - 86400, isClosed: true };
 							resolve({
@@ -494,10 +507,14 @@ export async function installMockDesktopIpc(
 					const stale = nextCandlesStale;
 					const closeOverride = nextCandlesCloseOverride;
 					nextCandlesStale = false;
+					const customKey = `${instrument}:${timeframe}`;
+					const customCandles = opts.customSeriesByKey?.[customKey];
 					return Promise.resolve({
 						instrument,
 						timeframe,
-						candles: makeSeries(instrument, timeframe, closeOverride),
+						candles: customCandles
+							? structuredClone(customCandles)
+							: makeSeries(instrument, timeframe, closeOverride),
 						stale,
 						error: stale ? 'Upstream temporarily unavailable; showing cached candles.' : undefined
 					});

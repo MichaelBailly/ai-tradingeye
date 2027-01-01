@@ -797,6 +797,93 @@ test('charts a single-Instrument arithmetic expression, updates live Forming Can
 	await expect(chartContainer).toHaveAttribute('data-hide-volume', 'false');
 });
 
+test('persists Drawings by canonical Chart Expression identity across spellings, Timeframes, distinct expressions, and ordinary Instruments', async ({
+	page
+}) => {
+	await installMockDesktopIpc(page, { alpacaConfigured: true });
+	await page.goto('/');
+
+	const chartPage = page.getByTestId('desktop-chart-page');
+	const canvas = page.getByTestId('candlestick-canvas');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '0');
+
+	async function placeHorizontalLine(offsetYRatio: number): Promise<void> {
+		const box = await canvas.boundingBox();
+		if (!box) throw new Error('Missing canvas bounding box');
+		await page.getByTestId('tool-horizontal-line').click();
+		await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * offsetYRatio);
+	}
+
+	async function selectExpression(draft: string, expectedCanonical: string): Promise<void> {
+		await page.getByTestId('instrument-switcher-trigger').click();
+		const searchInput = page.getByTestId('instrument-search-input');
+		await searchInput.fill(draft);
+		await searchInput.press('Enter');
+		await expect(chartPage).toHaveAttribute('data-loaded-instrument', expectedCanonical);
+	}
+
+	// 1. Create 1 Drawing on ordinary Instrument KRAKEN:BTC/USD
+	await placeHorizontalLine(0.45);
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '1');
+
+	// 2. Switch to Chart Expression BTCUSD * 3 / 2 — isolated from ordinary BTC/USD
+	await selectExpression('BTCUSD * 3 / 2', 'KRAKEN:BTC/USD * 3 / 2');
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '0');
+
+	// Create 2 Drawings on KRAKEN:BTC/USD * 3 / 2 so counts distinguish it from ordinary BTC/USD
+	await placeHorizontalLine(0.35);
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '1');
+	await placeHorizontalLine(0.6);
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '2');
+
+	// 3. Equivalent spellings (case, whitespace, redundant parens, explicit qualifier) and Timeframes share Drawings
+	for (const tf of ['1H', '4H', '1D'] as const) {
+		await page.getByTestId(`timeframe-btn-${tf}`).click();
+		await expect(chartPage).toHaveAttribute('data-loaded-timeframe', tf);
+		await expect(chartPage).toHaveAttribute('data-drawing-count', '2');
+	}
+
+	for (const equivalent of ['btcusd*3/2', '((KRAKEN:BTC/USD * 3) / 2)', 'kraken:btc-usd * 3 / 2']) {
+		await selectExpression(equivalent, 'KRAKEN:BTC/USD * 3 / 2');
+		await expect(chartPage).toHaveAttribute('data-drawing-count', '2');
+	}
+
+	// 4. Distinct operand order, meaningful grouping, operations, and reciprocal rewrites isolate Drawings
+	const distinctCases: ReadonlyArray<[string, string]> = [
+		['3 * BTCUSD / 2', '3 * KRAKEN:BTC/USD / 2'],
+		['BTCUSD * (3 / 2)', 'KRAKEN:BTC/USD * (3 / 2)'],
+		['BTCUSD * 3 * 2', 'KRAKEN:BTC/USD * 3 * 2'],
+		['BTCUSD * 3 * (1 / 2)', 'KRAKEN:BTC/USD * 3 * (1 / 2)']
+	];
+	for (const [draft, canonical] of distinctCases) {
+		await selectExpression(draft, canonical);
+		await expect(chartPage).toHaveAttribute('data-drawing-count', '0');
+	}
+
+	// 5. Distinct Exchange choices own separate Drawings even for the same Pair
+	await selectExpression('OKX:BTC/USDT * 2', 'OKX:BTC/USDT * 2');
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '0');
+	await placeHorizontalLine(0.5);
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '1');
+
+	await selectExpression('KRAKEN:BTC/USDT * 2', 'KRAKEN:BTC/USDT * 2');
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '0');
+
+	await selectExpression('(okx:btc-usdt*2)', 'OKX:BTC/USDT * 2');
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '1');
+
+	// 6. Switching away and back restores both ordinary Instrument Drawings and expression Drawings
+	await page.getByTestId('instrument-switcher-trigger').click();
+	await page.getByTestId('instrument-search-input').fill('BTC/USD');
+	await page.getByTestId('instrument-search-input').press('Enter');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '1');
+
+	await selectExpression('((kraken:btc/usd * 3) / 2)', 'KRAKEN:BTC/USD * 3 / 2');
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '2');
+});
+
 test('charts multi-Instrument ratios with theoretical bounds disclosure and simultaneous live delivery', async ({
 	page
 }) => {
@@ -1140,6 +1227,218 @@ test('supports signed prices, adaptive precision for tiny ratios, zoom, and auto
 	await expect(chartContainer).toHaveAttribute('data-price-scale-mode', 'log');
 	await expect(chartContainer).toHaveAttribute('data-preferred-price-scale-mode', 'log');
 	await expect(logBtn).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('aligns mixed-market BTCUSD / AAPL across DST, skips weekends, updates after Apple closes, and expands shared history', async ({
+	page
+}) => {
+	const utc = (iso: string) => Math.floor(Date.parse(iso) / 1000);
+	const wedUtc = utc('2025-03-05T00:00:00Z');
+	const thuUtc = utc('2025-03-06T00:00:00Z');
+	const friUtc = utc('2025-03-07T00:00:00Z');
+	const satUtc = utc('2025-03-08T00:00:00Z');
+	const sunUtc = utc('2025-03-09T00:00:00Z');
+	const monUtc = utc('2025-03-10T00:00:00Z');
+
+	const wedNy = utc('2025-03-05T05:00:00Z');
+	const thuNy = utc('2025-03-06T05:00:00Z');
+	const friNy = utc('2025-03-07T05:00:00Z');
+	const monNy = utc('2025-03-10T04:00:00Z'); // post spring-forward DST (EDT)
+
+	await installMockDesktopIpc(page, {
+		alpacaConfigured: true,
+		alpacaFeed: 'iex',
+		customSeriesByKey: {
+			'KRAKEN:BTC/USD:1D': [
+				{
+					openTime: friUtc,
+					open: 90_000,
+					high: 92_000,
+					low: 88_000,
+					close: 90_000,
+					volume: 500,
+					isClosed: true
+				},
+				{
+					openTime: satUtc,
+					open: 90_000,
+					high: 93_000,
+					low: 89_000,
+					close: 92_000,
+					volume: 300,
+					isClosed: true
+				},
+				{
+					openTime: sunUtc,
+					open: 92_000,
+					high: 94_000,
+					low: 91_000,
+					close: 93_000,
+					volume: 350,
+					isClosed: true
+				},
+				{
+					openTime: monUtc,
+					open: 90_000,
+					high: 92_000,
+					low: 88_000,
+					close: 90_000,
+					volume: 400,
+					isClosed: false
+				}
+			],
+			'NASDAQ:AAPL:1D': [
+				{
+					openTime: wedNy,
+					open: 190,
+					high: 195,
+					low: 185,
+					close: 192,
+					volume: 900_000,
+					isClosed: true
+				},
+				{
+					openTime: thuNy,
+					open: 192,
+					high: 200,
+					low: 190,
+					close: 198,
+					volume: 950_000,
+					isClosed: true
+				},
+				{
+					openTime: friNy,
+					open: 200,
+					high: 205,
+					low: 195,
+					close: 200,
+					volume: 1_000_000,
+					isClosed: true
+				},
+				{
+					openTime: monNy,
+					open: 200,
+					high: 204,
+					low: 196,
+					close: 200,
+					volume: 800_000,
+					isClosed: false
+				}
+			]
+		},
+		customBackfillByKey: {
+			'KRAKEN:BTC/USD:1D': [
+				{
+					openTime: wedUtc,
+					open: 86_000,
+					high: 88_000,
+					low: 84_000,
+					close: 87_000,
+					volume: 400,
+					isClosed: true
+				},
+				{
+					openTime: thuUtc,
+					open: 87_000,
+					high: 90_000,
+					low: 86_000,
+					close: 89_000,
+					volume: 450,
+					isClosed: true
+				},
+				{
+					openTime: friUtc,
+					open: 90_000,
+					high: 92_000,
+					low: 88_000,
+					close: 90_000,
+					volume: 500,
+					isClosed: true
+				}
+			]
+		}
+	});
+	await page.goto('/');
+
+	const chartPage = page.getByTestId('desktop-chart-page');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+	// Chart BTCUSD / AAPL -> only Friday & Monday match (Sat/Sun omitted, EST/EDT aligned)
+	await page.getByTestId('instrument-switcher-trigger').click();
+	await page.getByTestId('instrument-search-input').fill('BTCUSD / AAPL');
+	await page.getByTestId('instrument-search-input').press('Enter');
+
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD / NASDAQ:AAPL');
+	await expect(chartPage).toHaveAttribute('data-candle-count', '2');
+	await expect(chartPage).toHaveAttribute('data-latest-close', '450');
+
+	// Apple closes while Bitcoin keeps ticking -> ratio continues updating after Apple closes
+	await page.evaluate(
+		({ monNyTime, monUtcTime }) => {
+			const mock = (
+				window as unknown as {
+					__MOCK_DESKTOP__: {
+						pushLiveFrame: (seq: number, records: unknown[], instrument?: string) => void;
+					};
+				}
+			).__MOCK_DESKTOP__;
+			mock.pushLiveFrame(
+				2,
+				[
+					{
+						kind: 'ohlc',
+						update: {
+							instrument: 'NASDAQ:AAPL',
+							timeframe: '1D',
+							volumeMode: 'total',
+							openTime: monNyTime,
+							open: 200,
+							high: 204,
+							low: 196,
+							close: 200,
+							volume: 1_100_000,
+							isClosed: true
+						}
+					},
+					{ kind: 'status', status: 'market_closed' }
+				],
+				'NASDAQ:AAPL'
+			);
+			mock.pushLiveFrame(
+				2,
+				[
+					{
+						kind: 'ohlc',
+						update: {
+							instrument: 'KRAKEN:BTC/USD',
+							timeframe: '1D',
+							volumeMode: 'total',
+							openTime: monUtcTime,
+							open: 90_000,
+							high: 94_000,
+							low: 88_000,
+							close: 94_000,
+							volume: 650
+						}
+					}
+				],
+				'KRAKEN:BTC/USD'
+			);
+		},
+		{ monNyTime: monNy, monUtcTime: monUtc }
+	);
+
+	await expect(chartPage).toHaveAttribute('data-latest-close', '470');
+	await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'live');
+
+	// Resolve Kraken archive backfill -> shared history expands from 2 to 4 Candles while keeping live close
+	await page.evaluate(() =>
+		(
+			window as unknown as { __MOCK_DESKTOP__: { finishHistory(): void } }
+		).__MOCK_DESKTOP__.finishHistory()
+	);
+	await expect(chartPage).toHaveAttribute('data-candle-count', '4');
+	await expect(chartPage).toHaveAttribute('data-latest-close', '470');
 });
 
 test('enforces expression complexity limits at and beyond each boundary without disrupting active deliveries', async ({
