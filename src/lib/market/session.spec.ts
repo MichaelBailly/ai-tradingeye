@@ -1944,7 +1944,11 @@ describe('Single-Instrument Chart Expressions in Market Data Session', () => {
 });
 
 function multiHarness(seed: MarketDataSeed = initial) {
-	const transport = {
+	const transport: {
+		loadCandles: ReturnType<typeof vi.fn<MarketDataTransport['loadCandles']>>;
+		listInstruments: ReturnType<typeof vi.fn<MarketDataTransport['listInstruments']>>;
+		backfillHistory?: MarketDataTransport['backfillHistory'];
+	} = {
 		loadCandles: vi.fn<MarketDataTransport['loadCandles']>(),
 		listInstruments: vi
 			.fn<MarketDataTransport['listInstruments']>()
