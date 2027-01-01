@@ -1610,3 +1610,115 @@ test('enforces expression complexity limits at and beyond each boundary without 
 		.poll(async () => (await getLiveState()).activeSubscriptions.map((s) => s.instrument))
 		.toEqual(['KRAKEN:ETH/USD']);
 });
+
+test('explains undefined-calculation gaps in AAPL / (NVDA - 100), resets Indicators across gaps, and preserves weekend continuity (#208)', async ({
+	page
+}) => {
+	// 26 trading days with weekends omitted (Fri -> Mon), and an undefined-calculation gap in the middle
+	// where NVDA ranges 90..120 (interior 0), 90..100 (upper endpoint 0), and 100..120 (lower endpoint 0).
+	const weekdays: number[] = [];
+	// Start Monday 2024-01-01T05:00:00Z (EST trading-day open)
+	let daySec = Date.UTC(2024, 0, 1, 5, 0, 0) / 1000;
+	while (weekdays.length < 26) {
+		const dow = new Date(daySec * 1000).getUTCDay();
+		if (dow !== 0 && dow !== 6) weekdays.push(daySec);
+		daySec += 86400;
+	}
+
+	const aaplSeries = weekdays.map((openTime, i) => ({
+		openTime,
+		open: 200 + i,
+		high: 210 + i,
+		low: 195 + i,
+		close: 202 + i,
+		volume: 1000,
+		isClosed: i < weekdays.length - 1
+	}));
+
+	const nvdaSeries = weekdays.map((openTime, i) => {
+		// Indices 21, 22, 23: NVDA ranges 90-120, 90-100, 100-120 -> undefined calculation gaps
+		if (i === 21) {
+			return { openTime, open: 95, high: 120, low: 90, close: 110, volume: 1000, isClosed: true };
+		}
+		if (i === 22) {
+			return { openTime, open: 92, high: 100, low: 90, close: 98, volume: 1000, isClosed: true };
+		}
+		if (i === 23) {
+			return { openTime, open: 105, high: 120, low: 100, close: 115, volume: 1000, isClosed: true };
+		}
+		// Trailing forming candle (index 25): strictly defined (110..120) so only 2 candles after the gap -> RSI(14) & Bollinger(20) still warming up!
+		return {
+			openTime,
+			open: 110 + (i % 4),
+			high: 118 + (i % 4),
+			low: 108 + (i % 4),
+			close: 112 + (i % 4),
+			volume: 1000,
+			isClosed: i < weekdays.length - 1
+		};
+	});
+
+	await installMockDesktopIpc(page, {
+		alpacaConfigured: true,
+		customSeriesByKey: {
+			'NASDAQ:AAPL:1D': aaplSeries,
+			'NASDAQ:NVDA:1D': nvdaSeries
+		}
+	});
+	await page.goto('/');
+
+	const chartPage = page.getByTestId('desktop-chart-page');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+	// Constant-zero division stays invalid at entry
+	await page.getByTestId('instrument-switcher-trigger').click();
+	await page.getByTestId('instrument-search-input').fill('AAPL / 0');
+	await page.getByTestId('instrument-search-input').press('Enter');
+	await expect(page.getByTestId('expression-error')).toContainText(/zero/i);
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+	// Apply AAPL / (NVDA - 100)
+	await page.getByTestId('instrument-search-input').fill('AAPL / (NVDA - 100)');
+	await page.getByTestId('instrument-search-input').press('Enter');
+	await expect(chartPage).toHaveAttribute(
+		'data-loaded-instrument',
+		'NASDAQ:AAPL / (NASDAQ:NVDA - 100)'
+	);
+
+	// Theoretical bounds disclosure visible, volume hidden
+	await expect(page.getByTestId('legend-theoretical-bounds')).toBeVisible();
+	await expect(page.getByTestId('legend-volume')).toHaveCount(0);
+
+	// Enable RSI (default length 14) and Bollinger Bands (default length 20)
+	await page.getByRole('button', { name: 'Indicators' }).click();
+	await expect(page.getByTestId('indicators-volume-unavailable-note')).toBeVisible();
+	await page.getByRole('checkbox', { name: 'RSI' }).click();
+	await page.getByRole('checkbox', { name: 'Bollinger Bands' }).click();
+	await page.keyboard.press('Escape');
+
+	// Latest candle (index 25) is only 2 slots after the gap at index 23 -> RSI(14) & Bollinger(20) are warming up ('—')
+	await expect(page.getByTestId('rsi-readout')).toContainText('RSI (14) —');
+	await expect(page.getByTestId('bollinger-readout')).toContainText('Middle —');
+
+	// Hover over the gap candle (index 22, 3 slots left of latest index 25) and verify gap explanation
+	const canvas = page.getByTestId('candlestick-canvas');
+	const box = await canvas.boundingBox();
+	if (!box) throw new Error('Missing canvas bounding box');
+	// Default candleStep is 10px, DEFAULT_RIGHT_OFFSET_SLOTS is 8, priceScaleWidth is 76px.
+	// Plot width = box.width - 76. Latest candle (idx 25) is ~8.5 slots from right edge of plot.
+	const plotWidth = box.width - 76;
+	const gapSlotX = box.x + plotWidth - (8.5 + 3) * 10;
+	await page.mouse.move(gapSlotX, box.y + 120);
+	await expect(page.getByTestId('legend-gap-reason')).toContainText(
+		/Denominator range includes zero/i
+	);
+	await expect(page.getByTestId('legend-theoretical-bounds')).toBeVisible();
+
+	// Hover over index 20 (5 slots left of latest, before the gap, spanning multiple weekends)
+	// -> RSI(14) and Bollinger(20) are both active and numeric thanks to weekend continuity!
+	const preGapSlotX = box.x + plotWidth - (8.5 + 5) * 10;
+	await page.mouse.move(preGapSlotX, box.y + 120);
+	await expect(page.getByTestId('legend-gap-reason')).toHaveCount(0);
+	await expect(page.getByTestId('rsi-readout')).not.toContainText('RSI (14) —');
+	await expect(page.getByTestId('bollinger-readout')).not.toContainText('Middle —');
+});

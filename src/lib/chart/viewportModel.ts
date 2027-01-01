@@ -1,4 +1,4 @@
-import type { AssetClass, Candle, Timeframe } from '#lib/types/market.ts';
+import { isGapCandle, type AssetClass, type Candle, type Timeframe } from '#lib/types/market.ts';
 import { resolveCrosshair, type CrosshairPointer } from '#lib/chart/crosshair.ts';
 import { resolveLastPrice } from '#lib/chart/lastPrice.ts';
 import { DEFAULT_RSI_PANE_HEIGHT, clampRsiPaneHeight } from '#lib/chart/rsiPaneHeight.ts';
@@ -716,7 +716,7 @@ export class ViewportModel {
 		}
 		for (let i = viewportRange.startIndex; i <= viewportRange.endIndex; i++) {
 			const c = this._candles[i];
-			if (!c) continue;
+			if (!c || isGapCandle(c)) continue;
 			if (
 				(Number.isFinite(c.low) && c.low <= 0) ||
 				(Number.isFinite(c.open) && c.open <= 0) ||
@@ -748,8 +748,18 @@ export class ViewportModel {
 		const fitCandles = this.candlesWithVisibleBounds(viewportRange, mode);
 
 		if (this.centerPriceOnLastCandle && this._candles.length > 0) {
-			const lastCandle = this._candles[this._candles.length - 1];
-			return fitPriceRangeCenteredOnPrice(fitCandles, viewportRange, lastCandle.close, 0.08, mode);
+			for (let i = this._candles.length - 1; i >= 0; i -= 1) {
+				const candidate = this._candles[i];
+				if (!isGapCandle(candidate)) {
+					return fitPriceRangeCenteredOnPrice(
+						fitCandles,
+						viewportRange,
+						candidate.close,
+						0.08,
+						mode
+					);
+				}
+			}
 		}
 		return fitPriceRange(fitCandles, viewportRange, 0.08, mode);
 	}

@@ -1,4 +1,4 @@
-import type { Candle } from '#lib/types/market.ts';
+import { isGapCandle, type Candle } from '#lib/types/market.ts';
 import { indexToX } from './timeScale';
 import type { ChartLayout, ChartTheme, Viewport, ViewportIndexSlice } from './types';
 
@@ -48,7 +48,7 @@ export function computeVolumeBars(
 
 	for (let i = viewportRange.startIndex; i <= viewportRange.endIndex; i++) {
 		const candle = candles[i];
-		if (!candle || candle.volume <= 0) continue;
+		if (!candle || isGapCandle(candle) || candle.volume <= 0) continue;
 
 		const centerX = indexToX(i, viewport, layout.plotWidth);
 		const height = Math.max(1, Math.round((candle.volume / maxVolume) * maxBarHeight));

@@ -50,6 +50,7 @@
 	import SettingsGearIcon from './SettingsGearIcon.svelte';
 	import { isChartExpression } from '#lib/expressions/index.ts';
 	import {
+		isGapCandle,
 		parseInstrumentId,
 		type AssetClass,
 		type Candle,
@@ -195,18 +196,24 @@
 			: null
 	);
 	const latestCandle = $derived(candles.length > 0 ? candles[candles.length - 1] : null);
+	const lastDefinedCandle = $derived.by((): Candle | null => {
+		for (let i = candles.length - 1; i >= 0; i -= 1) {
+			if (!isGapCandle(candles[i])) return candles[i];
+		}
+		return null;
+	});
 	const legendCandle = $derived(hoveredCandle ?? latestCandle);
 	const priceFormatOptions = $derived(
 		isExpression ? { adaptive: true, step: adaptivePriceStep } : undefined
 	);
 	const lastPriceLabel = $derived(
-		latestCandle
-			? formatPrice(latestCandle.close, priceDecimals, effectiveAssetClass, priceFormatOptions)
+		lastDefinedCandle
+			? formatPrice(lastDefinedCandle.close, priceDecimals, effectiveAssetClass, priceFormatOptions)
 			: ''
 	);
 	const countdownLabel = $derived(
-		showCountdown && latestCandle
-			? formatCandleCountdown(timeframe, nowMs, latestCandle.openTime)
+		showCountdown && lastDefinedCandle && lastDefinedCandle === latestCandle
+			? formatCandleCountdown(timeframe, nowMs, lastDefinedCandle.openTime)
 			: ''
 	);
 

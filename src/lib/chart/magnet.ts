@@ -2,6 +2,7 @@ import type { DrawingPoint } from '#lib/types/drawings.ts';
 import type { ChartRenderState } from '#lib/chart/types.ts';
 import { priceToY } from '#lib/chart/priceScale.ts';
 import { indexToX, xToIndex } from '#lib/chart/timeScale.ts';
+import { isGapCandle } from '#lib/types/market.ts';
 
 export interface MagnetMode {
 	enabled: boolean;
@@ -32,7 +33,7 @@ export function resolveMagnetTarget(
 		return null;
 	const candleIndex = Math.round(xToIndex(pointer.x, viewport, layout.plotWidth));
 	const candle = candles[candleIndex];
-	if (!candle) return null;
+	if (!candle || isGapCandle(candle)) return null;
 	const x = indexToX(candleIndex, viewport, layout.plotWidth);
 	if (x < 0 || x >= layout.plotWidth) return null;
 	let target: MagnetTarget | null = null;

@@ -5,7 +5,7 @@
 	} from '#lib/chart/appearance.ts';
 	import { hexToRgba } from '#lib/chart/drawings.ts';
 	import { formatCandleChange, formatPrice } from '#lib/chart/priceScale.ts';
-	import type { AssetClass, Candle, Timeframe } from '#lib/types/market.ts';
+	import { isGapCandle, type AssetClass, type Candle, type Timeframe } from '#lib/types/market.ts';
 
 	interface Props {
 		instrument: string;
@@ -55,7 +55,8 @@
 	const priceFormatOptions = $derived(
 		adaptivePrecision ? { adaptive: true, step: priceStep } : undefined
 	);
-	const isBullish = $derived(candle ? candle.close >= candle.open : true);
+	const isGap = $derived(isGapCandle(candle));
+	const isBullish = $derived(candle && !isGap ? candle.close >= candle.open : true);
 	const valueColor = $derived(isBullish ? bullishColor : bearishColor);
 	const legendBackdropStyle = $derived(hexToRgba(backdropColor, 0.75));
 </script>
@@ -72,7 +73,14 @@
 		>{timeframe}</span
 	>
 
-	{#if candle}
+	{#if candle && isGap}
+		<span
+			data-testid="legend-gap-reason"
+			class="rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-surface,#1e222d)] px-1.5 py-0.5 font-sans text-[11px] text-[var(--ui-text,#d1d4dc)]"
+		>
+			Gap — {candle.gapReason ?? 'Calculation undefined'}
+		</span>
+	{:else if candle}
 		<span class="text-[var(--ui-muted,#787b86)]">
 			O
 			<span style:color={valueColor} data-testid="legend-open">

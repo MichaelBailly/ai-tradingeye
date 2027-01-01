@@ -1,4 +1,5 @@
 import {
+	isGapCandle,
 	TIMEFRAME_SECONDS,
 	type AssetClass,
 	type Candle,
@@ -75,7 +76,17 @@ export function resolveLastPrice(params: {
 		return null;
 	}
 
-	const last = candles[candles.length - 1];
+	let lastIndex = -1;
+	for (let i = candles.length - 1; i >= 0; i -= 1) {
+		if (!isGapCandle(candles[i])) {
+			lastIndex = i;
+			break;
+		}
+	}
+	if (lastIndex < 0) return null;
+
+	const last = candles[lastIndex];
+	const isLatest = lastIndex === candles.length - 1;
 	const y = priceToY(
 		last.close,
 		priceScale.min,
@@ -95,7 +106,8 @@ export function resolveLastPrice(params: {
 			assetClass,
 			adaptivePrecision ? { adaptive: true, step: priceStep } : undefined
 		),
-		countdownLabel: showCountdown ? formatCandleCountdown(timeframe, nowMs, last.openTime) : null,
+		countdownLabel:
+			showCountdown && isLatest ? formatCandleCountdown(timeframe, nowMs, last.openTime) : null,
 		isVisible: y >= 0 && y <= layout.plotHeight
 	};
 }

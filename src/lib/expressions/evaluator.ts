@@ -6,33 +6,49 @@ interface Interval {
 	max: number;
 }
 
-function evalScalar(node: ResolvedExpressionNode, prices: Record<string, number>): number | null {
+type EvalFailure = 'missing' | 'division_by_zero' | 'non_finite';
+
+type ScalarResult = { ok: true; value: number } | { ok: false; reason: EvalFailure };
+type IntervalResult = { ok: true; value: Interval } | { ok: false; reason: EvalFailure };
+
+export const DENOMINATOR_ZERO_GAP_REASON = 'Denominator range includes zero';
+export const NON_FINITE_GAP_REASON = 'Calculation result is not finite';
+
+function evalScalar(node: ResolvedExpressionNode, prices: Record<string, number>): ScalarResult {
 	switch (node.type) {
 		case 'number':
-			return node.value;
+			return { ok: true, value: node.value };
 		case 'instrument': {
 			const value = prices[node.id];
-			return value !== undefined && Number.isFinite(value) ? value : null;
+			if (value === undefined) return { ok: false, reason: 'missing' };
+			return Number.isFinite(value) ? { ok: true, value } : { ok: false, reason: 'non_finite' };
 		}
 		case 'unary': {
 			const inner = evalScalar(node.operand, prices);
-			return inner === null ? null : -inner;
+			return inner.ok ? { ok: true, value: -inner.value } : inner;
 		}
 		case 'binary': {
 			const left = evalScalar(node.left, prices);
+			if (!left.ok) return left;
 			const right = evalScalar(node.right, prices);
-			if (left === null || right === null) return null;
+			if (!right.ok) return right;
+			let value: number;
 			switch (node.operator) {
 				case '+':
-					return left + right;
+					value = left.value + right.value;
+					break;
 				case '-':
-					return left - right;
+					value = left.value - right.value;
+					break;
 				case '*':
-					return left * right;
+					value = left.value * right.value;
+					break;
 				case '/':
-					if (right === 0) return null;
-					return left / right;
+					if (right.value === 0) return { ok: false, reason: 'division_by_zero' };
+					value = left.value / right.value;
+					break;
 			}
+			return Number.isFinite(value) ? { ok: true, value } : { ok: false, reason: 'non_finite' };
 		}
 	}
 }
@@ -62,56 +78,70 @@ function areSameNode(a: ResolvedExpressionNode, b: ResolvedExpressionNode): bool
 function evalInterval(
 	node: ResolvedExpressionNode,
 	ranges: Record<string, Interval>
-): Interval | null {
+): IntervalResult {
 	switch (node.type) {
 		case 'number':
-			return { min: node.value, max: node.value };
+			return { ok: true, value: { min: node.value, max: node.value } };
 		case 'instrument': {
 			const range = ranges[node.id];
-			if (!range || !Number.isFinite(range.min) || !Number.isFinite(range.max)) return null;
-			return range;
+			if (!range) return { ok: false, reason: 'missing' };
+			if (!Number.isFinite(range.min) || !Number.isFinite(range.max)) {
+				return { ok: false, reason: 'non_finite' };
+			}
+			return { ok: true, value: range };
 		}
 		case 'unary': {
 			const inner = evalInterval(node.operand, ranges);
-			if (!inner) return null;
-			return { min: -inner.max, max: -inner.min };
+			if (!inner.ok) return inner;
+			return { ok: true, value: { min: -inner.value.max, max: -inner.value.min } };
 		}
 		case 'binary': {
 			const left = evalInterval(node.left, ranges);
+			if (!left.ok) return left;
 			const right = evalInterval(node.right, ranges);
-			if (!left || !right) return null;
+			if (!right.ok) return right;
 
+			let result: Interval;
 			switch (node.operator) {
 				case '+':
-					return { min: left.min + right.min, max: left.max + right.max };
+					result = { min: left.value.min + right.value.min, max: left.value.max + right.value.max };
+					break;
 				case '-':
 					if (areSameNode(node.left, node.right)) {
-						return { min: 0, max: 0 };
+						return { ok: true, value: { min: 0, max: 0 } };
 					}
-					return { min: left.min - right.max, max: left.max - right.min };
+					result = { min: left.value.min - right.value.max, max: left.value.max - right.value.min };
+					break;
 				case '*': {
 					const products = [
-						left.min * right.min,
-						left.min * right.max,
-						left.max * right.min,
-						left.max * right.max
+						left.value.min * right.value.min,
+						left.value.min * right.value.max,
+						left.value.max * right.value.min,
+						left.value.max * right.value.max
 					];
-					return { min: Math.min(...products), max: Math.max(...products) };
+					result = { min: Math.min(...products), max: Math.max(...products) };
+					break;
 				}
 				case '/': {
-					if (right.min <= 0 && right.max >= 0) return null;
+					if (right.value.min <= 0 && right.value.max >= 0) {
+						return { ok: false, reason: 'division_by_zero' };
+					}
 					if (areSameNode(node.left, node.right)) {
-						return { min: 1, max: 1 };
+						return { ok: true, value: { min: 1, max: 1 } };
 					}
 					const quotients = [
-						left.min / right.min,
-						left.min / right.max,
-						left.max / right.min,
-						left.max / right.max
+						left.value.min / right.value.min,
+						left.value.min / right.value.max,
+						left.value.max / right.value.min,
+						left.value.max / right.value.max
 					];
-					return { min: Math.min(...quotients), max: Math.max(...quotients) };
+					result = { min: Math.min(...quotients), max: Math.max(...quotients) };
+					break;
 				}
 			}
+			return Number.isFinite(result.min) && Number.isFinite(result.max)
+				? { ok: true, value: result }
+				: { ok: false, reason: 'non_finite' };
 		}
 	}
 }
@@ -120,10 +150,24 @@ function normalizeZero(value: number): number {
 	return Object.is(value, -0) ? 0 : value;
 }
 
+function createGapCandle(openTime: number, isClosed: boolean, reason: EvalFailure): Candle {
+	return {
+		openTime,
+		open: Number.NaN,
+		high: Number.NaN,
+		low: Number.NaN,
+		close: Number.NaN,
+		volume: 0,
+		isClosed,
+		gapReason: reason === 'division_by_zero' ? DENOMINATOR_ZERO_GAP_REASON : NON_FINITE_GAP_REASON
+	};
+}
+
 /**
  * Evaluates a resolved Chart Expression against constituent Candles for a single
- * shared period. Returns null when the expression is undefined for that period
- * (for example, a denominator interval containing zero).
+ * shared period. Returns null when a required constituent Candle is missing, and
+ * returns a gap Candle with `gapReason` when all constituents exist but the
+ * calculation is undefined (for example, a denominator interval containing zero).
  */
 export function evaluateExpressionCandle(
 	ast: ResolvedExpressionNode,
@@ -152,23 +196,29 @@ export function evaluateExpressionCandle(
 	const bounds = evalInterval(ast, ranges);
 
 	if (
-		open === null ||
-		close === null ||
-		bounds === null ||
-		!Number.isFinite(open) ||
-		!Number.isFinite(close) ||
-		!Number.isFinite(bounds.min) ||
-		!Number.isFinite(bounds.max)
+		(!open.ok && open.reason === 'missing') ||
+		(!close.ok && close.reason === 'missing') ||
+		(!bounds.ok && bounds.reason === 'missing')
 	) {
 		return null;
 	}
 
+	if (!bounds.ok) {
+		return createGapCandle(openTime, isClosed, bounds.reason);
+	}
+	if (!open.ok) {
+		return createGapCandle(openTime, isClosed, open.reason);
+	}
+	if (!close.ok) {
+		return createGapCandle(openTime, isClosed, close.reason);
+	}
+
 	return {
 		openTime,
-		open: normalizeZero(open),
-		high: normalizeZero(bounds.max),
-		low: normalizeZero(bounds.min),
-		close: normalizeZero(close),
+		open: normalizeZero(open.value),
+		high: normalizeZero(bounds.value.max),
+		low: normalizeZero(bounds.value.min),
+		close: normalizeZero(close.value),
 		volume: 0,
 		isClosed
 	};

@@ -3450,4 +3450,229 @@ describe('Magnet Mode visible feedback', () => {
 			host.remove();
 		}
 	});
+
+	it('displays explained undefined-calculation gaps, restarts RSI and Bollinger warm-up across gaps, and preserves weekend continuity', async () => {
+		const host = document.createElement('div');
+		host.style.width = '900px';
+		host.style.height = '560px';
+		document.body.appendChild(host);
+
+		try {
+			// Segment 1 across a weekend closure (Fri -> Mon -> Tue -> Wed -> Thu)
+			// Gap slot on Fri (index 5)
+			// Segment 2 across a weekend closure (Mon -> Tue -> Wed -> Thu -> Fri)
+			const timestamps = [
+				1704412800, // 0: Fri
+				1704672000, // 1: Mon (weekend omitted)
+				1704758400, // 2: Tue
+				1704844800, // 3: Wed
+				1704931200, // 4: Thu
+				1705017600, // 5: Fri (undefined calculation gap)
+				1705276800, // 6: Mon (weekend omitted)
+				1705363200, // 7: Tue
+				1705449600, // 8: Wed
+				1705536000, // 9: Thu
+				1705622400 // 10: Fri
+			];
+			const series: Candle[] = [
+				{
+					openTime: timestamps[0],
+					open: 10,
+					high: 11,
+					low: 9,
+					close: 10,
+					volume: 0,
+					isClosed: true
+				},
+				{
+					openTime: timestamps[1],
+					open: 11,
+					high: 12,
+					low: 10,
+					close: 12,
+					volume: 0,
+					isClosed: true
+				},
+				{
+					openTime: timestamps[2],
+					open: 12,
+					high: 14,
+					low: 11,
+					close: 14,
+					volume: 0,
+					isClosed: true
+				},
+				{
+					openTime: timestamps[3],
+					open: 14,
+					high: 15,
+					low: 13,
+					close: 15,
+					volume: 0,
+					isClosed: true
+				},
+				{
+					openTime: timestamps[4],
+					open: 15,
+					high: 17,
+					low: 14,
+					close: 16,
+					volume: 0,
+					isClosed: true
+				},
+				{
+					openTime: timestamps[5],
+					open: Number.NaN,
+					high: Number.NaN,
+					low: Number.NaN,
+					close: Number.NaN,
+					volume: 0,
+					isClosed: true,
+					gapReason: 'Denominator range includes zero'
+				},
+				{
+					openTime: timestamps[6],
+					open: 20,
+					high: 21,
+					low: 19,
+					close: 20,
+					volume: 0,
+					isClosed: true
+				},
+				{
+					openTime: timestamps[7],
+					open: 20,
+					high: 21,
+					low: 18,
+					close: 18,
+					volume: 0,
+					isClosed: true
+				},
+				{
+					openTime: timestamps[8],
+					open: 18,
+					high: 19,
+					low: 15,
+					close: 16,
+					volume: 0,
+					isClosed: true
+				},
+				{
+					openTime: timestamps[9],
+					open: 16,
+					high: 17,
+					low: 13,
+					close: 14,
+					volume: 0,
+					isClosed: true
+				},
+				{
+					openTime: timestamps[10],
+					open: 14,
+					high: 15,
+					low: 11,
+					close: 12,
+					volume: 0,
+					isClosed: false
+				}
+			];
+
+			const controller = new ChartController(testDrawingEditing({ instrument: '' }));
+			const indicatorSettings = testIndicatorSettings({
+				rsi: { enabled: true, length: 2 },
+				bollinger: { enabled: true, length: 3, multiplier: 2 }
+			});
+
+			const view = await render(CandlestickChart, {
+				target: host,
+				props: {
+					instrument: 'NASDAQ:AAPL / (NASDAQ:NVDA - 100)',
+					timeframe: '1D',
+					candles: series,
+					controller,
+					editing: testDrawingEditing({
+						instrument: 'NASDAQ:AAPL / (NASDAQ:NVDA - 100)',
+						drawings: []
+					}),
+					indicatorSettings
+				}
+			});
+			await nextPaint();
+
+			// Hover over the undefined-calculation gap slot (index 5)
+			const gapX = slotX(controller, 5);
+			controller.interact({
+				type: 'pointermove',
+				pointerId: 1,
+				pointerType: 'mouse',
+				x: gapX,
+				y: 120
+			});
+			await nextPaint();
+
+			await expect
+				.element(page.getByTestId('legend-gap-reason'))
+				.toHaveTextContent('Gap — Denominator range includes zero');
+			await expect.element(page.getByTestId('legend-theoretical-bounds')).toBeVisible();
+			expect(host.querySelector('[data-testid="legend-volume"]')).toBeNull();
+			await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (2) —');
+			expect(host.querySelector('[data-testid="bollinger-readout"]')?.textContent).toContain(
+				'Middle —'
+			);
+
+			// Hover over index 7 (second candle after gap: still warming up for RSI(2) and Bollinger(3))
+			const warmupX = slotX(controller, 7);
+			controller.interact({
+				type: 'pointermove',
+				pointerId: 1,
+				pointerType: 'mouse',
+				x: warmupX,
+				y: 120
+			});
+			await nextPaint();
+
+			expect(host.querySelector('[data-testid="legend-gap-reason"]')).toBeNull();
+			await expect.element(page.getByTestId('legend-close')).toHaveTextContent('18');
+			await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (2) —');
+			expect(host.querySelector('[data-testid="bollinger-readout"]')?.textContent).toContain(
+				'Middle —'
+			);
+
+			// Hover over index 8 (third candle after gap: both RSI(2) and Bollinger(3) warmed up)
+			const readyX = slotX(controller, 8);
+			controller.interact({
+				type: 'pointermove',
+				pointerId: 1,
+				pointerType: 'mouse',
+				x: readyX,
+				y: 120
+			});
+			await nextPaint();
+
+			await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (2) 0.00');
+			expect(host.querySelector('[data-testid="bollinger-readout"]')?.textContent).toContain(
+				'Middle 18'
+			);
+
+			// Hover over index 2 (continuous across Fri -> Mon -> Tue weekend closure)
+			const weekendContinuousX = slotX(controller, 2);
+			controller.interact({
+				type: 'pointermove',
+				pointerId: 1,
+				pointerType: 'mouse',
+				x: weekendContinuousX,
+				y: 120
+			});
+			await nextPaint();
+
+			await expect.element(page.getByTestId('rsi-readout')).toHaveTextContent('RSI (2) 100.00');
+			expect(host.querySelector('[data-testid="bollinger-readout"]')?.textContent).toContain(
+				'Middle 12'
+			);
+
+			await view.unmount();
+		} finally {
+			host.remove();
+		}
+	});
 });
