@@ -1,3 +1,4 @@
+import { setOkxMode } from './okxControl.mjs';
 import { $, browser } from './driver.mjs';
 import assert from 'node:assert/strict';
 import process from 'node:process';
@@ -63,6 +64,7 @@ console.log(
 		const statusBadge = await $('[data-testid="connection-status"]');
 		await statusBadge.waitForExist({ timeout: 20_000 });
 
+		await setOkxMode('hold');
 		// Ensure Alpaca is configured with delayed_sip and Paper mode
 		const settingsBtn = await $('[data-testid="settings-btn"]');
 		await settingsBtn.waitForClickable({ timeout: 15_000 });
@@ -91,7 +93,12 @@ console.log(
 		await stockTab.click();
 		const aaplOption = await $('button[data-testid="instrument-option"]*=AAPL');
 		await aaplOption.waitForClickable({ timeout: 15_000 });
+		await setOkxMode('offline');
+		const warning = $('[data-testid="catalog-error"]');
+		await warning.waitForExist();
+		assert.match(await warning.getText(), /OKX/);
 		await aaplOption.click();
+		await setOkxMode('online');
 		await (await $('button=1D')).click();
 
 		await browser.waitUntil(
@@ -248,7 +255,39 @@ console.log(
 				timeoutMsg: 'Expected Kraken BTC/USD 1D to remain live after Alpaca clear'
 			}
 		);
+
+		// Editing Alpaca while a Pair is active must leave its live stream intact.
+		const krakenState = async () => (await fetch(`${controlBaseUrl}/ws/state`)).json();
+		const before = await krakenState();
+		await settingsBtn.click();
+		await dataProvidersTab.click();
+		await keyInput.setValue('PK_RECONNECT_2');
+		await secretInput.setValue('SK_RECONNECT_2');
+		await (await $('[data-testid="alpaca-feed-delayed_sip"]')).click();
+		await (await $('[data-testid="provider-save-btn"]')).click();
+		await feedback.waitForExist({ timeout: 15_000 });
+		assert.match(await feedback.getText(), /saved and applied/i);
+		await clearBtn.click();
+		await confirmClearBtn.click();
+		await browser.waitUntil(
+			async () => (await feedback.isExisting()) && /cleared/i.test(await feedback.getText()),
+			{ timeout: 15_000 }
+		);
+		await browser.keys('Escape');
+
+		const after = await krakenState();
+		assert.equal(after.connections, before.connections);
+		assert.deepEqual(after.subscriptions, before.subscriptions);
+		assert.deepEqual(after.unsubscriptions, before.unsubscriptions);
+		assert.equal(await chartPage.getAttribute('data-selected-instrument'), 'KRAKEN:BTC/USD');
+		assert.equal(await statusBadge.getAttribute('data-status'), 'live');
+		assert.ok(Number(await chartPage.getAttribute('data-candle-count')) > 0);
+		assert.equal(
+			await (await $('[data-testid="configure-alpaca-to-continue-btn"]')).isExisting(),
+			false
+		);
 	} finally {
+		await setOkxMode('online');
 		await setAlpacaControlConfig(controlBaseUrl, {
 			rejectFeeds: [],
 			rejectKeys: [],

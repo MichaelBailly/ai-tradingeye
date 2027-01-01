@@ -17,28 +17,37 @@ export const INSTRUMENT_CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface InstrumentServiceDeps {
 	db: DatabaseSync;
-	signal?: AbortSignal;
+	refreshOkx?: boolean;
+	okxRegion?: import('#lib/types/market.ts').OkxRegion;
+	signalFor?: (provider: DataProvider) => AbortSignal;
+	requests?: Map<DataProvider, symbol>;
 	registry?: ProviderRegistry;
 	fetch?: FetchFn;
 	now?: () => number;
 }
 
 export interface InstrumentService {
-	getInstruments(): Promise<InstrumentsResponse>;
+	getInstruments(requested?: DataProvider): Promise<InstrumentsResponse>;
 }
 
 const PROVIDER_UNAVAILABLE_REASONS: Record<DataProvider, string> = {
 	kraken: 'Kraken provider is not configured',
+	okx: 'OKX provider is not configured',
 	alpaca: ALPACA_UNCONFIGURED_HINT
 };
 
 export function createInstrumentService(deps: InstrumentServiceDeps): InstrumentService {
 	const {
 		db,
-		registry = createDefaultProviderRegistry({ fetch: deps.fetch }),
+		registry = createDefaultProviderRegistry({ okxRegion: deps.okxRegion, fetch: deps.fetch }),
 		now = Date.now
 	} = deps;
 
+	const requests = deps.requests ?? new Map<DataProvider, symbol>();
+	let refreshOkx = deps.refreshOkx;
+	function regionFor(provider: DataProvider) {
+		return provider === 'okx' ? (deps.okxRegion ?? 'global') : 'global';
+	}
 	function readCachedByProvider(provider: DataProvider): {
 		instruments: Instrument[];
 		syncedAt: number | null;
@@ -47,23 +56,27 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 			.prepare(
 				`SELECT id,provider,asset_class AS assetClass,exchange,symbol,
  display_name AS displayName,base,quote,wire_symbol AS wireSymbol,price_decimals AS priceDecimals,
- volume_decimals AS volumeDecimals,updated_at AS updatedAt FROM instruments WHERE provider=?`
+ tick_size AS tickSize,volume_decimals AS volumeDecimals,updated_at AS updatedAt FROM instruments WHERE provider=? AND region=? AND active=1`
 			)
-			.all(provider) as unknown as (Instrument & { updatedAt: number })[];
+			.all(provider, regionFor(provider)) as unknown as (Instrument & { updatedAt: number })[];
 		let syncedAt: number | null = null;
-		const instruments = rows.map(({ updatedAt, ...instrument }) => {
+		const instruments = rows.map(({ updatedAt, tickSize, ...instrument }) => {
 			syncedAt = Math.max(syncedAt ?? 0, updatedAt);
-			return instrument;
+			return tickSize ? { ...instrument, tickSize } : instrument;
 		});
 		return { instruments, syncedAt };
 	}
 
 	function replaceCachedForProvider(provider: DataProvider, fresh: Instrument[], syncedAt: number) {
-		deps.signal?.throwIfAborted();
+		deps.signalFor?.(provider).throwIfAborted();
 		transaction(db, () => {
-			db.prepare('DELETE FROM instruments WHERE provider=?').run(provider);
+			db.prepare(
+				provider === 'okx'
+					? 'UPDATE instruments SET active=0 WHERE provider=? AND region=?'
+					: 'DELETE FROM instruments WHERE provider=? AND region=?'
+			).run(provider, regionFor(provider));
 			const insert = db.prepare(
-				`INSERT INTO instruments (id,provider,asset_class,exchange,symbol,display_name,base,quote,wire_symbol,price_decimals,volume_decimals,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
+				`INSERT OR REPLACE INTO instruments (id,provider,asset_class,exchange,symbol,display_name,base,quote,wire_symbol,price_decimals,volume_decimals,tick_size,updated_at,region) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 			);
 			for (const i of fresh)
 				insert.run(
@@ -78,37 +91,54 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 					i.wireSymbol,
 					i.priceDecimals,
 					i.volumeDecimals,
-					syncedAt
+					i.tickSize ?? null,
+					syncedAt,
+					regionFor(provider)
 				);
 		});
 	}
 
 	return {
-		async getInstruments(): Promise<InstrumentsResponse> {
-			const providers = registry.listProviders();
+		async getInstruments(requested?: DataProvider): Promise<InstrumentsResponse> {
+			const switching = refreshOkx && !requested;
+			if (!requested || requested === 'okx') refreshOkx = false;
+			const providers = registry
+				.listProviders()
+				.filter((p) => !requested || p.provider === requested);
 			const allInstruments: Instrument[] = [];
 			let anyStale = false;
 			let latestSyncedAt: number | null = null;
 			const errors: string[] = [];
 
 			for (const provider of providers) {
+				deps.signalFor?.(provider.provider).throwIfAborted();
 				const cached = readCachedByProvider(provider.provider);
 				const currentTime = now();
 
 				if (
-					cached.instruments.length > 0 &&
-					cached.syncedAt !== null &&
-					currentTime - cached.syncedAt < INSTRUMENT_CATALOG_TTL_MS
+					switching
+						? provider.provider !== 'okx'
+						: !requested &&
+							cached.instruments.length > 0 &&
+							cached.syncedAt !== null &&
+							currentTime - cached.syncedAt < INSTRUMENT_CATALOG_TTL_MS
 				) {
 					allInstruments.push(...cached.instruments);
-					if (latestSyncedAt === null || cached.syncedAt > latestSyncedAt) {
+					if (
+						cached.syncedAt !== null &&
+						(latestSyncedAt === null || cached.syncedAt > latestSyncedAt)
+					) {
 						latestSyncedAt = cached.syncedAt;
 					}
 					continue;
 				}
 
+				const request = Symbol();
+				requests.set(provider.provider, request);
 				try {
 					const fresh = await provider.fetchCatalog();
+					if (requests.get(provider.provider) !== request)
+						throw Error('Superseded catalog request');
 					const syncedAt = now();
 					replaceCachedForProvider(provider.provider, fresh, syncedAt);
 					allInstruments.push(...fresh);
@@ -116,7 +146,8 @@ export function createInstrumentService(deps: InstrumentServiceDeps): Instrument
 						latestSyncedAt = syncedAt;
 					}
 				} catch (err) {
-					deps.signal?.throwIfAborted();
+					if (requests.get(provider.provider) !== request) throw err;
+					deps.signalFor?.(provider.provider).throwIfAborted();
 					if (cached.instruments.length > 0) {
 						anyStale = true;
 						const message = err instanceof Error ? err.message : 'Unknown upstream error';

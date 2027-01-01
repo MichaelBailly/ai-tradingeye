@@ -178,7 +178,7 @@ console.log(
 
 	// 6. Switch back to BTC/USD 1D and wait for preferences.json to persist it before reload/restart
 	await $('[data-testid="instrument-switcher-trigger"]').click();
-	const btcOption = await $('button[data-testid="instrument-option"]*=BTC/USD');
+	const btcOption = await $('[data-instrument="KRAKEN:BTC/USD"]');
 	await btcOption.waitForDisplayed({ timeout: 15_000 });
 	await btcOption.click();
 	await $('button=1D').click();

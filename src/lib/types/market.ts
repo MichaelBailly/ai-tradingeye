@@ -4,9 +4,11 @@ export type Timeframe = (typeof TIMEFRAMES)[number];
 
 export type NativeKrakenTimeframe = Exclude<Timeframe, '1M'>;
 
-export const DATA_PROVIDERS = ['kraken', 'alpaca'] as const;
+export const DATA_PROVIDERS = ['kraken', 'okx', 'alpaca'] as const;
 
 export type DataProvider = (typeof DATA_PROVIDERS)[number];
+export const OKX_REGIONS = ['global', 'eea', 'us'] as const;
+export type OkxRegion = (typeof OKX_REGIONS)[number];
 
 export const ASSET_CLASSES = ['crypto', 'us_equity'] as const;
 
@@ -78,6 +80,31 @@ export function parseInstrumentId(raw: string): ParsedInstrumentId | null {
 	};
 }
 
+export const ALPACA_US_EQUITY_EXCHANGES = [
+	'NASDAQ',
+	'NYSE',
+	'ARCA',
+	'BATS',
+	'AMEX',
+	'NYSEARCA',
+	'IEX',
+	'OTC'
+] as const;
+
+const ALPACA_EXCHANGE_SET = new Set<string>(ALPACA_US_EQUITY_EXCHANGES);
+
+export function isAlpacaStock(instrument: string): boolean {
+	const parsed = parseInstrumentId(instrument);
+	return !!parsed && !parsed.symbol.includes('/') && ALPACA_EXCHANGE_SET.has(parsed.exchange);
+}
+
+export function providerOwnsInstrument(provider: DataProvider, instrument: string): boolean {
+	if (provider === 'alpaca') return isAlpacaStock(instrument);
+	const parsed = parseInstrumentId(instrument);
+	if (provider === 'kraken') return parsed?.exchange === 'KRAKEN';
+	return parsed?.exchange === 'OKX' && parsed.symbol.includes('/');
+}
+
 export function isValidInstrumentId(raw: string): boolean {
 	return parseInstrumentId(raw) !== null;
 }
@@ -116,6 +143,7 @@ export interface Instrument {
 	quote: string | null;
 	/** Provider-native REST/WebSocket wire symbol (e.g. `BTC/USD` for Kraken, `AAPL` for Alpaca) */
 	wireSymbol: string;
+	tickSize?: string;
 	priceDecimals: number;
 	volumeDecimals: number;
 }
@@ -133,6 +161,8 @@ export interface Candle {
 }
 
 export interface CandlesResponse {
+	priceDecimals?: number;
+	volumeDecimals?: number;
 	instrument: string;
 	timeframe: Timeframe;
 	candles: Candle[];
@@ -141,6 +171,7 @@ export interface CandlesResponse {
 }
 
 export interface ProviderAvailability {
+	stale?: boolean;
 	available: boolean;
 	reason?: string;
 }

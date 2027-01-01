@@ -134,6 +134,7 @@ export function trackProviderSettingsWrites(
 	tracker: PendingWriteTracker
 ): ProviderSettingsClient {
 	return {
+		setOkxRegion: (region) => tracker.track(client.setOkxRegion(region), 'provider settings'),
 		getConfiguration: () => client.getConfiguration(),
 		testConfiguration: (input) => client.testConfiguration(input),
 		applyConfiguration: (input) =>

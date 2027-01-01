@@ -6,7 +6,8 @@ import type {
 	DrawingStyleByType,
 	DrawingTemplate
 } from '#lib/types/drawingTemplates.ts';
-import type { MarketDataTransport } from '#lib/market/session.ts';
+import { providerOwnsInstrument } from '#lib/types/market.ts';
+import type { MarketSelection, MarketDataTransport } from '#lib/market/session.ts';
 import {
 	IPC_ERROR_CODES,
 	type DesktopCommands,
@@ -138,26 +139,34 @@ export function createIpcDrawingTemplateCollection(
 }
 export function createIpcMarketData(invoke: DesktopInvoke = electronInvoke): MarketDataTransport {
 	const call = bindInvoke(invoke);
-	return {
-		loadCandles: (selection) => call('load_candles', selection),
-		listInstruments: (_signal, query) =>
-			call('list_instruments', query?.trim() ? { query: query.trim() } : {}),
-		async backfillHistory(selection, signal) {
-			const jobId = crypto.randomUUID();
-			const cancel = () => {
-				void call('cancel_history', { jobId }).catch(() => {});
-			};
-			signal.throwIfAborted();
-			signal.addEventListener('abort', cancel, { once: true });
-			try {
-				return await call('backfill_history', { ...selection, jobId });
-			} finally {
-				signal.removeEventListener('abort', cancel);
-			}
+	async function history(
+		command: 'load_candles' | 'backfill_history',
+		selection: MarketSelection,
+		signal: AbortSignal
+	) {
+		const jobId = crypto.randomUUID();
+		const cancel = () => {
+			void call('cancel_history', { jobId }).catch(() => {});
+		};
+		signal.throwIfAborted();
+		signal.addEventListener('abort', cancel, { once: true });
+		try {
+			return await call(command, { ...selection, jobId });
+		} finally {
+			signal.removeEventListener('abort', cancel);
 		}
+	}
+	return {
+		loadCandles: (selection, signal) =>
+			providerOwnsInstrument('okx', selection.instrument)
+				? history('load_candles', selection, signal)
+				: call('load_candles', selection),
+		listInstruments: (_signal, provider) => call('list_instruments', { provider }),
+		backfillHistory: (selection, signal) => history('backfill_history', selection, signal)
 	};
 }
 export interface ProviderSettingsClient {
+	setOkxRegion(region: ProviderConfiguration['okxRegion']): Promise<ProviderConfiguration>;
 	getConfiguration(): Promise<ProviderConfiguration>;
 	testConfiguration(input: ProviderConfigurationInput): Promise<TestProviderConfigurationResult>;
 	applyConfiguration(input: ProviderConfigurationInput): Promise<ProviderConfiguration>;
@@ -168,6 +177,7 @@ export function createIpcProviderSettings(
 ): ProviderSettingsClient {
 	const call = bindInvoke(invoke);
 	return {
+		setOkxRegion: (region) => call('set_okx_region', { region }),
 		getConfiguration: () => call('get_provider_configuration', {}),
 		testConfiguration: (input) => call('test_provider_configuration', { input }),
 		applyConfiguration: (input) => call('apply_provider_configuration', { input }),

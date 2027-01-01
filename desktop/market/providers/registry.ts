@@ -1,6 +1,7 @@
+import { createOkxProvider } from './okx.ts';
 import { type AlpacaConfig } from '../alpaca/config.ts';
 import type { KrakenLiveHub } from '../kraken/liveHub.ts';
-import type { DataProvider } from '#lib/types/market.ts';
+import type { OkxRegion, DataProvider } from '#lib/types/market.ts';
 import { createAlpacaProvider } from './alpaca.ts';
 import { createKrakenProvider } from './kraken.ts';
 import type { FetchFn, WebSocketFactory } from './transport.ts';
@@ -32,27 +33,35 @@ export function createProviderRegistry(providers: readonly MarketDataProvider[])
 
 export interface DefaultProviderRegistryOptions {
 	fetch?: FetchFn;
+	okxRegion?: OkxRegion;
 	krakenLiveHub?: KrakenLiveHub;
 	alpacaConfig?: AlpacaConfig | null;
 	alpacaLiveHub?: ProviderLiveHub;
+	okxWebSocketFactory?: WebSocketFactory;
+	okxWebSocketUrl?: string;
 	alpacaWebSocketFactory?: WebSocketFactory;
 	alpacaMaxSymbols?: number;
+	okxWireSymbol?: (instrument: string, region: OkxRegion) => string | undefined;
 	now?: () => number;
 }
 
 export function createDefaultProviderRegistry(
 	options: DefaultProviderRegistryOptions = {}
 ): ProviderRegistry {
-	const providers: MarketDataProvider[] = [
-		createKrakenProvider({
-			fetch: options.fetch,
-			liveHub: options.krakenLiveHub
-		})
-	];
+	const region = options.okxRegion ?? 'global';
+	const okx = createOkxProvider(options.fetch, options.now, region, {
+		webSocketFactory: options.okxWebSocketFactory,
+		url: options.okxWebSocketUrl,
+		wireSymbol: (instrument) => options.okxWireSymbol?.(instrument, region)
+	});
+	const [kraken, ...rest] = createOtherProviders(options);
+	return createProviderRegistry([kraken, okx, ...rest]);
+}
 
-	if (options.alpacaConfig) {
-		providers.push(
-			createAlpacaProvider({
+export function createOtherProviders(options: DefaultProviderRegistryOptions) {
+	const kraken = createKrakenProvider({ fetch: options.fetch, liveHub: options.krakenLiveHub });
+	const alpaca = options.alpacaConfig
+		? createAlpacaProvider({
 				config: options.alpacaConfig,
 				fetch: options.fetch,
 				liveHub: options.alpacaLiveHub,
@@ -60,8 +69,6 @@ export function createDefaultProviderRegistry(
 				maxSymbols: options.alpacaMaxSymbols,
 				now: options.now
 			})
-		);
-	}
-
-	return createProviderRegistry(providers);
+		: null;
+	return alpaca ? [kraken, alpaca] : [kraken];
 }

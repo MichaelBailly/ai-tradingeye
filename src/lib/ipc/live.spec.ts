@@ -174,7 +174,8 @@ describe('createIpcLiveClient', () => {
 
 		expect(h.subscribes).toHaveLength(1);
 		const sub = h.subscribes[0];
-		expect(sub.subscription).toEqual({ id: 'token-1', generation: 1 });
+		expect(sub.subscription.id).toBe('token-1');
+		expect(sub.subscription.generation).toBeGreaterThan(0);
 		expect(sub.onEvent.onmessage).toBeTypeOf('function');
 
 		// Electron replays frame 1 BEFORE subscribe_live resolves
@@ -325,7 +326,7 @@ describe('createIpcLiveClient', () => {
 		});
 		expect(h.unsubscribes).toContainEqual(first.subscription);
 		expect(h.subscribes[1].instrument).toBe('KRAKEN:ETH/USD');
-		expect(h.subscribes[1].subscription.generation).toBe(2);
+		expect(h.subscribes[1].subscription.generation).toBe(first.subscription.generation + 1);
 	});
 
 	it('applies exponential backoff on IPC setup failures and becomes stale after 3 failures', async () => {

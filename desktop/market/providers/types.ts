@@ -28,6 +28,7 @@ export interface ProviderLiveHub {
 export interface ProviderCandleFetchParams {
 	instrument: string;
 	symbol: string;
+	signal?: AbortSignal;
 	timeframe: Timeframe;
 	since?: number;
 }
@@ -38,6 +39,12 @@ export interface MarketDataProvider {
 	readonly synthesizesMonthlyFromDaily: boolean;
 	readonly detectsSplitInvalidation?: boolean;
 	ownsInstrument(instrumentId: string): boolean;
+	fetchOlder?(
+		instrument: string,
+		timeframe: Timeframe,
+		before: number,
+		signal: AbortSignal
+	): Promise<Candle[]>;
 	fetchCatalog(): Promise<Instrument[]>;
 	fetchCandles(params: ProviderCandleFetchParams): Promise<{ candles: Candle[] }>;
 	liveHub: ProviderLiveHub;

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { LiveClientCallbacks } from '#lib/live/client.ts';
 import {
 	createMarketDataSession,
+	type MarketSelection,
 	type MarketDataSeed,
 	type MarketDataTransport
 } from '#lib/market/session.ts';
@@ -39,10 +40,16 @@ function candlesPayload(
 	return { instrument, timeframe, candles: [{ ...candles[0], close }], stale: false };
 }
 
-function harness(seed: MarketDataSeed = initial) {
+function harness(
+	seed: MarketDataSeed = initial,
+	backfillHistory?: MarketDataTransport['backfillHistory']
+) {
 	const transport = {
+		backfillHistory,
 		loadCandles: vi.fn<MarketDataTransport['loadCandles']>(),
-		listInstruments: vi.fn<MarketDataTransport['listInstruments']>()
+		listInstruments: vi
+			.fn<MarketDataTransport['listInstruments']>()
+			.mockResolvedValue({ instruments: [], stale: false, syncedAt: null })
 	};
 	let callbacks: LiveClientCallbacks;
 	const live = {
@@ -330,7 +337,7 @@ describe('Market Data Session', () => {
 		expect(h.transport.listInstruments).not.toHaveBeenCalled();
 		const pending = h.session.ensureInstrumentsLoaded();
 		await h.session.ensureInstrumentsLoaded();
-		expect(h.transport.listInstruments).toHaveBeenCalledTimes(1);
+		expect(h.transport.listInstruments).toHaveBeenCalledTimes(3);
 		expect(h.snapshot.loadingInstruments).toBe(true);
 		catalog.resolve({
 			instruments: [
@@ -359,7 +366,7 @@ describe('Market Data Session', () => {
 			instrumentsError: null
 		});
 		await h.session.ensureInstrumentsLoaded();
-		expect(h.transport.listInstruments).toHaveBeenCalledTimes(1);
+		expect(h.transport.listInstruments).toHaveBeenCalledTimes(3);
 	});
 
 	it.each(['provider', 'network', 'malformed'])(
@@ -389,7 +396,7 @@ describe('Market Data Session', () => {
 				syncedAt: null
 			});
 			await h.session.ensureInstrumentsLoaded();
-			expect(h.transport.listInstruments).toHaveBeenCalledTimes(2);
+			expect(h.transport.listInstruments).toHaveBeenCalledTimes(4);
 			expect(h.snapshot).toMatchObject({
 				instrumentsStale: false,
 				instrumentsError: null,
@@ -684,13 +691,19 @@ describe('Market Data Session', () => {
 			.mockResolvedValueOnce({
 				instruments: [ethInstrument],
 				stale: false,
+				syncedAt: 1000
+			})
+			.mockResolvedValueOnce({ instruments: [], stale: false, syncedAt: null })
+			.mockResolvedValueOnce({
+				instruments: [],
+				stale: false,
 				syncedAt: 1000,
 				providers: {
 					kraken: { available: true },
 					alpaca: { available: false, reason: 'Configure Alpaca' }
 				}
 			})
-			.mockResolvedValueOnce({
+			.mockResolvedValue({
 				instruments: [
 					ethInstrument,
 					{
@@ -721,12 +734,15 @@ describe('Market Data Session', () => {
 
 		// Repeated ensureInstrumentsLoaded is a no-op once loaded
 		await h.session.ensureInstrumentsLoaded();
-		expect(h.transport.listInstruments).toHaveBeenCalledTimes(1);
+		expect(h.transport.listInstruments).toHaveBeenCalledTimes(3);
 
 		// refreshInstruments forces a reload (e.g. after Alpaca credentials are applied)
 		await h.session.refreshInstruments();
-		expect(h.transport.listInstruments).toHaveBeenCalledTimes(2);
-		expect(h.snapshot.instruments.map((i) => i.id)).toEqual(['KRAKEN:ETH/USD', 'NASDAQ:AAPL']);
+		expect(h.transport.listInstruments).toHaveBeenCalledTimes(6);
+		expect(h.snapshot.instruments.map((i) => i.id).sort()).toEqual([
+			'KRAKEN:ETH/USD',
+			'NASDAQ:AAPL'
+		]);
 		expect(h.snapshot.providers.alpaca?.available).toBe(true);
 	});
 
@@ -1288,4 +1304,327 @@ it('retries silent archive failure after cooldown and cancels its retry timer on
 	} finally {
 		vi.useRealTimers();
 	}
+});
+
+it('prepends OKX intraday pages without replacing newer snapshots and stops at exhaustion', async () => {
+	const instrument = 'OKX:BTC/USDT';
+	const selection = { instrument, timeframe: '1H' } as const;
+	const old = deferred<CandlesResponse>();
+	const next = deferred<CandlesResponse>();
+	const backfillHistory = vi
+		.fn()
+		.mockReturnValueOnce(old.promise)
+		.mockReturnValueOnce(next.promise)
+		.mockResolvedValue({ ...selection, stale: false, candles: [] });
+	const session = createMarketDataSession(
+		{ ...initial, ...selection },
+		{
+			transport: {
+				loadCandles: vi
+					.fn()
+					.mockImplementation((s: MarketSelection) =>
+						Promise.resolve(candlesPayload(s.instrument, s.timeframe))
+					),
+				listInstruments: vi.fn(),
+				backfillHistory
+			},
+			createLiveClient: () => ({
+				connect() {},
+				subscribe() {},
+				disconnect() {},
+				getStatus: () => 'live'
+			})
+		}
+	);
+	let visible = initial.candles;
+	session.subscribe((s) => (visible = s.candles));
+	session.start();
+	expect(backfillHistory).toHaveBeenCalledOnce();
+	await session.select({ instrument: 'KRAKEN:BTC/USD', timeframe: '1H' });
+	await session.select(selection);
+	expect((backfillHistory.mock.calls[0][1] as AbortSignal).aborted).toBe(true);
+	old.resolve({ ...selection, stale: false, candles: [{ ...candles[0], openTime: 1 }] });
+	next.resolve({
+		...selection,
+		stale: false,
+		candles: [
+			{ ...candles[0], openTime: 2, isClosed: true },
+			{ ...candles[0], close: 1 }
+		]
+	});
+	await vi.waitFor(() => expect(backfillHistory).toHaveBeenCalledTimes(3));
+	expect(visible.map((c) => [c.openTime, c.close])).toEqual([
+		[2, 105],
+		[candles[0].openTime, 200]
+	]);
+	session.dispose();
+});
+
+it('keeps completed and newer OKX snapshots across UTC month rollover and a lagging recovery', async () => {
+	const instrument = 'OKX:BTC/TRY';
+	const timeframe = '1M';
+	const h = harness({ ...initial, instrument, timeframe });
+	h.session.start();
+	const january = { ...candles[0], close: 108, volume: 1200, isClosed: true };
+	const february = {
+		...candles[0],
+		openTime: Date.parse('2024-02-01') / 1000,
+		close: 107,
+		volume: 24
+	};
+	const send = (c: Candle) =>
+		h.callbacks.onUpdate([{ ...c, instrument, timeframe, volumeMode: 'total' }]);
+	send(january);
+	send(candles[0]);
+	send(february);
+	send(february);
+	send({ ...february, close: 101, volume: 19 });
+	expect(h.snapshot.candles).toEqual([january, february]);
+	h.transport.loadCandles.mockResolvedValueOnce({
+		instrument,
+		timeframe,
+		stale: false,
+		candles: [{ ...february, close: 101, volume: 19 }]
+	});
+	await h.session.requestRecovery('resume');
+	expect(h.snapshot.candles).toEqual([january, february]);
+	h.session.dispose();
+});
+
+it('retires the OKX stream immediately on a pending switch and resubscribes on rapid return', async () => {
+	const instrument = 'OKX:BTC/TRY';
+	const h = harness({ ...initial, instrument });
+	h.session.start();
+	const other = deferred<CandlesResponse>();
+	h.transport.loadCandles
+		.mockReturnValueOnce(other.promise)
+		.mockResolvedValueOnce({ ...candlesPayload(instrument, '1D', 104), candles });
+	const pending = h.session.select({ instrument, timeframe: '1H' });
+	h.callbacks.onUpdate([
+		{ ...candles[0], close: 106, volume: 1200, instrument, timeframe: '1D', volumeMode: 'total' }
+	]);
+	expect(h.snapshot.candles[0].close).toBe(105);
+	await h.session.select({ instrument, timeframe: '1D' });
+	other.resolve(candlesPayload(instrument, '1H', 103));
+	await pending;
+	expect(h.live.subscribe).toHaveBeenLastCalledWith(instrument, '1D');
+	expect(h.snapshot.loadedTimeframe).toBe('1D');
+	h.session.dispose();
+});
+
+it('keeps an OKX tick received while the same chart refreshes', async () => {
+	const instrument = 'OKX:BTC/TRY';
+	const h = harness({
+		...initial,
+		instrument,
+		providers: { okx: { available: true, stale: false } }
+	});
+	h.session.start();
+	const history = deferred<CandlesResponse>();
+	h.transport.loadCandles.mockReturnValueOnce(history.promise);
+	const pending = h.session.refresh();
+	h.callbacks.onUpdate([
+		{
+			...candles[0],
+			close: 106,
+			volume: 1200,
+			instrument,
+			timeframe: '1D',
+			volumeMode: 'total'
+		}
+	]);
+	history.resolve({ instrument, timeframe: '1D', candles, stale: false });
+	await pending;
+	expect(h.snapshot.candles[0]).toMatchObject({ close: 106, volume: 1200 });
+	h.session.dispose();
+});
+
+it('publishes healthy catalogs while OKX is pending and retries only the failed provider', async () => {
+	const h = harness();
+	const pending = deferred<InstrumentsResponse>();
+	const empty = { instruments: [], stale: false, syncedAt: 1 };
+	h.transport.listInstruments.mockImplementation(async (_, provider) => {
+		if (provider === 'okx') return pending.promise;
+		return {
+			...empty,
+			instruments: [
+				{
+					id: provider === 'alpaca' ? 'NASDAQ:AAPL' : 'KRAKEN:BTC/USD',
+					provider,
+					assetClass: provider === 'alpaca' ? 'us_equity' : 'crypto',
+					exchange: '',
+					symbol: 'BTC/USD',
+					displayName: '',
+					wireSymbol: '',
+					base: null,
+					quote: null,
+					priceDecimals: 2,
+					volumeDecimals: 0
+				}
+			]
+		};
+	});
+	const opening = h.session.ensureInstrumentsLoaded();
+	await Promise.resolve();
+	expect(h.snapshot.instruments.map((i) => i.id).sort()).toEqual(['KRAKEN:BTC/USD', 'NASDAQ:AAPL']);
+	pending.reject(Error('offline'));
+	await opening;
+	expect(h.snapshot.instrumentsError).toContain('OKX');
+	h.transport.listInstruments.mockClear().mockResolvedValue(empty);
+	await h.session.ensureInstrumentsLoaded();
+	expect(h.transport.listInstruments.mock.calls.map((c) => c[1])).toEqual(['okx']);
+	expect(h.snapshot.instrumentsError).toBeNull();
+	expect(h.snapshot.instruments).toHaveLength(2);
+});
+
+it('distinguishes an OKX outage from confirmed removal, preserving the selected chart through late replies', async () => {
+	const instrument = 'OKX:BTC/USDT';
+	const h = harness({ ...initial, instrument });
+	const old = deferred<InstrumentsResponse>();
+	h.transport.listInstruments
+		.mockReturnValueOnce(old.promise)
+		.mockRejectedValueOnce(Error('offline'));
+	const pending = h.session.ensureInstrumentsLoaded({ provider: 'okx' });
+	await h.session.ensureInstrumentsLoaded({ provider: 'okx', force: true });
+	expect(h.snapshot).toMatchObject({
+		selectedInstrument: instrument,
+		candles,
+		instrumentsStale: true,
+		unavailable: false
+	});
+	await h.session.ensureInstrumentsLoaded({ provider: 'okx', force: true });
+	old.reject(Error('obsolete'));
+	await pending;
+	expect(h.snapshot).toMatchObject({
+		selectedInstrument: instrument,
+		candles,
+		instrumentsStale: false,
+		unavailable: true,
+		status: 'stale'
+	});
+});
+
+it('rejects cached Candles for a different Exchange when OKX has no matching data', async () => {
+	const h = harness();
+	const instrument = 'OKX:BTC/USD';
+	h.transport.loadCandles.mockResolvedValueOnce({
+		...candlesPayload('KRAKEN:BTC/USD', '1D'),
+		stale: true
+	});
+	await h.session.select({ instrument, timeframe: '1D' });
+	expect(h.snapshot).toMatchObject({
+		loadedInstrument: instrument,
+		candles: [],
+		stale: true
+	});
+	expect(h.snapshot.error).toBeTruthy();
+});
+
+it('ignores a superseded regional catalog continuation after Europe → Global', async () => {
+	const instrument = 'OKX:BTC/USDT';
+	const h = harness({ ...initial, instrument });
+	h.session.start();
+	const europe = deferred<InstrumentsResponse>();
+	h.transport.listInstruments
+		.mockReturnValueOnce(europe.promise)
+		.mockRejectedValueOnce(Error('offline'));
+	h.transport.loadCandles
+		.mockResolvedValueOnce(candlesPayload(instrument, '1D', 106))
+		.mockRejectedValueOnce(Error('obsolete refresh'));
+	const pending = h.session.changeOkxRegion();
+	await h.session.changeOkxRegion();
+	europe.resolve({ instruments: [], stale: false, syncedAt: null });
+	await pending;
+	expect(h.snapshot).toMatchObject({ unavailable: false, error: null, candles: [{ close: 106 }] });
+	h.session.dispose();
+});
+
+it('rejects late Global ticks, status and recovery callbacks even after returning to Global', async () => {
+	const instrument = 'OKX:BTC/USDT';
+	const h = harness({ ...initial, instrument });
+	h.transport.listInstruments.mockRejectedValue(Error('catalog offline'));
+	h.transport.loadCandles.mockResolvedValue(candlesPayload(instrument, '1D', 106));
+	h.session.start();
+	const previous = h.callbacks;
+	await h.session.changeOkxRegion();
+	await h.session.changeOkxRegion();
+	h.callbacks.onStatusChange?.('live');
+	previous.onUpdate([
+		{ ...candles[0], instrument, timeframe: '1D', volumeMode: 'total', volume: 3000, close: 109 }
+	]);
+	previous.onStatusChange?.('stale');
+	previous.onRecoveryRequired?.({ reason: 'expired' });
+	expect(h.snapshot).toMatchObject({ status: 'live', candles: [{ close: 106 }] });
+	h.session.dispose();
+});
+
+it('discards a late history page and recovery error after returning to the same OKX Pair and Region', async () => {
+	const instrument = 'OKX:BTC/USDT';
+	const selection = { instrument, timeframe: '1D' } as const;
+	const history = deferred<CandlesResponse>();
+	const recovery = deferred<CandlesResponse>();
+	const backfill = vi
+		.fn<NonNullable<MarketDataTransport['backfillHistory']>>()
+		.mockReturnValueOnce(history.promise)
+		.mockResolvedValue({ ...selection, stale: false, candles: [] });
+	const h = harness({ ...initial, ...selection }, backfill);
+	h.transport.listInstruments.mockRejectedValue(Error('catalog offline'));
+	h.transport.loadCandles
+		.mockReturnValueOnce(recovery.promise)
+		.mockResolvedValueOnce(candlesPayload(instrument, '1D', 102))
+		.mockResolvedValueOnce(candlesPayload(instrument, '1D', 107));
+	h.session.start();
+	const pending = h.session.requestRecovery('resume');
+	await h.session.changeOkxRegion();
+	await h.session.changeOkxRegion();
+	expect(backfill.mock.calls[0][1].aborted).toBe(true);
+	expect(h.transport.loadCandles.mock.calls[0][1].aborted).toBe(true);
+	history.resolve({ ...selection, stale: false, candles: [{ ...candles[0], openTime: 1 }] });
+	recovery.reject(Error('retired connection'));
+	await pending;
+	expect(h.snapshot).toMatchObject({ candles: [{ close: 107 }], error: null, stale: false });
+	h.session.dispose();
+});
+
+it('permanently stops catalog and chart refresh on disposal', async () => {
+	const h = harness({ ...initial, instrument: 'OKX:BTC/TRY' });
+	h.session.dispose();
+	await h.session.refresh();
+	expect(h.transport.listInstruments).not.toHaveBeenCalled();
+	expect(h.transport.loadCandles).not.toHaveBeenCalled();
+});
+
+it('repairs an interrupted OKX Candle after the socket has rolled forward', async () => {
+	const instrument = 'OKX:BTC/TRY',
+		timeframe = '1D';
+	const h = harness({ ...initial, instrument, timeframe });
+	h.session.start();
+	const history = deferred<CandlesResponse>();
+	h.transport.loadCandles.mockReturnValueOnce(history.promise);
+	const next = { ...candles[0], openTime: 1704153600, volume: 2 };
+	h.callbacks.onUpdate([{ ...next, instrument, timeframe, volumeMode: 'total' }]);
+	const recovery = h.session.requestRecovery('upstream_reconnect');
+	const confirmed = { ...candles[0], close: 109, volume: 1300, isClosed: true };
+	history.resolve({ instrument, timeframe, candles: [confirmed], stale: false });
+	await recovery;
+	expect(h.snapshot.candles).toEqual([confirmed, next]);
+	h.session.dispose();
+});
+
+it('accepts a confirmed OKX correction even when its total is lower', () => {
+	const instrument = 'OKX:BTC/TRY',
+		timeframe = '1D';
+	const h = harness({ ...initial, instrument, timeframe });
+	h.session.start();
+	const confirmed = { ...candles[0], close: 102, volume: 950, isClosed: true };
+	h.callbacks.onUpdate(
+		[confirmed, candles[0]].map((c) => ({
+			...c,
+			instrument,
+			timeframe,
+			volumeMode: 'total' as const
+		}))
+	);
+	expect(h.snapshot.candles).toEqual([confirmed]);
+	h.session.dispose();
 });

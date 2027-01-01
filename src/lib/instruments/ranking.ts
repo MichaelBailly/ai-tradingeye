@@ -1,5 +1,6 @@
 import type { AssetClass, Instrument } from '#lib/types/market.ts';
 
+export type CryptoExchangeFilter = 'all' | 'KRAKEN' | 'OKX';
 export type MarketFilter = 'all' | AssetClass;
 
 const POPULAR_BASES = [
@@ -85,6 +86,9 @@ function getPopularityScore(instrument: Instrument): number {
 		if (isPopularBase && quote === 'EUR') {
 			return 100 + baseRank;
 		}
+		if (isPopularBase && (quote === 'USDT' || quote === 'USDC')) {
+			return 150 + baseRank;
+		}
 		if (quote === 'USD') {
 			return 200;
 		}
@@ -110,7 +114,11 @@ export function rankInstruments(instruments: readonly Instrument[]): Instrument[
 	return [...instruments].sort(compareInstrumentsByPopularity);
 }
 
-function normalizeQuery(raw: string): { upper: string; normalized: string; compact: string } {
+function normalizeQuery(raw: string): {
+	upper: string;
+	normalized: string;
+	compact: string;
+} {
 	const upper = raw
 		.trim()
 		.toUpperCase()
@@ -171,12 +179,19 @@ function getSearchMatchTier(
 export function filterAndRankInstruments(
 	instruments: readonly Instrument[],
 	query: string,
-	marketFilter: MarketFilter = 'all'
+	marketFilter: MarketFilter = 'all',
+	exchangeFilter: CryptoExchangeFilter = 'all'
 ): Instrument[] {
 	const scoped =
 		marketFilter === 'all'
 			? instruments
-			: instruments.filter((instrument) => instrument.assetClass === marketFilter);
+			: instruments.filter(
+					(instrument) =>
+						instrument.assetClass === marketFilter &&
+						(marketFilter !== 'crypto' ||
+							exchangeFilter === 'all' ||
+							instrument.exchange === exchangeFilter)
+				);
 
 	const trimmed = query.trim();
 	if (!trimmed) {
@@ -184,9 +199,11 @@ export function filterAndRankInstruments(
 	}
 
 	const { upper, normalized, compact } = normalizeQuery(trimmed);
+	const qualifier = upper.includes(':') ? upper.slice(0, upper.indexOf(':')) : null;
 	const scored: Array<{ instrument: Instrument; tier: number }> = [];
 
 	for (const instrument of scoped) {
+		if (qualifier !== null && instrument.exchange !== qualifier) continue;
 		const tier = getSearchMatchTier(instrument, upper, normalized, compact);
 		if (tier !== null) {
 			scored.push({ instrument, tier });

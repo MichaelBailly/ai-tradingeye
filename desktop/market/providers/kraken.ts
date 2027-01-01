@@ -4,6 +4,7 @@ import { fetchKrakenAssetPairs } from '../kraken/pairs.ts';
 import type { FetchFn } from './transport.ts';
 import {
 	KRAKEN_INTERVAL_MINUTES,
+	providerOwnsInstrument,
 	parseInstrumentId,
 	type NativeKrakenTimeframe,
 	type Timeframe
@@ -55,10 +56,7 @@ export function createKrakenProvider(options: KrakenProviderOptions = {}): Marke
 		exchanges: ['KRAKEN'],
 		synthesizesMonthlyFromDaily: true,
 
-		ownsInstrument(instrumentId: string): boolean {
-			const parsed = parseInstrumentId(instrumentId);
-			return parsed?.exchange === 'KRAKEN';
-		},
+		ownsInstrument: (id) => providerOwnsInstrument('kraken', id),
 
 		async fetchCatalog() {
 			return fetchKrakenAssetPairs({ fetch: options.fetch });

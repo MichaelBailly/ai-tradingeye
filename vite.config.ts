@@ -46,5 +46,5 @@ export default defineConfig({
 			}
 		]
 	},
-	devtools: { apply: 'serve', clientAuth: true }
+	devtools: process.env.VITEST ? false : { apply: 'serve', clientAuth: true }
 });

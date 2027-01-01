@@ -35,7 +35,13 @@ export function createDesktopBackend(options: DesktopBackendOptions) {
 	const db =
 		typeof options.database === 'string' ? openDatabase(options.database) : options.database;
 	const provider = providers(db, options.network?.fetch ?? fetch);
-	const market = createMarket(db, provider.settings, options.sendFrame, options.network);
+	const market = createMarket(
+		db,
+		provider.settings,
+		options.sendFrame,
+		options.network,
+		provider.okxRegion
+	);
 	const archive = createArchive(db, options.network?.fetch ?? fetch);
 	const writes = new Set<Promise<unknown>>();
 	const drawing = createDrawings(db);
@@ -59,6 +65,13 @@ export function createDesktopBackend(options: DesktopBackendOptions) {
 			while (writes.size) await Promise.all(writes);
 			return { state: 'ready' };
 		},
+		set_okx_region: ({ region }) => {
+			if (region !== provider.okxRegion()) {
+				provider.setOkxRegion(region);
+				market.changeOkxRegion();
+			}
+			return provider.publicSettings();
+		},
 		get_provider_configuration: () => provider.publicSettings(),
 		test_provider_configuration: async ({ input }) => {
 			await provider.apply(input, true);
@@ -75,12 +88,18 @@ export function createDesktopBackend(options: DesktopBackendOptions) {
 			return result;
 		},
 		list_instruments: market.listInstruments,
-		load_candles: market.loadCandles,
+		load_candles: (args) =>
+			args.jobId
+				? archive.withJob(args.jobId, (signal) => market.loadCandles(args, signal))
+				: market.loadCandles(args),
 		subscribe_live: market.subscribeLive,
 		unsubscribe_live: market.unsubscribeLive,
 		ack_live: market.ackLive,
 		backfill_history: async (args) => {
-			await archive.run(args.jobId, args.instrument);
+			const page = await archive.run(args.jobId, args.instrument, (signal) =>
+				market.older(args, signal)
+			);
+			if (page) return page;
 			return market.loadCandles(args);
 		},
 		cancel_history: ({ jobId }) => {

@@ -44,7 +44,12 @@
 	} from '#lib/market/session.ts';
 	import type { DesktopPreferencesManager } from '#lib/preferences/desktop.ts';
 	import type { DrawingTool } from '#lib/types/drawings.ts';
-	import { DEFAULT_INSTRUMENT, type Instrument, type Timeframe } from '#lib/types/market.ts';
+	import {
+		DEFAULT_INSTRUMENT,
+		isAlpacaStock,
+		type Instrument,
+		type Timeframe
+	} from '#lib/types/market.ts';
 
 	interface Props {
 		initialPreferences: DesktopPreferences;
@@ -142,7 +147,7 @@
 	const trackedProviderSettings = $derived(
 		trackProviderSettingsWrites(providerSettings, writeTracker)
 	);
-	const selectedIsStock = $derived(!$market.selectedInstrument.startsWith('KRAKEN:'));
+	const selectedIsAlpacaStock = $derived(isAlpacaStock($market.selectedInstrument));
 
 	const SLEEP_HEARTBEAT_MS = 10_000;
 	const SLEEP_JUMP_THRESHOLD_MS = 30_000;
@@ -314,15 +319,15 @@
 	}
 
 	function handleProviderConfigurationApplied(): void {
-		void market.refreshInstruments();
-		if (selectedIsStock) {
+		void market.ensureInstrumentsLoaded({ provider: 'alpaca', force: true });
+		if (selectedIsAlpacaStock) {
 			void market.reconnectProvider();
 		}
 	}
 
 	function handleProviderCredentialsCleared(): void {
-		void market.refreshInstruments();
-		if (selectedIsStock) {
+		void market.ensureInstrumentsLoaded({ provider: 'alpaca', force: true });
+		if (selectedIsAlpacaStock) {
 			market.disconnectProvider('Configure Alpaca to continue.', 'provider_unavailable');
 		}
 	}
@@ -352,6 +357,7 @@
 				instruments={$market.instruments}
 				loading={$market.loadingInstruments}
 				stale={$market.instrumentsStale}
+				catalogError={$market.instrumentsError}
 				usStocksAvailable={$market.providers.alpaca?.available ??
 					$market.instruments.some((i) => i.assetClass === 'us_equity')}
 				usStocksUnavailableReason={$market.providers.alpaca?.reason}
@@ -466,7 +472,27 @@
 		</div>
 	{/if}
 
-	{#if selectedIsStock && $market.errorCode === 'provider_unavailable' && $market.candles.length > 0}
+	{#if $market.unavailable}
+		<div
+			role="status"
+			data-testid="pair-unavailable"
+			data-suppress-chart-shortcuts="true"
+			class="flex shrink-0 flex-wrap items-center gap-3 bg-amber-500/10 px-3 py-2 text-xs text-amber-300"
+		>
+			{$market.selectedInstrument} is unavailable.
+			<button
+				type="button"
+				class="underline hover:text-white"
+				onclick={() => void switcherRef?.openMenu()}>Choose another Pair</button
+			>
+			{#if $market.selectedInstrument.startsWith('OKX:')}
+				<button type="button" class="underline hover:text-white" onclick={openProviderSettings}
+					>Change OKX Region</button
+				>
+			{/if}
+		</div>
+	{/if}
+	{#if selectedIsAlpacaStock && $market.errorCode === 'provider_unavailable' && $market.candles.length > 0}
 		<div
 			role="status"
 			data-testid="alpaca-unconfigured-banner"
@@ -581,7 +607,7 @@
 							</p>
 						{/if}
 						<div class="mt-3 flex flex-wrap items-center justify-center gap-2">
-							{#if selectedIsStock}
+							{#if selectedIsAlpacaStock}
 								<button
 									type="button"
 									data-testid="configure-alpaca-to-continue-btn"
@@ -609,7 +635,7 @@
 							{/if}
 							<button
 								type="button"
-								class="rounded px-3 py-1.5 text-xs font-medium {selectedIsStock
+								class="rounded px-3 py-1.5 text-xs font-medium {selectedIsAlpacaStock
 									? 'border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] text-[var(--ui-text,#d1d4dc)] hover:border-[var(--ui-border-hover,#4b5162)] hover:text-white'
 									: 'bg-[var(--ui-accent,#2962ff)] text-white hover:bg-[var(--ui-accent-hover,#1e53e5)]'}"
 								onclick={() => void market.refresh()}
@@ -670,7 +696,9 @@
 				preferencesManager.update((current) => ({ ...current, appSkin }))}
 			actions={chartAppearance}
 			providerSettings={trackedProviderSettings}
+			catalogError={$market.instrumentsError}
 			initialSection={settingsInitialSection}
+			onOkxRegionChanged={() => market.changeOkxRegion()}
 			onProviderConfigurationApplied={handleProviderConfigurationApplied}
 			onProviderCredentialsCleared={handleProviderCredentialsCleared}
 			onReset={chartAppearance.reset}

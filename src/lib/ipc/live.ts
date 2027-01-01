@@ -96,6 +96,7 @@ export function isValidLiveOhlcUpdate(
 			(value.timeframe === '1M' || value.timeframe === '1W') &&
 			value.partialVolume === undefined);
 	if (!validVolumeMode) return false;
+	if (value.isClosed !== undefined && typeof value.isClosed !== 'boolean') return false;
 	if (value.partialVolume !== undefined && typeof value.partialVolume !== 'boolean') {
 		return false;
 	}
@@ -159,6 +160,9 @@ export async function unsubscribeLiveIpc(
 	await invokeDesktopCommand('unsubscribe_live', { subscription }, invokeFn);
 }
 
+// The main process orders subscriptions across client replacements in this renderer.
+let generationCounter = 0;
+
 /**
  * Frontend live IPC client implementing ordered, token-scoped delivery with acknowledgements.
  */
@@ -171,7 +175,6 @@ export function createIpcLiveClient(options: IpcLiveClientOptions): IpcLiveClien
 	const initialBackoffMs = options.initialBackoffMs ?? LIVE_IPC_BUDGETS.initialBackoffMs;
 	const maxBackoffMs = options.maxBackoffMs ?? LIVE_IPC_BUDGETS.maxBackoffMs;
 
-	let generationCounter = 0;
 	let activeToken: LiveToken | null = null;
 	let activeInstrument: string | null = null;
 	let activeTimeframe: Timeframe | null = null;

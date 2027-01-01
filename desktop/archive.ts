@@ -11,17 +11,31 @@ export function createArchive(db: DatabaseSync, request: typeof fetch) {
 		for (const [key, until] of cancelled) if (until < Date.now()) cancelled.delete(key);
 		cancelled.set(id, Date.now() + 180000);
 	}
+	async function withJob<T>(id: string, run: (signal: AbortSignal) => Promise<T>) {
+		if (cancelled.has(id) || jobs.has(id))
+			throw new DesktopIpcError('invalid_input', 'Cancelled history job');
+		const controller = new AbortController();
+		jobs.set(id, controller);
+		try {
+			return await run(controller.signal);
+		} finally {
+			if (jobs.get(id) === controller) jobs.delete(id);
+		}
+	}
 	return {
+		withJob,
 		cancel,
 		reset() {
 			for (const job of jobs.values()) job.abort();
 			jobs.clear();
 			cancelled.clear();
 		},
-		async run(id: string, instrument: string) {
+		async run<T>(id: string, instrument: string, older: (signal: AbortSignal) => Promise<T>) {
 			if (cancelled.has(id) || jobs.has(id))
 				throw new DesktopIpcError('invalid_input', 'Cancelled archive job');
-			if (parseInstrumentId(instrument)?.exchange !== 'KRAKEN')
+			const exchange = parseInstrumentId(instrument)?.exchange;
+			if (exchange === 'OKX') return withJob(id, older);
+			if (exchange !== 'KRAKEN')
 				throw new DesktopIpcError('invalid_input', 'Invalid archive instrument');
 			const job = new AbortController();
 			const signal = AbortSignal.any([job.signal, AbortSignal.timeout(180000)]);

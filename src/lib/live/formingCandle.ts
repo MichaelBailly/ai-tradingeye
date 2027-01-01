@@ -1,3 +1,5 @@
+import { providerOwnsInstrument } from '#lib/types/market.ts';
+import { advancesSnapshot } from '#lib/live/snapshot.ts';
 import {
 	getUtcMonthStartSeconds,
 	getUtcWeekStartSeconds,
@@ -22,6 +24,8 @@ export interface LiveOhlcUpdate {
 	 * and must not clobber a larger accumulated volume already loaded from REST.
 	 */
 	partialVolume?: boolean;
+	/** Native snapshots include the provider's completion flag. */
+	isClosed?: boolean;
 }
 
 interface DailyRollupTracker {
@@ -79,7 +83,7 @@ function mergeTotalCandleUpdate(
 					low: update.low,
 					close: update.close,
 					volume: update.volume,
-					isClosed: false
+					isClosed: update.isClosed ?? false
 				}
 			],
 			rollupTracker: null
@@ -100,6 +104,14 @@ function mergeTotalCandleUpdate(
 	}
 
 	if (updateTime === lastTime) {
+		if (update.isClosed !== undefined && providerOwnsInstrument('okx', update.instrument)) {
+			const { openTime, open, high, low, close, volume, isClosed } = update;
+			const snapshot = { openTime, open, high, low, close, volume, isClosed };
+			if (!advancesSnapshot(snapshot, last)) return { candles, rollupTracker: null };
+			const next = candles.slice();
+			next[lastIndex] = snapshot;
+			return { candles: next, rollupTracker: null };
+		}
 		const updated: Candle = {
 			openTime: last.openTime,
 			open: last.open,
@@ -107,7 +119,7 @@ function mergeTotalCandleUpdate(
 			low: Math.min(last.low, update.low),
 			close: update.close,
 			volume: update.partialVolume ? Math.max(last.volume, update.volume) : update.volume,
-			isClosed: false
+			isClosed: update.isClosed ?? false
 		};
 		const next = candles.slice();
 		next[lastIndex] = updated;
@@ -117,9 +129,11 @@ function mergeTotalCandleUpdate(
 		};
 	}
 
-	// UTC Timeframe boundary rolled over
+	// Only infer completion for streams without explicit confirmation. A
+	// reconnect may roll forward before REST repairs the interrupted Candle.
 	const next = candles.slice();
-	next[lastIndex] = { ...last, isClosed: true };
+	if (update.isClosed === undefined || !providerOwnsInstrument('okx', update.instrument))
+		next[lastIndex] = { ...last, isClosed: true };
 	next.push({
 		openTime: update.openTime,
 		open: update.open,
@@ -127,7 +141,7 @@ function mergeTotalCandleUpdate(
 		low: update.low,
 		close: update.close,
 		volume: update.volume,
-		isClosed: false
+		isClosed: update.isClosed ?? false
 	});
 
 	return {

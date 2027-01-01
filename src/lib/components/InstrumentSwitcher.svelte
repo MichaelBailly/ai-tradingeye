@@ -1,14 +1,21 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { filterAndRankInstruments, type MarketFilter } from '#lib/instruments/ranking.ts';
+	import {
+		filterAndRankInstruments,
+		type MarketFilter,
+		type CryptoExchangeFilter
+	} from '#lib/instruments/ranking.ts';
 	import { ALPACA_UNCONFIGURED_HINT, type Instrument } from '#lib/types/market.ts';
 	import { shouldSuppressChartShortcuts } from '#lib/utils/keyboard.ts';
+
+	import SegmentedControl from './SegmentedControl.svelte';
 
 	interface Props {
 		activeInstrument: string;
 		instruments: Instrument[];
 		loading?: boolean;
 		stale?: boolean;
+		catalogError?: string | null;
 		usStocksAvailable?: boolean;
 		usStocksUnavailableReason?: string;
 		onSelect: (instrument: Instrument) => void;
@@ -17,6 +24,12 @@
 	}
 
 	const MAX_VISIBLE_RESULTS = 150;
+
+	const EXCHANGES = [
+		{ value: 'all', label: 'All Exchanges' },
+		{ value: 'KRAKEN', label: 'Kraken' },
+		{ value: 'OKX', label: 'OKX' }
+	] as const;
 
 	const MARKET_TABS: ReadonlyArray<{ id: MarketFilter; label: string }> = [
 		{ id: 'all', label: 'All' },
@@ -29,6 +42,7 @@
 		instruments,
 		loading = false,
 		stale = false,
+		catalogError,
 		usStocksAvailable = true,
 		usStocksUnavailableReason = ALPACA_UNCONFIGURED_HINT,
 		onSelect,
@@ -39,6 +53,7 @@
 	let open = $state(false);
 	let query = $state('');
 	let activeMarket = $state<MarketFilter>('all');
+	let activeExchange = $state<CryptoExchangeFilter>('all');
 	let highlightedIndex = $state(0);
 
 	let rootEl: HTMLDivElement | undefined = $state();
@@ -46,7 +61,10 @@
 	let listEl: HTMLUListElement | undefined = $state();
 
 	const filteredInstruments = $derived(
-		filterAndRankInstruments(instruments, query, activeMarket).slice(0, MAX_VISIBLE_RESULTS)
+		filterAndRankInstruments(instruments, query, activeMarket, activeExchange).slice(
+			0,
+			MAX_VISIBLE_RESULTS
+		)
 	);
 
 	$effect(() => {
@@ -249,6 +267,21 @@
 				{/each}
 			</div>
 
+			{#if activeMarket === 'crypto'}
+				<div class="border-b border-[var(--ui-divider,#2a2e39)] px-2 py-1.5">
+					<SegmentedControl
+						label="Exchange"
+						options={EXCHANGES}
+						value={activeExchange}
+						onChange={(exchange: CryptoExchangeFilter) => {
+							activeExchange = exchange;
+							highlightedIndex = 0;
+							inputEl?.focus();
+						}}
+					/>
+				</div>
+			{/if}
+
 			{#if !usStocksAvailable}
 				<div
 					data-testid="us-stocks-config-hint"
@@ -273,9 +306,11 @@
 
 			{#if stale}
 				<div
+					role="status"
+					data-testid="catalog-error"
 					class="border-b border-[var(--ui-divider,#2a2e39)] bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-300"
 				>
-					Showing cached instrument list (upstream unreachable)
+					{catalogError ?? 'Showing cached instrument list (upstream unreachable)'}
 				</div>
 			{/if}
 

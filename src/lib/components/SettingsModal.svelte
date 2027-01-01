@@ -20,8 +20,10 @@
 		onAppSkinChange?: (skin: AppSkinPreferences) => void;
 		actions: ChartAppearanceActions;
 		providerSettings: ProviderSettingsClient;
+		catalogError?: string | null;
 		initialSection?: SettingsSection;
 		initialProviderConfiguration?: ProviderConfiguration;
+		onOkxRegionChanged?: () => void;
 		onProviderConfigurationApplied?: (config: ProviderConfiguration) => void;
 		onProviderCredentialsCleared?: (config: ProviderConfiguration) => void;
 		onReset?: () => void;
@@ -32,10 +34,12 @@
 		appearance,
 		actions,
 		providerSettings,
+		catalogError,
 		appSkin = { nightDrive: false, animateEffects: null },
 		onAppSkinChange,
 		initialSection = 'canvas',
 		initialProviderConfiguration = undefined,
+		onOkxRegionChanged,
 		onProviderConfigurationApplied = undefined,
 		onProviderCredentialsCleared = undefined,
 		onReset = undefined,
@@ -358,10 +362,16 @@
 		aria-labelledby="settings-dialog-title-tab-providers"
 		hidden={activeSection !== 'providers'}
 	>
+		{#if catalogError}
+			<p role="status" data-testid="settings-catalog-error" class="mb-3 text-xs text-amber-300">
+				{catalogError}
+			</p>
+		{/if}
 		{#if providersMounted}
 			<DataProvidersPanel
 				{providerSettings}
 				initialConfiguration={initialProviderConfiguration}
+				{onOkxRegionChanged}
 				onConfigurationApplied={onProviderConfigurationApplied}
 				onCredentialsCleared={onProviderCredentialsCleared}
 			/>

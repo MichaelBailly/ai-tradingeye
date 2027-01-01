@@ -257,3 +257,314 @@ it('normalizes SQLite failures in market commands to storage_failure', async () 
 		code: 'storage_failure'
 	});
 });
+
+it('reports unavailable cached Pairs without requesting Alpaca setup', async () => {
+	const { backend, db } = setup();
+	db.exec(
+		"INSERT INTO candles(instrument,timeframe,open_time,open,high,low,close,volume,is_closed) VALUES('OTHER:BTC/USD','1D',0,1,1,1,1,0,1)"
+	);
+	const result = await backend.command('load_candles', {
+		instrument: 'OTHER:BTC/USD',
+		timeframe: '1D'
+	});
+	expect(result).toMatchObject({ stale: true, candles: [{ close: 1 }] });
+	expect(result.error).not.toMatch(/alpaca/i);
+});
+
+function respondOkx(data: unknown) {
+	return Promise.resolve(Response.json(data));
+}
+const hourly = { instrument: 'OKX:BTC/USDT', timeframe: '1H' } as const;
+function okxRow(hour: number, close = '11') {
+	return [String(hour * 3600000), '10', '12', '9', close, '7', '77', '77', '1'];
+}
+it('resumes OKX history at committed buckets, ignoring overlaps and retaining exhaustion across resets', async () => {
+	const cursors: string[] = [];
+	const { backend } = setup({
+		fetch: (input) => {
+			const url = new URL(input instanceof Request ? input.url : input);
+			if (url.pathname.endsWith('/candles')) return respondOkx({ code: '0', data: [okxRow(4)] });
+			const cursor = url.searchParams.get('after')!;
+			cursors.push(cursor);
+			return respondOkx({
+				code: '0',
+				data: cursor === '14400000' ? [okxRow(4, '10'), okxRow(3), okxRow(3), okxRow(2)] : []
+			});
+		}
+	});
+	await backend.command('load_candles', hourly);
+	const page = await backend.command('backfill_history', {
+		...hourly,
+		jobId: 'first'
+	});
+	expect(page.candles.map((c) => c.openTime)).toEqual([7200, 10800]);
+	for (const jobId of ['resume', 'done']) {
+		backend.reset();
+		const result = await backend.command('load_candles', hourly);
+		expect(result.candles.map((c) => c.close)).toEqual([11, 11, 11]);
+		expect((await backend.command('backfill_history', { ...hourly, jobId })).candles).toEqual([]);
+	}
+	expect(cursors).toEqual(['14400000', '7200000']);
+});
+it('retries throttled OKX history, leaving a duplicate-only page resumable', async () => {
+	const pages = [
+		{ code: '50011', data: [] },
+		{ code: '0', data: [okxRow(4)] },
+		{ code: '0', data: [okxRow(3)] }
+	];
+	const { backend } = setup({
+		fetch: (input) =>
+			respondOkx(
+				new URL(input instanceof Request ? input.url : input).href.includes('history-candles')
+					? pages.shift()
+					: { code: '0', data: [okxRow(4)] }
+			)
+	});
+	await backend.command('load_candles', hourly);
+	await expect(
+		backend.command('backfill_history', { ...hourly, jobId: 'stalled' })
+	).rejects.toMatchObject({ code: 'provider_failure' });
+	expect(
+		(await backend.command('backfill_history', { ...hourly, jobId: 'resume' })).candles.map(
+			(c) => c.openTime
+		)
+	).toEqual([10800]);
+});
+
+it('continues past history already supplied by a wider recent response after restart', async () => {
+	let recent = [okxRow(4)];
+	const cursors: string[] = [];
+	const { backend } = setup({
+		fetch: (input) => {
+			const url = new URL(input instanceof Request ? input.url : input);
+			if (url.pathname.endsWith('/candles')) return respondOkx({ code: '0', data: recent });
+			cursors.push(url.searchParams.get('after')!);
+			return respondOkx({ code: '0', data: cursors.length === 1 ? [okxRow(3)] : [] });
+		}
+	});
+	await backend.command('load_candles', hourly);
+	await backend.command('backfill_history', { ...hourly, jobId: 'first' });
+	backend.reset();
+	recent = [okxRow(4), okxRow(3), okxRow(2)];
+	await backend.command('load_candles', hourly);
+	await backend.command('backfill_history', { ...hourly, jobId: 'next' });
+	expect(cursors).toEqual(['14400000', '7200000']);
+});
+
+it('switches OKX endpoints without credentials and restores only the chosen regional cache offline', async () => {
+	let offline = false;
+	const { backend } = setup({
+		fetch: (input) => {
+			const url = new URL(input instanceof Request ? input.url : input);
+			if (offline) throw Error('offline');
+			if (url.hostname === 'api.kraken.com')
+				return Promise.resolve(Response.json({ error: [], result: {} }));
+			const price = { 'openapi.okx.com': '10', 'eea.okx.com': '11', 'us.okx.com': '12' }[
+				url.hostname
+			];
+			if (!price) throw Error(url.hostname);
+			return Promise.resolve(
+				Response.json({
+					code: '0',
+					data: url.pathname.endsWith('/instruments')
+						? [
+								{
+									instType: 'SPOT',
+									state: 'live',
+									instId: 'BTC-EUR',
+									baseCcy: 'BTC',
+									quoteCcy: 'EUR',
+									tickSz: price === '10' ? '0.01' : '0.1',
+									lotSz: '1'
+								}
+							]
+						: [['1704067200000', '10', '12', '9', price, '1', '1', '1', '1']]
+				})
+			);
+		}
+	});
+	const load = () =>
+		backend.command('load_candles', { instrument: 'OKX:BTC/EUR', timeframe: '1D' });
+	expect(await backend.command('get_provider_configuration', {})).toMatchObject({
+		okxRegion: 'global'
+	});
+	for (const [region, close, priceDecimals] of [
+		['global', 10, 2],
+		['eea', 11, 1],
+		['us', 12, 1],
+		['global', 10, 2],
+		['eea', 11, 1]
+	] as const) {
+		await backend.command('set_okx_region', { region });
+		expect((await backend.command('list_instruments', {})).instruments).toMatchObject([
+			{ priceDecimals }
+		]);
+		expect(await load()).toMatchObject({ candles: [{ close }], stale: offline, priceDecimals });
+		if (region === 'us') offline = true;
+	}
+});
+
+it('cancels obsolete OKX reads and refreshes Global even after a quick round trip', async () => {
+	const catalogStarted = Promise.withResolvers<void>();
+	const delayed = Promise.withResolvers<void>();
+	const signals: AbortSignal[] = [];
+	let wait = true;
+	let refreshes = 0;
+	const { backend } = setup({
+		fetch: (input, init) => {
+			const url = new URL(input instanceof Request ? input.url : input);
+			if (url.hostname === 'api.kraken.com')
+				return Promise.resolve(Response.json({ error: [], result: {} }));
+			if (wait) {
+				if (init?.signal) signals.push(init.signal);
+				if (url.pathname.endsWith('/instruments')) catalogStarted.resolve();
+				return delayed.promise.then(() =>
+					Response.json({
+						code: '0',
+						data: url.pathname.endsWith('/instruments')
+							? [
+									{
+										instType: 'SPOT',
+										state: 'live',
+										instId: 'BTC-EUR',
+										baseCcy: 'BTC',
+										quoteCcy: 'EUR',
+										tickSz: '0.001',
+										lotSz: '1'
+									}
+								]
+							: [['1704067200000', '10', '12', '9', '11', '1', '1', '1', '1']]
+					})
+				);
+			}
+			refreshes++;
+			return Promise.resolve(
+				Response.json({
+					code: '0',
+					data: [
+						{
+							instType: 'SPOT',
+							state: 'live',
+							instId: 'BTC-EUR',
+							baseCcy: 'BTC',
+							quoteCcy: 'EUR',
+							tickSz: '0.01',
+							lotSz: '1'
+						}
+					]
+				})
+			);
+		}
+	});
+	const catalog = backend.command('list_instruments', {});
+	const recent = backend.command('load_candles', { instrument: 'OKX:BTC/EUR', timeframe: '1D' });
+	await catalogStarted.promise;
+	await backend.command('set_okx_region', { region: 'eea' });
+	await backend.command('set_okx_region', { region: 'global' });
+	wait = false;
+	delayed.resolve();
+	await expect(catalog).rejects.toMatchObject({ code: 'provider_failure' });
+	await expect(recent).rejects.toMatchObject({ code: 'provider_failure' });
+	expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
+	await backend.command('list_instruments', {});
+	await backend.command('set_okx_region', { region: 'eea' });
+	await backend.command('set_okx_region', { region: 'global' });
+	await backend.command('list_instruments', {});
+	expect(refreshes).toBe(2);
+});
+
+it('stops OKX history retries when a throttled response arrives after a regional round trip', async () => {
+	const started = Promise.withResolvers<void>();
+	const delayed = Promise.withResolvers<Response>();
+	const historyHosts: string[] = [];
+	const { backend } = setup({
+		fetch: (input) => {
+			const url = new URL(input instanceof Request ? input.url : input);
+			if (url.pathname.endsWith('/candles')) return respondOkx({ code: '0', data: [okxRow(4)] });
+			historyHosts.push(url.host);
+			started.resolve();
+			return historyHosts.length === 1
+				? delayed.promise
+				: respondOkx({ code: '0', data: [okxRow(3)] });
+		}
+	});
+	await backend.command('load_candles', hourly);
+	const obsolete = backend.command('backfill_history', { ...hourly, jobId: 'old' });
+	await started.promise;
+	await backend.command('set_okx_region', { region: 'eea' });
+	await backend.command('set_okx_region', { region: 'global' });
+	delayed.resolve(Response.json({ code: '50011', data: [] }));
+	await expect(obsolete).rejects.toMatchObject({ code: 'provider_failure' });
+	expect(historyHosts).toEqual(['openapi.okx.com']);
+	const resumed = await backend.command('backfill_history', { ...hourly, jobId: 'new' });
+	expect(resumed.candles.map((c) => c.openTime)).toEqual([10800]);
+});
+
+import { createIpcMarketData } from '#lib/ipc/client.ts';
+it('cancels a superseded OKX gap repair before a late page can change saved history', async () => {
+	const page = Promise.withResolvers<Response>();
+	const started = Promise.withResolvers<AbortSignal | null | undefined>();
+	let recent = 0;
+	const { backend } = setup({
+		fetch: (input, init) => {
+			if (
+				new URL(input instanceof Request ? input.url : input).pathname.includes('history-candles')
+			) {
+				started.resolve(init?.signal);
+				return page.promise;
+			}
+			return respondOkx({ code: '0', data: [okxRow(++recent === 1 ? 1 : 4)] });
+		}
+	});
+	const client = createIpcMarketData(backend.command);
+	await backend.command('load_candles', hourly);
+	const controller = new AbortController();
+	const pending = client.loadCandles(hourly, controller.signal);
+	const signal = await started.promise;
+	controller.abort();
+	page.resolve(Response.json({ code: '0', data: [okxRow(3), okxRow(2), okxRow(1)] }));
+	await pending.catch(() => {});
+	expect(signal?.aborted).toBe(true);
+	const saved = await backend.command('load_candles', { ...hourly, cachedOnly: true });
+	expect(saved.candles.map((c) => c.openTime)).toEqual([3600]);
+});
+
+it('restores a delisted Pair’s only live snapshot and precision offline', async () => {
+	const socket = Object.assign(new EventTarget(), { readyState: 1, send() {}, close() {} });
+	const pair = {
+		instType: 'SPOT',
+		state: 'live',
+		instId: 'Btc-USDT',
+		baseCcy: 'BTC',
+		quoteCcy: 'USDT',
+		tickSz: '0.25',
+		lotSz: '0.001'
+	};
+	let requests = 0;
+	const { backend } = setup({
+		okxWebSocketFactory: () => socket,
+		fetch: () => respondOkx({ code: '0', data: ++requests === 1 ? [pair] : [] })
+	});
+	await backend.command('list_instruments', { provider: 'okx' });
+	await backend.command('subscribe_live', {
+		...hourly,
+		subscription: { id: 'live', generation: 1 }
+	});
+	const row = okxRow(2);
+	row[8] = '0';
+	socket.dispatchEvent(
+		new MessageEvent('message', {
+			data: JSON.stringify({ arg: { channel: 'candle1H', instId: pair.instId }, data: [row] })
+		})
+	);
+	backend.reset();
+	expect((await backend.command('list_instruments', { provider: 'okx' })).instruments).toEqual([]);
+	backend.reset();
+	expect(await backend.command('load_candles', { ...hourly, cachedOnly: true })).toMatchObject({
+		stale: true,
+		priceDecimals: 2,
+		volumeDecimals: 3,
+		candles: [{ openTime: 7200, isClosed: false, close: 11 }]
+	});
+	expect(requests).toBe(2);
+});

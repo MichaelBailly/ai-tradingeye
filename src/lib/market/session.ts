@@ -1,3 +1,6 @@
+import { advancesSnapshot } from '#lib/live/snapshot.ts';
+import { DATA_PROVIDERS, providerOwnsInstrument, type DataProvider } from '#lib/types/market.ts';
+import { rankInstruments } from '#lib/instruments/ranking.ts';
 import { createFormingCandleMerge, type LiveOhlcUpdate } from '#lib/live/formingCandle.ts';
 import type {
 	Candle,
@@ -11,6 +14,7 @@ import type {
 import type { LiveClient, LiveClientCallbacks, LiveRecoveryReason } from '#lib/live/client.ts';
 
 export interface MarketSelection {
+	cachedOnly?: boolean;
 	instrument: string;
 	timeframe: Timeframe;
 	priceDecimals?: number;
@@ -28,6 +32,7 @@ export interface MarketDataSeed extends MarketSelection {
 }
 
 export interface MarketDataSnapshot {
+	unavailable: boolean;
 	selectedInstrument: string;
 	selectedTimeframe: Timeframe;
 	loadedInstrument: string;
@@ -52,7 +57,7 @@ export interface MarketDataSnapshot {
 export interface MarketDataTransport {
 	backfillHistory?(selection: MarketSelection, signal: AbortSignal): Promise<CandlesResponse>;
 	loadCandles(selection: MarketSelection, signal: AbortSignal): Promise<CandlesResponse>;
-	listInstruments(signal: AbortSignal, query?: string): Promise<InstrumentsResponse>;
+	listInstruments(signal: AbortSignal, provider: DataProvider): Promise<InstrumentsResponse>;
 }
 export interface MarketDataAdapters {
 	transport: MarketDataTransport;
@@ -61,9 +66,34 @@ export interface MarketDataAdapters {
 	maxRecoveryBackoffMs?: number;
 }
 
+// OKX caches can lag the socket. Spot volume is cumulative within a bucket.
+function repairOkxHistory(current: Candle[], received: Candle[]) {
+	const merged = new Map(current.map((c) => [c.openTime, c]));
+	for (const candle of received) {
+		const prior = merged.get(candle.openTime);
+		if (!prior || advancesSnapshot(candle, prior)) merged.set(candle.openTime, candle);
+	}
+	return [...merged.values()].sort((a, b) => a.openTime - b.openTime);
+}
+
+function requireMatchingCandles(
+	payload: CandlesResponse,
+	{ instrument, timeframe }: MarketSelection
+) {
+	if (
+		!payload ||
+		!Array.isArray(payload.candles) ||
+		payload.instrument !== instrument ||
+		payload.timeframe !== timeframe
+	) {
+		throw new Error(payload?.error ?? `Unable to load ${instrument} (${timeframe})`);
+	}
+}
+
 /** One page's market state. Construction and subscription never start I/O. */
 export function createMarketDataSession(initial: MarketDataSeed, adapters: MarketDataAdapters) {
 	let state: MarketDataSnapshot = {
+		unavailable: false,
 		selectedInstrument: initial.instrument,
 		loadedInstrument: initial.instrument,
 		selectedTimeframe: initial.timeframe,
@@ -85,7 +115,73 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		status: initial.stale ? 'stale' : 'reconnecting'
 	};
 	let formingCandleMerge = createFormingCandleMerge(initial);
-	let catalogRequest: AbortController | null = null;
+	let regionGeneration = 0;
+	const catalogRequests = new Map<DataProvider, AbortController>();
+	const catalogNames = { kraken: 'Kraken', alpaca: 'Alpaca', okx: 'OKX' };
+	async function loadCatalog(provider: DataProvider, force: boolean) {
+		const previous = catalogRequests.get(provider);
+		if (!force && (previous || (state.providers[provider] && !state.providers[provider]?.stale)))
+			return;
+		previous?.abort();
+		const request = new AbortController();
+		catalogRequests.set(provider, request);
+		publish({ loadingInstruments: true });
+		let payload: InstrumentsResponse | undefined;
+		try {
+			payload = await adapters.transport.listInstruments(request.signal, provider);
+			if (!Array.isArray(payload?.instruments)) payload = undefined;
+		} catch {
+			// Keep the last published results on transport failure.
+		}
+		if (disposed || request.signal.aborted) return;
+		catalogRequests.delete(provider);
+		const results =
+			payload?.instruments.filter((item) => item.provider === provider) ??
+			state.instruments.filter((item) => item.provider === provider);
+		const instruments = rankInstruments([
+			...state.instruments.filter((item) => item.provider !== provider),
+			...results
+		]);
+		const providers = {
+			...state.providers,
+			[provider]: {
+				...payload?.providers?.[provider],
+				available: payload?.providers?.[provider]?.available ?? true,
+				stale: payload?.stale ?? true
+			}
+		};
+		const failures = DATA_PROVIDERS.filter((name) => providers[name]?.stale).map(
+			(name) =>
+				catalogNames[name] +
+				(instruments.some((i) => i.provider === name)
+					? ' catalog stale (cached results)'
+					: ' catalog unavailable')
+		);
+		const selected = state.selectedInstrument;
+		const selectedPair = providerOwnsInstrument(provider, selected) && provider !== 'alpaca';
+		const confirmed = selectedPair && payload && !payload.stale && providers[provider]?.available;
+		const unavailable = confirmed
+			? !results.some((item) => item.id === selected)
+			: state.unavailable;
+		if (unavailable && !state.unavailable) {
+			cancelRecovery();
+			cancelArchive();
+			livePaused = true;
+			liveClient?.disconnect();
+		}
+		const match = results.find((item) => item.id === state.loadedInstrument);
+		publish({
+			unavailable,
+			instruments,
+			providers,
+			instrumentsError: failures.join(' · ') || null,
+			instrumentsStale: failures.length > 0,
+			loadingInstruments: catalogRequests.size > 0,
+			priceDecimals: state.priceDecimals ?? match?.priceDecimals,
+			volumeDecimals: state.volumeDecimals ?? match?.volumeDecimals
+		});
+	}
+
 	let candleRequest: AbortController | null = null;
 	let archiveRequest: AbortController | null = null;
 	let archiveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -101,16 +197,50 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			!adapters.transport.backfillHistory ||
 			disposed ||
 			!liveClient ||
+			state.unavailable ||
 			state.error ||
 			!state.candles.length ||
-			!state.loadedInstrument.startsWith('KRAKEN:') ||
-			!['1D', '1W', '1M'].includes(state.loadedTimeframe)
+			!(
+				state.loadedInstrument.startsWith('OKX:') ||
+				(state.loadedInstrument.startsWith('KRAKEN:') &&
+					['1D', '1W', '1M'].includes(state.loadedTimeframe))
+			)
 		)
 			return;
-		const selection = { instrument: state.loadedInstrument, timeframe: state.loadedTimeframe };
+		const selection = {
+			instrument: state.loadedInstrument,
+			timeframe: state.loadedTimeframe
+		};
 		const controller = new AbortController();
-		const baseline = new Map(state.candles.map((c) => [c.openTime, c]));
 		archiveRequest = controller;
+		if (selection.instrument.startsWith('OKX:')) {
+			const backfill = adapters.transport.backfillHistory.bind(adapters.transport);
+			async function download() {
+				while (!controller.signal.aborted) {
+					const page = await backfill(selection, controller.signal);
+					if (
+						controller.signal.aborted ||
+						page.instrument !== selection.instrument ||
+						page.timeframe !== selection.timeframe ||
+						!page.candles.length
+					)
+						return;
+					const first = state.candles[0].openTime;
+					const older = page.candles.filter((c) => c.openTime < first);
+					if (!older.length) return;
+					publishHistory({
+						loadedInstrument: selection.instrument,
+						loadedTimeframe: selection.timeframe,
+						candles: older.concat(state.candles)
+					});
+				}
+			}
+			void download().catch(() => {
+				if (!controller.signal.aborted) archiveTimer = setTimeout(startArchive, 300_000);
+			});
+			return;
+		}
+		const baseline = new Map(state.candles.map((c) => [c.openTime, c]));
 		void adapters.transport
 			.backfillHistory(selection, controller.signal)
 			.then((payload) => {
@@ -163,7 +293,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		if (disposed) return;
 		const previous = state;
 		state = { ...state, ...patch };
-		state.status = state.stale ? 'stale' : state.connectionStatus;
+		state.status = state.stale || state.unavailable ? 'stale' : state.connectionStatus;
 		if (
 			!livePaused &&
 			(previous.loadedInstrument !== state.loadedInstrument ||
@@ -207,7 +337,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		}, delay);
 	}
 	function runRecovery(reason: LiveRecoveryReason, expectedGeneration?: number): Promise<void> {
-		if (disposed) return Promise.resolve();
+		if (disposed || state.unavailable) return Promise.resolve();
 		if (
 			candleRequest !== null &&
 			(state.selectedInstrument !== state.loadedInstrument ||
@@ -261,24 +391,25 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			try {
 				const payload = await adapters.transport.loadCandles(selection, controller.signal);
 				if (!ownsRecovery()) return;
-				if (!payload || !Array.isArray(payload.candles)) {
-					throw new Error(
-						payload?.error ?? `Unable to load ${selection.instrument} (${selection.timeframe})`
-					);
-				}
-				const nextInstrument = payload.instrument ?? selection.instrument;
-				const nextTimeframe = payload.timeframe ?? selection.timeframe;
+				requireMatchingCandles(payload, selection);
+				const { instrument: nextInstrument, timeframe: nextTimeframe } = payload;
+				const candles =
+					nextInstrument.startsWith('OKX:') &&
+					nextInstrument === state.loadedInstrument &&
+					nextTimeframe === state.loadedTimeframe
+						? repairOkxHistory(state.candles, payload.candles)
+						: payload.candles;
 				if (payload.stale) {
 					publishHistory({
 						loadedInstrument: nextInstrument,
 						loadedTimeframe: nextTimeframe,
-						candles: payload.candles,
+						candles,
 						stale: true,
 						error: payload.error ?? null,
 						errorCode: null,
 						connectionStatus: 'stale',
-						priceDecimals: precision(selection, nextInstrument),
-						volumeDecimals: volumePrecision(selection, nextInstrument)
+						priceDecimals: payload.priceDecimals ?? precision(selection, nextInstrument),
+						volumeDecimals: payload.volumeDecimals ?? volumePrecision(selection, nextInstrument)
 					});
 					scheduleRecoveryRetry(reason, myGeneration);
 					return;
@@ -291,13 +422,13 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				publishHistory({
 					loadedInstrument: nextInstrument,
 					loadedTimeframe: nextTimeframe,
-					candles: payload.candles,
+					candles,
 					stale: false,
 					error: payload.error ?? null,
 					errorCode: null,
 					connectionStatus: 'reconnecting',
-					priceDecimals: precision(selection, nextInstrument),
-					volumeDecimals: volumePrecision(selection, nextInstrument)
+					priceDecimals: payload.priceDecimals ?? precision(selection, nextInstrument),
+					volumeDecimals: payload.volumeDecimals ?? volumePrecision(selection, nextInstrument)
 				});
 				if (!identityChanged) {
 					liveClient?.subscribe(state.loadedInstrument, state.loadedTimeframe);
@@ -313,7 +444,12 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					typeof (error as { code?: unknown }).code === 'string'
 						? (error as { code: string }).code
 						: null;
-				publish({ error: message, errorCode, stale: true, connectionStatus: 'stale' });
+				publish({
+					error: message,
+					errorCode,
+					stale: true,
+					connectionStatus: 'stale'
+				});
 				scheduleRecoveryRetry(reason, myGeneration);
 			} finally {
 				if (candleRequest === controller) {
@@ -342,23 +478,32 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			(instrument === state.loadedInstrument ? state.volumeDecimals : undefined)
 		);
 	}
+	let liveGeneration = 0;
+	function createLiveClient() {
+		const generation = ++liveGeneration;
+		return adapters.createLiveClient({
+			onUpdate: (updates) => {
+				if (generation === liveGeneration) handleLiveUpdates(updates);
+			},
+			onStatusChange: (connectionStatus) => {
+				if (disposed || generation !== liveGeneration) return;
+				if (livePaused && (connectionStatus === 'live' || connectionStatus === 'delayed')) {
+					return;
+				}
+				publish({ connectionStatus });
+			},
+			onRecoveryRequired: ({ reason }) => {
+				if (generation === liveGeneration) void runRecovery(reason);
+			}
+		});
+	}
 	return {
 		start() {
 			if (disposed || liveClient) return;
-			liveClient = adapters.createLiveClient({
-				onUpdate: handleLiveUpdates,
-				onStatusChange: (connectionStatus) => {
-					if (disposed) return;
-					if (livePaused && (connectionStatus === 'live' || connectionStatus === 'delayed')) {
-						return;
-					}
-					publish({ connectionStatus });
-				},
-				onRecoveryRequired: ({ reason }) => {
-					void runRecovery(reason);
-				}
-			});
-			liveClient.connect(state.loadedInstrument, state.loadedTimeframe);
+			liveClient = createLiveClient();
+			if (state.loadedInstrument.startsWith('OKX:') && (!state.candles.length || state.stale))
+				livePaused = true;
+			else liveClient.connect(state.loadedInstrument, state.loadedTimeframe);
 			startArchive();
 		},
 		dispose() {
@@ -367,7 +512,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			cancelArchive();
 			cancelRecovery();
 			candleRequest?.abort();
-			catalogRequest?.abort();
+			for (const request of catalogRequests.values()) request.abort();
 			liveClient?.disconnect();
 		},
 		requestRecovery(reason: LiveRecoveryReason) {
@@ -390,12 +535,21 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				return;
 			cancelRecovery();
 			cancelArchive();
+			if (
+				!livePaused &&
+				state.loadedInstrument.startsWith('OKX:') &&
+				(instrument !== state.loadedInstrument || timeframe !== state.loadedTimeframe)
+			) {
+				livePaused = true;
+				liveClient?.disconnect();
+			}
 			const previous = candleRequest;
 			const controller = new AbortController();
 			candleRequest = controller;
 			previous?.abort();
 			const ownsRequest = () => !disposed && candleRequest === controller;
 			publish({
+				unavailable: state.unavailable && instrument === state.selectedInstrument,
 				selectedInstrument: instrument,
 				selectedTimeframe: timeframe,
 				loadingInstrument: instrument !== state.loadedInstrument,
@@ -404,28 +558,32 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				errorCode: instrument === state.loadedInstrument ? state.errorCode : null
 			});
 			try {
-				const payload = await adapters.transport.loadCandles(selection, controller.signal);
+				const payload = await adapters.transport.loadCandles(
+					state.unavailable ? { ...selection, cachedOnly: true } : selection,
+					controller.signal
+				);
 				if (!ownsRequest()) return;
-				if (!payload || !Array.isArray(payload.candles)) {
-					throw new Error(payload?.error ?? `Unable to load ${instrument} (${timeframe})`);
-				}
-				const nextInstrument = payload.instrument ?? instrument;
-				const nextTimeframe = payload.timeframe ?? timeframe;
+				requireMatchingCandles(payload, selection);
+				const { instrument: nextInstrument, timeframe: nextTimeframe } = payload;
 				const identityChanged =
 					state.loadedInstrument !== nextInstrument || state.loadedTimeframe !== nextTimeframe;
-				const shouldResumeLive = livePaused && !payload.stale;
-				if (shouldResumeLive || (identityChanged && !payload.stale)) {
+				const candles =
+					!identityChanged && !livePaused && nextInstrument.startsWith('OKX:')
+						? repairOkxHistory(state.candles, payload.candles)
+						: payload.candles;
+				const shouldResumeLive = livePaused && !payload.stale && !state.unavailable;
+				if (shouldResumeLive || (identityChanged && !payload.stale && !state.unavailable)) {
 					livePaused = false;
 				}
 				publishHistory({
 					loadedInstrument: nextInstrument,
 					loadedTimeframe: nextTimeframe,
-					candles: payload.candles,
+					candles,
 					stale: Boolean(payload.stale),
 					error: payload.error ?? null,
 					errorCode: null,
-					priceDecimals: precision(selection, nextInstrument),
-					volumeDecimals: volumePrecision(selection, nextInstrument)
+					priceDecimals: payload.priceDecimals ?? precision(selection, nextInstrument),
+					volumeDecimals: payload.volumeDecimals ?? volumePrecision(selection, nextInstrument)
 				});
 				if (shouldResumeLive && !identityChanged) {
 					liveClient?.subscribe(state.loadedInstrument, state.loadedTimeframe);
@@ -463,6 +621,18 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			}
 		},
 		async refresh() {
+			if (disposed) return;
+			const generation = regionGeneration;
+			const selected = state.selectedInstrument;
+			if (
+				selected.startsWith('OKX:') &&
+				(!state.providers.okx || state.providers.okx.stale || state.unavailable)
+			) {
+				await loadCatalog('okx', state.unavailable);
+				if (disposed || generation !== regionGeneration || state.selectedInstrument !== selected)
+					return;
+			}
+
 			return this.select(
 				{
 					instrument: state.selectedInstrument,
@@ -472,6 +642,47 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				},
 				{ force: true }
 			);
+		},
+		async changeOkxRegion() {
+			if (disposed) return;
+			const generation = ++regionGeneration;
+			const selected = state.selectedInstrument;
+			if (selected.startsWith('OKX:')) {
+				cancelArchive();
+				cancelRecovery();
+				candleRequest?.abort();
+				candleRequest = null;
+				livePaused = true;
+				if (liveClient) {
+					const previous = liveClient;
+					liveClient = createLiveClient();
+					previous.disconnect();
+				}
+				publishHistory({
+					loadedInstrument: selected,
+					loadedTimeframe: state.selectedTimeframe,
+					candles: [],
+					priceDecimals: undefined,
+					volumeDecimals: undefined,
+					error: null,
+					errorCode: null,
+					unavailable: false,
+					connectionStatus: 'reconnecting'
+				});
+			}
+			publish({ instruments: state.instruments.filter((item) => item.provider !== 'okx') });
+			await loadCatalog('okx', true);
+			if (
+				!disposed &&
+				generation === regionGeneration &&
+				state.selectedInstrument === selected &&
+				selected.startsWith('OKX:')
+			) {
+				await this.select(
+					{ instrument: selected, timeframe: state.selectedTimeframe },
+					{ force: true }
+				);
+			}
 		},
 		async reconnectProvider() {
 			if (disposed) return;
@@ -507,42 +718,25 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				loadingTimeframe: null
 			});
 		},
-		async ensureInstrumentsLoaded(options?: { force?: boolean }) {
-			const force = options?.force === true;
+		async ensureInstrumentsLoaded(options?: { force?: boolean; provider?: DataProvider }) {
 			if (disposed) return;
-			if (!force && (catalogRequest || state.instruments.length > 0)) return;
-			const previous = catalogRequest;
-			const controller = new AbortController();
-			catalogRequest = controller;
-			previous?.abort();
-			const ownsRequest = () => !disposed && catalogRequest === controller;
-			publish({ loadingInstruments: true, instrumentsError: null });
-			try {
-				const payload = await adapters.transport.listInstruments(controller.signal);
-				if (!ownsRequest()) return;
-				if (!payload || !Array.isArray(payload.instruments)) {
-					throw new Error('Unable to load Instruments');
-				}
-				const match = payload.instruments.find((item) => item.id === state.loadedInstrument);
-				publish({
-					instruments: payload.instruments,
-					instrumentsStale: payload.stale,
-					providers: payload.providers ?? state.providers,
-					priceDecimals: state.priceDecimals ?? match?.priceDecimals,
-					volumeDecimals: state.volumeDecimals ?? match?.volumeDecimals
-				});
-			} catch (error) {
-				if (!ownsRequest()) return;
-				publish({
-					instrumentsStale: true,
-					instrumentsError: error instanceof Error ? error.message : 'Unable to load Instruments'
-				});
-			} finally {
-				if (ownsRequest()) {
-					catalogRequest = null;
-					publish({ loadingInstruments: false });
-				}
-			}
+			await Promise.all(
+				(options?.provider ? [options.provider] : DATA_PROVIDERS).map(async (provider) => {
+					const selected = state.selectedInstrument;
+					const recovering =
+						state.providers[provider]?.stale && providerOwnsInstrument(provider, selected);
+					await loadCatalog(provider, options?.force === true);
+					if (
+						recovering &&
+						selected === state.selectedInstrument &&
+						!state.providers[provider]?.stale &&
+						!state.unavailable &&
+						state.stale &&
+						!candleRequest
+					)
+						await this.refresh();
+				})
+			);
 		},
 		async refreshInstruments() {
 			return this.ensureInstrumentsLoaded({ force: true });

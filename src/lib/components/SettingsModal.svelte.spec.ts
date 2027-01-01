@@ -11,13 +11,17 @@ import SettingsModal from './SettingsModal.svelte';
 function createMockClient(overrides: Partial<ProviderSettingsClient> = {}): ProviderSettingsClient {
 	return {
 		getConfiguration: vi.fn().mockResolvedValue({
+			okxRegion: 'global' as const,
 			alpaca: { configured: false, feed: 'delayed_sip', paper: true }
 		}),
 		testConfiguration: vi.fn().mockResolvedValue({ valid: true }),
 		applyConfiguration: vi.fn().mockResolvedValue({
+			okxRegion: 'global' as const,
 			alpaca: { configured: true, feed: 'delayed_sip', paper: true }
 		}),
+		setOkxRegion: vi.fn(),
 		clearCredentials: vi.fn().mockResolvedValue({
+			okxRegion: 'global' as const,
 			alpaca: { configured: false, feed: 'delayed_sip', paper: true }
 		}),
 		...overrides
@@ -117,12 +121,15 @@ describe('SettingsModal (Data Providers async flows)', () => {
 		const applyMock = vi
 			.fn()
 			.mockResolvedValueOnce({
+				okxRegion: 'global' as const,
 				alpaca: { configured: true, feed: 'iex', paper: false }
 			})
 			.mockResolvedValueOnce({
+				okxRegion: 'global' as const,
 				alpaca: { configured: true, feed: 'delayed_sip', paper: false }
 			});
 		const clearMock = vi.fn().mockResolvedValue({
+			okxRegion: 'global' as const,
 			alpaca: { configured: false, feed: 'delayed_sip', paper: false }
 		});
 		const onApplied = vi.fn();
@@ -204,6 +211,7 @@ describe('SettingsModal (Data Providers async flows)', () => {
 		});
 
 		const initialProviderConfiguration: ProviderConfiguration = {
+			okxRegion: 'global' as const,
 			alpaca: { configured: true, feed: 'delayed_sip', paper: true }
 		};
 
@@ -240,6 +248,7 @@ describe('SettingsModal (Data Providers async flows)', () => {
 			providerSettings: client,
 			initialSection: 'providers',
 			initialProviderConfiguration: {
+				okxRegion: 'global' as const,
 				alpaca: { configured: true, feed: 'delayed_sip', paper: true }
 			},
 			onProviderConfigurationApplied: onApplied,
@@ -251,9 +260,13 @@ describe('SettingsModal (Data Providers async flows)', () => {
 		// User touches another control while apply is still in flight
 		await page.getByTestId('alpaca-mode-live').click();
 
-		resolveApply({ alpaca: { configured: true, feed: 'iex', paper: true } });
+		resolveApply({
+			okxRegion: 'global' as const,
+			alpaca: { configured: true, feed: 'iex', paper: true }
+		});
 		await vi.waitFor(() => {
 			expect(onApplied).toHaveBeenCalledWith({
+				okxRegion: 'global' as const,
 				alpaca: { configured: true, feed: 'iex', paper: true }
 			});
 		});
@@ -264,6 +277,7 @@ describe('SettingsModal (Data Providers async flows)', () => {
 			.fn()
 			.mockRejectedValueOnce(new DesktopIpcError('internal', 'IPC transport interrupted.'));
 		const getMock = vi.fn().mockResolvedValue({
+			okxRegion: 'global' as const,
 			alpaca: { configured: true, feed: 'iex' as const, paper: true }
 		});
 		const onApplied = vi.fn();
@@ -277,6 +291,7 @@ describe('SettingsModal (Data Providers async flows)', () => {
 			providerSettings: client,
 			initialSection: 'providers',
 			initialProviderConfiguration: {
+				okxRegion: 'global' as const,
 				alpaca: { configured: true, feed: 'delayed_sip', paper: true }
 			},
 			onProviderConfigurationApplied: onApplied,
@@ -292,6 +307,7 @@ describe('SettingsModal (Data Providers async flows)', () => {
 		await vi.waitFor(() => {
 			expect(getMock).toHaveBeenCalledTimes(1);
 			expect(onApplied).toHaveBeenCalledWith({
+				okxRegion: 'global' as const,
 				alpaca: { configured: true, feed: 'iex', paper: true }
 			});
 		});

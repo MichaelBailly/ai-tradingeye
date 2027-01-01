@@ -195,7 +195,7 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 		// Open InstrumentSwitcher (lazy list_instruments IPC) and switch to ETH/USD
 		await page.getByTestId('instrument-switcher-trigger').click();
 		await expect.element(page.getByText('ETH/USD')).toBeVisible();
-		expect(invoke).toHaveBeenCalledWith('list_instruments', {});
+		expect(invoke).toHaveBeenCalledWith('list_instruments', { provider: 'kraken' });
 
 		await page.getByText('ETH/USD').click();
 		await expect.element(root).toHaveAttribute('data-loaded-instrument', 'KRAKEN:ETH/USD');
@@ -294,6 +294,36 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 			.toHaveAttribute('aria-expanded', 'false');
 		await expect.element(page.getByTestId('provider-settings-btn')).not.toBeInTheDocument();
 		expect(savePreferences).not.toHaveBeenCalled();
+	});
+
+	it('offers Retry without Alpaca setup for a failed Pair while Stocks are disabled', async () => {
+		const { loadPreferences, savePreferences } = createDefaultPrefsMocks();
+		loadPreferences.mockResolvedValue({
+			preferences: { ...DEFAULT_DESKTOP_PREFERENCES, instrument: 'OTHER:BTC/USD' },
+			warning: null
+		});
+		const invoke = vi.fn((cmd: string) => {
+			if (cmd === 'list_instruments')
+				return Promise.resolve({
+					instruments: [],
+					stale: false,
+					providers: { alpaca: { available: false } }
+				});
+			return Promise.reject(new DesktopIpcError('provider_unavailable', 'Pair unavailable'));
+		});
+		await render(DesktopChartPage, {
+			transport: createIpcMarketData(invoke as never),
+			drawingPersistence: createSpyDrawingPersistence().persistence,
+			createLiveClient: createMockLiveClient,
+			loadPreferences,
+			savePreferences
+		});
+		await expect.element(page.getByTestId('market-error-panel')).toBeVisible();
+		await expect
+			.element(page.getByTestId('desktop-chart-page'))
+			.toHaveAttribute('data-selected-instrument', 'OTHER:BTC/USD');
+		await expect.element(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+		expect(page.getByTestId('configure-alpaca-to-continue-btn').query()).toBeNull();
 	});
 
 	it('keeps an unavailable remembered instrument selected with Retry, Switch Instrument, and Configure Provider controls', async () => {
@@ -606,13 +636,17 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 
 		const providerSettings = {
 			getConfiguration: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: false, feed: 'delayed_sip' as const, paper: true }
 			}),
 			testConfiguration: vi.fn().mockResolvedValue({ valid: true as const }),
 			applyConfiguration: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: true, feed: 'delayed_sip' as const, paper: true }
 			}),
+			setOkxRegion: vi.fn(),
 			clearCredentials: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: false, feed: 'delayed_sip' as const, paper: true }
 			})
 		};
@@ -1239,13 +1273,17 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 
 		const providerSettings = {
 			getConfiguration: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: true, feed: 'delayed_sip' as const, paper: true }
 			}),
 			testConfiguration: vi.fn().mockResolvedValue({ valid: true as const }),
 			applyConfiguration: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: true, feed: 'iex' as const, paper: true }
 			}),
+			setOkxRegion: vi.fn(),
 			clearCredentials: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: false, feed: 'iex' as const, paper: true }
 			})
 		};
@@ -1332,112 +1370,123 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 		expect(btcLoadCalls).toBe(0);
 	});
 
-	it('preserves active Kraken live session and Drawings when Alpaca settings are applied or cleared', async () => {
-		await page.viewport(1280, 900);
-		const subscribes: Array<{ token: LiveToken; instrument: string }> = [];
-		const unsubscribes: LiveToken[] = [];
-		let btcLoadCalls = 0;
+	it.each(['KRAKEN:BTC/USD', 'OTHER:BTC/USD'])(
+		'preserves the live session and Drawings for %s when Alpaca settings are applied or cleared',
+		async (pair) => {
+			await page.viewport(1280, 900);
+			const subscribes: Array<{ token: LiveToken; instrument: string }> = [];
+			const unsubscribes: LiveToken[] = [];
+			let btcLoadCalls = 0;
 
-		const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
-			if (cmd === 'load_candles') {
-				btcLoadCalls += 1;
-				return Promise.resolve({
-					instrument: 'KRAKEN:BTC/USD',
-					timeframe: '1D',
-					candles: BTC_CANDLES,
-					stale: false
-				});
-			}
-			if (cmd === 'list_instruments') {
-				return Promise.resolve({
-					instruments: [],
-					stale: false,
-					syncedAt: 1000,
-					providers: {
-						kraken: { available: true },
-						alpaca: { available: true }
-					}
-				});
-			}
-			if (cmd === 'subscribe_live') {
-				const token = args!.subscription as LiveToken;
-				const instrument = typeof args?.instrument === 'string' ? args.instrument : '';
-				subscribes.push({ token, instrument });
-				return Promise.resolve({ subscription: token });
-			}
-			if (cmd === 'ack_live') return Promise.resolve({ state: 'active' });
-			if (cmd === 'unsubscribe_live') {
-				unsubscribes.push(args!.subscription as LiveToken);
-				return Promise.resolve(null);
-			}
-			return Promise.reject(new Error(`Unexpected IPC command: ${cmd}`));
-		});
+			const invoke = vi.fn((cmd: string, args?: Record<string, unknown>) => {
+				if (cmd === 'load_candles') {
+					btcLoadCalls += 1;
+					return Promise.resolve({
+						instrument: pair,
+						timeframe: '1D',
+						candles: BTC_CANDLES,
+						stale: false
+					});
+				}
+				if (cmd === 'list_instruments') {
+					return Promise.resolve({
+						instruments: [],
+						stale: false,
+						syncedAt: 1000,
+						providers: {
+							kraken: { available: true },
+							alpaca: { available: true }
+						}
+					});
+				}
+				if (cmd === 'subscribe_live') {
+					const token = args!.subscription as LiveToken;
+					const instrument = typeof args?.instrument === 'string' ? args.instrument : '';
+					subscribes.push({ token, instrument });
+					return Promise.resolve({ subscription: token });
+				}
+				if (cmd === 'ack_live') return Promise.resolve({ state: 'active' });
+				if (cmd === 'unsubscribe_live') {
+					unsubscribes.push(args!.subscription as LiveToken);
+					return Promise.resolve(null);
+				}
+				return Promise.reject(new Error(`Unexpected IPC command: ${cmd}`));
+			});
 
-		const providerSettings = {
-			getConfiguration: vi.fn().mockResolvedValue({
-				alpaca: { configured: true, feed: 'delayed_sip' as const, paper: true }
-			}),
-			testConfiguration: vi.fn().mockResolvedValue({ valid: true as const }),
-			applyConfiguration: vi.fn().mockResolvedValue({
-				alpaca: { configured: true, feed: 'iex' as const, paper: true }
-			}),
-			clearCredentials: vi.fn().mockResolvedValue({
-				alpaca: { configured: false, feed: 'iex' as const, paper: true }
-			})
-		};
-
-		const { persistence, loadSpy } = createSpyDrawingPersistence();
-		loadSpy.mockResolvedValue([
-			{
-				id: 'drawing-btc-1',
-				instrument: 'KRAKEN:BTC/USD',
-				type: 'ray' as const,
-				points: [
-					{ time: 1704067200, price: 42500 },
-					{ time: 1704153600, price: 43500 }
-				],
-				style: { ...DEFAULT_RAY_STYLE },
-				createdAt: 1000,
-				updatedAt: 1000
-			}
-		]);
-		const { loadPreferences, savePreferences } = createDefaultPrefsMocks();
-
-		await render(DesktopChartPage, {
-			transport: createIpcMarketData(invoke as never),
-			drawingPersistence: persistence,
-			providerSettings,
-			loadPreferences,
-			savePreferences,
-			saveDebounceMs: 0,
-			createLiveClient: (callbacks: LiveClientCallbacks) =>
-				createIpcLiveClient({
-					...callbacks,
-					invoke: invoke as never
+			const providerSettings = {
+				getConfiguration: vi.fn().mockResolvedValue({
+					okxRegion: 'global' as const,
+					alpaca: { configured: true, feed: 'delayed_sip' as const, paper: true }
+				}),
+				testConfiguration: vi.fn().mockResolvedValue({ valid: true as const }),
+				applyConfiguration: vi.fn().mockResolvedValue({
+					okxRegion: 'global' as const,
+					alpaca: { configured: true, feed: 'iex' as const, paper: true }
+				}),
+				setOkxRegion: vi.fn(),
+				clearCredentials: vi.fn().mockResolvedValue({
+					okxRegion: 'global' as const,
+					alpaca: { configured: false, feed: 'iex' as const, paper: true }
 				})
-		});
+			};
 
-		const root = page.getByTestId('desktop-chart-page');
-		await expect.element(root).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
-		await expect.element(root).toHaveAttribute('data-drawing-count', '1');
-		expect(subscribes).toHaveLength(1);
-		expect(btcLoadCalls).toBe(1);
+			const { persistence, loadSpy } = createSpyDrawingPersistence();
+			loadSpy.mockResolvedValue([
+				{
+					id: 'drawing-btc-1',
+					instrument: pair,
+					type: 'ray' as const,
+					points: [
+						{ time: 1704067200, price: 42500 },
+						{ time: 1704153600, price: 43500 }
+					],
+					style: { ...DEFAULT_RAY_STYLE },
+					createdAt: 1000,
+					updatedAt: 1000
+				}
+			]);
+			const { loadPreferences, savePreferences } = createDefaultPrefsMocks();
+			loadPreferences.mockResolvedValue({
+				preferences: { ...DEFAULT_DESKTOP_PREFERENCES, instrument: pair },
+				warning: null
+			});
 
-		await page.getByTestId('settings-btn').click();
-		await page.getByRole('tab', { name: 'Data Providers', exact: true }).click();
-		await page.getByTestId('alpaca-feed-iex').click();
-		await page.getByTestId('provider-save-btn').click();
-		await page.getByTestId('provider-clear-btn').click();
-		await page.getByTestId('provider-clear-confirm-btn').click();
-		await page.getByTestId('settings-close-btn').click();
+			await render(DesktopChartPage, {
+				transport: createIpcMarketData(invoke as never),
+				drawingPersistence: persistence,
+				providerSettings,
+				loadPreferences,
+				savePreferences,
+				saveDebounceMs: 0,
+				createLiveClient: (callbacks: LiveClientCallbacks) =>
+					createIpcLiveClient({
+						...callbacks,
+						invoke: invoke as never
+					})
+			});
 
-		// Kraken session was NEVER unsubscribed or reloaded, and its Drawing remains intact
-		expect(subscribes).toHaveLength(1);
-		expect(unsubscribes).toHaveLength(0);
-		expect(btcLoadCalls).toBe(1);
-		await expect.element(root).toHaveAttribute('data-drawing-count', '1');
-		await expect.element(root).toHaveAttribute('data-stale', 'false');
-	});
+			const root = page.getByTestId('desktop-chart-page');
+			await expect.element(root).toHaveAttribute('data-loaded-instrument', pair);
+			await expect.element(root).toHaveAttribute('data-drawing-count', '1');
+			expect(subscribes).toHaveLength(1);
+			expect(btcLoadCalls).toBe(1);
+
+			await page.getByTestId('settings-btn').click();
+			await page.getByRole('tab', { name: 'Data Providers', exact: true }).click();
+			await page.getByTestId('alpaca-feed-iex').click();
+			await page.getByTestId('provider-save-btn').click();
+			await page.getByTestId('provider-clear-btn').click();
+			await page.getByTestId('provider-clear-confirm-btn').click();
+			await page.getByTestId('settings-close-btn').click();
+
+			await expect.element(root).toHaveAttribute('data-loaded-instrument', pair);
+			expect(subscribes).toHaveLength(1);
+			expect(unsubscribes).toHaveLength(0);
+			expect(btcLoadCalls).toBe(1);
+			await expect.element(root).toHaveAttribute('data-drawing-count', '1');
+			await expect.element(root).toHaveAttribute('data-stale', 'false');
+		}
+	);
 
 	it('intercepts close, flushes debounced preferences immediately, calls prepareShutdown, releases live subscription, and destroys window', async () => {
 		await page.viewport(1280, 900);
@@ -1698,15 +1747,19 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 		});
 
 		const getConfiguration = vi.fn().mockResolvedValue({
+			okxRegion: 'global' as const,
 			alpaca: { configured: false, feed: 'delayed_sip' as const, paper: true }
 		});
 		const providerSettings = {
 			getConfiguration,
 			testConfiguration: vi.fn().mockResolvedValue({ valid: true as const }),
 			applyConfiguration: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: true, feed: 'delayed_sip' as const, paper: true }
 			}),
+			setOkxRegion: vi.fn(),
 			clearCredentials: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: false, feed: 'delayed_sip' as const, paper: true }
 			})
 		};
@@ -1821,6 +1874,7 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 	it('allows non-blocking Settings close during in-flight Alpaca apply and still refreshes instruments and reconnects when it settles', async () => {
 		await page.viewport(1280, 900);
 		let resolveApply!: (value: {
+			okxRegion: 'global';
 			alpaca: { configured: boolean; feed: 'iex'; paper: boolean };
 		}) => void;
 		let listInstrumentCalls = 0;
@@ -1866,18 +1920,22 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 
 		const providerSettings = {
 			getConfiguration: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: true, feed: 'delayed_sip' as const, paper: true }
 			}),
 			testConfiguration: vi.fn().mockResolvedValue({ valid: true as const }),
 			applyConfiguration: vi.fn(
 				() =>
-					new Promise<{ alpaca: { configured: boolean; feed: 'iex'; paper: boolean } }>(
-						(resolve) => {
-							resolveApply = resolve;
-						}
-					)
+					new Promise<{
+						okxRegion: 'global';
+						alpaca: { configured: boolean; feed: 'iex'; paper: boolean };
+					}>((resolve) => {
+						resolveApply = resolve;
+					})
 			),
+			setOkxRegion: vi.fn(),
 			clearCredentials: vi.fn().mockResolvedValue({
+				okxRegion: 'global' as const,
 				alpaca: { configured: false, feed: 'delayed_sip' as const, paper: true }
 			})
 		};
@@ -1923,7 +1981,10 @@ describe('DesktopChartPage (mocked Electron IPC)', () => {
 
 		// Settle the write in the background -> workspace still refreshes instruments & reconnects
 		const callsBefore = listInstrumentCalls;
-		resolveApply({ alpaca: { configured: true, feed: 'iex', paper: true } });
+		resolveApply({
+			okxRegion: 'global' as const,
+			alpaca: { configured: true, feed: 'iex', paper: true }
+		});
 		await vi.waitFor(() => {
 			expect(listInstrumentCalls).toBeGreaterThan(callsBefore);
 			expect(subscribes).toHaveLength(2);

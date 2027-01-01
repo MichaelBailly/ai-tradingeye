@@ -66,7 +66,7 @@ await $('button=Done').click();
 // The next startup scenario expects the harness's default market selection.
 await $('button=1D').click();
 await $('[data-testid="instrument-switcher-trigger"]').click();
-await $('button*=BTC/USD').click();
+await $('[data-instrument="KRAKEN:BTC/USD"]').click();
 await browser.waitUntil(
 	async () =>
 		(await $('[data-testid="desktop-chart-page"]').getAttribute('data-loaded-instrument')) ===

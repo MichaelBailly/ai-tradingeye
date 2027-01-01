@@ -1,14 +1,16 @@
+import { createOkxSnapshots } from './okx/snapshots.ts';
 import { isIpcError } from '#lib/ipc/client.ts';
 import type { DesktopCommands, DesktopHandlers } from '#lib/ipc/types.ts';
-import type { CandlesResponse } from '#lib/types/market.ts';
+import type { OkxRegion, DataProvider, CandlesResponse } from '#lib/types/market.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { filterAndRankInstruments } from '#lib/instruments/ranking.ts';
-import { isTimeframe, parseInstrumentId } from '#lib/types/market.ts';
+import { isAlpacaStock, isTimeframe, parseInstrumentId } from '#lib/types/market.ts';
 import type { AlpacaDataFeed, IpcErrorCode, LiveFrame, LiveToken } from '#lib/ipc/types.ts';
 import { createKrakenLiveHub, type KrakenLiveHub } from './kraken/liveHub.ts';
 import { createAlpacaConfig } from './alpaca/config.ts';
 import { AlpacaApiError } from './alpaca/client.ts';
-import { createDefaultProviderRegistry } from './providers/registry.ts';
+import { createOkxProvider } from './providers/okx.ts';
+import { createOtherProviders, createProviderRegistry } from './providers/registry.ts';
 import type { WebSocketFactory } from './providers/transport.ts';
 import { createCandleService } from './candles/service.ts';
 import { createInstrumentService } from './instruments/service.ts';
@@ -24,6 +26,8 @@ interface Settings {
 interface Transport {
 	fetch?: typeof fetch;
 	krakenWebSocketFactory?: WebSocketFactory;
+	okxWebSocketFactory?: WebSocketFactory;
+	okxWebSocketUrl?: string;
 	alpacaWebSocketFactory?: WebSocketFactory;
 }
 
@@ -52,70 +56,156 @@ function readToken(value: unknown): LiveToken {
 
 function createServices(
 	db: DatabaseSync,
-	settings: Settings | null,
+	settings: () => Settings | null,
 	transport: Transport,
-	krakenLiveHub: KrakenLiveHub
+	krakenLiveHub: KrakenLiveHub,
+	okxRegion: OkxRegion
 ) {
-	const controller = new AbortController();
-	const signal = controller.signal;
-	const registry = createDefaultProviderRegistry({
-		fetch: (input, init) =>
+	function request(signal: AbortSignal): typeof fetch {
+		return (input, init) =>
 			(transport.fetch ?? fetch)(input, {
 				...init,
 				signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal
-			}),
-		krakenLiveHub,
-		alpacaWebSocketFactory: transport.alpacaWebSocketFactory,
-		alpacaConfig: settings
-			? createAlpacaConfig({
-					apiKeyId: settings.keyId,
-					apiSecretKey: settings.secretKey,
-					dataFeed: settings.feed,
-					paper: settings.paper
-				})
-			: null
-	});
-	return {
-		registry,
-		candles: createCandleService({ db, registry, signal }),
-		instruments: createInstrumentService({ db, registry, signal }),
+			});
+	}
+	function otherProviders() {
+		const controller = new AbortController();
+		const config = settings();
+		const providers = createOtherProviders({
+			fetch: request(controller.signal),
+			krakenLiveHub,
+			alpacaWebSocketFactory: transport.alpacaWebSocketFactory,
+			alpacaConfig: config
+				? createAlpacaConfig({
+						apiKeyId: config.keyId,
+						apiSecretKey: config.secretKey,
+						dataFeed: config.feed,
+						paper: config.paper
+					})
+				: null
+		});
+
+		return {
+			controller,
+			providers,
+			candles: createCandleService({
+				db,
+				registry: createProviderRegistry(providers),
+				signal: controller.signal
+			})
+		};
+	}
+	function regionalProvider(region: OkxRegion) {
+		const controller = new AbortController();
+		const snapshots = createOkxSnapshots(db, region);
+		const provider = createOkxProvider(request(controller.signal), Date.now, region, {
+			onSnapshot: snapshots.save,
+			webSocketFactory: transport.okxWebSocketFactory,
+			url: transport.okxWebSocketUrl,
+			wireSymbol: (id) =>
+				db.prepare('SELECT wire_symbol FROM instruments WHERE id=? AND region=?').get(id, region)
+					?.wire_symbol as string | undefined
+		});
+		return {
+			controller,
+			provider,
+			region,
+			candles: createCandleService({
+				db,
+				registry: createProviderRegistry([provider]),
+				signal: controller.signal,
+				okxRegion: region,
+				snapshots
+			})
+		};
+	}
+	let other = otherProviders();
+	let regional = regionalProvider(okxRegion);
+	const requests = new Map<DataProvider, symbol>();
+	function build(refreshOkx = false) {
+		const [kraken, ...rest] = other.providers;
+		const registry = createProviderRegistry([kraken, regional.provider, ...rest]);
+		const { region, controller } = regional;
+		const signal = other.controller.signal;
+		return {
+			registry,
+			candles: regional.candles,
+			otherCandles: other.candles,
+			instruments: createInstrumentService({
+				db,
+				registry,
+				requests,
+				signalFor: (provider) => (provider === 'okx' ? controller.signal : signal),
+				okxRegion: region,
+				refreshOkx
+			})
+		};
+	}
+	const services = build();
+	function stopOther() {
+		other.controller.abort();
+		services.registry.getProvider('alpaca')?.liveHub.dispose?.();
+	}
+	function stopRegional() {
+		regional.controller.abort();
+		regional.provider.liveHub.dispose?.();
+	}
+	return Object.assign(services, {
+		changeOkxRegion(region: OkxRegion) {
+			stopRegional();
+			regional = regionalProvider(region);
+			Object.assign(services, build(true));
+		},
+		reconfigure() {
+			stopOther();
+			other = otherProviders();
+			Object.assign(services, build());
+		},
 		dispose() {
-			controller.abort();
-			registry.getProvider('alpaca')?.liveHub.dispose?.();
+			stopOther();
+			stopRegional();
 		}
-	};
+	});
 }
 
 export function createMarket(
 	db: DatabaseSync,
 	settings: () => Settings | null,
 	send: (frame: LiveFrame) => void,
-	transport: Transport = {}
+	transport: Transport = {},
+	okxRegion: () => OkxRegion = () => 'global'
 ) {
 	let services: ReturnType<typeof createServices> | undefined;
 	let active: ReturnType<typeof createDelivery> | undefined;
 	let generation = 0;
 	let kraken: KrakenLiveHub | undefined;
-	let activeIsAlpaca = false;
-	function reconfigure() {
-		if (activeIsAlpaca) {
+	let activeProvider: DataProvider | undefined;
+	function changeOkxRegion() {
+		if (activeProvider === 'okx') {
 			active?.stop();
 			active = undefined;
 		}
-		services?.dispose();
-		services = undefined;
+		services?.changeOkxRegion(okxRegion());
+	}
+	function reconfigure() {
+		if (activeProvider === 'alpaca') {
+			active?.stop();
+			active = undefined;
+		}
+		services?.reconfigure();
 	}
 	function reset() {
 		active?.stop();
 		active = undefined;
 		generation = 0;
-		reconfigure();
+		services?.dispose();
+		services = undefined;
 		kraken?.dispose?.();
 		kraken = undefined;
 	}
 	function getServices() {
 		kraken ??= createKrakenLiveHub({ webSocketFactory: transport.krakenWebSocketFactory });
-		return (services ??= createServices(db, settings(), transport, kraken));
+		return (services ??= createServices(db, settings, transport, kraken, okxRegion()));
 	}
 	function selection(args: DesktopCommands['load_candles']['args']) {
 		const parsed = parseInstrumentId(args.instrument);
@@ -135,12 +225,15 @@ export function createMarket(
 	}
 	const handlers = {
 		async list_instruments(args) {
-			const data = await getServices().instruments.getInstruments();
+			const data = await getServices().instruments.getInstruments(args.provider);
 			return args.query?.trim()
-				? { ...data, instruments: filterAndRankInstruments(data.instruments, args.query) }
+				? {
+						...data,
+						instruments: filterAndRankInstruments(data.instruments, args.query)
+					}
 				: data;
 		},
-		async load_candles(args): Promise<CandlesResponse> {
+		async load_candles(args, signal?: AbortSignal): Promise<CandlesResponse> {
 			const parsed = selection(args);
 			const service = getServices();
 			if (!service.registry.resolveInstrument(parsed.id)) {
@@ -163,11 +256,16 @@ export function createMarket(
 							isClosed: true
 						})),
 						stale: true,
-						error: 'Configure Alpaca to continue.'
+						error: isAlpacaStock(parsed.id)
+							? 'Configure Alpaca to continue.'
+							: 'No provider available for this instrument.'
 					};
 				fail('provider_unavailable', 'No provider available for this instrument.');
 			}
-			return service.candles.getCandles(args);
+			return (parsed.exchange === 'OKX' ? service.candles : service.otherCandles).getCandles({
+				...args,
+				signal
+			});
 		},
 		subscribe_live(args) {
 			const parsed = selection(args);
@@ -178,7 +276,7 @@ export function createMarket(
 				fail('subscription_superseded', 'Subscription has been superseded.');
 			generation = subscription.generation;
 			active?.stop();
-			activeIsAlpaca = provider.provider === 'alpaca';
+			activeProvider = provider.provider;
 			active = createDelivery(subscription, send);
 			active.start(provider.liveHub, parsed.id, args.timeframe);
 			return { subscription };
@@ -221,13 +319,19 @@ export function createMarket(
 		}
 	}
 	return {
+		changeOkxRegion,
 		reconfigure,
 		reset,
 		dispose: reset,
+		older: (args: DesktopCommands['backfill_history']['args'], signal: AbortSignal) =>
+			attempt(() => {
+				selection(args);
+				return getServices().candles.older(args, signal);
+			}),
 		listInstruments: (args: DesktopCommands['list_instruments']['args']) =>
 			attempt(() => handlers.list_instruments(args)),
-		loadCandles: (args: DesktopCommands['load_candles']['args']) =>
-			attempt(() => handlers.load_candles(args)),
+		loadCandles: (args: DesktopCommands['load_candles']['args'], signal?: AbortSignal) =>
+			attempt(() => handlers.load_candles(args, signal)),
 		subscribeLive: (args: DesktopCommands['subscribe_live']['args']) =>
 			attempt(() => handlers.subscribe_live(args)),
 		ackLive: (args: DesktopCommands['ack_live']['args']) => attempt(() => handlers.ack_live(args)),

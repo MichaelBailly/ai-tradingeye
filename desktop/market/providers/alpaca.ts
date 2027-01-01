@@ -1,13 +1,9 @@
-import {
-	ALPACA_US_EQUITY_EXCHANGES,
-	fetchAlpacaAssets,
-	isSupportedAlpacaExchange
-} from '../alpaca/assets.ts';
+import { fetchAlpacaAssets } from '../alpaca/assets.ts';
 import { fetchAlpacaBars } from '../alpaca/bars.ts';
 import { createAlpacaMarketClock, type AlpacaMarketClock } from '../alpaca/clock.ts';
 import type { AlpacaConfig } from '../alpaca/config.ts';
 import { createAlpacaLiveHub } from '../alpaca/liveHub.ts';
-import { parseInstrumentId } from '#lib/types/market.ts';
+import { ALPACA_US_EQUITY_EXCHANGES, isAlpacaStock } from '#lib/types/market.ts';
 import type { FetchFn, ReconnectScheduler, WebSocketFactory } from './transport.ts';
 import type { MarketDataProvider, ProviderCandleFetchParams, ProviderLiveHub } from './types.ts';
 
@@ -50,11 +46,7 @@ export function createAlpacaProvider(options: AlpacaProviderOptions): MarketData
 		synthesizesMonthlyFromDaily: false,
 		detectsSplitInvalidation: true,
 
-		ownsInstrument(instrumentId: string): boolean {
-			const parsed = parseInstrumentId(instrumentId);
-			if (!parsed || parsed.symbol.includes('/')) return false;
-			return isSupportedAlpacaExchange(parsed.exchange);
-		},
+		ownsInstrument: isAlpacaStock,
 
 		async fetchCatalog() {
 			return fetchAlpacaAssets({ config: options.config, fetch: options.fetch });

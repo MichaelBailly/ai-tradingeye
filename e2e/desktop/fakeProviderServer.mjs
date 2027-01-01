@@ -6,6 +6,15 @@ const BASE_TIME = 1_704_067_200; // 2024-01-01T00:00:00Z
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 const FAKE_ASSET_PAIRS = {
+	XBTUSDT: {
+		altname: 'XBTUSDT',
+		wsname: 'XBT/USDT',
+		base: 'XXBT',
+		quote: 'USDT',
+		pair_decimals: 1,
+		lot_decimals: 8,
+		status: 'online'
+	},
 	XXBTZUSD: {
 		altname: 'XBTUSD',
 		wsname: 'XBT/USD',
@@ -244,6 +253,9 @@ function buildAlpacaBars(symbol, timeframe) {
  */
 export async function startFakeProviderServer({ denseCandles = false } = {}) {
 	const wsClients = new Set();
+	const okxClients = new Set();
+	let okxHistory, okxFrame;
+	let okxRequests = 0;
 	let totalConnections = 0;
 	let krakenOhlcRequests = 0;
 	let krakenExtraDailyRow = null;
@@ -272,6 +284,10 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 		iexCloseOverride: null
 	};
 
+	const history = { mode: '', held: 0, cancelled: 0, cursors: [] };
+	let okxMode = 'online';
+	let modeHost, recentHost;
+	let gate;
 	const server = http.createServer(async (req, res) => {
 		const parsedUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
 		const pathname = parsedUrl.pathname;
@@ -336,6 +352,133 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 			return;
 		}
 
+		const okxPath = pathname.startsWith('/okx/') ? pathname.slice(pathname.indexOf('/', 5)) : '';
+		if (pathname === '/control/okx/mode') {
+			({ mode: okxMode, host: modeHost } = await readJsonBody(req));
+			gate?.resolve();
+			gate = okxMode === 'hold' ? Promise.withResolvers() : null;
+			res.end('{}');
+			return;
+		}
+		const okxHost = pathname.split('/')[2];
+		if (okxPath.endsWith('/instruments')) await gate?.promise;
+		const regionalMode = !modeHost || modeHost === okxHost ? okxMode : 'online';
+		if (pathname.startsWith('/okx/')) {
+			if (regionalMode === 'offline') {
+				res.writeHead(503);
+				res.end('{}');
+				return;
+			}
+		}
+		if (pathname === '/control/okx/history') {
+			if (req.method === 'POST') history.mode = parsedUrl.searchParams.get('mode');
+			res.end(JSON.stringify(history));
+			return;
+		}
+		if (history.mode === 'offline' && okxPath.startsWith('/api/v5/market/')) {
+			res.writeHead(503);
+			res.end('{}');
+			return;
+		}
+		if (okxPath === '/api/v5/market/history-candles') {
+			const data = [];
+			if (history.mode && parsedUrl.searchParams.get('bar') === '1H') {
+				const after = Number(parsedUrl.searchParams.get('after'));
+				history.cursors.push({ host: pathname.split('/')[2], after });
+				if (after === (BASE_TIME - 3600) * 1000 && history.mode === 'hold') {
+					history.held++;
+					res.on('close', () => {
+						history.cancelled++;
+					});
+					return;
+				}
+				if (after > (BASE_TIME - 7200) * 1000)
+					data.push([
+						String(after - 3600000),
+						'53000',
+						'54000',
+						'52000',
+						'53100',
+						'1',
+						'53100',
+						'53100',
+						'1'
+					]);
+			}
+			res.end(JSON.stringify({ code: '0', data }));
+			return;
+		}
+		if (pathname === '/control/okx/live') {
+			if (req.method === 'POST') {
+				const body = await readJsonBody(req);
+				if ('history' in body) okxHistory = body.history;
+				if ('frame' in body) okxFrame = body.frame;
+				for (const client of okxClients) {
+					if (body.disconnect) client.close();
+					else if (body.frame) client.sendText(JSON.stringify(body.frame));
+				}
+			}
+			res.end(
+				JSON.stringify({
+					subscriptions: [...okxClients].map((c) => c.arg),
+					requests: okxRequests,
+					recentHost,
+					sockets: [...okxClients].map((c) => c.host)
+				})
+			);
+			return;
+		}
+		if (okxPath === '/api/v5/public/instruments') {
+			res.end(
+				JSON.stringify({
+					code: '0',
+					data: [
+						{
+							instType: 'SPOT',
+							state: regionalMode === 'delisted' ? 'suspend' : 'live',
+							instId: 'BTC-USDT',
+							baseCcy: 'BTC',
+							quoteCcy: 'USDT',
+							tickSz: '0.25',
+							lotSz: '0.00000001'
+						}
+					]
+				})
+			);
+			return;
+		}
+		if (
+			okxPath === '/api/v5/market/candles' &&
+			parsedUrl.searchParams.get('instId') === 'BTC-USDT'
+		) {
+			recentHost = okxHost;
+			const bar = parsedUrl.searchParams.get('bar');
+			if (bar === '1H' && okxHistory) {
+				okxRequests++;
+				res.end(JSON.stringify({ code: '0', data: okxHistory }));
+				return;
+			}
+			const data = Array.from({ length: 6 }, (_, i) => {
+				const time =
+					bar === '1Mutc'
+						? Date.UTC(2024, i, 1)
+						: (BASE_TIME + i * { '1H': 3600, '4H': 14400, '1Dutc': 86400, '1Wutc': 604800 }[bar]) *
+							1000;
+				return [
+					String(time),
+					'53000',
+					'54000',
+					'52000',
+					pathname.startsWith('/okx/eea/') ? '53555.75' : '53123.25',
+					'12.5',
+					'664000',
+					'664000',
+					i === 5 ? '0' : '1'
+				];
+			});
+			res.end(JSON.stringify({ code: '0', data: data.reverse() }));
+			return;
+		}
 		if (pathname === '/kraken/0/public/AssetPairs') {
 			res.writeHead(200);
 			res.end(JSON.stringify({ error: [], result: FAKE_ASSET_PAIRS }));
@@ -527,7 +670,8 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 		const parsedUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
 		const isKraken = parsedUrl.pathname === '/kraken/ws';
 		const isAlpaca = parsedUrl.pathname.startsWith('/alpaca/ws/');
-		if (!isKraken && !isAlpaca) {
+		const isOkx = parsedUrl.pathname === '/okx/ws';
+		if (!isKraken && !isAlpaca && !isOkx) {
 			socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
 			socket.destroy();
 			return;
@@ -554,7 +698,7 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 
 		if (isKraken) {
 			totalConnections += 1;
-		} else {
+		} else if (isAlpaca) {
 			alpacaTotalConnections += 1;
 			alpacaConnectedFeeds.push(parsedUrl.pathname.replace('/alpaca/ws/', ''));
 			alpacaConfirmed.bars.clear();
@@ -565,8 +709,9 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 		let buffer = Buffer.alloc(0);
 		let closed = false;
 
-		const clientSet = isKraken ? wsClients : alpacaWsClients;
+		const clientSet = isKraken ? wsClients : isOkx ? okxClients : alpacaWsClients;
 		const client = {
+			host: parsedUrl.searchParams.get('host'),
 			sendText(text) {
 				if (closed || socket.destroyed) return;
 				socket.write(encodeWsFrame(0x1, Buffer.from(text, 'utf8')));
@@ -635,7 +780,16 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 				}
 				if (opcode === 0x1) {
 					try {
+						if (isOkx && payload.toString() === 'ping') {
+							client.sendText('pong');
+							continue;
+						}
 						const msg = JSON.parse(payload.toString('utf8'));
+						if (isOkx && msg.op === 'subscribe') {
+							client.arg = msg.args[0];
+							client.sendText(JSON.stringify({ event: 'subscribe', arg: client.arg }));
+							if (okxFrame) client.sendText(JSON.stringify(okxFrame));
+						}
 						if (isKraken) {
 							if (msg.method === 'subscribe' && msg.params?.channel === 'ohlc') {
 								subscriptions.push({
@@ -727,7 +881,7 @@ export async function startFakeProviderServer({ denseCandles = false } = {}) {
 		alpacaWsUrl: `ws://127.0.0.1:${port}/alpaca/ws`,
 		close: () =>
 			new Promise((resolve) => {
-				for (const client of [...wsClients, ...alpacaWsClients]) {
+				for (const client of [...wsClients, ...alpacaWsClients, ...okxClients]) {
 					client.close();
 				}
 				server.close(() => resolve());

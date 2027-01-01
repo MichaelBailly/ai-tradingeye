@@ -264,7 +264,9 @@ export async function importHistory(
 			const rows = dailyRows(await member(false), start, end);
 			signal.throwIfAborted();
 			transaction(db, () => {
-				const insert = db.prepare("INSERT OR IGNORE INTO candles VALUES(?,'1D',?,?,?,?,?,?,1)");
+				const insert = db.prepare(
+					"INSERT OR IGNORE INTO candles(instrument,timeframe,open_time,open,high,low,close,volume,is_closed) VALUES(?,'1D',?,?,?,?,?,?,1)"
+				);
 				for (const row of rows) insert.run(instrument, ...row);
 				db.prepare('INSERT OR REPLACE INTO archive_coverage VALUES(?,?,?,?)').run(
 					instrument,
