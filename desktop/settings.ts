@@ -8,7 +8,7 @@ import {
 	type DesktopPreferences
 } from '#lib/ipc/types.ts';
 import { DesktopIpcError, isRecord } from '#lib/ipc/client.ts';
-import { isValidChartSelection, parseResolvedExpression } from '#lib/expressions/index.ts';
+import { canonicalizeChartSelection } from '#lib/expressions/index.ts';
 import { OKX_REGIONS, type OkxRegion, isAlpacaStock, isTimeframe } from '#lib/types/market.ts';
 import { normalizeChartAppearance } from '#lib/chart/appearance.ts';
 import { isValidAppliedRsiSettings } from '#lib/indicators/appliedSettings.ts';
@@ -23,10 +23,13 @@ import {
 import { transaction } from './database.ts';
 
 function preferences(raw: unknown) {
+	const canonicalInstrument =
+		isRecord(raw) && typeof raw.instrument === 'string'
+			? canonicalizeChartSelection(raw.instrument)
+			: null;
 	if (
 		!isRecord(raw) ||
-		typeof raw.instrument !== 'string' ||
-		!isValidChartSelection(raw.instrument) ||
+		!canonicalInstrument ||
 		typeof raw.timeframe !== 'string' ||
 		!isTimeframe(raw.timeframe)
 	)
@@ -62,10 +65,9 @@ function preferences(raw: unknown) {
 		!['weak', 'strong'].includes(prefs.magnetMode.strength)
 	)
 		throw new DesktopIpcError('invalid_input', 'Invalid chart settings.');
-	const resolvedExpression = parseResolvedExpression(raw.instrument);
 	return {
 		...prefs,
-		instrument: resolvedExpression ? resolvedExpression.canonical : prefs.instrument,
+		instrument: canonicalInstrument,
 		appSkin: {
 			nightDrive: isRecord(raw.appSkin) && raw.appSkin.nightDrive === true,
 			animateEffects:

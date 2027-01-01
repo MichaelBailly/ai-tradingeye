@@ -1789,3 +1789,68 @@ it('keeps paste offsets distinct when an older overlapping save fails', async ()
 	await third;
 	expect(offsets).toEqual([20, 40, 60]);
 });
+
+it('canonicalizes Chart Expression identity across create and loadInstrument while isolating distinct selections', async () => {
+	const store = new Map<string, Drawing[]>();
+	const loadedKeys: string[] = [];
+	const createdKeys: string[] = [];
+	let seq = 0;
+
+	const editing = createDrawingEditing({
+		instrument: '((kraken:btc/usd  *  3) / 2)',
+		storage: null,
+		persistence: {
+			load: (instrument) => {
+				loadedKeys.push(instrument);
+				return Promise.resolve(structuredClone(store.get(instrument) ?? []));
+			},
+			create: (input) => {
+				createdKeys.push(input.instrument);
+				const saved: Drawing = {
+					...input,
+					locked: input.locked ?? false,
+					id: `saved-${++seq}`,
+					createdAt: seq,
+					updatedAt: seq
+				};
+				store.set(input.instrument, [...(store.get(input.instrument) ?? []), saved]);
+				return Promise.resolve(saved);
+			},
+			update: () => Promise.resolve(),
+			delete: () => Promise.resolve()
+		}
+	});
+
+	expect(get(editing).instrument).toBe('KRAKEN:BTC/USD * 3 / 2');
+
+	await editing.create({
+		type: 'rectangle',
+		points: rectangle.points,
+		style: DEFAULT_RECTANGLE_STYLE
+	});
+	expect(createdKeys).toEqual(['KRAKEN:BTC/USD * 3 / 2']);
+	expect(get(editing).drawings).toHaveLength(1);
+
+	// Equivalent spelling resolves to the same canonical key and retains the Drawing
+	await editing.loadInstrument('kraken:btc/usd*3/2');
+	expect(get(editing).instrument).toBe('KRAKEN:BTC/USD * 3 / 2');
+	expect(get(editing).drawings).toHaveLength(1);
+
+	// Ordinary Instrument and distinct grouping each have isolated Drawings
+	await editing.loadInstrument('KRAKEN:BTC/USD');
+	expect(get(editing).drawings).toHaveLength(0);
+
+	await editing.loadInstrument('KRAKEN:BTC/USD * (3 / 2)');
+	expect(get(editing).drawings).toHaveLength(0);
+
+	// Switching back via another equivalent spelling restores the original Chart Expression Drawing
+	await editing.loadInstrument('((KRAKEN:BTC-USD * 3) / 2)');
+	expect(get(editing).instrument).toBe('KRAKEN:BTC/USD * 3 / 2');
+	expect(get(editing).drawings).toHaveLength(1);
+	expect(loadedKeys).toEqual([
+		'KRAKEN:BTC/USD * 3 / 2',
+		'KRAKEN:BTC/USD',
+		'KRAKEN:BTC/USD * (3 / 2)',
+		'KRAKEN:BTC/USD * 3 / 2'
+	]);
+});

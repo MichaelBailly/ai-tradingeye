@@ -1,5 +1,4 @@
-import { parseResolvedExpression } from '#lib/expressions/index.ts';
-import { parseInstrumentId } from './market';
+import { canonicalizeChartSelection } from '#lib/expressions/index.ts';
 
 export const DRAWING_TYPES = [
 	'rectangle',
@@ -445,15 +444,13 @@ export function validateCreateDrawingInput(raw: unknown): ValidationResult<Creat
 	if (typeof raw.instrument !== 'string' || raw.instrument.trim().length === 0) {
 		return { ok: false, error: 'instrument must be a non-empty string.' };
 	}
-	const parsedInstrument = parseInstrumentId(raw.instrument);
-	const parsedExpression = parsedInstrument ? null : parseResolvedExpression(raw.instrument);
-	if (!parsedInstrument && !parsedExpression) {
+	const instrument = canonicalizeChartSelection(raw.instrument);
+	if (!instrument) {
 		return {
 			ok: false,
 			error: 'instrument must be an exchange-qualified identifier (e.g. KRAKEN:BTC/USD).'
 		};
 	}
-	const instrument = parsedInstrument ? parsedInstrument.id : parsedExpression!.canonical;
 	if (raw.locked !== undefined && typeof raw.locked !== 'boolean')
 		return { ok: false, error: 'locked must be a boolean.' };
 	const locked = raw.locked ?? false;

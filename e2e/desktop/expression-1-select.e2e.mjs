@@ -47,6 +47,30 @@ console.log(
 		}
 	);
 
+	// Create a Horizontal Line Drawing on OKX:BTC/USDT * 3 / 2 and verify persistence across Timeframes & equivalent spellings
+	const canvas = await $('[data-testid="candlestick-canvas"]');
+	await canvas.waitForDisplayed({ timeout: 10_000 });
+	await $('[data-testid="tool-horizontal-line"]').click();
+	await browser
+		.action('pointer', { parameters: { pointerType: 'mouse' } })
+		.move({ origin: canvas, x: 0, y: 0 })
+		.down()
+		.up()
+		.perform();
+
+	await browser.waitUntil(async () => Number(await page.getAttribute('data-drawing-count')) === 1, {
+		timeout: 10_000,
+		timeoutMsg: 'Expected Horizontal Line drawing to be persisted for OKX:BTC/USDT * 3 / 2'
+	});
+
+	// Equivalent spelling keeps the same Drawing attached
+	await $('[data-testid="instrument-switcher-trigger"]').click();
+	await $('[data-testid="instrument-search-input"]').setValue('((okx:btc-usdt * 3) / 2)');
+	await browser.keys('Enter');
+	await $('[data-testid="instrument-switcher-popover"]').waitForExist({ reverse: true });
+	assert.equal(await page.getAttribute('data-loaded-instrument'), 'OKX:BTC/USDT * 3 / 2');
+	assert.equal(await page.getAttribute('data-drawing-count'), '1');
+
 	const configDir = process.env.TRADINGEYE_E2E_CONFIG_DIR;
 	assert.ok(configDir, 'Expected TRADINGEYE_E2E_CONFIG_DIR to be set');
 	const prefsPath = path.join(configDir, 'preferences.json');
