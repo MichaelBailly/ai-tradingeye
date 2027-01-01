@@ -1,0 +1,390 @@
+import { ALPACA_US_EQUITY_EXCHANGES } from '#lib/types/market.ts';
+import {
+	MAX_EXPRESSION_LENGTH,
+	MAX_EXPRESSION_PAREN_DEPTH,
+	type BinaryOperator,
+	type ExpressionError,
+	type ExpressionResult,
+	type ParsedExpressionNode
+} from './types.ts';
+
+const EQUITY_EXCHANGES = new Set<string>(ALPACA_US_EQUITY_EXCHANGES);
+
+type TokenKind = 'number' | 'identifier' | 'operator' | 'lparen' | 'rparen' | 'eof';
+
+interface Token {
+	kind: TokenKind;
+	value: string;
+	start: number;
+	end: number;
+}
+
+function isDigit(ch: string): boolean {
+	return ch >= '0' && ch <= '9';
+}
+
+function isAlpha(ch: string): boolean {
+	return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+}
+
+function isIdentChar(ch: string): boolean {
+	return isAlpha(ch) || isDigit(ch) || ch === '.';
+}
+
+function fail(
+	code: ExpressionError['code'],
+	message: string,
+	start?: number,
+	end?: number
+): ExpressionResult<never> {
+	return { ok: false, error: { code, message, start, end } };
+}
+
+function tokenize(input: string): ExpressionResult<Token[]> {
+	if (input.length > MAX_EXPRESSION_LENGTH) {
+		return fail(
+			'limit_exceeded',
+			`Expression exceeds the maximum length of ${MAX_EXPRESSION_LENGTH} characters.`,
+			MAX_EXPRESSION_LENGTH,
+			input.length
+		);
+	}
+
+	const tokens: Token[] = [];
+	let i = 0;
+
+	while (i < input.length) {
+		const ch = input[i];
+
+		if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
+			i++;
+			continue;
+		}
+
+		if (ch === '+' || ch === '-' || ch === '*' || ch === '/') {
+			tokens.push({ kind: 'operator', value: ch, start: i, end: i + 1 });
+			i++;
+			continue;
+		}
+
+		if (ch === '(') {
+			tokens.push({ kind: 'lparen', value: '(', start: i, end: i + 1 });
+			i++;
+			continue;
+		}
+
+		if (ch === ')') {
+			tokens.push({ kind: 'rparen', value: ')', start: i, end: i + 1 });
+			i++;
+			continue;
+		}
+
+		// Number or identifier starting with a digit (e.g. 1.5, .5, or 1INCHUSD)
+		if (isDigit(ch) || (ch === '.' && i + 1 < input.length && isDigit(input[i + 1]))) {
+			const start = i;
+			let hasDot = false;
+			while (i < input.length && (isDigit(input[i]) || input[i] === '.')) {
+				if (input[i] === '.') {
+					if (hasDot) {
+						return fail('syntax', 'Invalid number literal.', start, i + 1);
+					}
+					hasDot = true;
+				}
+				i++;
+			}
+			// If immediately followed by letters and no dot was seen, treat as identifier (e.g. 1INCHUSD)
+			if (!hasDot && i < input.length && isAlpha(input[i])) {
+				while (i < input.length && isIdentChar(input[i])) {
+					i++;
+				}
+				tokens.push({ kind: 'identifier', value: input.slice(start, i), start, end: i });
+				continue;
+			}
+			if (i < input.length && isAlpha(input[i])) {
+				return fail('syntax', 'Invalid number literal.', start, i + 1);
+			}
+			tokens.push({ kind: 'number', value: input.slice(start, i), start, end: i });
+			continue;
+		}
+
+		// Identifier (possibly exchange-qualified: EXCHANGE:SYMBOL or CRYPTO_EXCHANGE:BASE/QUOTE)
+		if (isAlpha(ch)) {
+			const start = i;
+			while (i < input.length && isIdentChar(input[i])) {
+				i++;
+			}
+			if (i < input.length && input[i] === ':') {
+				const exchange = input.slice(start, i).toUpperCase();
+				i++; // consume ':'
+				const symStart = i;
+				while (i < input.length && isIdentChar(input[i])) {
+					i++;
+				}
+				if (i === symStart) {
+					return fail('syntax', 'Expected Instrument symbol after ":".', start, i);
+				}
+				// For non-equity exchanges (e.g. KRAKEN:BTC/USD or KRAKEN:BTC-USD), consume a single /QUOTE or -QUOTE
+				// when followed by an alphabetic quote segment not followed by ':'.
+				if (
+					!EQUITY_EXCHANGES.has(exchange) &&
+					i < input.length &&
+					(input[i] === '/' || input[i] === '-')
+				) {
+					const sepIndex = i;
+					let j = sepIndex + 1;
+					if (j < input.length && isAlpha(input[j])) {
+						while (j < input.length && (isAlpha(input[j]) || isDigit(input[j]))) {
+							j++;
+						}
+						if (j >= input.length || input[j] !== ':') {
+							i = j;
+						}
+					}
+				}
+			}
+			tokens.push({ kind: 'identifier', value: input.slice(start, i), start, end: i });
+			continue;
+		}
+
+		return fail('syntax', `Unexpected character "${ch}".`, i, i + 1);
+	}
+
+	tokens.push({ kind: 'eof', value: '', start: input.length, end: input.length });
+	return { ok: true, value: tokens };
+}
+
+export function evaluateConstantSubtree(node: ParsedExpressionNode): number | null {
+	switch (node.type) {
+		case 'number':
+			return node.value;
+		case 'instrument':
+			return null;
+		case 'unary': {
+			const inner = evaluateConstantSubtree(node.operand);
+			return inner === null ? null : -inner;
+		}
+		case 'binary': {
+			const left = evaluateConstantSubtree(node.left);
+			const right = evaluateConstantSubtree(node.right);
+			if (left === null || right === null) return null;
+			switch (node.operator) {
+				case '+':
+					return left + right;
+				case '-':
+					return left - right;
+				case '*':
+					return left * right;
+				case '/':
+					return right === 0 ? Number.NaN : left / right;
+			}
+		}
+	}
+}
+
+function validateAst(node: ParsedExpressionNode): ExpressionError | null {
+	let hasInstrument = false;
+
+	function walk(current: ParsedExpressionNode): ExpressionError | null {
+		switch (current.type) {
+			case 'number':
+				return null;
+			case 'instrument':
+				hasInstrument = true;
+				return null;
+			case 'unary':
+				return walk(current.operand);
+			case 'binary': {
+				const leftErr = walk(current.left);
+				if (leftErr) return leftErr;
+				const rightErr = walk(current.right);
+				if (rightErr) return rightErr;
+				if (current.operator === '/') {
+					const constDenom = evaluateConstantSubtree(current.right);
+					if (constDenom !== null && (constDenom === 0 || !Number.isFinite(constDenom))) {
+						return {
+							code: 'division_by_zero',
+							message: 'Division by zero is not allowed.',
+							start: current.right.start,
+							end: current.right.end
+						};
+					}
+				}
+				return null;
+			}
+		}
+	}
+
+	const err = walk(node);
+	if (err) return err;
+	if (!hasInstrument) {
+		return {
+			code: 'constant_only',
+			message: 'Expression must include at least one Instrument.',
+			start: node.start,
+			end: node.end
+		};
+	}
+	return null;
+}
+
+export function parseExpression(raw: string): ExpressionResult<ParsedExpressionNode> {
+	const trimmed = raw.trim();
+	if (!trimmed) {
+		return fail('syntax', 'Enter an Instrument or Chart Expression.', 0, 0);
+	}
+
+	const tokenized = tokenize(raw);
+	if (!tokenized.ok) return tokenized;
+
+	const tokens = tokenized.value;
+	let pos = 0;
+	let parenDepth = 0;
+
+	function peek(): Token {
+		return tokens[pos];
+	}
+
+	function consume(): Token {
+		return tokens[pos++];
+	}
+
+	function parseAddSub(): ExpressionResult<ParsedExpressionNode> {
+		let leftResult = parseMulDiv();
+		if (!leftResult.ok) return leftResult;
+		let left = leftResult.value;
+
+		while (peek().kind === 'operator' && (peek().value === '+' || peek().value === '-')) {
+			const op = consume().value as BinaryOperator;
+			const rightResult = parseMulDiv();
+			if (!rightResult.ok) return rightResult;
+			left = {
+				type: 'binary',
+				operator: op,
+				left,
+				right: rightResult.value,
+				start: left.start,
+				end: rightResult.value.end
+			};
+		}
+
+		return { ok: true, value: left };
+	}
+
+	function parseMulDiv(): ExpressionResult<ParsedExpressionNode> {
+		let leftResult = parseUnary();
+		if (!leftResult.ok) return leftResult;
+		let left = leftResult.value;
+
+		while (peek().kind === 'operator' && (peek().value === '*' || peek().value === '/')) {
+			const op = consume().value as BinaryOperator;
+			const rightResult = parseUnary();
+			if (!rightResult.ok) return rightResult;
+			left = {
+				type: 'binary',
+				operator: op,
+				left,
+				right: rightResult.value,
+				start: left.start,
+				end: rightResult.value.end
+			};
+		}
+
+		return { ok: true, value: left };
+	}
+
+	function parseUnary(): ExpressionResult<ParsedExpressionNode> {
+		if (peek().kind === 'operator' && peek().value === '-') {
+			const minus = consume();
+			const operandResult = parseUnary();
+			if (!operandResult.ok) return operandResult;
+			return {
+				ok: true,
+				value: {
+					type: 'unary',
+					operator: '-',
+					operand: operandResult.value,
+					start: minus.start,
+					end: operandResult.value.end
+				}
+			};
+		}
+		return parsePrimary();
+	}
+
+	function parsePrimary(): ExpressionResult<ParsedExpressionNode> {
+		const token = peek();
+
+		if (token.kind === 'number') {
+			consume();
+			const value = Number(token.value);
+			if (!Number.isFinite(value)) {
+				return fail('syntax', `Invalid number "${token.value}".`, token.start, token.end);
+			}
+			return {
+				ok: true,
+				value: {
+					type: 'number',
+					value,
+					raw: token.value,
+					start: token.start,
+					end: token.end
+				}
+			};
+		}
+
+		if (token.kind === 'identifier') {
+			consume();
+			return {
+				ok: true,
+				value: {
+					type: 'instrument',
+					raw: token.value,
+					start: token.start,
+					end: token.end
+				}
+			};
+		}
+
+		if (token.kind === 'lparen') {
+			const openParen = consume();
+			parenDepth++;
+			if (parenDepth > MAX_EXPRESSION_PAREN_DEPTH) {
+				return fail(
+					'limit_exceeded',
+					`Parentheses cannot be nested more than ${MAX_EXPRESSION_PAREN_DEPTH} levels deep.`,
+					openParen.start,
+					openParen.end
+				);
+			}
+			const inner = parseAddSub();
+			if (!inner.ok) return inner;
+			if (peek().kind !== 'rparen') {
+				return fail('syntax', 'Expected closing parenthesis ")".', openParen.start, peek().end);
+			}
+			consume();
+			parenDepth--;
+			return inner;
+		}
+
+		if (token.kind === 'eof') {
+			return fail('syntax', 'Unexpected end of expression.', token.start, token.end);
+		}
+
+		return fail('syntax', `Unexpected token "${token.value}".`, token.start, token.end);
+	}
+
+	const parsed = parseAddSub();
+	if (!parsed.ok) return parsed;
+
+	if (peek().kind !== 'eof') {
+		const extra = peek();
+		return fail('syntax', `Unexpected token "${extra.value}".`, extra.start, extra.end);
+	}
+
+	const validationError = validateAst(parsed.value);
+	if (validationError) {
+		return { ok: false, error: validationError };
+	}
+
+	return parsed;
+}
