@@ -74,7 +74,7 @@ function setup() {
 }
 
 describe('Fibonacci Retracement controller projection', () => {
-	it('projects scale-coupled level prices and skips non-positive linear extensions without changing Auto fitting', () => {
+	it('projects scale-coupled level prices including negative linear extensions without changing Auto fitting', () => {
 		const { controller, editing, drawing } = setup();
 		drawing.style.levels.push({ ratio: -1, enabled: true, color: '#ffffff' });
 		const before = controller.getRenderState().priceScale;
@@ -84,7 +84,8 @@ describe('Fibonacci Retracement controller projection', () => {
 				{ ratio: 0, price: 100 },
 				{ ratio: 0.5, price: 250 },
 				{ ratio: 1, price: 400 },
-				{ ratio: 2, price: 700 }
+				{ ratio: 2, price: 700 },
+				{ ratio: -1, price: -200 }
 			]
 		});
 		expect(controller.getRenderState().priceScale).toEqual(before);
@@ -211,7 +212,7 @@ describe('Fibonacci Retracement selection', () => {
 });
 
 describe('Fibonacci Retracement direct manipulation', () => {
-	it('preserves the linear price range when a move reaches the positive price floor', () => {
+	it('preserves the linear price range when a move crosses zero into negative prices', () => {
 		const { controller, editing, drawing, release } = setup();
 		editing.replace('KRAKEN:BTC/USD', [drawing]);
 		press(controller, slotX(controller, 2), scaleY(controller, 200));
@@ -219,9 +220,8 @@ describe('Fibonacci Retracement direct manipulation', () => {
 
 		const moved = release();
 		expect(moved?.points.map((point) => point.time)).toEqual([1704240000, 1704672000]);
-		expect(moved?.points[0].price).toBeGreaterThanOrEqual(1e-12);
-		expect(moved?.points[0].price).toBeCloseTo(1e-12, 14);
-		expect(moved?.points[1]?.price).toBeCloseTo(300, 10);
+		expect(moved?.points[0].price).toBeCloseTo(-50, 10);
+		expect(moved?.points[1]?.price).toBeCloseTo(250, 10);
 		expect(moved!.points[1]!.price - moved!.points[0].price).toBeCloseTo(300, 10);
 	});
 
@@ -325,7 +325,8 @@ describe('Fibonacci Retracement settings', () => {
 			levels: [
 				{ ratio: 0, price: 400 },
 				{ ratio: 0.5, price: 250 },
-				{ ratio: 1, price: 100 }
+				{ ratio: 1, price: 100 },
+				{ ratio: 2, price: -200 }
 			]
 		});
 		expect(controller.getRenderState().drawings[0].points).toEqual(drawing.points);

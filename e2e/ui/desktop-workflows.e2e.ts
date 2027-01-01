@@ -676,7 +676,7 @@ test('places, drags, edits, copies, and deletes a Horizontal Line Drawing', asyn
 
 	const priceInput = modal.getByTestId('settings-price-1');
 	const initialPrice = Number(await priceInput.inputValue());
-	await priceInput.fill('-5');
+	await priceInput.fill('abc');
 	await modal.getByTestId('settings-apply-coordinates').click();
 	await expect(modal.getByTestId('settings-coordinates-error')).toBeVisible();
 
@@ -1721,4 +1721,154 @@ test('explains undefined-calculation gaps in AAPL / (NVDA - 100), resets Indicat
 	await expect(page.getByTestId('legend-gap-reason')).toHaveCount(0);
 	await expect(page.getByTestId('rsi-readout')).not.toContainText('RSI (14) —');
 	await expect(page.getByTestId('bollinger-readout')).not.toContainText('Middle —');
+});
+
+test('creates, edits, and snaps Drawings at zero and negative prices across Timeframes while preserving positive-price Drawings', async ({
+	page
+}) => {
+	await installMockDesktopIpc(page);
+	await page.goto('/');
+
+	const chartPage = page.getByTestId('desktop-chart-page');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+
+	// Switch to a signed Chart Expression whose candles span negative and positive prices
+	await page.getByTestId('instrument-switcher-trigger').click();
+	await page.getByTestId('instrument-search-input').fill('BTCUSD - 42930');
+	await page.getByTestId('instrument-search-input').press('Enter');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD - 42930');
+
+	const canvas = page.getByTestId('candlestick-canvas');
+	const box = (await canvas.boundingBox())!;
+
+	// 1. Enable Strong Magnet Mode and place a Horizontal Line snapping to a negative OHLC value
+	await page.getByRole('button', { name: 'Magnet strength' }).click();
+	await page.getByRole('menuitemradio', { name: 'Strong' }).click();
+	await page.getByTestId('tool-horizontal-line').click();
+	await page.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.5);
+	await page.mouse.down();
+	await page.mouse.up();
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '1');
+
+	// Edit the Horizontal Line via Settings modal to 0 and then to a negative price
+	await page
+		.getByTestId('horizontal-line-floating-toolbar')
+		.getByTestId('toolbar-settings-btn')
+		.click();
+	const hlineModal = page.getByTestId('horizontal-line-settings-modal');
+	await expect(hlineModal).toBeVisible();
+	const hlinePrice = hlineModal.getByTestId('settings-price-1');
+	const snappedPrice = Number(await hlinePrice.inputValue());
+	expect(snappedPrice).toBeLessThanOrEqual(0);
+
+	await hlinePrice.fill('0');
+	await hlineModal.getByTestId('settings-apply-coordinates').click();
+	await expect(hlineModal.getByTestId('settings-coordinates-error')).toHaveCount(0);
+
+	await hlinePrice.fill('-125.5');
+	await hlineModal.getByTestId('settings-apply-coordinates').click();
+	await expect(hlineModal.getByTestId('settings-coordinates-error')).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await expect(hlineModal).toHaveCount(0);
+
+	// Turn off Magnet Mode for free placement of Rectangle, Ray, and Fibonacci Retracement
+	await page.getByRole('button', { name: 'Magnet Mode', exact: true }).click();
+
+	// 2. Create a Rectangle and set cross-zero anchors (-150 and +25) via Settings modal
+	await page.getByTestId('tool-rectangle').click();
+	await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.35);
+	await page.mouse.down();
+	await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.65, { steps: 5 });
+	await page.mouse.up();
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '2');
+
+	await page.getByTestId('rectangle-floating-toolbar').getByTestId('toolbar-settings-btn').click();
+	const rectModal = page.getByTestId('rectangle-settings-modal');
+	await expect(rectModal).toBeVisible();
+	await rectModal.getByTestId('settings-price-1').fill('-150');
+	await rectModal.getByTestId('settings-price-2').fill('25');
+	await rectModal.getByTestId('settings-apply-coordinates').click();
+	await expect(rectModal.getByTestId('settings-coordinates-error')).toHaveCount(0);
+	await page.keyboard.press('Escape');
+
+	// 3. Create a Ray with negative and zero anchors (-200 -> 0)
+	await page.getByTestId('tool-ray').click();
+	await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.6);
+	await page.mouse.down();
+	await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.4, { steps: 5 });
+	await page.mouse.up();
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '3');
+
+	await page.getByTestId('ray-floating-toolbar').getByTestId('toolbar-settings-btn').click();
+	const rayModal = page.getByTestId('ray-settings-modal');
+	await expect(rayModal).toBeVisible();
+	await rayModal.getByTestId('settings-price-1').fill('-200');
+	await rayModal.getByTestId('settings-price-2').fill('0');
+	await rayModal.getByTestId('settings-apply-coordinates').click();
+	await expect(rayModal.getByTestId('settings-coordinates-error')).toHaveCount(0);
+	await page.keyboard.press('Escape');
+
+	// 4. Create a Fibonacci Retracement spanning across zero (-100 -> +100)
+	await page.getByTestId('tool-fibonacci-retracement').click();
+	await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.7);
+	await page.mouse.down();
+	await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.3, { steps: 5 });
+	await page.mouse.up();
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '4');
+
+	await page.getByTestId('fibonacci-floating-toolbar').getByTestId('toolbar-settings-btn').click();
+	const fibModal = page.getByTestId('fibonacci-settings-modal');
+	await expect(fibModal).toBeVisible();
+	await fibModal.getByRole('tab', { name: 'Coordinates' }).click();
+	await fibModal.getByTestId('settings-price-1').fill('-100');
+	await fibModal.getByTestId('settings-price-2').fill('100');
+	await fibModal.getByTestId('settings-apply-coordinates').click();
+	await expect(fibModal.getByTestId('settings-coordinates-error')).toHaveCount(0);
+	await page.keyboard.press('Escape');
+
+	// 5. Switch Timeframe (1D -> 4H) and verify all 4 signed Drawings & anchors are preserved
+	await page.getByRole('button', { name: '4H', exact: true }).click();
+	await expect(chartPage).toHaveAttribute('data-loaded-timeframe', '4H');
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '4');
+
+	const persistedSigned = await page.evaluate(async () => {
+		const res = await (
+			window as unknown as {
+				desktop: {
+					invoke: (
+						command: string,
+						args: Record<string, unknown>
+					) => Promise<{
+						drawings: Array<{
+							instrument: string;
+							type: string;
+							points: Array<{ price: number }>;
+						}>;
+					}>;
+				};
+			}
+		).desktop.invoke('list_drawings', { instrument: 'KRAKEN:BTC/USD - 42930' });
+		return res.drawings;
+	});
+	expect(
+		persistedSigned.map((d) => ({ type: d.type, prices: d.points.map((p) => p.price) }))
+	).toEqual([
+		{ type: 'horizontal_line', prices: [-125.5] },
+		{ type: 'rectangle', prices: [-150, 25] },
+		{ type: 'ray', prices: [-200, 0] },
+		{ type: 'fibonacci_retracement', prices: [-100, 100] }
+	]);
+
+	// 6. Switch back to ordinary positive-price Instrument and confirm positive Drawings still work
+	await page.getByTestId('instrument-switcher-trigger').click();
+	await page.getByTestId('instrument-search-input').fill('KRAKEN:BTC/USD');
+	await page.locator('[data-instrument="KRAKEN:BTC/USD"]').click();
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '0');
+
+	await page.getByTestId('tool-horizontal-line').click();
+	await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+	await page.mouse.down();
+	await page.mouse.up();
+	await expect(chartPage).toHaveAttribute('data-drawing-count', '1');
 });

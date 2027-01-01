@@ -199,8 +199,11 @@ export class ChartController {
 			const y = this.model.priceToY(point.price);
 			if (!Number.isFinite(y)) return null;
 			const price = this.model.yToPrice(y + offsetPx);
-			if (!Number.isFinite(price) || price <= 0) return null;
-			return { ...structuredClone(snapshot), points: [{ time: point.time, price }] };
+			if (!Number.isFinite(price) || (priceScale.mode === 'log' && price <= 0)) return null;
+			return {
+				...structuredClone(snapshot),
+				points: [{ time: point.time, price: price === 0 ? 0 : price }]
+			};
 		}
 		const points = snapshot.points.map((point) => {
 			if (!Number.isFinite(point.price) || (priceScale.mode === 'log' && point.price <= 0)) {
@@ -218,9 +221,9 @@ export class ChartController {
 				!Number.isFinite(time) ||
 				time < 0 ||
 				!Number.isFinite(price) ||
-				price <= 0
+				(priceScale.mode === 'log' && price <= 0)
 				? null
-				: { time, price };
+				: { time, price: price === 0 ? 0 : price };
 		});
 		const firstPoint = points[0];
 		const secondPoint = points[1];

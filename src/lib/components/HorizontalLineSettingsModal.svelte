@@ -66,10 +66,7 @@
 		if (!Number.isFinite(parsed)) {
 			return { ok: false, error: 'Price must be a valid number.' };
 		}
-		if (parsed <= 0) {
-			return { ok: false, error: 'Price must be greater than 0.' };
-		}
-		return { ok: true, value: parsed };
+		return { ok: true, value: parsed === 0 ? 0 : parsed };
 	}
 
 	// Track canonical drawing identity so optimistic-to-saved ID swaps do not reset unsaved drafts.

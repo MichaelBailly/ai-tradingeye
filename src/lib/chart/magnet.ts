@@ -39,9 +39,11 @@ export function resolveMagnetTarget(
 	let target: MagnetTarget | null = null;
 	let distance = Infinity;
 	// Strict improvement preserves the specified high, low, open, close tie order.
-	for (const price of [candle.high, candle.low, candle.open, candle.close]) {
+	for (const rawPrice of [candle.high, candle.low, candle.open, candle.close]) {
+		if (!Number.isFinite(rawPrice) || (priceScale.mode === 'log' && rawPrice <= 0)) continue;
+		const price = rawPrice === 0 ? 0 : rawPrice;
 		const y = priceToY(price, priceScale.min, priceScale.max, layout.plotHeight, priceScale.mode);
-		if (!Number.isFinite(y) || y < 0 || y >= layout.plotHeight || price <= 0) continue;
+		if (!Number.isFinite(y) || y < 0 || y >= layout.plotHeight) continue;
 		const nextDistance = Math.abs(y - pointer.y);
 		if (nextDistance < distance) {
 			distance = nextDistance;

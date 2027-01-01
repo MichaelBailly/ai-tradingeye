@@ -56,12 +56,12 @@ describe('HorizontalLineSettingsModal', () => {
 		await expect.element(priceInput).toHaveValue('250.5');
 		await expect.element(applyBtn).toBeDisabled();
 
-		// Reject non-positive and non-numeric prices
-		await priceInput.fill('0');
+		// Reject empty and non-numeric prices
+		await priceInput.fill('');
 		await applyBtn.click();
 		await expect
 			.element(page.getByTestId('settings-coordinates-error'))
-			.toHaveTextContent('Price must be greater than 0.');
+			.toHaveTextContent('Price is required.');
 		expect(onCommitPoints).not.toHaveBeenCalled();
 
 		await priceInput.fill('abc');
@@ -71,7 +71,15 @@ describe('HorizontalLineSettingsModal', () => {
 			.toHaveTextContent('Price must be a valid number.');
 		expect(onCommitPoints).not.toHaveBeenCalled();
 
-		// Valid positive price commits and preserves original stored timestamp
+		// Zero, negative, and positive prices commit and preserve original stored timestamp
+		await priceInput.fill('0');
+		await applyBtn.click();
+		expect(onCommitPoints).toHaveBeenCalledWith([{ time: 1704067200, price: 0 }]);
+
+		await priceInput.fill('-12.5');
+		await applyBtn.click();
+		expect(onCommitPoints).toHaveBeenCalledWith([{ time: 1704067200, price: -12.5 }]);
+
 		await priceInput.fill('312.75');
 		await applyBtn.click();
 		expect(onCommitPoints).toHaveBeenCalledWith([{ time: 1704067200, price: 312.75 }]);
