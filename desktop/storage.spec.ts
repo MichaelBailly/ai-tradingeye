@@ -383,3 +383,120 @@ INSERT INTO candles(instrument,timeframe,open_time,open,high,low,close,volume,is
 		rmSync(dir, { recursive: true });
 	}
 });
+
+it('persists Drawings by canonical Chart Expression identity, isolates distinct expressions and ordinary Instruments, and survives reopen', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'expr-drawings-'));
+	const file = join(dir, 'drawings.db');
+	try {
+		const db = openDatabase(file);
+		const drawings = createDrawings(db);
+
+		const createdExpr = drawings.createDrawing({
+			input: {
+				instrument: '((okx:btc/usdt  *  3) / 2)',
+				type: 'horizontal_line',
+				points: [{ time: 1_704_067_200, price: 80_000 }],
+				style: DEFAULT_HORIZONTAL_LINE_STYLE
+			}
+		});
+		expect(createdExpr.instrument).toBe('OKX:BTC/USDT * 3 / 2');
+
+		// Cosmetic variations (case, spacing, redundant parens, delimiter) share Drawings
+		for (const equivalent of [
+			'OKX:BTC/USDT * 3 / 2',
+			'okx:btc/usdt*3/2',
+			'((OKX:BTC/USDT * 3) / 2)',
+			'OKX:BTC-USDT * 3 / 2'
+		]) {
+			const listed = drawings.listDrawings({ instrument: equivalent });
+			expect(listed.instrument).toBe('OKX:BTC/USDT * 3 / 2');
+			expect(listed.drawings).toHaveLength(1);
+			expect(listed.drawings[0].id).toBe(createdExpr.id);
+		}
+
+		// Ordinary Instrument, meaningful grouping, operand order, reciprocal rewrite, and Exchange change isolate Drawings
+		for (const distinct of [
+			'OKX:BTC/USDT',
+			'OKX:BTC/USDT * (3 / 2)',
+			'3 * OKX:BTC/USDT / 2',
+			'OKX:BTC/USDT * 3 * (1 / 2)',
+			'KRAKEN:BTC/USDT * 3 / 2'
+		]) {
+			expect(drawings.listDrawings({ instrument: distinct }).drawings).toEqual([]);
+		}
+
+		// Reversed ratios and algebraic rewrites own separate Drawings
+		const ratioForward = drawings.createDrawing({
+			input: {
+				instrument: 'NASDAQ:AAPL / NASDAQ:NVDA',
+				type: 'horizontal_line',
+				points: [{ time: 1_704_067_200, price: 2 }],
+				style: DEFAULT_HORIZONTAL_LINE_STYLE
+			}
+		});
+		expect(drawings.listDrawings({ instrument: 'NASDAQ:NVDA / NASDAQ:AAPL' }).drawings).toEqual([]);
+		expect(
+			drawings.listDrawings({ instrument: 'NASDAQ:AAPL * (1 / NASDAQ:NVDA)' }).drawings
+		).toEqual([]);
+		expect(drawings.listDrawings({ instrument: '(nasdaq:aapl/nasdaq:nvda)' }).drawings).toEqual([
+			expect.objectContaining({ id: ratioForward.id })
+		]);
+
+		// Ordinary Instrument Drawings remain isolated from Chart Expression Drawings
+		const createdPlain = drawings.createDrawing({
+			input: {
+				instrument: 'okx:btc-usdt',
+				type: 'horizontal_line',
+				points: [{ time: 1_704_067_200, price: 50_000 }],
+				style: DEFAULT_HORIZONTAL_LINE_STYLE
+			}
+		});
+		expect(createdPlain.instrument).toBe('OKX:BTC/USDT');
+		expect(drawings.listDrawings({ instrument: 'OKX:BTC/USDT' }).drawings).toEqual([
+			expect.objectContaining({ id: createdPlain.id })
+		]);
+		expect(drawings.listDrawings({ instrument: 'OKX:BTC/USDT * 3 / 2' }).drawings).toEqual([
+			expect.objectContaining({ id: createdExpr.id })
+		]);
+
+		// Reject unqualified, constant-only, and divide-by-zero keys
+		for (const invalid of ['BTCUSD * 3 / 2', '3 * 2', 'KRAKEN:BTC/USD / 0', 'not valid']) {
+			expect(() => drawings.listDrawings({ instrument: invalid })).toThrow();
+			expect(() =>
+				drawings.createDrawing({
+					input: {
+						instrument: invalid,
+						type: 'horizontal_line',
+						points: [{ time: 1_704_067_200, price: 100 }],
+						style: DEFAULT_HORIZONTAL_LINE_STYLE
+					}
+				})
+			).toThrow();
+		}
+
+		db.close();
+
+		// Reopen database and verify persisted ownership
+		const reopened = openDatabase(file);
+		try {
+			const reopenedDrawings = createDrawings(reopened);
+			expect(
+				reopenedDrawings.listDrawings({ instrument: 'OKX:BTC/USDT * 3 / 2' }).drawings
+			).toEqual([
+				expect.objectContaining({ id: createdExpr.id, instrument: 'OKX:BTC/USDT * 3 / 2' })
+			]);
+			expect(reopenedDrawings.listDrawings({ instrument: 'OKX:BTC/USDT' }).drawings).toEqual([
+				expect.objectContaining({ id: createdPlain.id, instrument: 'OKX:BTC/USDT' })
+			]);
+			expect(
+				reopenedDrawings.listDrawings({ instrument: 'NASDAQ:AAPL / NASDAQ:NVDA' }).drawings
+			).toEqual([
+				expect.objectContaining({ id: ratioForward.id, instrument: 'NASDAQ:AAPL / NASDAQ:NVDA' })
+			]);
+		} finally {
+			reopened.close();
+		}
+	} finally {
+		rmSync(dir, { recursive: true });
+	}
+});

@@ -8,6 +8,7 @@ export {
 } from './editing.ts';
 export { evaluateExpressionCandle } from './evaluator.ts';
 export {
+	canonicalizeChartSelection,
 	collectExpressionInstruments,
 	formatCanonicalExpression,
 	isChartExpression,
