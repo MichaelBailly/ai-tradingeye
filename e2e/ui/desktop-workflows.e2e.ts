@@ -696,3 +696,103 @@ test('places, drags, edits, copies, and deletes a Horizontal Line Drawing', asyn
 	await toolbar.getByTestId('toolbar-delete-btn').click();
 	await expect(chart).toHaveAttribute('data-drawing-count', '1');
 });
+
+test('charts a single-Instrument arithmetic expression, updates live Forming Candles, suppresses volume, and restores ordinary charts on switch back', async ({
+	page
+}) => {
+	await installMockDesktopIpc(page, { alpacaConfigured: true });
+	await page.goto('/');
+
+	const chartPage = page.getByTestId('desktop-chart-page');
+	const chartContainer = page.locator('.chart-container');
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+	await expect(page.getByTestId('legend-volume')).toBeVisible();
+	await expect(chartContainer).toHaveAttribute('data-hide-volume', 'false');
+
+	const baseClose = Number(await chartPage.getAttribute('data-latest-close'));
+	expect(baseClose).toBeGreaterThan(0);
+
+	// Open switcher and verify invalid expressions are rejected inline without replacing selection
+	await page.getByTestId('instrument-switcher-trigger').click();
+	const searchInput = page.getByTestId('instrument-search-input');
+	for (const invalid of ['BTCUSD / 0', '42', 'BTCUSD *']) {
+		await searchInput.fill(invalid);
+		await searchInput.press('Enter');
+		await expect(page.getByTestId('expression-error')).toBeVisible();
+		await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+	}
+
+	// Enter BTCUSD * 3 / 2 and verify 1.5x scaling + volume suppression
+	await searchInput.fill('BTCUSD * 3 / 2');
+	await searchInput.press('Enter');
+
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD * 3 / 2');
+	await expect(chartPage).toHaveAttribute('data-latest-close', String((baseClose * 3) / 2));
+	await expect(page.getByTestId('legend-volume')).toHaveCount(0);
+	await expect(chartContainer).toHaveAttribute('data-hide-volume', 'true');
+
+	// Verify IndicatorsMenu shows volume-dependent note while price-based Indicators remain usable
+	await page.getByRole('button', { name: 'Indicators' }).click();
+	await expect(page.getByTestId('indicators-volume-unavailable-note')).toBeVisible();
+	await page.keyboard.press('Escape');
+
+	// Push live Forming Candle update on KRAKEN:BTC/USD and verify 1.5x live scaling
+	const ts = await page.evaluate(() =>
+		(
+			window as unknown as {
+				__MOCK_DESKTOP__: {
+					getTimestamps: () => { currentDayOpenSec: number };
+				};
+			}
+		).__MOCK_DESKTOP__.getTimestamps()
+	);
+	await page.evaluate((openTime) => {
+		(
+			window as unknown as {
+				__MOCK_DESKTOP__: { pushLiveFrame: (seq: number, records: unknown[]) => void };
+			}
+		).__MOCK_DESKTOP__.pushLiveFrame(2, [
+			{
+				kind: 'ohlc',
+				update: {
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe: '1D',
+					volumeMode: 'total',
+					openTime,
+					open: 42000,
+					high: 45000,
+					low: 41000,
+					close: 44000,
+					volume: 120
+				}
+			}
+		]);
+	}, ts.currentDayOpenSec);
+
+	await expect(chartPage).toHaveAttribute('data-latest-close', '66000');
+
+	// Switch Timeframes and exercise pan/zoom on the expression chart
+	for (const tf of ['1H', '4H', '1W', '1M'] as const) {
+		await page.getByTestId(`timeframe-btn-${tf}`).click();
+		await expect(chartPage).toHaveAttribute('data-loaded-timeframe', tf);
+		await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD * 3 / 2');
+	}
+
+	const canvas = page.getByTestId('candlestick-canvas');
+	const box = await canvas.boundingBox();
+	if (!box) throw new Error('Missing canvas bounding box');
+	await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+	await page.mouse.wheel(0, -120);
+	await page.mouse.down();
+	await page.mouse.move(box.x + box.width * 0.65, box.y + box.height * 0.5, { steps: 3 });
+	await page.mouse.up();
+
+	// Switch back to plain KRAKEN:BTC/USD via plain Pair search and verify volume is restored
+	await page.getByTestId('instrument-switcher-trigger').click();
+	await page.getByTestId('instrument-search-input').fill('BTC/USD');
+	await page.getByTestId('instrument-search-input').press('Enter');
+
+	await expect(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD');
+	await expect(page.getByTestId('legend-volume')).toBeVisible();
+	await expect(chartContainer).toHaveAttribute('data-hide-volume', 'false');
+});

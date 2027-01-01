@@ -115,25 +115,19 @@ describe('Chart Expressions', () => {
 		const addMul = resolveChartExpression('AAPL + 2 * 3', CATALOG);
 		expect(addMul.ok).toBe(true);
 		if (!addMul.ok) return;
-		expect(
-			evaluateExpressionCandle(addMul.value.ast, { 'NASDAQ:AAPL': candle })?.open
-		).toBe(16);
+		expect(evaluateExpressionCandle(addMul.value.ast, { 'NASDAQ:AAPL': candle })?.open).toBe(16);
 
 		// Left-to-right subtraction: (10 - 3) - 2 = 5 (not 10 - (3 - 2) = 9)
 		const subAssoc = resolveChartExpression('AAPL - 3 - 2', CATALOG);
 		expect(subAssoc.ok).toBe(true);
 		if (!subAssoc.ok) return;
-		expect(
-			evaluateExpressionCandle(subAssoc.value.ast, { 'NASDAQ:AAPL': candle })?.open
-		).toBe(5);
+		expect(evaluateExpressionCandle(subAssoc.value.ast, { 'NASDAQ:AAPL': candle })?.open).toBe(5);
 
 		// Parentheses override precedence: (10 + 2) * 0.5 = 6
 		const parens = resolveChartExpression('(AAPL + 2) * 0.5', CATALOG);
 		expect(parens.ok).toBe(true);
 		if (!parens.ok) return;
-		expect(
-			evaluateExpressionCandle(parens.value.ast, { 'NASDAQ:AAPL': candle })?.open
-		).toBe(6);
+		expect(evaluateExpressionCandle(parens.value.ast, { 'NASDAQ:AAPL': candle })?.open).toBe(6);
 
 		// Unary negative flips high and low bounds: -[8, 12] = [-12, -8]
 		const negated = resolveChartExpression('-AAPL', CATALOG);

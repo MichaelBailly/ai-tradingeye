@@ -7,11 +7,7 @@ export {
 	parseResolvedExpression
 } from './identity.ts';
 export { evaluateConstantSubtree, parseExpression } from './parser.ts';
-export {
-	isExpressionDraft,
-	matchInstrumentOperand,
-	resolveChartExpression
-} from './resolve.ts';
+export { isExpressionDraft, matchInstrumentOperand, resolveChartExpression } from './resolve.ts';
 export {
 	MAX_EXPRESSION_INSTRUMENTS,
 	MAX_EXPRESSION_LENGTH,

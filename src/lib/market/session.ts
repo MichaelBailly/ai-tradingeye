@@ -241,8 +241,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			!rawSourceCandles.length ||
 			!(
 				loadedSource.startsWith('OKX:') ||
-				(loadedSource.startsWith('KRAKEN:') &&
-					['1D', '1W', '1M'].includes(state.loadedTimeframe))
+				(loadedSource.startsWith('KRAKEN:') && ['1D', '1W', '1M'].includes(state.loadedTimeframe))
 			)
 		)
 			return;

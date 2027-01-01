@@ -11,7 +11,10 @@ import {
 } from './types.ts';
 
 function normalizeSymbolAlias(raw: string): string {
-	return raw.trim().toUpperCase().replace(/\bXBT\b/g, 'BTC');
+	return raw
+		.trim()
+		.toUpperCase()
+		.replace(/\bXBT\b/g, 'BTC');
 }
 
 function compactInstrumentSymbol(instrument: Instrument): string {

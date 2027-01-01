@@ -74,9 +74,7 @@ export interface ExpressionError {
 	candidates?: Instrument[];
 }
 
-export type ExpressionResult<T> =
-	| { ok: true; value: T }
-	| { ok: false; error: ExpressionError };
+export type ExpressionResult<T> = { ok: true; value: T } | { ok: false; error: ExpressionError };
 
 export interface ResolvedExpression {
 	ast: ResolvedExpressionNode;

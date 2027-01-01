@@ -249,7 +249,7 @@ export function parseExpression(raw: string): ExpressionResult<ParsedExpressionN
 	}
 
 	function parseAddSub(): ExpressionResult<ParsedExpressionNode> {
-		let leftResult = parseMulDiv();
+		const leftResult = parseMulDiv();
 		if (!leftResult.ok) return leftResult;
 		let left = leftResult.value;
 
@@ -271,7 +271,7 @@ export function parseExpression(raw: string): ExpressionResult<ParsedExpressionN
 	}
 
 	function parseMulDiv(): ExpressionResult<ParsedExpressionNode> {
-		let leftResult = parseUnary();
+		const leftResult = parseUnary();
 		if (!leftResult.ok) return leftResult;
 		let left = leftResult.value;
 

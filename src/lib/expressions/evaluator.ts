@@ -6,10 +6,7 @@ interface Interval {
 	max: number;
 }
 
-function evalScalar(
-	node: ResolvedExpressionNode,
-	prices: Record<string, number>
-): number | null {
+function evalScalar(node: ResolvedExpressionNode, prices: Record<string, number>): number | null {
 	switch (node.type) {
 		case 'number':
 			return node.value;
@@ -112,7 +109,7 @@ export function evaluateExpressionCandle(
 	const closes: Record<string, number> = {};
 	const ranges: Record<string, Interval> = {};
 
-	let openTime = openTimeOverride ?? entries[0][1].openTime;
+	const openTime = openTimeOverride ?? entries[0][1].openTime;
 	let isClosed = true;
 
 	for (const [id, candle] of entries) {
