@@ -1,9 +1,14 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import {
+		extractOperandAtCursor,
+		formatCompactExpression,
+		formatInsertedOperand,
 		isChartExpression,
 		isExpressionDraft,
-		resolveChartExpression
+		replaceOperandAtCursor,
+		resolveChartExpression,
+		type ExpressionError
 	} from '#lib/expressions/index.ts';
 	import {
 		filterAndRankInstruments,
@@ -59,7 +64,8 @@
 
 	let open = $state(false);
 	let query = $state('');
-	let expressionError = $state<string | null>(null);
+	let cursorPos = $state(0);
+	let expressionError = $state<ExpressionError | null>(null);
 	let activeMarket = $state<MarketFilter>('all');
 	let activeExchange = $state<CryptoExchangeFilter>('all');
 	let highlightedIndex = $state(0);
@@ -68,12 +74,26 @@
 	let inputEl: HTMLInputElement | undefined = $state();
 	let listEl: HTMLUListElement | undefined = $state();
 
-	const filteredInstruments = $derived(
-		filterAndRankInstruments(instruments, query, activeMarket, activeExchange).slice(
+	const isActiveExpression = $derived(isChartExpression(activeInstrument));
+	const headerLabel = $derived(formatCompactExpression(activeInstrument, instruments));
+	const isExprMode = $derived(isExpressionDraft(query, instruments));
+	const activeOperand = $derived(isExprMode ? extractOperandAtCursor(query, cursorPos) : null);
+
+	const filteredInstruments = $derived.by(() => {
+		if (
+			expressionError?.code === 'ambiguous_instrument' &&
+			expressionError.candidates &&
+			expressionError.candidates.length > 0
+		) {
+			return expressionError.candidates;
+		}
+		const searchQuery =
+			isExprMode && activeOperand ? (activeOperand.isNumber ? '' : activeOperand.query) : query;
+		return filterAndRankInstruments(instruments, searchQuery, activeMarket, activeExchange).slice(
 			0,
 			MAX_VISIBLE_RESULTS
-		)
-	);
+		);
+	});
 
 	$effect(() => {
 		if (!usStocksAvailable && activeMarket === 'us_equity') {
@@ -82,18 +102,31 @@
 	});
 
 	$effect(() => {
-		const maxIdx = Math.max(0, filteredInstruments.length - 1);
-		if (highlightedIndex > maxIdx) {
-			highlightedIndex = maxIdx;
+		if (filteredInstruments.length === 0) {
+			highlightedIndex = isExprMode ? -1 : 0;
+			return;
+		}
+		if (highlightedIndex >= filteredInstruments.length) {
+			highlightedIndex = isExprMode ? -1 : filteredInstruments.length - 1;
 		}
 	});
+
+	function syncCursor(): void {
+		if (inputEl && inputEl.selectionStart !== null) {
+			cursorPos = inputEl.selectionStart;
+		} else {
+			cursorPos = query.length;
+		}
+	}
 
 	async function openSwitcher(): Promise<void> {
 		if (!open) {
 			open = true;
-			query = isChartExpression(activeInstrument) ? activeInstrument : '';
+			const isExpr = isChartExpression(activeInstrument);
+			query = isExpr ? activeInstrument : '';
+			cursorPos = query.length;
 			expressionError = null;
-			highlightedIndex = 0;
+			highlightedIndex = isExpr ? -1 : 0;
 			onOpen?.();
 		}
 		await tick();
@@ -110,6 +143,7 @@
 	function closeSwitcher(): void {
 		open = false;
 		query = '';
+		cursorPos = 0;
 		expressionError = null;
 		highlightedIndex = 0;
 	}
@@ -124,8 +158,41 @@
 		onSelectExpression?.(expression);
 	}
 
+	async function applyOperandSuggestion(instrument: Instrument): Promise<void> {
+		const isDisambiguating =
+			expressionError?.code === 'ambiguous_instrument' &&
+			expressionError.start !== undefined &&
+			expressionError.end !== undefined;
+		const span = isDisambiguating
+			? {
+					start: expressionError!.start!,
+					end: expressionError!.end!,
+					query: expressionError!.token ?? ''
+				}
+			: extractOperandAtCursor(query, inputEl?.selectionStart ?? cursorPos);
+		const replacement = isDisambiguating
+			? instrument.id
+			: formatInsertedOperand(instrument, instruments, span.query);
+		const next = replaceOperandAtCursor(query, span, replacement);
+		query = next.text;
+		cursorPos = next.cursor;
+		expressionError = null;
+		highlightedIndex = -1;
+		await tick();
+		inputEl?.focus();
+		inputEl?.setSelectionRange(next.cursor, next.cursor);
+	}
+
+	function handleOptionClick(instrument: Instrument): void {
+		if (isExprMode) {
+			void applyOperandSuggestion(instrument);
+			return;
+		}
+		selectInstrument(instrument);
+	}
+
 	function scrollHighlightedIntoView(index: number): void {
-		if (!listEl) return;
+		if (!listEl || index < 0) return;
 		const item = listEl.children[index] as HTMLElement | undefined;
 		item?.scrollIntoView({ block: 'nearest' });
 	}
@@ -140,7 +207,8 @@
 		if (event.key === 'ArrowDown') {
 			event.preventDefault();
 			if (filteredInstruments.length === 0) return;
-			highlightedIndex = (highlightedIndex + 1) % filteredInstruments.length;
+			highlightedIndex =
+				highlightedIndex < 0 ? 0 : (highlightedIndex + 1) % filteredInstruments.length;
 			scrollHighlightedIntoView(highlightedIndex);
 			return;
 		}
@@ -149,23 +217,48 @@
 			event.preventDefault();
 			if (filteredInstruments.length === 0) return;
 			highlightedIndex =
-				(highlightedIndex - 1 + filteredInstruments.length) % filteredInstruments.length;
+				highlightedIndex < 0
+					? filteredInstruments.length - 1
+					: (highlightedIndex - 1 + filteredInstruments.length) % filteredInstruments.length;
 			scrollHighlightedIntoView(highlightedIndex);
+			return;
+		}
+
+		if (
+			event.key === 'Tab' &&
+			isExprMode &&
+			filteredInstruments.length > 0 &&
+			(expressionError?.code === 'ambiguous_instrument' || !activeOperand?.isNumber)
+		) {
+			event.preventDefault();
+			const chosen = filteredInstruments[highlightedIndex >= 0 ? highlightedIndex : 0];
+			if (chosen) {
+				void applyOperandSuggestion(chosen);
+			}
 			return;
 		}
 
 		if (event.key === 'Enter') {
 			event.preventDefault();
-			if (isExpressionDraft(query, instruments)) {
+			if (isExprMode) {
+				if (highlightedIndex >= 0 && filteredInstruments[highlightedIndex]) {
+					void applyOperandSuggestion(filteredInstruments[highlightedIndex]);
+					return;
+				}
 				const resolved = resolveChartExpression(query, instruments);
 				if (!resolved.ok) {
-					expressionError = resolved.error.message;
+					expressionError = resolved.error;
+					highlightedIndex = -1;
+					if (resolved.error.start !== undefined && resolved.error.end !== undefined) {
+						cursorPos = resolved.error.start;
+						inputEl?.setSelectionRange(resolved.error.start, resolved.error.end);
+					}
 					return;
 				}
 				selectExpression(resolved.value.canonical);
 				return;
 			}
-			const chosen = filteredInstruments[highlightedIndex];
+			const chosen = filteredInstruments[highlightedIndex >= 0 ? highlightedIndex : 0];
 			if (chosen) {
 				selectInstrument(chosen);
 			}
@@ -224,7 +317,9 @@
 		onclick={() => (open ? closeSwitcher() : void openSwitcher())}
 		class="inline-flex items-center gap-2 rounded border border-transparent bg-[var(--ui-surface,#1e222d)] px-2.5 py-1 text-sm font-semibold tracking-tight text-white transition hover:border-[var(--ui-border,#363a45)] hover:bg-[var(--ui-divider,#2a2e39)] focus:border-[var(--ui-accent,#2962ff)] focus:outline-none"
 	>
-		<span data-testid="active-instrument">{activeInstrument}</span>
+		<span data-testid="active-instrument" title={isActiveExpression ? activeInstrument : undefined}
+			>{headerLabel}</span
+		>
 		<kbd
 			class="rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-1 py-0.5 font-mono text-[10px] font-normal text-[var(--ui-muted,#787b86)]"
 		>
@@ -253,22 +348,32 @@
 					data-suppress-chart-shortcuts="true"
 					placeholder="Search instruments or expression (e.g. BTCUSD * 3 / 2)..."
 					aria-label="Search instruments"
+					aria-invalid={expressionError ? 'true' : undefined}
+					aria-describedby={expressionError ? 'expression-error-msg' : undefined}
 					autocomplete="off"
 					spellcheck="false"
 					onkeydown={handleInputKeydown}
 					oninput={() => {
 						expressionError = null;
-						highlightedIndex = 0;
+						syncCursor();
+						highlightedIndex = isExpressionDraft(query, instruments) ? -1 : 0;
 					}}
-					class="w-full rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] px-2.5 py-1.5 text-xs text-white placeholder-[var(--ui-muted,#787b86)] focus:border-[var(--ui-accent,#2962ff)] focus:ring-0 focus:outline-none"
+					onclick={syncCursor}
+					onkeyup={syncCursor}
+					onselect={syncCursor}
+					onfocus={syncCursor}
+					class="w-full rounded border bg-[var(--ui-canvas,#131722)] px-2.5 py-1.5 text-xs text-white placeholder-[var(--ui-muted,#787b86)] focus:ring-0 focus:outline-none {expressionError
+						? 'border-[#ef5350] focus:border-[#ef5350]'
+						: 'border-[var(--ui-border,#363a45)] focus:border-[var(--ui-accent,#2962ff)]'}"
 				/>
 				{#if expressionError}
 					<div
+						id="expression-error-msg"
 						role="alert"
 						data-testid="expression-error"
 						class="mt-1.5 rounded border border-[#ef5350]/50 bg-[#ef5350]/10 px-2 py-1 text-[11px] text-[#ef5350]"
 					>
-						{expressionError}
+						{expressionError.message}
 					</div>
 				{/if}
 			</div>
@@ -377,9 +482,12 @@
 								data-testid="instrument-option"
 								data-instrument={instrument.id}
 								data-highlighted={isHighlighted ? 'true' : 'false'}
-								onclick={() => selectInstrument(instrument)}
+								onmousedown={(event) => event.preventDefault()}
+								onclick={() => handleOptionClick(instrument)}
 								onmouseenter={() => {
-									highlightedIndex = index;
+									if (!isExprMode) {
+										highlightedIndex = index;
+									}
 								}}
 								class="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition {isHighlighted
 									? 'bg-[var(--ui-accent,#2962ff)]/25 text-white'
