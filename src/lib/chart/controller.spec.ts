@@ -794,7 +794,7 @@ describe('ChartController (dirty state, preferences, formatting)', () => {
 		);
 		expect(shiftedNegative).not.toBeNull();
 		expect(shiftedNegative?.points[0].price).toBeLessThan(0);
-		expect(shiftedNegative?.points[1].price).toBeLessThan(0);
+		expect(shiftedNegative?.points[1]?.price).toBeLessThan(0);
 
 		// Non-positive source price on logarithmic scale is rejected
 		controller.setPriceScaleMode('log');

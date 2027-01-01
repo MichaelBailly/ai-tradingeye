@@ -761,7 +761,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					if (outcome.status === 'fulfilled') {
 						payloads.push(outcome.value);
 					} else {
-						const err = outcome.reason;
+						const err: unknown = outcome.reason;
 						failures.push({
 							instrument: id,
 							message: err instanceof Error ? err.message : 'Unable to load market data',
@@ -1022,7 +1022,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					if (outcome.status === 'fulfilled') {
 						payloads.push(outcome.value);
 					} else {
-						const err = outcome.reason;
+						const err: unknown = outcome.reason;
 						failures.push({
 							instrument: id,
 							message: err instanceof Error ? err.message : 'Unable to load market data',

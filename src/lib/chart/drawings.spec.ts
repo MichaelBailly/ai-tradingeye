@@ -2,7 +2,6 @@ import { testDrawingEditing } from '#lib/components/chartFixtures.test-support.t
 import { describe, expect, it } from 'vitest';
 import {
 	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
-	DEFAULT_HORIZONTAL_LINE_STYLE,
 	DEFAULT_RAY_STYLE,
 	DEFAULT_RECTANGLE_STYLE,
 	type Drawing
@@ -156,7 +155,7 @@ describe('Drawing geometry and hit-testing', () => {
 			createdAt: 2,
 			updatedAt: 2
 		};
-		editing.replace('NASDAQ:AAPL - NASDAQ:NVDA', [createdHLine!, createdRect!, ray, fib]);
+		editing.replace('NASDAQ:AAPL - NASDAQ:NVDA', [createdHLine, createdRect!, ray, fib]);
 
 		const state = controller.getRenderState();
 		expect(resolveDrawingGeometry(ray, state)).not.toBeNull();
@@ -200,7 +199,7 @@ describe('Drawing geometry and hit-testing', () => {
 		});
 		const movedRect = controller.getRenderState().drawings.find((d) => d.id === createdRect!.id);
 		expect(movedRect?.points[0].price).toBeCloseTo(-70, 5);
-		expect(movedRect?.points[1].price).toBeCloseTo(0, 5);
+		expect(movedRect?.points[1]?.price).toBeCloseTo(0, 5);
 
 		// 5. Switch Timeframe (1D -> 4H) and verify signed anchors and projected geometry remain intact
 		const fourHourCandles = Array.from({ length: 60 }, (_, i) => ({
@@ -213,7 +212,7 @@ describe('Drawing geometry and hit-testing', () => {
 			isClosed: true
 		}));
 		controller.switchCandlesForTimeframe(fourHourCandles, '4H');
-		expect(controller.getDrawingGeometry(createdHLine!.id)).not.toBeNull();
+		expect(controller.getDrawingGeometry(createdHLine.id)).not.toBeNull();
 		expect(controller.getDrawingGeometry(createdRect!.id)).not.toBeNull();
 		expect(controller.getDrawingGeometry(ray.id)).not.toBeNull();
 		expect(controller.getDrawingGeometry(fib.id)).not.toBeNull();

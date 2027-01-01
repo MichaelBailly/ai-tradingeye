@@ -339,14 +339,15 @@ describe('Horizontal Line projection, rendering, and interaction', () => {
 		expect(copy.points[0].price).toBeLessThan(250);
 		expect(copy.locked).toBe(false);
 
-		// Now test rejection without advancing offset when projected price would be non-positive
-		const lowDrawing: HorizontalLineDrawing = {
+		// Now test rejection without advancing offset when projection is invalid (non-positive price on log scale)
+		controller.setPriceScaleMode('log');
+		const nonPositiveDrawing: HorizontalLineDrawing = {
 			...drawing,
-			id: 'hline-low',
-			points: [{ time: originalTime, price: 0.0001 }]
+			id: 'hline-zero',
+			points: [{ time: originalTime, price: 0 }]
 		};
-		editing.replace('KRAKEN:BTC/USD', [lowDrawing]);
-		editing.select('hline-low');
+		editing.replace('KRAKEN:BTC/USD', [nonPositiveDrawing]);
+		editing.select('hline-zero');
 		expect(editing.copySelected()).toBe(true);
 
 		const seenOffsets: number[] = [];
