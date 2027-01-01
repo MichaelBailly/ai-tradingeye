@@ -1,3 +1,4 @@
+export { getExpressionPeriodOpenTime } from './alignment.ts';
 export {
 	extractOperandAtCursor,
 	formatCompactExpression,

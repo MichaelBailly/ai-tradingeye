@@ -2271,3 +2271,153 @@ describe('Multi-Instrument Chart Expressions in Market Data Session', () => {
 		h.session.dispose();
 	});
 });
+
+describe('Mixed-market Chart Expression alignment and shared history', () => {
+	const utc = (iso: string) => Math.floor(Date.parse(iso) / 1000);
+
+	it('aligns BTCUSD / AAPL across all five Timeframes including US DST transitions, Monday weeks, month boundaries, and omits non-shared periods', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const makeCandle = (
+			iso: string,
+			open: number,
+			high: number,
+			low: number,
+			close: number,
+			isClosed = true
+		): Candle => ({
+			openTime: utc(iso),
+			open,
+			high,
+			low,
+			close,
+			volume: 100,
+			isClosed
+		});
+
+		const seriesByKey: Record<string, Candle[]> = {
+			// 1H: match by UTC hour bucket across EST (14:00Z) and EDT (13:00Z); omit BTC off-hours
+			'KRAKEN:BTC/USD:1H': [
+				makeCandle('2025-03-07T13:00:00Z', 80_000, 81_000, 79_000, 80_500), // AAPL closed (08:00 EST)
+				makeCandle('2025-03-07T14:00:00Z', 82_000, 84_000, 80_000, 83_000), // EST RTH open
+				makeCandle('2025-03-10T13:00:00Z', 84_000, 86_000, 82_000, 85_000) // EDT RTH open (post spring-forward DST)
+			],
+			'NASDAQ:AAPL:1H': [
+				makeCandle('2025-03-07T14:30:00Z', 200, 205, 198, 200), // aligns to 14:00Z UTC bucket
+				makeCandle('2025-03-10T13:30:00Z', 210, 215, 205, 212.5) // aligns to 13:00Z UTC bucket
+			],
+
+			// 4H: match by UTC 4-hour bucket across EST and EDT; omit overnight BTC bucket
+			'KRAKEN:BTC/USD:4H': [
+				makeCandle('2025-03-07T08:00:00Z', 80_000, 81_000, 79_000, 80_500), // no AAPL bar
+				makeCandle('2025-03-07T12:00:00Z', 84_000, 86_000, 82_000, 85_000),
+				makeCandle('2025-03-10T12:00:00Z', 88_000, 90_000, 86_000, 89_000)
+			],
+			'NASDAQ:AAPL:4H': [
+				makeCandle('2025-03-07T14:00:00Z', 200, 210, 190, 200), // 12:00Z UTC 4H bucket
+				makeCandle('2025-03-10T13:00:00Z', 220, 225, 215, 222.5) // 12:00Z UTC 4H bucket
+			],
+
+			// 1D: Stock NY trading date (EST 05:00Z, EDT 04:00Z, fall-back EST 05:00Z) vs Pair UTC date; omit weekend
+			'KRAKEN:BTC/USD:1D': [
+				makeCandle('2025-03-07T00:00:00Z', 90_000, 92_000, 88_000, 91_000), // Fri (EST)
+				makeCandle('2025-03-08T00:00:00Z', 91_000, 93_000, 90_000, 92_000), // Sat (missing AAPL)
+				makeCandle('2025-03-09T00:00:00Z', 92_000, 94_000, 91_000, 93_000), // Sun DST spring-forward (missing AAPL)
+				makeCandle('2025-03-10T00:00:00Z', 88_000, 90_000, 86_000, 89_000), // Mon (EDT)
+				makeCandle('2025-11-02T00:00:00Z', 99_000, 100_000, 98_000, 99_500), // Sun DST fall-back (missing AAPL)
+				makeCandle('2025-11-03T00:00:00Z', 100_000, 105_000, 95_000, 102_000) // Mon (EST)
+			],
+			'NASDAQ:AAPL:1D': [
+				makeCandle('2025-03-07T05:00:00Z', 200, 210, 190, 200), // Fri 00:00 EST -> 2025-03-07
+				makeCandle('2025-03-10T04:00:00Z', 220, 225, 215, 222.5), // Mon 00:00 EDT -> 2025-03-10
+				makeCandle('2025-11-03T05:00:00Z', 250, 260, 240, 255) // Mon 00:00 EST -> 2025-11-03
+			],
+
+			// 1W: Monday-based week across EST, EDT, and a Monday-holiday week starting Tuesday
+			'KRAKEN:BTC/USD:1W': [
+				makeCandle('2025-01-20T00:00:00Z', 100_000, 105_000, 95_000, 102_000), // MLK week Mon UTC
+				makeCandle('2025-03-10T00:00:00Z', 88_000, 92_000, 84_000, 90_000) // Post-DST Mon UTC
+			],
+			'NASDAQ:AAPL:1W': [
+				makeCandle('2025-01-21T05:00:00Z', 200, 210, 190, 204), // Tue EST (Mon holiday) -> week of 2025-01-20
+				makeCandle('2025-03-10T04:00:00Z', 220, 225, 215, 225) // Mon EDT -> week of 2025-03-10
+			],
+
+			// 1M: calendar month across EST/EDT and weekend 1st of month (Mar 1 is Sat -> AAPL starts Mar 3)
+			'KRAKEN:BTC/USD:1M': [
+				makeCandle('2025-01-01T00:00:00Z', 96_000, 100_000, 92_000, 98_000),
+				makeCandle('2025-03-01T00:00:00Z', 84_000, 90_000, 80_000, 88_000),
+				makeCandle('2025-04-01T00:00:00Z', 88_000, 92_000, 84_000, 90_000)
+			],
+			'NASDAQ:AAPL:1M': [
+				makeCandle('2025-01-31T20:00:00Z', 200, 210, 190, 200), // Jan 31 15:00 EST -> Jan 2025 (not Feb!)
+				makeCandle('2025-03-03T05:00:00Z', 210, 220, 200, 220), // First trading day of Mar -> Mar 2025
+				makeCandle('2025-04-01T04:00:00Z', 220, 230, 210, 225) // Apr 1 00:00 EDT -> Apr 2025
+			]
+		};
+
+		h.transport.loadCandles.mockImplementation((sel) => {
+			const key = `${sel.instrument}:${sel.timeframe}`;
+			return Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: seriesByKey[key] ?? [],
+				stale: false
+			});
+		});
+
+		const expr = 'KRAKEN:BTC/USD / NASDAQ:AAPL';
+
+		// 1H
+		await h.session.select({ instrument: expr, timeframe: '1H' });
+		expect(h.snapshot.candles.map((c) => c.openTime)).toEqual([
+			utc('2025-03-07T14:00:00Z'),
+			utc('2025-03-10T13:00:00Z')
+		]);
+		expect(h.snapshot.candles[0].open).toBe(82_000 / 200);
+		expect(h.snapshot.candles[1].close).toBe(85_000 / 212.5);
+
+		// 4H
+		await h.session.select({ instrument: expr, timeframe: '4H' });
+		expect(h.snapshot.candles.map((c) => c.openTime)).toEqual([
+			utc('2025-03-07T12:00:00Z'),
+			utc('2025-03-10T12:00:00Z')
+		]);
+		expect(h.snapshot.candles[0].open).toBe(84_000 / 200);
+		expect(h.snapshot.candles[1].open).toBe(88_000 / 220);
+
+		// 1D (weekends & DST transitions omitted/aligned)
+		await h.session.select({ instrument: expr, timeframe: '1D' });
+		expect(h.snapshot.candles.map((c) => c.openTime)).toEqual([
+			utc('2025-03-07T00:00:00Z'),
+			utc('2025-03-10T00:00:00Z'),
+			utc('2025-11-03T00:00:00Z')
+		]);
+		expect(h.snapshot.candles[0].open).toBe(90_000 / 200);
+		expect(h.snapshot.candles[1].open).toBe(88_000 / 220);
+		expect(h.snapshot.candles[2].open).toBe(100_000 / 250);
+
+		// 1W (Monday-based week)
+		await h.session.select({ instrument: expr, timeframe: '1W' });
+		expect(h.snapshot.candles.map((c) => c.openTime)).toEqual([
+			utc('2025-01-20T00:00:00Z'),
+			utc('2025-03-10T00:00:00Z')
+		]);
+		expect(h.snapshot.candles[0].open).toBe(100_000 / 200);
+		expect(h.snapshot.candles[1].close).toBe(90_000 / 225);
+
+		// 1M (calendar month)
+		await h.session.select({ instrument: expr, timeframe: '1M' });
+		expect(h.snapshot.candles.map((c) => c.openTime)).toEqual([
+			utc('2025-01-01T00:00:00Z'),
+			utc('2025-03-01T00:00:00Z'),
+			utc('2025-04-01T00:00:00Z')
+		]);
+		expect(h.snapshot.candles[0].open).toBe(96_000 / 200);
+		expect(h.snapshot.candles[1].open).toBe(84_000 / 210);
+		expect(h.snapshot.candles[2].open).toBe(88_000 / 220);
+
+		h.session.dispose();
+	});
+});
