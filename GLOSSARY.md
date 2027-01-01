@@ -1,6 +1,6 @@
 # Chart Viewer
 
-A single-chart market price viewer displaying OHLCV candlesticks across cryptocurrencies and US equities over multiple timeframes with interactive pan and zoom.
+A single-chart viewer for cryptocurrency and US equity prices and arithmetic expressions combining them across multiple timeframes.
 
 ## Language
 
@@ -27,6 +27,10 @@ _Avoid_: Exchange, time zone
 **Instrument**:
 A chartable financial asset on an **Exchange** — either a cryptocurrency **Pair** on a crypto **Exchange** (e.g., `KRAKEN:BTC/USD`) or a **Stock** on a stock **Exchange** (e.g., `NASDAQ:AAPL`).
 _Avoid_: Symbol, coin, market, asset
+
+**Chart Expression**:
+An arithmetic combination of one or more **Instrument** prices and optional numeric constants, charted as a single series. Each price retains its **Exchange** and quoted currency, with no implicit currency conversion.
+_Avoid_: Synthetic Instrument, formula, Indicator
 
 **Pair**:
 A spot trading pair quoted as base asset over quote asset on a cryptocurrency **Exchange**. The same assets traded on different **Exchanges** form distinct **Instruments** (e.g., `KRAKEN:BTC/USDT` and `OKX:BTC/USDT`).
