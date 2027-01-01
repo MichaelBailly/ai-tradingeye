@@ -266,3 +266,69 @@ it('supports concurrent live subscriptions across Instruments and isolates unsub
 		state: 'active'
 	});
 });
+
+it('enforces the 10-subscription budget without disrupting active deliveries and frees slots on unsubscribe or expiry', async () => {
+	const { market } = ctx;
+	const tokens = Array.from({ length: 10 }, (_, idx) => ({
+		id: `sub-${idx + 1}`,
+		generation: idx + 1
+	}));
+
+	for (let i = 0; i < tokens.length; i += 1) {
+		await expect(
+			market.subscribeLive({
+				instrument: `KRAKEN:ASSET${i}/USD`,
+				timeframe: '1D',
+				subscription: tokens[i]
+			})
+		).resolves.toEqual({ subscription: tokens[i] });
+	}
+
+	// 11th concurrent subscription is rejected without disrupting active deliveries
+	const eleventh = { id: 'sub-11', generation: 11 };
+	await expect(
+		market.subscribeLive({
+			instrument: 'KRAKEN:ASSET10/USD',
+			timeframe: '1D',
+			subscription: eleventh
+		})
+	).rejects.toMatchObject({ code: 'invalid_input' });
+
+	for (const token of tokens) {
+		expect(await market.ackLive({ subscription: token, sequence: 1 })).toEqual({
+			state: 'active'
+		});
+	}
+
+	// Replacing an existing subscription id does not double-count against the budget
+	const replacedFirst = { id: 'sub-1', generation: 12 };
+	await expect(
+		market.subscribeLive({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1D',
+			subscription: replacedFirst
+		})
+	).resolves.toEqual({ subscription: replacedFirst });
+
+	// Unsubscribing one active subscription frees a slot
+	await market.unsubscribeLive({ subscription: tokens[1] });
+	const twelfth = { id: 'sub-12', generation: 13 };
+	await expect(
+		market.subscribeLive({
+			instrument: 'KRAKEN:ETH/USD',
+			timeframe: '1D',
+			subscription: twelfth
+		})
+	).resolves.toEqual({ subscription: twelfth });
+
+	// Expiring abandoned subscriptions after 60s frees their slots for new subscriptions
+	vi.advanceTimersByTime(60_000);
+	const afterExpiry = { id: 'sub-13', generation: 14 };
+	await expect(
+		market.subscribeLive({
+			instrument: 'KRAKEN:SOL/USD',
+			timeframe: '1D',
+			subscription: afterExpiry
+		})
+	).resolves.toEqual({ subscription: afterExpiry });
+});
