@@ -1288,10 +1288,7 @@ test('creates, edits, and snaps Drawings at zero and negative prices across Time
 	await page.mouse.up();
 	await expect(chartPage).toHaveAttribute('data-drawing-count', '2');
 
-	await page
-		.getByTestId('rectangle-floating-toolbar')
-		.getByTestId('toolbar-settings-btn')
-		.click();
+	await page.getByTestId('rectangle-floating-toolbar').getByTestId('toolbar-settings-btn').click();
 	const rectModal = page.getByTestId('rectangle-settings-modal');
 	await expect(rectModal).toBeVisible();
 	await rectModal.getByTestId('settings-price-1').fill('-150');
@@ -1325,10 +1322,7 @@ test('creates, edits, and snaps Drawings at zero and negative prices across Time
 	await page.mouse.up();
 	await expect(chartPage).toHaveAttribute('data-drawing-count', '4');
 
-	await page
-		.getByTestId('fibonacci-floating-toolbar')
-		.getByTestId('toolbar-settings-btn')
-		.click();
+	await page.getByTestId('fibonacci-floating-toolbar').getByTestId('toolbar-settings-btn').click();
 	const fibModal = page.getByTestId('fibonacci-settings-modal');
 	await expect(fibModal).toBeVisible();
 	await fibModal.getByRole('tab', { name: 'Coordinates' }).click();

@@ -218,7 +218,10 @@ describe('Drawing geometry and hit-testing', () => {
 		expect(controller.getDrawingGeometry(ray.id)).not.toBeNull();
 		expect(controller.getDrawingGeometry(fib.id)).not.toBeNull();
 		expect(
-			controller.getRenderState().drawings.find((d) => d.id === fib.id)?.points.map((p) => p.price)
+			controller
+				.getRenderState()
+				.drawings.find((d) => d.id === fib.id)
+				?.points.map((p) => p.price)
 		).toEqual([-40, 40]);
 	});
 });
