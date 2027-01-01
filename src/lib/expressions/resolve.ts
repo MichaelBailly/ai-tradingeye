@@ -107,6 +107,9 @@ export function resolveChartExpression(
 	const parsed = parseExpression(raw);
 	if (!parsed.ok) return parsed;
 
+	const seenInstruments = new Set<string>();
+	let overflowNode: { start: number; end: number; raw: string } | null = null;
+
 	function resolveNode(node: ParsedExpressionNode): ExpressionResult<ResolvedExpressionNode> {
 		switch (node.type) {
 			case 'number':
@@ -139,7 +142,14 @@ export function resolveChartExpression(
 						}
 					};
 				}
-				return { ok: true, value: { type: 'instrument', id: matches[0].id } };
+				const resolvedId = matches[0].id;
+				if (!seenInstruments.has(resolvedId)) {
+					seenInstruments.add(resolvedId);
+					if (seenInstruments.size > MAX_EXPRESSION_INSTRUMENTS && overflowNode === null) {
+						overflowNode = { start: node.start, end: node.end, raw: node.raw };
+					}
+				}
+				return { ok: true, value: { type: 'instrument', id: resolvedId } };
 			}
 			case 'unary': {
 				const operand = resolveNode(node.operand);
@@ -171,7 +181,10 @@ export function resolveChartExpression(
 	if (distinctInstruments.length > MAX_EXPRESSION_INSTRUMENTS) {
 		const error: ExpressionError = {
 			code: 'limit_exceeded',
-			message: `Expressions can include at most ${MAX_EXPRESSION_INSTRUMENTS} distinct Instruments.`
+			message: `Expressions can include at most ${MAX_EXPRESSION_INSTRUMENTS} distinct Instruments.`,
+			start: overflowNode?.start,
+			end: overflowNode?.end,
+			token: overflowNode?.raw
 		};
 		return { ok: false, error };
 	}

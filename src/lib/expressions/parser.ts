@@ -40,8 +40,8 @@ function fail(
 	return { ok: false, error: { code, message, start, end } };
 }
 
-function tokenize(input: string): ExpressionResult<Token[]> {
-	if (input.length > MAX_EXPRESSION_LENGTH) {
+function tokenize(input: string, maxLength: number): ExpressionResult<Token[]> {
+	if (input.length > maxLength) {
 		return fail(
 			'limit_exceeded',
 			`Expression exceeds the maximum length of ${MAX_EXPRESSION_LENGTH} characters.`,
@@ -227,13 +227,17 @@ function validateAst(node: ParsedExpressionNode): ExpressionError | null {
 	return null;
 }
 
-export function parseExpression(raw: string): ExpressionResult<ParsedExpressionNode> {
+export function parseExpression(
+	raw: string,
+	options?: { maxLength?: number }
+): ExpressionResult<ParsedExpressionNode> {
 	const trimmed = raw.trim();
 	if (!trimmed) {
 		return fail('syntax', 'Enter an Instrument or Chart Expression.', 0, 0);
 	}
 
-	const tokenized = tokenize(raw);
+	const maxLength = options?.maxLength ?? MAX_EXPRESSION_LENGTH;
+	const tokenized = tokenize(raw, maxLength);
 	if (!tokenized.ok) return tokenized;
 
 	const tokens = tokenized.value;
