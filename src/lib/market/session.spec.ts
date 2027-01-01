@@ -6,7 +6,13 @@ import {
 	type MarketDataSeed,
 	type MarketDataTransport
 } from '#lib/market/session.ts';
-import type { Candle, CandlesResponse, InstrumentsResponse, Timeframe } from '#lib/types/market.ts';
+import {
+	isGapCandle,
+	type Candle,
+	type CandlesResponse,
+	type InstrumentsResponse,
+	type Timeframe
+} from '#lib/types/market.ts';
 
 const candles: Candle[] = [
 	{ openTime: 1704067200, open: 100, high: 110, low: 90, close: 105, volume: 1000, isClosed: false }
@@ -1627,4 +1633,2145 @@ it('accepts a confirmed OKX correction even when its total is lower', () => {
 	);
 	expect(h.snapshot.candles).toEqual([confirmed]);
 	h.session.dispose();
+});
+
+describe('Single-Instrument Chart Expressions in Market Data Session', () => {
+	it('scales OHLC prices by 1.5, zeroes volume, and updates the Forming Candle across all five Timeframes', async () => {
+		const h = harness();
+		h.session.start();
+
+		const baseCandle: Candle = {
+			openTime: 1704067200,
+			open: 100,
+			high: 120,
+			low: 90,
+			close: 110,
+			volume: 420,
+			isClosed: false
+		};
+
+		const timeframes: Timeframe[] = ['1H', '4H', '1D', '1W', '1M'];
+		for (const timeframe of timeframes) {
+			h.transport.loadCandles.mockResolvedValueOnce({
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe,
+				candles: [baseCandle],
+				stale: false
+			});
+
+			await h.session.select({ instrument: 'KRAKEN:BTC/USD * 3 / 2', timeframe });
+
+			expect(h.transport.loadCandles).toHaveBeenLastCalledWith(
+				expect.objectContaining({ instrument: 'KRAKEN:BTC/USD', timeframe }),
+				expect.any(AbortSignal)
+			);
+			expect(h.live.subscribe).toHaveBeenLastCalledWith('KRAKEN:BTC/USD', timeframe);
+			expect(h.snapshot).toMatchObject({
+				selectedInstrument: 'KRAKEN:BTC/USD * 3 / 2',
+				loadedInstrument: 'KRAKEN:BTC/USD * 3 / 2',
+				loadedTimeframe: timeframe,
+				candles: [
+					{
+						openTime: 1704067200,
+						open: 150,
+						high: 180,
+						low: 135,
+						close: 165,
+						volume: 0,
+						isClosed: false
+					}
+				]
+			});
+
+			// Live update on the underlying KRAKEN:BTC/USD updates the Forming Candle scaled by 1.5
+			h.callbacks.onUpdate([
+				{
+					instrument: 'KRAKEN:BTC/USD',
+					timeframe,
+					volumeMode: timeframe === '1W' || timeframe === '1M' ? 'daily' : 'total',
+					openTime: 1704067200,
+					open: 100,
+					high: 140,
+					low: 80,
+					close: 130,
+					volume: 550,
+					isClosed: false
+				}
+			]);
+
+			expect(h.snapshot.candles[0]).toEqual({
+				openTime: 1704067200,
+				open: 150,
+				high: 210,
+				low: 120,
+				close: 195,
+				volume: 0,
+				isClosed: false
+			});
+		}
+
+		// Switching back to plain KRAKEN:BTC/USD restores unscaled OHLC and volume
+		h.transport.loadCandles.mockResolvedValueOnce({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1M',
+			candles: [baseCandle],
+			stale: false,
+			priceDecimals: 1,
+			volumeDecimals: 8
+		});
+		await h.session.select({ instrument: 'KRAKEN:BTC/USD', timeframe: '1M' });
+		expect(h.snapshot).toMatchObject({
+			loadedInstrument: 'KRAKEN:BTC/USD',
+			candles: [baseCandle]
+		});
+		h.session.dispose();
+	});
+
+	it('scales archived history backfill for single-Instrument expressions', async () => {
+		const backfill = vi.fn<NonNullable<MarketDataTransport['backfillHistory']>>();
+		backfill.mockResolvedValueOnce({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1D',
+			candles,
+			stale: false
+		});
+		const h = harness(initial, backfill);
+		h.session.start();
+
+		const latest: Candle = {
+			openTime: 1704153600,
+			open: 200,
+			high: 220,
+			low: 180,
+			close: 210,
+			volume: 100,
+			isClosed: false
+		};
+		const older: Candle = {
+			openTime: 1704067200,
+			open: 100,
+			high: 120,
+			low: 90,
+			close: 110,
+			volume: 80,
+			isClosed: true
+		};
+
+		h.transport.loadCandles.mockResolvedValueOnce({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1D',
+			candles: [latest],
+			stale: false
+		});
+		backfill.mockResolvedValueOnce({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1D',
+			candles: [older, latest],
+			stale: false
+		});
+
+		await h.session.select({ instrument: 'KRAKEN:BTC/USD * 3 / 2', timeframe: '1D' });
+		await Promise.resolve();
+		await Promise.resolve();
+
+		expect(backfill).toHaveBeenCalledWith(
+			{ instrument: 'KRAKEN:BTC/USD', timeframe: '1D' },
+			expect.any(AbortSignal)
+		);
+		expect(h.snapshot.candles).toEqual([
+			{
+				openTime: 1704067200,
+				open: 150,
+				high: 180,
+				low: 135,
+				close: 165,
+				volume: 0,
+				isClosed: true
+			},
+			{
+				openTime: 1704153600,
+				open: 300,
+				high: 330,
+				low: 270,
+				close: 315,
+				volume: 0,
+				isClosed: false
+			}
+		]);
+		h.session.dispose();
+	});
+
+	it('restores a persisted OKX Chart Expression across region switches without substituting unavailable Instruments', async () => {
+		const globalCandle: Candle = {
+			openTime: 1704067200,
+			open: 50000,
+			high: 52000,
+			low: 48000,
+			close: 51000,
+			volume: 20,
+			isClosed: true
+		};
+		const eeaCandle: Candle = {
+			openTime: 1704067200,
+			open: 52000,
+			high: 54000,
+			low: 50000,
+			close: 53000,
+			volume: 15,
+			isClosed: true
+		};
+		const h = harness({
+			instrument: 'OKX:BTC/USDT * 3 / 2',
+			timeframe: '4H',
+			candles: [],
+			stale: false,
+			error: null,
+			instruments: [],
+			instrumentsStale: false
+		});
+
+		h.transport.listInstruments.mockResolvedValueOnce({
+			instruments: [
+				{
+					id: 'OKX:BTC/USDT',
+					provider: 'okx',
+					assetClass: 'crypto',
+					exchange: 'OKX',
+					symbol: 'BTC/USDT',
+					displayName: 'BTC/USDT',
+					base: 'BTC',
+					quote: 'USDT',
+					wireSymbol: 'BTC-USDT',
+					priceDecimals: 1,
+					volumeDecimals: 8
+				}
+			],
+			stale: false,
+			syncedAt: 1,
+			providers: { okx: { available: true, stale: false } }
+		});
+		h.transport.loadCandles.mockResolvedValueOnce({
+			instrument: 'OKX:BTC/USDT',
+			timeframe: '4H',
+			candles: [globalCandle],
+			stale: false
+		});
+
+		h.session.start();
+		await h.session.refresh();
+
+		expect(h.snapshot).toMatchObject({
+			selectedInstrument: 'OKX:BTC/USDT * 3 / 2',
+			loadedInstrument: 'OKX:BTC/USDT * 3 / 2',
+			loadedTimeframe: '4H',
+			unavailable: false,
+			candles: [
+				{
+					openTime: 1704067200,
+					open: 75000,
+					high: 78000,
+					low: 72000,
+					close: 76500,
+					volume: 0,
+					isClosed: true
+				}
+			]
+		});
+
+		// Switching OKX Region reloads regional history while keeping expression identity unchanged
+		h.transport.listInstruments.mockResolvedValueOnce({
+			instruments: [
+				{
+					id: 'OKX:BTC/USDT',
+					provider: 'okx',
+					assetClass: 'crypto',
+					exchange: 'OKX',
+					symbol: 'BTC/USDT',
+					displayName: 'BTC/USDT',
+					base: 'BTC',
+					quote: 'USDT',
+					wireSymbol: 'BTC-USDT',
+					priceDecimals: 1,
+					volumeDecimals: 8
+				}
+			],
+			stale: false,
+			syncedAt: 2,
+			providers: { okx: { available: true, stale: false } }
+		});
+		h.transport.loadCandles.mockResolvedValueOnce({
+			instrument: 'OKX:BTC/USDT',
+			timeframe: '4H',
+			candles: [eeaCandle],
+			stale: false
+		});
+
+		await h.session.changeOkxRegion();
+		expect(h.snapshot).toMatchObject({
+			selectedInstrument: 'OKX:BTC/USDT * 3 / 2',
+			loadedInstrument: 'OKX:BTC/USDT * 3 / 2',
+			unavailable: false,
+			candles: [
+				{
+					openTime: 1704067200,
+					open: 78000,
+					high: 81000,
+					low: 75000,
+					close: 79500,
+					volume: 0,
+					isClosed: true
+				}
+			]
+		});
+
+		// When the constituent is unavailable in the new region, mark unavailable and never substitute
+		h.transport.listInstruments.mockResolvedValueOnce({
+			instruments: [],
+			stale: false,
+			syncedAt: 3,
+			providers: { okx: { available: true, stale: false } }
+		});
+		h.transport.loadCandles.mockResolvedValueOnce({
+			instrument: 'OKX:BTC/USDT',
+			timeframe: '4H',
+			candles: [eeaCandle],
+			stale: true
+		});
+
+		await h.session.changeOkxRegion();
+		expect(h.snapshot).toMatchObject({
+			selectedInstrument: 'OKX:BTC/USDT * 3 / 2',
+			loadedInstrument: 'OKX:BTC/USDT * 3 / 2',
+			unavailable: true,
+			status: 'stale'
+		});
+		h.session.dispose();
+	});
+});
+
+function multiHarness(seed: MarketDataSeed = initial) {
+	const transport: {
+		loadCandles: ReturnType<typeof vi.fn<MarketDataTransport['loadCandles']>>;
+		listInstruments: ReturnType<typeof vi.fn<MarketDataTransport['listInstruments']>>;
+		backfillHistory?: MarketDataTransport['backfillHistory'];
+	} = {
+		loadCandles: vi.fn<MarketDataTransport['loadCandles']>(),
+		listInstruments: vi
+			.fn<MarketDataTransport['listInstruments']>()
+			.mockResolvedValue({ instruments: [], stale: false, syncedAt: null })
+	};
+	const clients: Array<{
+		callbacks: LiveClientCallbacks;
+		live: {
+			connect: ReturnType<typeof vi.fn>;
+			subscribe: ReturnType<typeof vi.fn>;
+			disconnect: ReturnType<typeof vi.fn>;
+			getStatus: () => 'reconnecting';
+		};
+		activeInstrument: string | null;
+		activeTimeframe: Timeframe | null;
+	}> = [];
+	const createLiveClient = vi.fn((options: LiveClientCallbacks) => {
+		const entry = {
+			callbacks: options,
+			activeInstrument: null as string | null,
+			activeTimeframe: null as Timeframe | null,
+			live: {
+				connect: vi.fn((instrument: string, timeframe: Timeframe) => {
+					entry.activeInstrument = instrument;
+					entry.activeTimeframe = timeframe;
+				}),
+				subscribe: vi.fn((instrument: string, timeframe: Timeframe) => {
+					entry.activeInstrument = instrument;
+					entry.activeTimeframe = timeframe;
+				}),
+				disconnect: vi.fn(() => {
+					entry.activeInstrument = null;
+					entry.activeTimeframe = null;
+				}),
+				getStatus: () => 'reconnecting' as const
+			}
+		};
+		clients.push(entry);
+		return entry.live;
+	});
+	const session = createMarketDataSession(seed, { transport, createLiveClient });
+	let snapshot!: import('#lib/market/session.ts').MarketDataSnapshot;
+	session.subscribe((value) => {
+		snapshot = value;
+	});
+	return {
+		session,
+		transport,
+		clients,
+		createLiveClient,
+		get snapshot() {
+			return snapshot;
+		},
+		clientFor(instrument: string) {
+			return [...clients].reverse().find((c) => c.activeInstrument === instrument);
+		}
+	};
+}
+
+describe('Multi-Instrument Chart Expressions in Market Data Session', () => {
+	it('charts AAPL / NVDA with exact theoretical bounds, updates on either live feed, and closes only when all inputs close', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const openTime = 1704067200;
+		const aaplCandle: Candle = {
+			openTime,
+			open: 200,
+			high: 220,
+			low: 190,
+			close: 210,
+			volume: 1_000_000,
+			isClosed: false
+		};
+		const nvdaCandle: Candle = {
+			openTime,
+			open: 100,
+			high: 120,
+			low: 90,
+			close: 105,
+			volume: 2_000_000,
+			isClosed: false
+		};
+
+		h.transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'NASDAQ:AAPL') {
+				return Promise.resolve({
+					instrument: 'NASDAQ:AAPL',
+					timeframe: sel.timeframe,
+					candles: [aaplCandle],
+					stale: false
+				});
+			}
+			if (sel.instrument === 'NASDAQ:NVDA') {
+				return Promise.resolve({
+					instrument: 'NASDAQ:NVDA',
+					timeframe: sel.timeframe,
+					candles: [nvdaCandle],
+					stale: false
+				});
+			}
+			return Promise.reject(new Error(`Unexpected instrument ${sel.instrument}`));
+		});
+
+		await h.session.select({ instrument: 'NASDAQ:AAPL / NASDAQ:NVDA', timeframe: '1D' });
+
+		expect(h.snapshot.loadedInstrument).toBe('NASDAQ:AAPL / NASDAQ:NVDA');
+		expect(h.snapshot.candles).toEqual([
+			{
+				openTime,
+				open: 2,
+				high: 220 / 90,
+				low: 190 / 120,
+				close: 2,
+				volume: 0,
+				isClosed: false
+			}
+		]);
+
+		const aaplClient = h.clientFor('NASDAQ:AAPL');
+		const nvdaClient = h.clientFor('NASDAQ:NVDA');
+		expect(aaplClient).toBeDefined();
+		expect(nvdaClient).toBeDefined();
+
+		// Both feeds become live
+		aaplClient!.callbacks.onStatusChange?.('live');
+		nvdaClient!.callbacks.onStatusChange?.('live');
+		expect(h.snapshot.status).toBe('live');
+
+		// AAPL updates and closes while NVDA is still forming -> ratio recalculates and stays forming
+		aaplClient!.callbacks.onUpdate([
+			{
+				instrument: 'NASDAQ:AAPL',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime,
+				open: 200,
+				high: 240,
+				low: 190,
+				close: 231,
+				volume: 1_200_000,
+				isClosed: true
+			}
+		]);
+		expect(h.snapshot.candles[0]).toEqual({
+			openTime,
+			open: 2,
+			high: 240 / 90,
+			low: 190 / 120,
+			close: 231 / 105,
+			volume: 0,
+			isClosed: false
+		});
+
+		// NVDA updates and closes -> ratio recalculates and now closes
+		nvdaClient!.callbacks.onUpdate([
+			{
+				instrument: 'NASDAQ:NVDA',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime,
+				open: 100,
+				high: 120,
+				low: 80,
+				close: 110,
+				volume: 2_500_000,
+				isClosed: true
+			}
+		]);
+		expect(h.snapshot.candles[0]).toEqual({
+			openTime,
+			open: 2,
+			high: 240 / 80,
+			low: 190 / 120,
+			close: 231 / 110,
+			volume: 0,
+			isClosed: true
+		});
+
+		h.session.dispose();
+	});
+
+	it('subscribes once per distinct Instrument for repeated references and separately for the same Pair on two Exchanges', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const openTime = 1704067200;
+		const candleFor = (price: number): Candle => ({
+			openTime,
+			open: price,
+			high: price + 20,
+			low: price - 10,
+			close: price + 10,
+			volume: 500,
+			isClosed: true
+		});
+
+		h.transport.loadCandles.mockImplementation((sel) =>
+			Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [candleFor(sel.instrument === 'OKX:BTC/USDT' ? 100 : 200)],
+				stale: false
+			})
+		);
+
+		// Repeated same Instrument: AAPL - AAPL -> 1 loadCandles call, 1 active subscription, flat at 0
+		await h.session.select({ instrument: 'NASDAQ:AAPL - NASDAQ:AAPL', timeframe: '1D' });
+		expect(h.transport.loadCandles).toHaveBeenCalledTimes(1);
+		expect(h.clients.filter((c) => c.activeInstrument !== null)).toHaveLength(1);
+		expect(h.snapshot.candles[0]).toMatchObject({ open: 0, high: 0, low: 0, close: 0 });
+
+		// Repeated in multi-Instrument expression: AAPL / (AAPL + NVDA) -> 2 distinct loads & subscriptions
+		h.transport.loadCandles.mockClear();
+		await h.session.select({
+			instrument: 'NASDAQ:AAPL / (NASDAQ:AAPL + NASDAQ:NVDA)',
+			timeframe: '1D'
+		});
+		expect(h.transport.loadCandles).toHaveBeenCalledTimes(2);
+		expect(h.clients.filter((c) => c.activeInstrument !== null)).toHaveLength(2);
+
+		// Same Pair on two Exchanges: KRAKEN:BTC/USDT / OKX:BTC/USDT -> 2 separate subscriptions
+		h.transport.loadCandles.mockClear();
+		await h.session.select({ instrument: 'KRAKEN:BTC/USDT / OKX:BTC/USDT', timeframe: '1D' });
+		expect(h.transport.loadCandles).toHaveBeenCalledTimes(2);
+		expect(h.clientFor('KRAKEN:BTC/USDT')).toBeDefined();
+		expect(h.clientFor('OKX:BTC/USDT')).toBeDefined();
+		expect(h.snapshot.candles[0]).toMatchObject({
+			open: 200 / 100,
+			close: 210 / 110,
+			low: 190 / 120,
+			high: 220 / 90
+		});
+
+		h.session.dispose();
+	});
+
+	it('ignores late history and live events from superseded multi-Instrument selections', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const openTime = 1704067200;
+		const aaplCandle: Candle = {
+			openTime,
+			open: 200,
+			high: 220,
+			low: 190,
+			close: 210,
+			volume: 100,
+			isClosed: false
+		};
+		const nvdaCandle: Candle = {
+			openTime,
+			open: 100,
+			high: 120,
+			low: 90,
+			close: 105,
+			volume: 100,
+			isClosed: false
+		};
+		const btcCandle: Candle = {
+			openTime,
+			open: 40_000,
+			high: 41_000,
+			low: 39_000,
+			close: 40_500,
+			volume: 50,
+			isClosed: false
+		};
+
+		h.transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'NASDAQ:AAPL')
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [aaplCandle],
+					stale: false
+				});
+			if (sel.instrument === 'NASDAQ:NVDA')
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [nvdaCandle],
+					stale: false
+				});
+			return Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [btcCandle],
+				stale: false
+			});
+		});
+
+		await h.session.select({ instrument: 'NASDAQ:AAPL / NASDAQ:NVDA', timeframe: '1D' });
+		const oldNvdaClient = h.clientFor('NASDAQ:NVDA')!;
+		expect(oldNvdaClient).toBeDefined();
+
+		// Switch to plain KRAKEN:BTC/USD -> extra NVDA client is disconnected
+		await h.session.select({ instrument: 'KRAKEN:BTC/USD', timeframe: '1D' });
+		expect(oldNvdaClient.live.disconnect).toHaveBeenCalled();
+		expect(h.snapshot.loadedInstrument).toBe('KRAKEN:BTC/USD');
+		expect(h.snapshot.candles[0].close).toBe(40_500);
+
+		// Late live update & status from retired NVDA client must be ignored
+		oldNvdaClient.callbacks.onUpdate([
+			{
+				instrument: 'NASDAQ:NVDA',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime,
+				open: 100,
+				high: 150,
+				low: 80,
+				close: 140,
+				volume: 999
+			}
+		]);
+		oldNvdaClient.callbacks.onStatusChange?.('stale');
+
+		expect(h.snapshot.loadedInstrument).toBe('KRAKEN:BTC/USD');
+		expect(h.snapshot.candles[0].close).toBe(40_500);
+		expect(h.snapshot.status).not.toBe('stale');
+
+		h.session.dispose();
+	});
+
+	it('reserves explained gap slots for AAPL / (NVDA - 100) when NVDA ranges 90-120, 90-100, or 100-120 while omitting market closures', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		// Fri, Mon (90-120 gap), Tue (90-100 gap), Wed (100-120 gap), Thu (defined) — Sat/Sun omitted
+		const fri = 1704412800; // 2024-01-05
+		const mon = 1704672000; // 2024-01-08 (weekend omitted between fri and mon)
+		const tue = 1704758400; // 2024-01-09
+		const wed = 1704844800; // 2024-01-10
+		const thu = 1704931200; // 2024-01-11
+
+		const aaplCandles: Candle[] = [
+			{ openTime: fri, open: 200, high: 220, low: 190, close: 210, volume: 100, isClosed: true },
+			{ openTime: mon, open: 200, high: 220, low: 190, close: 210, volume: 100, isClosed: true },
+			{ openTime: tue, open: 200, high: 220, low: 190, close: 210, volume: 100, isClosed: true },
+			{ openTime: wed, open: 200, high: 220, low: 190, close: 210, volume: 100, isClosed: true },
+			{ openTime: thu, open: 200, high: 220, low: 190, close: 210, volume: 100, isClosed: false }
+		];
+		const nvdaCandles: Candle[] = [
+			{ openTime: fri, open: 110, high: 120, low: 105, close: 115, volume: 100, isClosed: true },
+			// Interior zero: 90..120 -> denom [-10, 20]
+			{ openTime: mon, open: 95, high: 120, low: 90, close: 110, volume: 100, isClosed: true },
+			// Upper endpoint zero: 90..100 -> denom [-10, 0]
+			{ openTime: tue, open: 92, high: 100, low: 90, close: 98, volume: 100, isClosed: true },
+			// Lower endpoint zero: 100..120 -> denom [0, 20]
+			{ openTime: wed, open: 105, high: 120, low: 100, close: 115, volume: 100, isClosed: true },
+			// Strictly negative denom: 80..95 -> denom [-20, -5]
+			{ openTime: thu, open: 90, high: 95, low: 80, close: 85, volume: 100, isClosed: false }
+		];
+
+		h.transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'NASDAQ:AAPL')
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: aaplCandles,
+					stale: false
+				});
+			return Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: nvdaCandles,
+				stale: false
+			});
+		});
+
+		await h.session.select({
+			instrument: 'NASDAQ:AAPL / (NASDAQ:NVDA - 100)',
+			timeframe: '1D'
+		});
+
+		const result = h.snapshot.candles;
+		expect(result.map((c) => c.openTime)).toEqual([fri, mon, tue, wed, thu]);
+
+		// Friday is defined
+		expect(isGapCandle(result[0])).toBe(false);
+		expect(result[0].open).toBeCloseTo(200 / 10, 10);
+		expect(result[0].close).toBeCloseTo(210 / 15, 10);
+
+		// Monday (90-120), Tuesday (90-100), Wednesday (100-120) are reserved explained gap slots
+		for (const idx of [1, 2, 3]) {
+			expect(isGapCandle(result[idx])).toBe(true);
+			expect(result[idx].gapReason).toMatch(/denominator.*zero/i);
+			expect(result[idx].isClosed).toBe(true);
+			expect(result[idx].volume).toBe(0);
+		}
+
+		// Thursday is defined (negative denominator range [-20, -5])
+		expect(isGapCandle(result[4])).toBe(false);
+		expect(result[4].open).toBeCloseTo(200 / -10, 10);
+		expect(result[4].close).toBeCloseTo(210 / -15, 10);
+		expect(result[4].isClosed).toBe(false);
+
+		// Live update widening Thursday NVDA high to 100 turns the Forming Candle into an explained gap
+		const nvdaClient = h.clientFor('NASDAQ:NVDA')!;
+		nvdaClient.callbacks.onUpdate([
+			{
+				instrument: 'NASDAQ:NVDA',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime: thu,
+				open: 90,
+				high: 100,
+				low: 80,
+				close: 95,
+				volume: 150
+			}
+		]);
+		expect(isGapCandle(h.snapshot.candles[4])).toBe(true);
+		expect(h.snapshot.candles[4].gapReason).toMatch(/denominator.*zero/i);
+		expect(h.snapshot.candles[4].isClosed).toBe(false);
+
+		h.session.dispose();
+	});
+
+	it('enforces the 10-Instrument subscription budget, deduplicates repeats, rejects over-limit selections without disrupting active deliveries, and cleans up on switch and disposal', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const openTime = 1704067200;
+		const tenInstruments = [
+			'KRAKEN:BTC/USD',
+			'KRAKEN:BTC/USDT',
+			'OKX:BTC/USDT',
+			'KRAKEN:ETH/USD',
+			'NASDAQ:AAPL',
+			'NASDAQ:NVDA',
+			'NYSE:BRK.B',
+			'NASDAQ:MSFT',
+			'NASDAQ:GOOG',
+			'NASDAQ:AMZN'
+		];
+
+		h.transport.loadCandles.mockImplementation((sel) =>
+			Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [
+					{
+						openTime,
+						open: 10,
+						high: 12,
+						low: 8,
+						close: 10,
+						volume: 100,
+						isClosed: false
+					}
+				],
+				stale: false
+			})
+		);
+
+		// 10 distinct Instruments (including KRAKEN:BTC/USDT and OKX:BTC/USDT counted separately) + 2 repeats = 12 terms
+		const tenExprWithRepeats = `${tenInstruments.join(' + ')} + NASDAQ:AAPL + KRAKEN:BTC/USD`;
+		await h.session.select({ instrument: tenExprWithRepeats, timeframe: '1D' });
+
+		// Exactly 10 distinct history loads and 10 active live subscriptions
+		expect(h.transport.loadCandles).toHaveBeenCalledTimes(10);
+		const activeClientsAtTen = h.clients.filter((c) => c.activeInstrument !== null);
+		expect(activeClientsAtTen).toHaveLength(10);
+		expect(h.clientFor('KRAKEN:BTC/USDT')).toBeDefined();
+		expect(h.clientFor('OKX:BTC/USDT')).toBeDefined();
+		// 12 terms * 10 = 120
+		expect(h.snapshot.candles[0].close).toBe(120);
+
+		// Updating repeated Instrument NASDAQ:AAPL (appears twice) from 10 to 15 increases close by +10 -> 130
+		const aaplClient = h.clientFor('NASDAQ:AAPL')!;
+		aaplClient.callbacks.onUpdate([
+			{
+				instrument: 'NASDAQ:AAPL',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime,
+				open: 10,
+				high: 16,
+				low: 8,
+				close: 15,
+				volume: 150
+			}
+		]);
+		expect(h.snapshot.candles[0].close).toBe(130);
+
+		// Attempting to select an over-limit 11-Instrument expression must NOT start requests or disrupt active deliveries
+		h.transport.loadCandles.mockClear();
+		const elevenExpr = `${tenInstruments.join(' + ')} + NASDAQ:META`;
+		await h.session.select({ instrument: elevenExpr, timeframe: '1D' });
+		expect(h.transport.loadCandles).not.toHaveBeenCalled();
+		expect(h.snapshot.loadedInstrument).toBe(tenExprWithRepeats);
+		expect(h.clients.filter((c) => c.activeInstrument !== null)).toHaveLength(10);
+
+		// Active live delivery still updates after the rejected selection
+		aaplClient.callbacks.onUpdate([
+			{
+				instrument: 'NASDAQ:AAPL',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime,
+				open: 10,
+				high: 20,
+				low: 8,
+				close: 20,
+				volume: 200
+			}
+		]);
+		expect(h.snapshot.candles[0].close).toBe(140);
+
+		// Switching to a 2-Instrument expression releases all 9 previous extra subscriptions
+		const previousExtraClients = activeClientsAtTen.slice(1);
+		await h.session.select({ instrument: 'NASDAQ:AAPL / NASDAQ:NVDA', timeframe: '1D' });
+		for (const retired of previousExtraClients) {
+			expect(retired.live.disconnect).toHaveBeenCalled();
+		}
+		expect(h.clients.filter((c) => c.activeInstrument !== null)).toHaveLength(2);
+
+		// Switching back to a 10-Instrument expression then disposing releases ALL 10 active subscriptions
+		await h.session.select({ instrument: tenExprWithRepeats, timeframe: '1D' });
+		const activeBeforeDispose = h.clients.filter((c) => c.activeInstrument !== null);
+		expect(activeBeforeDispose).toHaveLength(10);
+		h.session.dispose();
+		for (const client of activeBeforeDispose) {
+			expect(client.live.disconnect).toHaveBeenCalled();
+		}
+		expect(h.clients.filter((c) => c.activeInstrument !== null)).toHaveLength(0);
+	});
+});
+
+describe('Mixed-market Chart Expression alignment and shared history', () => {
+	const utc = (iso: string) => Math.floor(Date.parse(iso) / 1000);
+
+	it('aligns BTCUSD / AAPL across all five Timeframes including US DST transitions, Monday weeks, month boundaries, and omits non-shared periods', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const makeCandle = (
+			iso: string,
+			open: number,
+			high: number,
+			low: number,
+			close: number,
+			isClosed = true
+		): Candle => ({
+			openTime: utc(iso),
+			open,
+			high,
+			low,
+			close,
+			volume: 100,
+			isClosed
+		});
+
+		const seriesByKey: Record<string, Candle[]> = {
+			// 1H: match by UTC hour bucket across EST (14:00Z) and EDT (13:00Z); omit BTC off-hours
+			'KRAKEN:BTC/USD:1H': [
+				makeCandle('2025-03-07T13:00:00Z', 80_000, 81_000, 79_000, 80_500), // AAPL closed (08:00 EST)
+				makeCandle('2025-03-07T14:00:00Z', 82_000, 84_000, 80_000, 83_000), // EST RTH open
+				makeCandle('2025-03-10T13:00:00Z', 84_000, 86_000, 82_000, 85_000) // EDT RTH open (post spring-forward DST)
+			],
+			'NASDAQ:AAPL:1H': [
+				makeCandle('2025-03-07T14:30:00Z', 200, 205, 198, 200), // aligns to 14:00Z UTC bucket
+				makeCandle('2025-03-10T13:30:00Z', 210, 215, 205, 212.5) // aligns to 13:00Z UTC bucket
+			],
+
+			// 4H: match by UTC 4-hour bucket across EST and EDT; omit overnight BTC bucket
+			'KRAKEN:BTC/USD:4H': [
+				makeCandle('2025-03-07T08:00:00Z', 80_000, 81_000, 79_000, 80_500), // no AAPL bar
+				makeCandle('2025-03-07T12:00:00Z', 84_000, 86_000, 82_000, 85_000),
+				makeCandle('2025-03-10T12:00:00Z', 88_000, 90_000, 86_000, 89_000)
+			],
+			'NASDAQ:AAPL:4H': [
+				makeCandle('2025-03-07T14:00:00Z', 200, 210, 190, 200), // 12:00Z UTC 4H bucket
+				makeCandle('2025-03-10T13:00:00Z', 220, 225, 215, 222.5) // 12:00Z UTC 4H bucket
+			],
+
+			// 1D: Stock NY trading date (EST 05:00Z, EDT 04:00Z, fall-back EST 05:00Z) vs Pair UTC date; omit weekend
+			'KRAKEN:BTC/USD:1D': [
+				makeCandle('2025-03-07T00:00:00Z', 90_000, 92_000, 88_000, 91_000), // Fri (EST)
+				makeCandle('2025-03-08T00:00:00Z', 91_000, 93_000, 90_000, 92_000), // Sat (missing AAPL)
+				makeCandle('2025-03-09T00:00:00Z', 92_000, 94_000, 91_000, 93_000), // Sun DST spring-forward (missing AAPL)
+				makeCandle('2025-03-10T00:00:00Z', 88_000, 90_000, 86_000, 89_000), // Mon (EDT)
+				makeCandle('2025-11-02T00:00:00Z', 99_000, 100_000, 98_000, 99_500), // Sun DST fall-back (missing AAPL)
+				makeCandle('2025-11-03T00:00:00Z', 100_000, 105_000, 95_000, 102_000) // Mon (EST)
+			],
+			'NASDAQ:AAPL:1D': [
+				makeCandle('2025-03-07T05:00:00Z', 200, 210, 190, 200), // Fri 00:00 EST -> 2025-03-07
+				makeCandle('2025-03-10T04:00:00Z', 220, 225, 215, 222.5), // Mon 00:00 EDT -> 2025-03-10
+				makeCandle('2025-11-03T05:00:00Z', 250, 260, 240, 255) // Mon 00:00 EST -> 2025-11-03
+			],
+
+			// 1W: Monday-based week across EST, EDT, and a Monday-holiday week starting Tuesday
+			'KRAKEN:BTC/USD:1W': [
+				makeCandle('2025-01-20T00:00:00Z', 100_000, 105_000, 95_000, 102_000), // MLK week Mon UTC
+				makeCandle('2025-03-10T00:00:00Z', 88_000, 92_000, 84_000, 90_000) // Post-DST Mon UTC
+			],
+			'NASDAQ:AAPL:1W': [
+				makeCandle('2025-01-21T05:00:00Z', 200, 210, 190, 204), // Tue EST (Mon holiday) -> week of 2025-01-20
+				makeCandle('2025-03-10T04:00:00Z', 220, 225, 215, 225) // Mon EDT -> week of 2025-03-10
+			],
+
+			// 1M: calendar month across EST/EDT and weekend 1st of month (Mar 1 is Sat -> AAPL starts Mar 3)
+			'KRAKEN:BTC/USD:1M': [
+				makeCandle('2025-01-01T00:00:00Z', 96_000, 100_000, 92_000, 98_000),
+				makeCandle('2025-03-01T00:00:00Z', 84_000, 90_000, 80_000, 88_000),
+				makeCandle('2025-04-01T00:00:00Z', 88_000, 92_000, 84_000, 90_000)
+			],
+			'NASDAQ:AAPL:1M': [
+				makeCandle('2025-01-31T20:00:00Z', 200, 210, 190, 200), // Jan 31 15:00 EST -> Jan 2025 (not Feb!)
+				makeCandle('2025-03-03T05:00:00Z', 210, 220, 200, 220), // First trading day of Mar -> Mar 2025
+				makeCandle('2025-04-01T04:00:00Z', 220, 230, 210, 225) // Apr 1 00:00 EDT -> Apr 2025
+			]
+		};
+
+		h.transport.loadCandles.mockImplementation((sel) => {
+			const key = `${sel.instrument}:${sel.timeframe}`;
+			return Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: seriesByKey[key] ?? [],
+				stale: false
+			});
+		});
+
+		const expr = 'KRAKEN:BTC/USD / NASDAQ:AAPL';
+
+		// 1H
+		await h.session.select({ instrument: expr, timeframe: '1H' });
+		expect(h.snapshot.candles.map((c) => c.openTime)).toEqual([
+			utc('2025-03-07T14:00:00Z'),
+			utc('2025-03-10T13:00:00Z')
+		]);
+		expect(h.snapshot.candles[0].open).toBe(82_000 / 200);
+		expect(h.snapshot.candles[1].close).toBe(85_000 / 212.5);
+
+		// 4H
+		await h.session.select({ instrument: expr, timeframe: '4H' });
+		expect(h.snapshot.candles.map((c) => c.openTime)).toEqual([
+			utc('2025-03-07T12:00:00Z'),
+			utc('2025-03-10T12:00:00Z')
+		]);
+		expect(h.snapshot.candles[0].open).toBe(84_000 / 200);
+		expect(h.snapshot.candles[1].open).toBe(88_000 / 220);
+
+		// 1D (weekends & DST transitions omitted/aligned)
+		await h.session.select({ instrument: expr, timeframe: '1D' });
+		expect(h.snapshot.candles.map((c) => c.openTime)).toEqual([
+			utc('2025-03-07T00:00:00Z'),
+			utc('2025-03-10T00:00:00Z'),
+			utc('2025-11-03T00:00:00Z')
+		]);
+		expect(h.snapshot.candles[0].open).toBe(90_000 / 200);
+		expect(h.snapshot.candles[1].open).toBe(88_000 / 220);
+		expect(h.snapshot.candles[2].open).toBe(100_000 / 250);
+
+		// 1W (Monday-based week)
+		await h.session.select({ instrument: expr, timeframe: '1W' });
+		expect(h.snapshot.candles.map((c) => c.openTime)).toEqual([
+			utc('2025-01-20T00:00:00Z'),
+			utc('2025-03-10T00:00:00Z')
+		]);
+		expect(h.snapshot.candles[0].open).toBe(100_000 / 200);
+		expect(h.snapshot.candles[1].close).toBe(90_000 / 225);
+
+		// 1M (calendar month)
+		await h.session.select({ instrument: expr, timeframe: '1M' });
+		expect(h.snapshot.candles.map((c) => c.openTime)).toEqual([
+			utc('2025-01-01T00:00:00Z'),
+			utc('2025-03-01T00:00:00Z'),
+			utc('2025-04-01T00:00:00Z')
+		]);
+		expect(h.snapshot.candles[0].open).toBe(96_000 / 200);
+		expect(h.snapshot.candles[1].open).toBe(84_000 / 210);
+		expect(h.snapshot.candles[2].open).toBe(88_000 / 220);
+
+		h.session.dispose();
+	});
+
+	it('updates daily BTCUSD / AAPL after Apple closes, closes with Bitcoin, skips the weekend, and resumes on the next shared date across DST', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const friUtc = utc('2025-03-07T00:00:00Z');
+		const friNy = utc('2025-03-07T05:00:00Z'); // EST
+		const satUtc = utc('2025-03-08T00:00:00Z');
+		const sunUtc = utc('2025-03-09T00:00:00Z'); // US spring-forward DST
+		const monUtc = utc('2025-03-10T00:00:00Z');
+		const monNy = utc('2025-03-10T04:00:00Z'); // EDT
+
+		h.transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'KRAKEN:BTC/USD') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [
+						{
+							openTime: friUtc,
+							open: 90_000,
+							high: 92_000,
+							low: 88_000,
+							close: 91_000,
+							volume: 500,
+							isClosed: false
+						}
+					],
+					stale: false
+				});
+			}
+			return Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [
+					{
+						openTime: friNy,
+						open: 200,
+						high: 210,
+						low: 195,
+						close: 205,
+						volume: 1_000_000,
+						isClosed: false
+					}
+				],
+				stale: false
+			});
+		});
+
+		await h.session.select({ instrument: 'KRAKEN:BTC/USD / NASDAQ:AAPL', timeframe: '1D' });
+		const btcClient = h.clientFor('KRAKEN:BTC/USD')!;
+		const aaplClient = h.clientFor('NASDAQ:AAPL')!;
+
+		btcClient.callbacks.onStatusChange?.('live');
+		aaplClient.callbacks.onStatusChange?.('live');
+		expect(h.snapshot.status).toBe('live');
+		expect(h.snapshot.candles).toHaveLength(1);
+		expect(h.snapshot.candles[0]).toMatchObject({
+			openTime: friUtc,
+			open: 90_000 / 200,
+			close: 91_000 / 205,
+			isClosed: false
+		});
+
+		// Apple closes for Friday at 16:00 EST (21:00 UTC) -> ratio stays forming until Bitcoin closes
+		aaplClient.callbacks.onUpdate([
+			{
+				instrument: 'NASDAQ:AAPL',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime: friNy,
+				open: 200,
+				high: 210,
+				low: 195,
+				close: 200,
+				volume: 1_500_000,
+				isClosed: true
+			}
+		]);
+		aaplClient.callbacks.onStatusChange?.('market_closed');
+
+		expect(h.snapshot.status).toBe('live');
+		expect(h.snapshot.candles[0]).toMatchObject({
+			openTime: friUtc,
+			close: 91_000 / 200,
+			isClosed: false
+		});
+
+		// Bitcoin keeps moving after Apple closes -> Friday ratio recalculates using Apple's close
+		btcClient.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime: friUtc,
+				open: 90_000,
+				high: 94_000,
+				low: 88_000,
+				close: 94_000,
+				volume: 700
+			}
+		]);
+		expect(h.snapshot.candles[0]).toMatchObject({
+			openTime: friUtc,
+			high: 94_000 / 195,
+			close: 94_000 / 200,
+			isClosed: false
+		});
+
+		// Bitcoin rolls over to Saturday & Sunday -> Friday closes, weekend is omitted (no carry-forward)
+		btcClient.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime: satUtc,
+				open: 94_000,
+				high: 95_000,
+				low: 93_000,
+				close: 94_500,
+				volume: 200
+			}
+		]);
+		expect(h.snapshot.candles).toHaveLength(1);
+		expect(h.snapshot.candles[0]).toMatchObject({
+			openTime: friUtc,
+			close: 94_000 / 200,
+			isClosed: true
+		});
+
+		btcClient.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime: sunUtc,
+				open: 94_500,
+				high: 96_000,
+				low: 94_000,
+				close: 95_500,
+				volume: 250
+			}
+		]);
+		expect(h.snapshot.candles).toHaveLength(1);
+
+		// Monday begins for Bitcoin (UTC), still waiting for Apple
+		btcClient.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime: monUtc,
+				open: 96_000,
+				high: 98_000,
+				low: 95_000,
+				close: 97_000,
+				volume: 300
+			}
+		]);
+		expect(h.snapshot.candles).toHaveLength(1);
+
+		// Monday opens for Apple (now EDT: 04:00:00Z) -> ratio resumes on the next shared date
+		aaplClient.callbacks.onStatusChange?.('live');
+		aaplClient.callbacks.onUpdate([
+			{
+				instrument: 'NASDAQ:AAPL',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime: monNy,
+				open: 200,
+				high: 204,
+				low: 196,
+				close: 202,
+				volume: 400_000,
+				isClosed: false
+			}
+		]);
+		expect(h.snapshot.candles.map((c) => c.openTime)).toEqual([friUtc, monUtc]);
+		expect(h.snapshot.candles[1]).toMatchObject({
+			openTime: monUtc,
+			open: 96_000 / 200,
+			high: 98_000 / 196,
+			low: 95_000 / 204,
+			close: 97_000 / 202,
+			isClosed: false
+		});
+
+		h.session.dispose();
+	});
+
+	it('expands shared history as constituent backfill arrives while preserving live updates and cancels obsolete backfill on selection change', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const wedUtc = utc('2025-03-05T00:00:00Z');
+		const thuUtc = utc('2025-03-06T00:00:00Z');
+		const friUtc = utc('2025-03-07T00:00:00Z');
+		const wedNy = utc('2025-03-05T05:00:00Z');
+		const thuNy = utc('2025-03-06T05:00:00Z');
+		const friNy = utc('2025-03-07T05:00:00Z');
+
+		const backfillDeferred = deferred<CandlesResponse>();
+		let backfillSignal: AbortSignal | undefined;
+		const backfillHistory = vi.fn((sel: MarketSelection, signal: AbortSignal) => {
+			backfillSignal = signal;
+			return backfillDeferred.promise;
+		});
+		h.transport.backfillHistory = backfillHistory;
+
+		// Initial load: AAPL already has Wed–Fri; Kraken BTC/USD initially only has Fri
+		h.transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'KRAKEN:BTC/USD') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [
+						{
+							openTime: friUtc,
+							open: 90_000,
+							high: 92_000,
+							low: 88_000,
+							close: 91_000,
+							volume: 500,
+							isClosed: false
+						}
+					],
+					stale: false
+				});
+			}
+			if (sel.instrument === 'NASDAQ:AAPL') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [
+						{
+							openTime: wedNy,
+							open: 190,
+							high: 195,
+							low: 185,
+							close: 192,
+							volume: 900_000,
+							isClosed: true
+						},
+						{
+							openTime: thuNy,
+							open: 192,
+							high: 200,
+							low: 190,
+							close: 198,
+							volume: 950_000,
+							isClosed: true
+						},
+						{
+							openTime: friNy,
+							open: 200,
+							high: 205,
+							low: 195,
+							close: 200,
+							volume: 1_000_000,
+							isClosed: false
+						}
+					],
+					stale: false
+				});
+			}
+			return Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [
+					{
+						openTime: friUtc,
+						open: 3_000,
+						high: 3_100,
+						low: 2_900,
+						close: 3_050,
+						volume: 400,
+						isClosed: false
+					}
+				],
+				stale: false
+			});
+		});
+
+		await h.session.select({ instrument: 'KRAKEN:BTC/USD / NASDAQ:AAPL', timeframe: '1D' });
+		expect(h.snapshot.candles.map((c) => c.openTime)).toEqual([friUtc]);
+		expect(backfillHistory).toHaveBeenCalledTimes(1);
+		expect(backfillHistory.mock.calls[0][0]).toEqual({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1D'
+		});
+		expect(backfillSignal?.aborted).toBe(false);
+
+		// Live tick updates Friday BTC while Kraken backfill is in flight
+		const btcClient = h.clientFor('KRAKEN:BTC/USD')!;
+		btcClient.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime: friUtc,
+				open: 90_000,
+				high: 95_000,
+				low: 88_000,
+				close: 94_000,
+				volume: 700
+			}
+		]);
+		expect(h.snapshot.candles[0].close).toBe(94_000 / 200);
+
+		// Kraken backfill arrives with Wed–Fri (including older stale Fri close) -> intersection expands to Wed–Fri while preserving live Fri!
+		backfillDeferred.resolve({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1D',
+			candles: [
+				{
+					openTime: wedUtc,
+					open: 86_000,
+					high: 88_000,
+					low: 84_000,
+					close: 87_000,
+					volume: 400,
+					isClosed: true
+				},
+				{
+					openTime: thuUtc,
+					open: 87_000,
+					high: 90_000,
+					low: 86_000,
+					close: 89_000,
+					volume: 450,
+					isClosed: true
+				},
+				{
+					openTime: friUtc,
+					open: 90_000,
+					high: 91_000,
+					low: 89_000,
+					close: 90_500,
+					volume: 300,
+					isClosed: true
+				}
+			],
+			stale: false
+		});
+		await Promise.resolve();
+		await Promise.resolve();
+
+		expect(h.snapshot.candles.map((c) => c.openTime)).toEqual([wedUtc, thuUtc, friUtc]);
+		expect(h.snapshot.candles[0].open).toBe(86_000 / 190);
+		expect(h.snapshot.candles[1].open).toBe(87_000 / 192);
+		expect(h.snapshot.candles[2].close).toBe(94_000 / 200);
+		expect(h.snapshot.candles[2].isClosed).toBe(false);
+
+		// Now switch to OKX:BTC/USDT / NASDAQ:AAPL with pending OKX backfill, then switch away -> obsolete backfill is aborted & ignored
+		const okxBackfillDeferred = deferred<CandlesResponse>();
+		let okxBackfillSignal: AbortSignal | undefined;
+		h.transport.backfillHistory = vi.fn((sel: MarketSelection, signal: AbortSignal) => {
+			if (sel.instrument === 'OKX:BTC/USDT') {
+				okxBackfillSignal = signal;
+				return okxBackfillDeferred.promise;
+			}
+			return new Promise<CandlesResponse>(() => {});
+		});
+
+		await h.session.select({ instrument: 'OKX:BTC/USDT / NASDAQ:AAPL', timeframe: '1D' });
+		expect(okxBackfillSignal?.aborted).toBe(false);
+
+		await h.session.select({ instrument: 'KRAKEN:ETH/USD', timeframe: '1D' });
+		expect(okxBackfillSignal?.aborted).toBe(true);
+
+		// Late obsolete OKX backfill resolution must not mutate the new selection
+		okxBackfillDeferred.resolve({
+			instrument: 'OKX:BTC/USDT',
+			timeframe: '1D',
+			candles: [
+				{
+					openTime: wedUtc,
+					open: 86_000,
+					high: 88_000,
+					low: 84_000,
+					close: 87_000,
+					volume: 400,
+					isClosed: true
+				}
+			],
+			stale: false
+		});
+		await Promise.resolve();
+		await Promise.resolve();
+
+		expect(h.snapshot.loadedInstrument).toBe('KRAKEN:ETH/USD');
+		expect(h.snapshot.candles).toHaveLength(1);
+		expect(h.snapshot.candles[0].close).toBe(3_050);
+
+		h.session.dispose();
+	});
+});
+
+describe('Chart Expression constituent feed status and failure recovery (#206)', () => {
+	it('reports per-constituent statuses, aggregates least reliable status, keeps live + delayed updating, and distinguishes market_closed from failure', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const openTime = 1704067200;
+		const btcCandle: Candle = {
+			openTime,
+			open: 40_000,
+			high: 41_000,
+			low: 39_000,
+			close: 40_000,
+			volume: 100,
+			isClosed: false
+		};
+		const aaplCandle: Candle = {
+			openTime,
+			open: 200,
+			high: 210,
+			low: 195,
+			close: 200,
+			volume: 1_000_000,
+			isClosed: false
+		};
+
+		h.transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'KRAKEN:BTC/USD') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [btcCandle],
+					stale: false
+				});
+			}
+			if (sel.instrument === 'NASDAQ:AAPL') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [aaplCandle],
+					stale: false
+				});
+			}
+			return Promise.reject(new Error(`Unexpected instrument ${sel.instrument}`));
+		});
+
+		await h.session.select({ instrument: 'KRAKEN:BTC/USD / NASDAQ:AAPL', timeframe: '1D' });
+
+		const btcClient = h.clientFor('KRAKEN:BTC/USD')!;
+		const aaplClient = h.clientFor('NASDAQ:AAPL')!;
+
+		// Live + 15m delayed -> aggregate is 'delayed', both constituents exposed, updates continue
+		btcClient.callbacks.onStatusChange?.('live');
+		aaplClient.callbacks.onStatusChange?.('delayed');
+		expect(h.snapshot.status).toBe('delayed');
+		expect(h.snapshot.stale).toBe(false);
+		expect(h.snapshot.constituentStatuses).toEqual([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				status: 'live',
+				stale: false,
+				unavailable: false,
+				error: null
+			},
+			{
+				instrument: 'NASDAQ:AAPL',
+				status: 'delayed',
+				stale: false,
+				unavailable: false,
+				error: null
+			}
+		]);
+
+		// Updates continue while one constituent is delayed
+		btcClient.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime,
+				open: 40_000,
+				high: 42_000,
+				low: 39_000,
+				close: 42_000,
+				volume: 120,
+				isClosed: false
+			}
+		]);
+		expect(h.snapshot.candles[0].close).toBe(210);
+
+		// Market closed on AAPL is distinguished from failure: aggregate stays 'live' and updates continue
+		aaplClient.callbacks.onStatusChange?.('market_closed');
+		expect(h.snapshot.status).toBe('live');
+		expect(h.snapshot.stale).toBe(false);
+		expect(h.snapshot.constituentStatuses).toEqual([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				status: 'live',
+				stale: false,
+				unavailable: false,
+				error: null
+			},
+			{
+				instrument: 'NASDAQ:AAPL',
+				status: 'market_closed',
+				stale: false,
+				unavailable: false,
+				error: null
+			}
+		]);
+
+		btcClient.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime,
+				open: 40_000,
+				high: 44_000,
+				low: 39_000,
+				close: 44_000,
+				volume: 130,
+				isClosed: false
+			}
+		]);
+		expect(h.snapshot.candles[0].close).toBe(220);
+
+		// Reconnecting outranks delayed
+		aaplClient.callbacks.onStatusChange?.('delayed');
+		btcClient.callbacks.onStatusChange?.('reconnecting');
+		expect(h.snapshot.status).toBe('reconnecting');
+
+		// All market_closed -> market_closed
+		btcClient.callbacks.onStatusChange?.('market_closed');
+		aaplClient.callbacks.onStatusChange?.('market_closed');
+		expect(h.snapshot.status).toBe('market_closed');
+
+		h.session.dispose();
+	});
+
+	it('identifies an unavailable constituent, retains last successful candles as stale, pauses updates, and resumes only from complete data', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const openTime = 1704067200;
+		const btcCandle: Candle = {
+			openTime,
+			open: 40_000,
+			high: 41_000,
+			low: 39_000,
+			close: 40_000,
+			volume: 100,
+			isClosed: false
+		};
+		const aaplCandle: Candle = {
+			openTime,
+			open: 200,
+			high: 210,
+			low: 195,
+			close: 200,
+			volume: 1_000_000,
+			isClosed: false
+		};
+
+		h.transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'KRAKEN:BTC/USD') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [btcCandle],
+					stale: false
+				});
+			}
+			if (sel.instrument === 'NASDAQ:AAPL') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [aaplCandle],
+					stale: false
+				});
+			}
+			return Promise.reject(new Error(`Unexpected instrument ${sel.instrument}`));
+		});
+
+		await h.session.select({ instrument: 'KRAKEN:BTC/USD / NASDAQ:AAPL', timeframe: '1D' });
+		const btcClient = h.clientFor('KRAKEN:BTC/USD')!;
+		const aaplClient = h.clientFor('NASDAQ:AAPL')!;
+		btcClient.callbacks.onStatusChange?.('live');
+		aaplClient.callbacks.onStatusChange?.('live');
+		expect(h.snapshot.candles[0].close).toBe(200);
+
+		// AAPL live feed becomes unavailable/stale while BTC stays live
+		aaplClient.callbacks.onStatusChange?.('stale');
+		expect(h.snapshot.status).toBe('stale');
+		expect(h.snapshot.stale).toBe(true);
+		expect(h.snapshot.loadedInstrument).toBe('KRAKEN:BTC/USD / NASDAQ:AAPL');
+		expect(h.snapshot.error).toContain('NASDAQ:AAPL');
+		expect(h.snapshot.constituentStatuses).toEqual([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				status: 'live',
+				stale: false,
+				unavailable: false,
+				error: null
+			},
+			expect.objectContaining({
+				instrument: 'NASDAQ:AAPL',
+				status: 'stale',
+				stale: true,
+				unavailable: true
+			})
+		]);
+
+		// Healthy BTC updates must be paused and cannot mutate the retained stale chart
+		btcClient.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime,
+				open: 40_000,
+				high: 50_000,
+				low: 39_000,
+				close: 50_000,
+				volume: 200,
+				isClosed: false
+			}
+		]);
+		expect(h.snapshot.candles[0].close).toBe(200);
+
+		// Partial failure on refresh: BTC succeeds, AAPL fails -> retains last chart as stale, identifies AAPL
+		h.transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'KRAKEN:BTC/USD') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [{ ...btcCandle, close: 46_000 }],
+					stale: false
+				});
+			}
+			return Promise.reject(new Error('Alpaca feed unavailable'));
+		});
+
+		await h.session.refresh();
+		expect(h.snapshot.loadedInstrument).toBe('KRAKEN:BTC/USD / NASDAQ:AAPL');
+		expect(h.snapshot.candles[0].close).toBe(200);
+		expect(h.snapshot.stale).toBe(true);
+		expect(h.snapshot.status).toBe('stale');
+		expect(h.snapshot.error).toContain('NASDAQ:AAPL');
+		expect(h.snapshot.constituentStatuses).toEqual([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				status: 'live',
+				stale: false,
+				unavailable: false,
+				error: null
+			},
+			{
+				instrument: 'NASDAQ:AAPL',
+				status: 'stale',
+				stale: true,
+				unavailable: true,
+				error: 'Alpaca feed unavailable'
+			}
+		]);
+
+		// Complete recovery: both return fresh non-stale data -> clears stale & resumes live
+		h.transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'KRAKEN:BTC/USD') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [{ ...btcCandle, close: 46_000, high: 46_000 }],
+					stale: false
+				});
+			}
+			return Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [{ ...aaplCandle, close: 230, high: 230 }],
+				stale: false
+			});
+		});
+
+		await h.session.refresh();
+		expect(h.snapshot.stale).toBe(false);
+		expect(h.snapshot.error).toBeNull();
+		expect(h.snapshot.candles[0].close).toBe(200); // 46000 / 230 = 200
+		const recoveredBtc = h.clientFor('KRAKEN:BTC/USD')!;
+		const recoveredAapl = h.clientFor('NASDAQ:AAPL')!;
+		recoveredBtc.callbacks.onStatusChange?.('live');
+		recoveredAapl.callbacks.onStatusChange?.('delayed');
+		expect(h.snapshot.status).toBe('delayed');
+		expect(h.snapshot.constituentStatuses).toEqual([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				status: 'live',
+				stale: false,
+				unavailable: false,
+				error: null
+			},
+			{
+				instrument: 'NASDAQ:AAPL',
+				status: 'delayed',
+				stale: false,
+				unavailable: false,
+				error: null
+			}
+		]);
+
+		// Live updates resume cleanly
+		recoveredBtc.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime,
+				open: 40_000,
+				high: 48_300,
+				low: 39_000,
+				close: 48_300,
+				volume: 220,
+				isClosed: false
+			}
+		]);
+		expect(h.snapshot.candles[0].close).toBe(210); // 48300 / 230 = 210
+
+		h.session.dispose();
+	});
+
+	it('retains candles and identifies the failing constituent during live recovery, retries until complete data, and ignores superseded recovery completions', async () => {
+		const transport = {
+			loadCandles: vi.fn<MarketDataTransport['loadCandles']>(),
+			listInstruments: vi
+				.fn<MarketDataTransport['listInstruments']>()
+				.mockResolvedValue({ instruments: [], stale: false, syncedAt: null })
+		};
+		const clients: Array<{
+			callbacks: LiveClientCallbacks;
+			activeInstrument: string | null;
+			live: {
+				connect: ReturnType<typeof vi.fn>;
+				subscribe: ReturnType<typeof vi.fn>;
+				disconnect: ReturnType<typeof vi.fn>;
+				getStatus: () => 'reconnecting';
+			};
+		}> = [];
+		const createLiveClient = vi.fn((options: LiveClientCallbacks) => {
+			const entry = {
+				callbacks: options,
+				activeInstrument: null as string | null,
+				live: {
+					connect: vi.fn((instrument: string) => {
+						entry.activeInstrument = instrument;
+					}),
+					subscribe: vi.fn((instrument: string) => {
+						entry.activeInstrument = instrument;
+					}),
+					disconnect: vi.fn(() => {
+						entry.activeInstrument = null;
+					}),
+					getStatus: () => 'reconnecting' as const
+				}
+			};
+			clients.push(entry);
+			return entry.live;
+		});
+		const session = createMarketDataSession(initial, {
+			transport,
+			createLiveClient,
+			initialRecoveryBackoffMs: 10,
+			maxRecoveryBackoffMs: 20
+		});
+		let snapshot!: import('#lib/market/session.ts').MarketDataSnapshot;
+		session.subscribe((value) => {
+			snapshot = value;
+		});
+		const clientFor = (instrument: string) =>
+			[...clients].reverse().find((c) => c.activeInstrument === instrument);
+
+		session.start();
+		const openTime = 1704067200;
+		const btcCandle: Candle = {
+			openTime,
+			open: 40_000,
+			high: 41_000,
+			low: 39_000,
+			close: 40_000,
+			volume: 100,
+			isClosed: false
+		};
+		const okxCandle: Candle = {
+			openTime,
+			open: 20_000,
+			high: 21_000,
+			low: 19_000,
+			close: 20_000,
+			volume: 100,
+			isClosed: false
+		};
+
+		transport.loadCandles.mockImplementation((sel) =>
+			Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [sel.instrument === 'KRAKEN:BTC/USD' ? btcCandle : okxCandle],
+				stale: false
+			})
+		);
+
+		await session.select({ instrument: 'KRAKEN:BTC/USD / OKX:ETH/USD', timeframe: '1D' });
+		expect(snapshot.candles[0].close).toBe(2);
+
+		// First recovery attempt: OKX returns stale while Kraken succeeds -> retains old chart, identifies OKX
+		const retryOkx = deferred<CandlesResponse>();
+		let okxCalls = 0;
+		transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'KRAKEN:BTC/USD') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [{ ...btcCandle, close: 44_000, high: 44_000 }],
+					stale: false
+				});
+			}
+			okxCalls += 1;
+			if (okxCalls === 1) {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [{ ...okxCandle, close: 10_000 }],
+					stale: true,
+					error: 'OKX upstream offline'
+				});
+			}
+			return retryOkx.promise;
+		});
+
+		const okxClient = clientFor('OKX:ETH/USD')!;
+		okxClient.callbacks.onRecoveryRequired?.({ reason: 'delivery_failure' });
+		await vi.waitFor(() => {
+			expect(snapshot.stale).toBe(true);
+			expect(snapshot.error).toContain('OKX:ETH/USD');
+		});
+		// Retained last successful ratio (2), not overwritten by stale 44000/10000 = 4.4
+		expect(snapshot.candles[0].close).toBe(2);
+		expect(snapshot.constituentStatuses).toEqual([
+			expect.objectContaining({
+				instrument: 'KRAKEN:BTC/USD',
+				stale: false,
+				unavailable: false,
+				error: null
+			}),
+			{
+				instrument: 'OKX:ETH/USD',
+				status: 'stale',
+				stale: true,
+				unavailable: true,
+				error: 'OKX upstream offline'
+			}
+		]);
+
+		// Backoff retry kicks off; complete data resolves -> resumes with fresh ratio 44000/22000 = 2
+		await vi.waitFor(() => {
+			expect(okxCalls).toBe(2);
+		});
+		retryOkx.resolve({
+			instrument: 'OKX:ETH/USD',
+			timeframe: '1D',
+			candles: [{ ...okxCandle, close: 22_000, high: 22_000, volume: 150 }],
+			stale: false
+		});
+		await vi.waitFor(() => {
+			expect(snapshot.stale).toBe(false);
+			expect(snapshot.error).toBeNull();
+		});
+		expect(snapshot.candles[0].close).toBe(2);
+
+		// Start another recovery, then switch away before it finishes -> late recovery cannot overwrite new chart
+		const lateRecovery = deferred<CandlesResponse>();
+		transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'KRAKEN:ETH/USD') {
+				return Promise.resolve({
+					instrument: 'KRAKEN:ETH/USD',
+					timeframe: sel.timeframe,
+					candles: [{ ...okxCandle, close: 3_000 }],
+					stale: false
+				});
+			}
+			return lateRecovery.promise;
+		});
+		clientFor('OKX:ETH/USD')!.callbacks.onRecoveryRequired?.({ reason: 'overflow' });
+		await session.select({ instrument: 'KRAKEN:ETH/USD', timeframe: '1D' });
+		lateRecovery.reject(new Error('late failure from old expression'));
+		await Promise.resolve();
+		expect(snapshot.loadedInstrument).toBe('KRAKEN:ETH/USD');
+		expect(snapshot.candles[0].close).toBe(3_000);
+		expect(snapshot.stale).toBe(false);
+
+		session.dispose();
+	});
+
+	it('identifies provider-specific unavailable constituents on disconnectProvider and catalog removal', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const openTime = 1704067200;
+		const candleFor = (close: number): Candle => ({
+			openTime,
+			open: close,
+			high: close + 10,
+			low: close - 10,
+			close,
+			volume: 100,
+			isClosed: false
+		});
+
+		h.transport.loadCandles.mockImplementation((sel) =>
+			Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [candleFor(sel.instrument === 'KRAKEN:BTC/USD' ? 40_000 : 200)],
+				stale: false
+			})
+		);
+
+		await h.session.select({ instrument: 'KRAKEN:BTC/USD / NASDAQ:AAPL', timeframe: '1D' });
+		h.clientFor('KRAKEN:BTC/USD')!.callbacks.onStatusChange?.('live');
+		h.clientFor('NASDAQ:AAPL')!.callbacks.onStatusChange?.('delayed');
+		expect(h.snapshot.candles[0].close).toBe(200);
+
+		// Clearing Alpaca credentials marks only the Alpaca constituent unavailable while retaining candles
+		h.session.disconnectProvider('Configure Alpaca to continue.', 'provider_unavailable', 'alpaca');
+		expect(h.snapshot.stale).toBe(true);
+		expect(h.snapshot.status).toBe('stale');
+		expect(h.snapshot.candles[0].close).toBe(200);
+		expect(h.snapshot.constituentStatuses).toEqual([
+			expect.objectContaining({
+				instrument: 'KRAKEN:BTC/USD',
+				unavailable: false,
+				error: null
+			}),
+			{
+				instrument: 'NASDAQ:AAPL',
+				status: 'stale',
+				stale: true,
+				unavailable: true,
+				error: 'Configure Alpaca to continue.'
+			}
+		]);
+
+		// Reconnecting restores both constituents cleanly
+		await h.session.reconnectProvider();
+		expect(h.snapshot.stale).toBe(false);
+		expect(h.snapshot.error).toBeNull();
+		expect(h.snapshot.constituentStatuses.every((c) => !c.unavailable && !c.stale)).toBe(true);
+
+		h.session.dispose();
+	});
+
+	it('recovers automatically when a constituent emits initial stale before reaching live or delayed', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const openTime = 1704067200;
+		const candleFor = (close: number): Candle => ({
+			openTime,
+			open: close,
+			high: close + 10,
+			low: close - 10,
+			close,
+			volume: 100,
+			isClosed: false
+		});
+
+		let loadCount = 0;
+		h.transport.loadCandles.mockImplementation((sel) => {
+			loadCount += 1;
+			const btcClose = loadCount > 2 ? 42_000 : 40_000;
+			return Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [candleFor(sel.instrument === 'KRAKEN:BTC/USD' ? btcClose : 200)],
+				stale: false
+			});
+		});
+
+		await h.session.select({ instrument: 'KRAKEN:BTC/USD / NASDAQ:AAPL', timeframe: '1D' });
+		expect(h.snapshot.candles[0].close).toBe(200);
+
+		// NASDAQ:AAPL emits stale BEFORE ever reaching live/delayed
+		h.clientFor('KRAKEN:BTC/USD')!.callbacks.onStatusChange?.('live');
+		h.clientFor('NASDAQ:AAPL')!.callbacks.onStatusChange?.('stale');
+
+		expect(h.snapshot.stale).toBe(true);
+		expect(h.snapshot.status).toBe('stale');
+		expect(h.snapshot.constituentStatuses).toEqual([
+			expect.objectContaining({ instrument: 'KRAKEN:BTC/USD', stale: false, unavailable: false }),
+			expect.objectContaining({ instrument: 'NASDAQ:AAPL', stale: true, unavailable: true })
+		]);
+
+		// Later NASDAQ:AAPL transitions to delayed -> must automatically trigger recovery,
+		// reload complete history, clear constituentIssues and state.stale, and resume live updates
+		h.clientFor('NASDAQ:AAPL')!.callbacks.onStatusChange?.('delayed');
+
+		await vi.waitFor(() => {
+			expect(h.snapshot.stale).toBe(false);
+			expect(h.snapshot.error).toBeNull();
+			expect(h.snapshot.candles[0].close).toBe(210); // 42000 / 200
+		});
+		expect(h.snapshot.constituentStatuses.every((c) => !c.stale && !c.unavailable)).toBe(true);
+
+		// Live updates resume automatically without manual Retry
+		h.clientFor('KRAKEN:BTC/USD')!.callbacks.onStatusChange?.('live');
+		h.clientFor('NASDAQ:AAPL')!.callbacks.onStatusChange?.('delayed');
+		h.clientFor('KRAKEN:BTC/USD')!.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				openTime,
+				open: 42_000,
+				high: 44_000,
+				low: 41_990,
+				close: 44_000,
+				volume: 120,
+				volumeMode: 'total'
+			}
+		]);
+		expect(h.snapshot.candles[0].close).toBe(220); // 44000 / 200
+
+		h.session.dispose();
+	});
+
+	it('preserves state.unavailable across cross-provider catalog confirmations when another Exchange constituent is missing', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const openTime = 1704067200;
+		const candleFor = (close: number): Candle => ({
+			openTime,
+			open: close,
+			high: close + 10,
+			low: close - 10,
+			close,
+			volume: 100,
+			isClosed: false
+		});
+
+		h.transport.loadCandles.mockImplementation((sel) =>
+			Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [candleFor(sel.instrument === 'KRAKEN:MISSING/USD' ? 100 : 50_000)],
+				stale: false
+			})
+		);
+
+		const krakenCatalog = deferred<InstrumentsResponse>();
+		const okxCatalog = deferred<InstrumentsResponse>();
+		const alpacaCatalog = deferred<InstrumentsResponse>();
+		h.transport.listInstruments.mockImplementation((_signal, provider) => {
+			if (provider === 'kraken') return krakenCatalog.promise;
+			if (provider === 'okx') return okxCatalog.promise;
+			return alpacaCatalog.promise;
+		});
+
+		await h.session.select({ instrument: 'KRAKEN:MISSING/USD / OKX:BTC/USDT', timeframe: '1D' });
+		void h.session.refreshInstruments();
+
+		// Kraken confirms KRAKEN:MISSING/USD is NOT in its catalog
+		krakenCatalog.resolve({
+			instruments: [
+				{
+					id: 'KRAKEN:BTC/USD',
+					symbol: 'BTC/USD',
+					exchange: 'KRAKEN',
+					provider: 'kraken',
+					assetClass: 'crypto',
+					base: 'BTC',
+					quote: 'USD',
+					displayName: 'BTC/USD',
+					wireSymbol: 'BTC/USD',
+					priceDecimals: 1,
+					volumeDecimals: 4
+				}
+			],
+			stale: false,
+			syncedAt: Date.now(),
+			providers: { kraken: { available: true, stale: false } }
+		});
+		await vi.waitFor(() => {
+			expect(h.snapshot.unavailable).toBe(true);
+		});
+
+		// OKX then confirms OKX:BTC/USDT IS present -> must NOT clear state.unavailable!
+		okxCatalog.resolve({
+			instruments: [
+				{
+					id: 'OKX:BTC/USDT',
+					symbol: 'BTC/USDT',
+					exchange: 'OKX',
+					provider: 'okx',
+					assetClass: 'crypto',
+					base: 'BTC',
+					quote: 'USDT',
+					displayName: 'BTC/USDT',
+					wireSymbol: 'BTC/USDT',
+					priceDecimals: 1,
+					volumeDecimals: 4
+				}
+			],
+			stale: false,
+			syncedAt: Date.now(),
+			providers: { okx: { available: true, stale: false } }
+		});
+		alpacaCatalog.resolve({
+			instruments: [],
+			stale: false,
+			syncedAt: Date.now(),
+			providers: { alpaca: { available: true, stale: false } }
+		});
+		await vi.waitFor(() => {
+			expect(h.snapshot.loadingInstruments).toBe(false);
+		});
+
+		expect(h.snapshot.unavailable).toBe(true);
+		expect(h.snapshot.status).toBe('stale');
+		expect(h.snapshot.constituentStatuses).toEqual([
+			expect.objectContaining({
+				instrument: 'KRAKEN:MISSING/USD',
+				unavailable: true,
+				stale: true
+			}),
+			expect.objectContaining({
+				instrument: 'OKX:BTC/USDT',
+				unavailable: false,
+				stale: false
+			})
+		]);
+
+		h.session.dispose();
+	});
 });

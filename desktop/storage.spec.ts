@@ -7,7 +7,12 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { openDatabase, transaction } from './database.ts';
 import { createDrawings } from './drawings.ts';
-import { DEFAULT_HORIZONTAL_LINE_STYLE, DEFAULT_RECTANGLE_STYLE } from '#lib/types/drawings.ts';
+import {
+	DEFAULT_FIBONACCI_RETRACEMENT_STYLE,
+	DEFAULT_HORIZONTAL_LINE_STYLE,
+	DEFAULT_RAY_STYLE,
+	DEFAULT_RECTANGLE_STYLE
+} from '#lib/types/drawings.ts';
 import { importHistory, dailyRows } from './zip.ts';
 it('rolls back writes, upgrades legacy weeks and refuses newer schemas', () => {
 	const dir = mkdtempSync(join(tmpdir(), 'migration-'));
@@ -109,6 +114,65 @@ it('restores versioned preferences, excludes secrets and preserves the previous 
 			'Invalid chart settings'
 		);
 		expect(loadPreferences(file)).toEqual({ preferences: prefs, warning: null });
+	} finally {
+		rmSync(directory, { recursive: true });
+	}
+});
+
+it('persists and canonicalizes resolved Chart Expression selections while rejecting unqualified or invalid expressions', () => {
+	const directory = mkdtempSync(join(tmpdir(), 'expr-preferences-'));
+	const file = join(directory, 'preferences.json');
+	try {
+		const prefs = structuredClone(DEFAULT_DESKTOP_PREFERENCES);
+
+		// Cosmetic variations (case, spacing, redundant parens) normalize to canonical structure
+		savePreferences(file, {
+			...prefs,
+			instrument: '((okx:btc/usdt  *  3) / 2)',
+			timeframe: '4H'
+		});
+		expect(loadPreferences(file)).toEqual({
+			preferences: {
+				...prefs,
+				instrument: 'OKX:BTC/USDT * 3 / 2',
+				timeframe: '4H'
+			},
+			warning: null
+		});
+		expect(readFileSync(file, 'utf8')).toContain('"instrument":"OKX:BTC/USDT * 3 / 2"');
+
+		// Meaningful grouping is preserved distinctly from left-associative grouping
+		savePreferences(file, {
+			...prefs,
+			instrument: 'OKX:BTC/USDT * (3 / 2)',
+			timeframe: '1W'
+		});
+		expect(loadPreferences(file).preferences).toMatchObject({
+			instrument: 'OKX:BTC/USDT * (3 / 2)',
+			timeframe: '1W'
+		});
+
+		// Unqualified, constant-only, and divide-by-zero expressions are rejected without clobbering disk
+		for (const invalid of ['BTCUSD * 3 / 2', 'BTC/USDT * 2', '3 * 2', 'KRAKEN:BTC/USD / 0']) {
+			expect(() => savePreferences(file, { ...prefs, instrument: invalid })).toThrow(
+				'Invalid preferences'
+			);
+		}
+		expect(loadPreferences(file).preferences).toMatchObject({
+			instrument: 'OKX:BTC/USDT * (3 / 2)',
+			timeframe: '1W'
+		});
+
+		// Switching back to an ordinary Instrument persists cleanly
+		savePreferences(file, {
+			...prefs,
+			instrument: 'KRAKEN:ETH/USD',
+			timeframe: '1D'
+		});
+		expect(loadPreferences(file).preferences).toMatchObject({
+			instrument: 'KRAKEN:ETH/USD',
+			timeframe: '1D'
+		});
 	} finally {
 		rmSync(directory, { recursive: true });
 	}
@@ -319,6 +383,335 @@ INSERT INTO candles(instrument,timeframe,open_time,open,high,low,close,volume,is
 			});
 		} finally {
 			db.close();
+		}
+	} finally {
+		rmSync(dir, { recursive: true });
+	}
+});
+
+it('persists Drawings by canonical Chart Expression identity, isolates distinct expressions and ordinary Instruments, and survives reopen', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'expr-drawings-'));
+	const file = join(dir, 'drawings.db');
+	try {
+		const db = openDatabase(file);
+		const drawings = createDrawings(db);
+
+		const createdExpr = drawings.createDrawing({
+			input: {
+				instrument: '((okx:btc/usdt  *  3) / 2)',
+				type: 'horizontal_line',
+				points: [{ time: 1_704_067_200, price: 80_000 }],
+				style: DEFAULT_HORIZONTAL_LINE_STYLE
+			}
+		});
+		expect(createdExpr.instrument).toBe('OKX:BTC/USDT * 3 / 2');
+
+		// Cosmetic variations (case, spacing, redundant parens, delimiter) share Drawings
+		for (const equivalent of [
+			'OKX:BTC/USDT * 3 / 2',
+			'okx:btc/usdt*3/2',
+			'((OKX:BTC/USDT * 3) / 2)',
+			'OKX:BTC-USDT * 3 / 2'
+		]) {
+			const listed = drawings.listDrawings({ instrument: equivalent });
+			expect(listed.instrument).toBe('OKX:BTC/USDT * 3 / 2');
+			expect(listed.drawings).toHaveLength(1);
+			expect(listed.drawings[0].id).toBe(createdExpr.id);
+		}
+
+		// Ordinary Instrument, meaningful grouping, operand order, reciprocal rewrite, and Exchange change isolate Drawings
+		for (const distinct of [
+			'OKX:BTC/USDT',
+			'OKX:BTC/USDT * (3 / 2)',
+			'3 * OKX:BTC/USDT / 2',
+			'OKX:BTC/USDT * 3 * (1 / 2)',
+			'KRAKEN:BTC/USDT * 3 / 2'
+		]) {
+			expect(drawings.listDrawings({ instrument: distinct }).drawings).toEqual([]);
+		}
+
+		// Reversed ratios and algebraic rewrites own separate Drawings
+		const ratioForward = drawings.createDrawing({
+			input: {
+				instrument: 'NASDAQ:AAPL / NASDAQ:NVDA',
+				type: 'horizontal_line',
+				points: [{ time: 1_704_067_200, price: 2 }],
+				style: DEFAULT_HORIZONTAL_LINE_STYLE
+			}
+		});
+		expect(drawings.listDrawings({ instrument: 'NASDAQ:NVDA / NASDAQ:AAPL' }).drawings).toEqual([]);
+		expect(
+			drawings.listDrawings({ instrument: 'NASDAQ:AAPL * (1 / NASDAQ:NVDA)' }).drawings
+		).toEqual([]);
+		expect(drawings.listDrawings({ instrument: '(nasdaq:aapl/nasdaq:nvda)' }).drawings).toEqual([
+			expect.objectContaining({ id: ratioForward.id })
+		]);
+
+		// Ordinary Instrument Drawings remain isolated from Chart Expression Drawings
+		const createdPlain = drawings.createDrawing({
+			input: {
+				instrument: 'okx:btc-usdt',
+				type: 'horizontal_line',
+				points: [{ time: 1_704_067_200, price: 50_000 }],
+				style: DEFAULT_HORIZONTAL_LINE_STYLE
+			}
+		});
+		expect(createdPlain.instrument).toBe('OKX:BTC/USDT');
+		expect(drawings.listDrawings({ instrument: 'OKX:BTC/USDT' }).drawings).toEqual([
+			expect.objectContaining({ id: createdPlain.id })
+		]);
+		expect(drawings.listDrawings({ instrument: 'OKX:BTC/USDT * 3 / 2' }).drawings).toEqual([
+			expect.objectContaining({ id: createdExpr.id })
+		]);
+
+		// Reject unqualified, constant-only, and divide-by-zero keys
+		for (const invalid of ['BTCUSD * 3 / 2', '3 * 2', 'KRAKEN:BTC/USD / 0', 'not valid']) {
+			expect(() => drawings.listDrawings({ instrument: invalid })).toThrow();
+			expect(() =>
+				drawings.createDrawing({
+					input: {
+						instrument: invalid,
+						type: 'horizontal_line',
+						points: [{ time: 1_704_067_200, price: 100 }],
+						style: DEFAULT_HORIZONTAL_LINE_STYLE
+					}
+				})
+			).toThrow();
+		}
+
+		db.close();
+
+		// Reopen database and verify persisted ownership
+		const reopened = openDatabase(file);
+		try {
+			const reopenedDrawings = createDrawings(reopened);
+			expect(
+				reopenedDrawings.listDrawings({ instrument: 'OKX:BTC/USDT * 3 / 2' }).drawings
+			).toEqual([
+				expect.objectContaining({ id: createdExpr.id, instrument: 'OKX:BTC/USDT * 3 / 2' })
+			]);
+			expect(reopenedDrawings.listDrawings({ instrument: 'OKX:BTC/USDT' }).drawings).toEqual([
+				expect.objectContaining({ id: createdPlain.id, instrument: 'OKX:BTC/USDT' })
+			]);
+			expect(
+				reopenedDrawings.listDrawings({ instrument: 'NASDAQ:AAPL / NASDAQ:NVDA' }).drawings
+			).toEqual([
+				expect.objectContaining({ id: ratioForward.id, instrument: 'NASDAQ:AAPL / NASDAQ:NVDA' })
+			]);
+		} finally {
+			reopened.close();
+		}
+	} finally {
+		rmSync(dir, { recursive: true });
+	}
+});
+
+it('enforces expression complexity limits at preferences and drawings persistence boundaries', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'expr-limits-'));
+	const prefsFile = join(dir, 'preferences.json');
+	const db = openDatabase(':memory:');
+	try {
+		const drawings = createDrawings(db);
+
+		const tenInstruments = [
+			'KRAKEN:BTC/USD',
+			'KRAKEN:BTC/USDT',
+			'OKX:BTC/USDT',
+			'KRAKEN:ETH/USD',
+			'NASDAQ:AAPL',
+			'NASDAQ:NVDA',
+			'NYSE:BRK.B',
+			'NASDAQ:MSFT',
+			'NASDAQ:GOOG',
+			'NASDAQ:AMZN'
+		];
+		const tenExpr = tenInstruments.join(' + ');
+		const elevenExpr = `${tenExpr} + NASDAQ:META`;
+		const depth16 = `${'('.repeat(16)}KRAKEN:BTC/USD * 2${')'.repeat(16)}`;
+		const depth17 = `${'('.repeat(17)}KRAKEN:BTC/USD * 2${')'.repeat(17)}`;
+		// Canonical form of a 512-char unqualified draft ("BTCUSD + 100" + " + 1".repeat(125))
+		const valid512Canonical = `KRAKEN:BTC/USD + 100${' + 1'.repeat(125)}`;
+		// Over-limit canonical (> 512 even in compact form)
+		const over512Canonical = `KRAKEN:BTC/USD + 1000${' + 1'.repeat(125)}`;
+
+		// Preferences accept at exact limits
+		for (const accepted of [tenExpr, depth16, valid512Canonical]) {
+			savePreferences(prefsFile, { ...DEFAULT_DESKTOP_PREFERENCES, instrument: accepted });
+			const loaded = loadPreferences(prefsFile);
+			expect(loaded.warning).toBeNull();
+			expect(loaded.preferences.instrument).toBe(
+				accepted === depth16 ? 'KRAKEN:BTC/USD * 2' : accepted
+			);
+		}
+
+		// Preferences reject one above each limit
+		for (const rejected of [elevenExpr, depth17, over512Canonical]) {
+			expect(() =>
+				savePreferences(prefsFile, { ...DEFAULT_DESKTOP_PREFERENCES, instrument: rejected })
+			).toThrow('Invalid preferences.');
+		}
+
+		// Drawings accept at exact limits and reject one above each limit
+		const created = drawings.createDrawing({
+			input: {
+				instrument: tenExpr,
+				type: 'horizontal_line',
+				points: [{ time: 1704067200, price: 100 }],
+				style: DEFAULT_HORIZONTAL_LINE_STYLE
+			}
+		});
+		expect(drawings.listDrawings({ instrument: tenExpr }).drawings).toEqual([created]);
+		expect(drawings.listDrawings({ instrument: valid512Canonical }).drawings).toEqual([]);
+
+		for (const rejected of [elevenExpr, depth17, over512Canonical]) {
+			expect(() => drawings.listDrawings({ instrument: rejected })).toThrow(
+				'Invalid drawing request.'
+			);
+			expect(() =>
+				drawings.createDrawing({
+					input: {
+						instrument: rejected,
+						type: 'horizontal_line',
+						points: [{ time: 1704067200, price: 100 }],
+						style: DEFAULT_HORIZONTAL_LINE_STYLE
+					}
+				})
+			).toThrow();
+		}
+	} finally {
+		db.close();
+		rmSync(dir, { recursive: true });
+	}
+});
+
+it('creates, updates, and persists Drawings with zero, negative, and cross-zero prices across reopen', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'signed-drawings-'));
+	const file = join(dir, 'test.db');
+	const instrument = 'NASDAQ:AAPL - NASDAQ:NVDA';
+	try {
+		const db = openDatabase(file);
+		const drawings = createDrawings(db);
+
+		const hlineZero = drawings.createDrawing({
+			input: {
+				instrument,
+				type: 'horizontal_line',
+				points: [{ time: 1_704_067_200, price: 0 }],
+				style: DEFAULT_HORIZONTAL_LINE_STYLE
+			}
+		});
+		const hlineNeg = drawings.createDrawing({
+			input: {
+				instrument,
+				type: 'horizontal_line',
+				points: [{ time: 1_704_067_200, price: -42.75 }],
+				style: DEFAULT_HORIZONTAL_LINE_STYLE
+			}
+		});
+		const rectCrossZero = drawings.createDrawing({
+			input: {
+				instrument,
+				type: 'rectangle',
+				points: [
+					{ time: 1_704_067_200, price: -25.5 },
+					{ time: 1_704_153_600, price: 15.25 }
+				],
+				style: DEFAULT_RECTANGLE_STYLE
+			}
+		});
+		const rayNeg = drawings.createDrawing({
+			input: {
+				instrument,
+				type: 'ray',
+				points: [
+					{ time: 1_704_067_200, price: -100 },
+					{ time: 1_704_153_600, price: 0 }
+				],
+				style: DEFAULT_RAY_STYLE
+			}
+		});
+		const fibCrossZero = drawings.createDrawing({
+			input: {
+				instrument,
+				type: 'fibonacci_retracement',
+				points: [
+					{ time: 1_704_067_200, price: -50 },
+					{ time: 1_704_153_600, price: 50 }
+				],
+				style: DEFAULT_FIBONACCI_RETRACEMENT_STYLE
+			}
+		});
+
+		// Update a Drawing to negative and zero coordinates
+		const updatedRect = drawings.updateDrawing({
+			id: rectCrossZero.id,
+			input: {
+				points: [
+					{ time: 1_704_067_200, price: -60 },
+					{ time: 1_704_153_600, price: 0 }
+				]
+			}
+		});
+		expect(updatedRect.points).toEqual([
+			{ time: 1_704_067_200, price: -60 },
+			{ time: 1_704_153_600, price: 0 }
+		]);
+
+		// Non-finite prices are still rejected
+		for (const badPrice of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+			expect(() =>
+				drawings.createDrawing({
+					input: {
+						instrument,
+						type: 'horizontal_line',
+						points: [{ time: 1_704_067_200, price: badPrice }],
+						style: DEFAULT_HORIZONTAL_LINE_STYLE
+					}
+				})
+			).toThrow(/finite/i);
+		}
+
+		db.close();
+
+		const reopened = openDatabase(file);
+		try {
+			const loaded = createDrawings(reopened).listDrawings({ instrument }).drawings;
+			expect(loaded).toHaveLength(5);
+			expect(loaded).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						id: hlineZero.id,
+						points: [{ time: 1_704_067_200, price: 0 }]
+					}),
+					expect.objectContaining({
+						id: hlineNeg.id,
+						points: [{ time: 1_704_067_200, price: -42.75 }]
+					}),
+					expect.objectContaining({
+						id: rectCrossZero.id,
+						points: [
+							{ time: 1_704_067_200, price: -60 },
+							{ time: 1_704_153_600, price: 0 }
+						]
+					}),
+					expect.objectContaining({
+						id: rayNeg.id,
+						points: [
+							{ time: 1_704_067_200, price: -100 },
+							{ time: 1_704_153_600, price: 0 }
+						]
+					}),
+					expect.objectContaining({
+						id: fibCrossZero.id,
+						points: [
+							{ time: 1_704_067_200, price: -50 },
+							{ time: 1_704_153_600, price: 50 }
+						]
+					})
+				])
+			);
+		} finally {
+			reopened.close();
 		}
 	} finally {
 		rmSync(dir, { recursive: true });

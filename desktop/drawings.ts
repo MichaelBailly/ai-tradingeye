@@ -12,7 +12,7 @@ import {
 	validateDrawingTemplateName,
 	isDrawingType
 } from '#lib/types/drawingTemplates.ts';
-import { isValidInstrumentId } from '#lib/types/market.ts';
+import { canonicalizeChartSelection } from '#lib/expressions/index.ts';
 import { DesktopIpcError } from '#lib/ipc/client.ts';
 import { transaction } from './database.ts';
 
@@ -93,13 +93,14 @@ export function createDrawings(db: DatabaseSync) {
 			execute(db, () => {
 				const invalid = new DesktopIpcError('invalid_input', 'Invalid drawing request.');
 
-				const { instrument } = args;
-				if (typeof instrument !== 'string' || !isValidInstrumentId(instrument)) throw invalid;
+				const canonical =
+					typeof args.instrument === 'string' ? canonicalizeChartSelection(args.instrument) : null;
+				if (!canonical) throw invalid;
 				return {
-					instrument,
+					instrument: canonical,
 					drawings: db
 						.prepare('SELECT * FROM drawings WHERE instrument=? ORDER BY created_at,id')
-						.all(instrument)
+						.all(canonical)
 						.map(drawing)
 				};
 			}),

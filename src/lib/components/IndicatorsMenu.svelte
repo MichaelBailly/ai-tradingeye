@@ -5,6 +5,7 @@
 		bollingerEnabled: boolean;
 		bollingerLength: number;
 		bollingerMultiplier: number;
+		volumeUnavailable?: boolean;
 		onToggleRsi: () => void;
 		onToggleBollinger: () => void;
 	}
@@ -15,6 +16,7 @@
 		bollingerEnabled,
 		bollingerLength,
 		bollingerMultiplier,
+		volumeUnavailable = false,
 		onToggleRsi,
 		onToggleBollinger
 	}: Props = $props();
@@ -29,6 +31,7 @@
 			hint: 'Overlay',
 			params: `${bollingerLength}, ${bollingerMultiplier}`,
 			enabled: bollingerEnabled,
+			requiresVolume: false,
 			onToggle: onToggleBollinger
 		},
 		{
@@ -37,6 +40,7 @@
 			hint: 'Relative Strength Index',
 			params: `${rsiLength}`,
 			enabled: rsiEnabled,
+			requiresVolume: false,
 			onToggle: onToggleRsi
 		}
 	]);
@@ -118,23 +122,30 @@
 			</div>
 			<ul class="py-1">
 				{#each indicators as indicator (indicator.id)}
+					{@const disabled = indicator.requiresVolume && volumeUnavailable}
 					<li>
 						<label
-							class="flex cursor-pointer items-center gap-3 px-3 py-2 transition-colors hover:bg-[var(--ui-divider,#2a2e39)]"
+							title={disabled ? 'Unavailable for Chart Expressions' : undefined}
+							class="flex items-center gap-3 px-3 py-2 transition-colors {disabled
+								? 'cursor-not-allowed opacity-50'
+								: 'cursor-pointer hover:bg-[var(--ui-divider,#2a2e39)]'}"
 						>
 							<input
 								type="checkbox"
 								aria-label={indicator.name}
-								checked={indicator.enabled}
+								checked={indicator.enabled && !disabled}
+								{disabled}
 								onchange={indicator.onToggle}
-								class="h-3.5 w-3.5 cursor-pointer rounded-sm border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] text-[var(--ui-accent,#2962ff)] focus:ring-[var(--ui-accent,#2962ff)] focus:ring-offset-[var(--ui-surface,#1e222d)]"
+								class="h-3.5 w-3.5 rounded-sm border-[var(--ui-border,#363a45)] bg-[var(--ui-canvas,#131722)] text-[var(--ui-accent,#2962ff)] focus:ring-[var(--ui-accent,#2962ff)] focus:ring-offset-[var(--ui-surface,#1e222d)] {disabled
+									? 'cursor-not-allowed'
+									: 'cursor-pointer'}"
 							/>
 							<span class="flex min-w-0 flex-1 flex-col">
 								<span class="text-xs font-medium text-[var(--ui-text,#d1d4dc)]"
 									>{indicator.name}</span
 								>
 								<span class="truncate text-[10px] text-[var(--ui-muted,#787b86)]"
-									>{indicator.hint}</span
+									>{disabled ? 'Unavailable for Chart Expressions' : indicator.hint}</span
 								>
 							</span>
 							<span
@@ -147,6 +158,14 @@
 					</li>
 				{/each}
 			</ul>
+			{#if volumeUnavailable}
+				<div
+					data-testid="indicators-volume-unavailable-note"
+					class="border-t border-[var(--ui-divider,#2a2e39)] px-3 py-1.5 text-[10px] text-[var(--ui-muted,#787b86)]"
+				>
+					Volume-dependent Indicators are unavailable for Chart Expressions.
+				</div>
+			{/if}
 		</div>
 	{/if}
 </div>

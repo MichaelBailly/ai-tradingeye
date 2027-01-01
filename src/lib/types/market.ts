@@ -158,6 +158,19 @@ export interface Candle {
 	volume: number;
 	/** True for closed Candles; false for the active Forming Candle */
 	isClosed: boolean;
+	/** Present when a Chart Expression calculation is undefined for this period (e.g. denominator range includes zero). */
+	gapReason?: string;
+}
+
+export function isGapCandle(candle: Candle | null | undefined): boolean {
+	return Boolean(
+		candle &&
+		(candle.gapReason !== undefined ||
+			!Number.isFinite(candle.open) ||
+			!Number.isFinite(candle.high) ||
+			!Number.isFinite(candle.low) ||
+			!Number.isFinite(candle.close))
+	);
 }
 
 export interface CandlesResponse {

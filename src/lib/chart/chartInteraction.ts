@@ -286,12 +286,13 @@ export class ChartInteraction {
 		const startPrice = this.model.yToPrice(y);
 		if (!Number.isFinite(startPrice)) return false;
 
+		const { priceScale } = this.getProjectionContext();
 		this.editing.beginDrag(drawingId);
 		this.activeDrawingDrag = {
 			kind: 'move',
 			drawingId,
 			startSlot,
-			startPrice: Math.max(MIN_DRAWING_PRICE, startPrice),
+			startPrice: priceScale.mode === 'log' ? Math.max(MIN_DRAWING_PRICE, startPrice) : startPrice,
 			initialSlots: [slot0, slot1],
 			changed: false
 		};
@@ -399,7 +400,7 @@ export class ChartInteraction {
 	}
 
 	private pixelToDrawingPoint(x: number, y: number): DrawingPoint | null {
-		const { candles, timeframe, layout } = this.getProjectionContext();
+		const { candles, timeframe, layout, priceScale } = this.getProjectionContext();
 		if ((layout.rsiHeight ?? 0) > 0 && y >= layout.plotHeight) return null;
 		if (candles.length === 0 || layout.plotWidth <= 0 || layout.plotHeight <= 0) {
 			return null;
@@ -414,7 +415,10 @@ export class ChartInteraction {
 			x,
 			y
 		});
-		const price = target?.price ?? Math.max(MIN_DRAWING_PRICE, rawPrice);
+		const unclamped =
+			target?.price ??
+			(priceScale.mode === 'log' ? Math.max(MIN_DRAWING_PRICE, rawPrice) : rawPrice);
+		const price = unclamped === 0 ? 0 : unclamped;
 		return { time, price };
 	}
 

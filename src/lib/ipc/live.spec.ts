@@ -529,6 +529,137 @@ describe('createIpcLiveClient', () => {
 
 		h.client.disconnect();
 	});
+
+	it('triggers upstream_reconnect recovery when initial stale transitions to live or delayed', async () => {
+		const h = createHarness({ autoResolveSubscribe: true, autoResolveAck: { state: 'active' } });
+		h.client.connect('KRAKEN:BTC/USD', '1H');
+		await flushMicrotasks();
+
+		const sub1 = h.subscribes[0];
+		// Emit stale BEFORE ever reaching live/delayed
+		sub1.onEvent.onmessage?.({
+			subscription: sub1.subscription,
+			sequence: 1,
+			records: [{ kind: 'status', status: 'stale' }]
+		});
+		await flushMicrotasks();
+		expect(h.recoveries).toHaveLength(0);
+		expect(h.client.getStatus()).toBe('stale');
+
+		// Later transitions to live -> must trigger upstream_reconnect and block trailing OHLC
+		sub1.onEvent.onmessage?.({
+			subscription: sub1.subscription,
+			sequence: 2,
+			records: [
+				{ kind: 'status', status: 'live' },
+				{ kind: 'ohlc', update: sampleUpdate({ close: 44_000 }) }
+			]
+		});
+		await flushMicrotasks();
+
+		expect(h.recoveries).toEqual([
+			{
+				reason: 'upstream_reconnect',
+				token: sub1.subscription,
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1H'
+			}
+		]);
+		expect(h.updates).toHaveLength(0);
+		expect(h.client.getActiveToken()).toBeNull();
+
+		h.client.disconnect();
+	});
+
+	it('ignores frames addressed to other concurrent subscriptions on a shared frame bus', async () => {
+		const listeners = new Set<(frame: LiveFrame) => void>();
+		const broadcast = (frame: LiveFrame) => {
+			for (const listener of [...listeners]) listener(frame);
+		};
+		const onFrame = (handler: (frame: LiveFrame) => void) => {
+			listeners.add(handler);
+			return () => {
+				listeners.delete(handler);
+			};
+		};
+		const invoke: DesktopInvoke = (cmd: string, args?: Record<string, unknown>) => {
+			if (cmd === 'subscribe_live') {
+				return Promise.resolve({ subscription: args?.subscription as LiveToken });
+			}
+			if (cmd === 'ack_live') {
+				return Promise.resolve({ state: 'active' }) as never;
+			}
+			if (cmd === 'unsubscribe_live') {
+				return Promise.resolve(null);
+			}
+			return Promise.reject(new Error(`Unexpected command: ${cmd}`));
+		};
+
+		const aUpdates: LiveOhlcUpdate[][] = [];
+		const bUpdates: LiveOhlcUpdate[][] = [];
+		const aRecoveries: LiveRecoveryEvent[] = [];
+		const bRecoveries: LiveRecoveryEvent[] = [];
+
+		const clientA = realCreateIpcLiveClient({
+			invoke,
+			onFrame,
+			createTokenId: () => 'sub-a',
+			onUpdate: (batch) => aUpdates.push(batch),
+			onRecoveryRequired: (event) => aRecoveries.push(event)
+		});
+		const clientB = realCreateIpcLiveClient({
+			invoke,
+			onFrame,
+			createTokenId: () => 'sub-b',
+			onUpdate: (batch) => bUpdates.push(batch),
+			onRecoveryRequired: (event) => bRecoveries.push(event)
+		});
+
+		clientA.connect('NASDAQ:AAPL', '1D');
+		clientB.connect('NASDAQ:NVDA', '1D');
+		await flushMicrotasks();
+
+		const tokenA = clientA.getActiveToken()!;
+		const tokenB = clientB.getActiveToken()!;
+		expect(tokenA.id).toBe('sub-a');
+		expect(tokenB.id).toBe('sub-b');
+
+		broadcast({
+			subscription: tokenA,
+			sequence: 1,
+			records: [
+				{ kind: 'status', status: 'live' },
+				{
+					kind: 'ohlc',
+					update: sampleUpdate({ instrument: 'NASDAQ:AAPL', timeframe: '1D', close: 210 })
+				}
+			]
+		});
+		broadcast({
+			subscription: tokenB,
+			sequence: 1,
+			records: [
+				{ kind: 'status', status: 'live' },
+				{
+					kind: 'ohlc',
+					update: sampleUpdate({ instrument: 'NASDAQ:NVDA', timeframe: '1D', close: 105 })
+				}
+			]
+		});
+		await flushMicrotasks();
+
+		expect(aRecoveries).toEqual([]);
+		expect(bRecoveries).toEqual([]);
+		expect(aUpdates).toHaveLength(1);
+		expect(aUpdates[0][0].close).toBe(210);
+		expect(bUpdates).toHaveLength(1);
+		expect(bUpdates[0][0].close).toBe(105);
+		expect(clientA.getStatus()).toBe('live');
+		expect(clientB.getStatus()).toBe('live');
+
+		clientA.disconnect();
+		clientB.disconnect();
+	});
 });
 
 let testChannel: { onmessage: ((frame: LiveFrame) => void) | null } = { onmessage: null };

@@ -1,4 +1,4 @@
-import { parseInstrumentId } from './market';
+import { canonicalizeChartSelection } from '#lib/expressions/index.ts';
 
 export const DRAWING_TYPES = [
 	'rectangle',
@@ -14,7 +14,7 @@ export type DrawingTool = 'pointer' | DrawingType;
 export interface DrawingPoint {
 	/** UTC Unix timestamp in seconds */
 	time: number;
-	/** Exact positive price level */
+	/** Exact finite price level (may be negative, zero, or positive) */
 	price: number;
 }
 
@@ -229,10 +229,10 @@ export function validateDrawingPoint(raw: unknown): ValidationResult<DrawingPoin
 	if (typeof time !== 'number' || !Number.isFinite(time) || time < 0) {
 		return { ok: false, error: 'Point time must be a non-negative finite Unix timestamp.' };
 	}
-	if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) {
-		return { ok: false, error: 'Point price must be a positive finite number.' };
+	if (typeof price !== 'number' || !Number.isFinite(price)) {
+		return { ok: false, error: 'Point price must be a finite number.' };
 	}
-	return { ok: true, value: { time: Math.round(time), price } };
+	return { ok: true, value: { time: Math.round(time), price: price === 0 ? 0 : price } };
 }
 
 export function validateDrawingPoints(raw: unknown): ValidationResult<DrawingPoints> {
@@ -444,14 +444,13 @@ export function validateCreateDrawingInput(raw: unknown): ValidationResult<Creat
 	if (typeof raw.instrument !== 'string' || raw.instrument.trim().length === 0) {
 		return { ok: false, error: 'instrument must be a non-empty string.' };
 	}
-	const parsedInstrument = parseInstrumentId(raw.instrument);
-	if (!parsedInstrument) {
+	const instrument = canonicalizeChartSelection(raw.instrument);
+	if (!instrument) {
 		return {
 			ok: false,
 			error: 'instrument must be an exchange-qualified identifier (e.g. KRAKEN:BTC/USD).'
 		};
 	}
-	const instrument = parsedInstrument.id;
 	if (raw.locked !== undefined && typeof raw.locked !== 'boolean')
 		return { ok: false, error: 'locked must be a boolean.' };
 	const locked = raw.locked ?? false;

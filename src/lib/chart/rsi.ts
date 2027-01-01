@@ -1,4 +1,4 @@
-import type { Candle } from '#lib/types/market.ts';
+import { isGapCandle, type Candle } from '#lib/types/market.ts';
 
 export function isValidRsiLength(length: unknown): length is number {
 	return typeof length === 'number' && Number.isInteger(length) && length >= 1 && length <= 500;
@@ -30,18 +30,34 @@ export function calculateRsi(candles: readonly Candle[], length: number): (numbe
 	const values: (number | null)[] = Array<number | null>(candles.length).fill(null);
 	let gain = 0;
 	let loss = 0;
-	for (let i = 1; i < candles.length; i++) {
-		const change = candles[i].close - candles[i - 1].close;
+	let segmentStep = 0;
+	let prevClose: number | null = null;
+	for (let i = 0; i < candles.length; i++) {
+		const candle = candles[i];
+		if (isGapCandle(candle)) {
+			gain = 0;
+			loss = 0;
+			segmentStep = 0;
+			prevClose = null;
+			continue;
+		}
+		if (prevClose === null) {
+			prevClose = candle.close;
+			continue;
+		}
+		const change = candle.close - prevClose;
+		prevClose = candle.close;
+		segmentStep += 1;
 		const up = Math.max(0, change);
 		const down = Math.max(0, -change);
-		if (i <= length) {
+		if (segmentStep <= length) {
 			gain += up / length;
 			loss += down / length;
 		} else {
 			gain = (gain * (length - 1) + up) / length;
 			loss = (loss * (length - 1) + down) / length;
 		}
-		if (i >= length)
+		if (segmentStep >= length)
 			values[i] =
 				gain === 0 && loss === 0
 					? 50

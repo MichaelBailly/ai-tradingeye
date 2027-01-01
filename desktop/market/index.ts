@@ -1,4 +1,5 @@
 import { createOkxSnapshots } from './okx/snapshots.ts';
+import { MAX_EXPRESSION_INSTRUMENTS } from '#lib/expressions/index.ts';
 import { isIpcError } from '#lib/ipc/client.ts';
 import type { DesktopCommands, DesktopHandlers } from '#lib/ipc/types.ts';
 import type { OkxRegion, DataProvider, CandlesResponse } from '#lib/types/market.ts';
@@ -176,27 +177,40 @@ export function createMarket(
 	okxRegion: () => OkxRegion = () => 'global'
 ) {
 	let services: ReturnType<typeof createServices> | undefined;
-	let active: ReturnType<typeof createDelivery> | undefined;
+	const active = new Map<
+		string,
+		{ delivery: ReturnType<typeof createDelivery>; provider: DataProvider }
+	>();
 	let generation = 0;
 	let kraken: KrakenLiveHub | undefined;
-	let activeProvider: DataProvider | undefined;
-	function changeOkxRegion() {
-		if (activeProvider === 'okx') {
-			active?.stop();
-			active = undefined;
+	function pruneInactive() {
+		for (const [id, entry] of active) {
+			if (!entry.delivery.isActive()) {
+				active.delete(id);
+			}
 		}
+	}
+	function stopProvider(provider: DataProvider) {
+		for (const [id, entry] of active) {
+			if (entry.provider === provider) {
+				entry.delivery.stop();
+				active.delete(id);
+			}
+		}
+	}
+	function changeOkxRegion() {
+		stopProvider('okx');
 		services?.changeOkxRegion(okxRegion());
 	}
 	function reconfigure() {
-		if (activeProvider === 'alpaca') {
-			active?.stop();
-			active = undefined;
-		}
+		stopProvider('alpaca');
 		services?.reconfigure();
 	}
 	function reset() {
-		active?.stop();
-		active = undefined;
+		for (const entry of active.values()) {
+			entry.delivery.stop();
+		}
+		active.clear();
 		generation = 0;
 		services?.dispose();
 		services = undefined;
@@ -219,9 +233,9 @@ export function createMarket(
 	}
 	function current(token: LiveToken) {
 		readToken(token);
-		return (
-			active?.subscription.id === token.id && active.subscription.generation === token.generation
-		);
+		const entry = active.get(token.id);
+		if (!entry || entry.delivery.subscription.generation !== token.generation) return undefined;
+		return entry.delivery;
 	}
 	const handlers = {
 		async list_instruments(args) {
@@ -274,22 +288,28 @@ export function createMarket(
 			const subscription = readToken(args.subscription);
 			if (subscription.generation <= generation)
 				fail('subscription_superseded', 'Subscription has been superseded.');
+			pruneInactive();
+			if (!active.has(subscription.id) && active.size >= MAX_EXPRESSION_INSTRUMENTS)
+				fail(
+					'invalid_input',
+					`Active live subscription limit (${MAX_EXPRESSION_INSTRUMENTS}) exceeded.`
+				);
 			generation = subscription.generation;
-			active?.stop();
-			activeProvider = provider.provider;
-			active = createDelivery(subscription, send);
-			active.start(provider.liveHub, parsed.id, args.timeframe);
+			active.get(subscription.id)?.delivery.stop();
+			const delivery = createDelivery(subscription, send);
+			active.set(subscription.id, { delivery, provider: provider.provider });
+			delivery.start(provider.liveHub, parsed.id, args.timeframe);
 			return { subscription };
 		},
 		ack_live(args) {
-			return current(args.subscription)
-				? active!.ack(args.sequence)
-				: { state: 'expired' as const };
+			const delivery = current(args.subscription);
+			return delivery ? delivery.ack(args.sequence) : { state: 'expired' as const };
 		},
 		unsubscribe_live(args) {
-			if (current(args.subscription)) {
-				active?.stop();
-				active = undefined;
+			const delivery = current(args.subscription);
+			if (delivery) {
+				delivery.stop();
+				active.delete(args.subscription.id);
 			}
 			return null;
 		}

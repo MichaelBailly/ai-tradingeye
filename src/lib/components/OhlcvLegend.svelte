@@ -4,8 +4,8 @@
 		DEFAULT_CANDLES_APPEARANCE
 	} from '#lib/chart/appearance.ts';
 	import { hexToRgba } from '#lib/chart/drawings.ts';
-	import { formatPrice } from '#lib/chart/priceScale.ts';
-	import type { AssetClass, Candle, Timeframe } from '#lib/types/market.ts';
+	import { formatCandleChange, formatPrice } from '#lib/chart/priceScale.ts';
+	import { isGapCandle, type AssetClass, type Candle, type Timeframe } from '#lib/types/market.ts';
 
 	interface Props {
 		instrument: string;
@@ -13,6 +13,10 @@
 		candle: Candle | null;
 		priceDecimals?: number;
 		volumeDecimals?: number;
+		hideVolume?: boolean;
+		adaptivePrecision?: boolean;
+		priceStep?: number;
+		theoreticalBounds?: boolean;
 		assetClass?: AssetClass;
 		backdropColor?: string;
 		bullishColor?: string;
@@ -25,6 +29,10 @@
 		candle,
 		priceDecimals = undefined,
 		volumeDecimals = undefined,
+		hideVolume = false,
+		adaptivePrecision = false,
+		priceStep = undefined,
+		theoreticalBounds = false,
 		assetClass = undefined,
 		backdropColor = DEFAULT_BACKGROUND_APPEARANCE.solidColor,
 		bullishColor = DEFAULT_CANDLES_APPEARANCE.body.bullish,
@@ -44,13 +52,11 @@
 		return volume.toFixed(4);
 	}
 
-	function formatPercentChange(open: number, close: number): string {
-		const pct = open !== 0 ? ((close - open) / open) * 100 : 0;
-		const sign = pct >= 0 ? '+' : '';
-		return `${sign}${pct.toFixed(2)}%`;
-	}
-
-	const isBullish = $derived(candle ? candle.close >= candle.open : true);
+	const priceFormatOptions = $derived(
+		adaptivePrecision ? { adaptive: true, step: priceStep } : undefined
+	);
+	const isGap = $derived(isGapCandle(candle));
+	const isBullish = $derived(candle && !isGap ? candle.close >= candle.open : true);
 	const valueColor = $derived(isBullish ? bullishColor : bearishColor);
 	const legendBackdropStyle = $derived(hexToRgba(backdropColor, 0.75));
 </script>
@@ -67,38 +73,62 @@
 		>{timeframe}</span
 	>
 
-	{#if candle}
+	{#if candle && isGap}
+		<span
+			data-testid="legend-gap-reason"
+			class="rounded border border-[var(--ui-border,#363a45)] bg-[var(--ui-surface,#1e222d)] px-1.5 py-0.5 font-sans text-[11px] text-[var(--ui-text,#d1d4dc)]"
+		>
+			Gap — {candle.gapReason ?? 'Calculation undefined'}
+		</span>
+	{:else if candle}
 		<span class="text-[var(--ui-muted,#787b86)]">
 			O
 			<span style:color={valueColor} data-testid="legend-open">
-				{formatPrice(candle.open, priceDecimals, assetClass)}
+				{formatPrice(candle.open, priceDecimals, assetClass, priceFormatOptions)}
 			</span>
 		</span>
-		<span class="text-[var(--ui-muted,#787b86)]">
+		<span
+			class="text-[var(--ui-muted,#787b86)]"
+			title={theoreticalBounds ? 'Theoretical high bound' : undefined}
+		>
 			H
 			<span style:color={valueColor} data-testid="legend-high">
-				{formatPrice(candle.high, priceDecimals, assetClass)}
+				{formatPrice(candle.high, priceDecimals, assetClass, priceFormatOptions)}
 			</span>
 		</span>
-		<span class="text-[var(--ui-muted,#787b86)]">
+		<span
+			class="text-[var(--ui-muted,#787b86)]"
+			title={theoreticalBounds ? 'Theoretical low bound' : undefined}
+		>
 			L
 			<span style:color={valueColor} data-testid="legend-low">
-				{formatPrice(candle.low, priceDecimals, assetClass)}
+				{formatPrice(candle.low, priceDecimals, assetClass, priceFormatOptions)}
 			</span>
 		</span>
 		<span class="text-[var(--ui-muted,#787b86)]">
 			C
 			<span style:color={valueColor} data-testid="legend-close">
-				{formatPrice(candle.close, priceDecimals, assetClass)}
+				{formatPrice(candle.close, priceDecimals, assetClass, priceFormatOptions)}
 			</span>
 		</span>
 		<span style:color={valueColor} data-testid="legend-change">
-			{formatPercentChange(candle.open, candle.close)}
+			{formatCandleChange(candle.open, candle.close, priceDecimals, assetClass, priceFormatOptions)}
 		</span>
-		<span class="text-[var(--ui-muted,#787b86)]">
-			Vol <span class="text-[var(--ui-text,#d1d4dc)]" data-testid="legend-volume">
-				{formatVolume(candle.volume, volumeDecimals)}
+		{#if !hideVolume}
+			<span class="text-[var(--ui-muted,#787b86)]">
+				Vol <span class="text-[var(--ui-text,#d1d4dc)]" data-testid="legend-volume">
+					{formatVolume(candle.volume, volumeDecimals)}
+				</span>
 			</span>
+		{/if}
+	{/if}
+	{#if theoreticalBounds}
+		<span
+			data-testid="legend-theoretical-bounds"
+			title="High and low wicks are theoretical bounds calculated from constituent Candle ranges"
+			class="rounded border border-[var(--ui-border,#363a45)] px-1.5 py-0.5 font-sans text-[10px] text-[var(--ui-muted,#787b86)]"
+		>
+			Theoretical bounds
 		</span>
 	{/if}
 </div>

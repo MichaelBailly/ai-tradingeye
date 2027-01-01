@@ -16,6 +16,7 @@
 	import SettingsModal from '#lib/components/SettingsModal.svelte';
 	import TimeframeSelector from '#lib/components/TimeframeSelector.svelte';
 	import TimezoneToggle from '#lib/components/TimezoneToggle.svelte';
+	import { isChartExpression, parseResolvedExpression } from '#lib/expressions/index.ts';
 	import { createDrawingEditing, type DrawingPersistence } from '#lib/drawings/editing.ts';
 	import type { DrawingTemplateCollection } from '#lib/drawings/templates.ts';
 	import { createIndicatorSettings } from '#lib/indicators/settings.ts';
@@ -147,7 +148,19 @@
 	const trackedProviderSettings = $derived(
 		trackProviderSettingsWrites(providerSettings, writeTracker)
 	);
-	const selectedIsAlpacaStock = $derived(isAlpacaStock($market.selectedInstrument));
+	const selectedExpression = $derived(parseResolvedExpression($market.selectedInstrument));
+	const selectedIsExpression = $derived(isChartExpression($market.selectedInstrument));
+	const loadedIsExpression = $derived(isChartExpression($market.loadedInstrument));
+	const selectedHasOkx = $derived(
+		selectedExpression
+			? selectedExpression.instruments.some((id) => id.startsWith('OKX:'))
+			: $market.selectedInstrument.startsWith('OKX:')
+	);
+	const selectedIsAlpacaStock = $derived(
+		selectedExpression
+			? selectedExpression.instruments.some((id) => isAlpacaStock(id))
+			: isAlpacaStock($market.selectedInstrument)
+	);
 
 	const SLEEP_HEARTBEAT_MS = 10_000;
 	const SLEEP_JUMP_THRESHOLD_MS = 30_000;
@@ -280,6 +293,20 @@
 		}
 	}
 
+	function handleSelectExpression(expression: string): void {
+		const timeframe = $market.selectedTimeframe;
+		const selectionChanged = expression !== $market.selectedInstrument;
+		void market.select({
+			instrument: expression,
+			timeframe
+		});
+		preferencesManager.update((current) => ({ ...current, instrument: expression, timeframe }));
+		if (selectionChanged) {
+			editing.setActiveTool('pointer');
+			void editing.loadInstrument(expression);
+		}
+	}
+
 	function handleTimezoneChange(mode: TimezoneMode): void {
 		timezone = mode;
 		preferencesManager.update((current) => ({ ...current, timezone: mode }));
@@ -328,7 +355,7 @@
 	function handleProviderCredentialsCleared(): void {
 		void market.ensureInstrumentsLoaded({ provider: 'alpaca', force: true });
 		if (selectedIsAlpacaStock) {
-			market.disconnectProvider('Configure Alpaca to continue.', 'provider_unavailable');
+			market.disconnectProvider('Configure Alpaca to continue.', 'provider_unavailable', 'alpaca');
 		}
 	}
 </script>
@@ -362,6 +389,7 @@
 					$market.instruments.some((i) => i.assetClass === 'us_equity')}
 				usStocksUnavailableReason={$market.providers.alpaca?.reason}
 				onSelect={handleSelectInstrument}
+				onSelectExpression={handleSelectExpression}
 				onOpen={() => market.ensureInstrumentsLoaded()}
 				onConfigureAlpaca={openProviderSettings}
 			/>
@@ -372,6 +400,7 @@
 				bollingerEnabled={$settings.bollinger.enabled}
 				bollingerLength={$settings.bollinger.length}
 				bollingerMultiplier={$settings.bollinger.multiplier}
+				volumeUnavailable={selectedIsExpression}
 				onToggleRsi={settings.toggleRsi}
 				onToggleBollinger={settings.toggleBollinger}
 			/>
@@ -407,7 +436,11 @@
 			>
 				<SettingsGearIcon />
 			</button>
-			<ConnectionStatusBadge status={$market.status} error={$market.error} />
+			<ConnectionStatusBadge
+				status={$market.status}
+				error={$market.error}
+				constituents={loadedIsExpression ? $market.constituentStatuses : []}
+			/>
 			{#if $market.stale && $market.candles.length > 0}
 				<button
 					type="button"
@@ -485,7 +518,7 @@
 				class="underline hover:text-white"
 				onclick={() => void switcherRef?.openMenu()}>Choose another Pair</button
 			>
-			{#if $market.selectedInstrument.startsWith('OKX:')}
+			{#if selectedHasOkx}
 				<button type="button" class="underline hover:text-white" onclick={openProviderSettings}
 					>Change OKX Region</button
 				>
@@ -658,10 +691,10 @@
 					chartAppearance={$chartAppearance}
 					nightDrive={$preferencesManager.preferences.appSkin.nightDrive}
 					indicatorSettings={settings}
-					rsiPaneHeight={restored.rsiPaneHeight}
+					rsiPaneHeight={$preferencesManager.preferences.rsiPaneHeight}
 					onRsiPaneHeightChange={handleRsiPaneHeightChange}
 					magnetMode={$preferencesManager.preferences.magnetMode}
-					priceScalePreferences={restored.priceScale}
+					priceScalePreferences={$preferencesManager.preferences.priceScale}
 					onPriceScaleChange={handlePriceScaleChange}
 					instrument={$market.loadedInstrument}
 					timeframe={$market.loadedTimeframe}

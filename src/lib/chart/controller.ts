@@ -1,6 +1,6 @@
 import type { DrawingEditing } from '#lib/drawings/editing.ts';
 import type { MagnetMode } from '#lib/chart/magnet.ts';
-import { formatPrice } from '#lib/chart/priceScale.ts';
+import { estimatePriceScaleStep, formatPrice } from '#lib/chart/priceScale.ts';
 import {
 	ChartInteraction,
 	type InteractionCommand,
@@ -89,6 +89,7 @@ export class ChartController {
 	}
 
 	private dirty = true;
+	private hideVolume = false;
 	private listeners = new Set<() => void>();
 
 	subscribe(listener: () => void): () => void {
@@ -149,6 +150,16 @@ export class ChartController {
 		return this.model.setAssetClass(assetClass);
 	}
 
+	setAdaptivePrecision(adaptive: boolean): void {
+		return this.model.setAdaptivePrecision(adaptive);
+	}
+
+	setHideVolume(hideVolume: boolean): void {
+		if (this.hideVolume === hideVolume) return;
+		this.hideVolume = hideVolume;
+		this.markDirty();
+	}
+
 	setTimezone(timezone: TimezoneMode): void {
 		return this.model.setTimezone(timezone);
 	}
@@ -188,8 +199,11 @@ export class ChartController {
 			const y = this.model.priceToY(point.price);
 			if (!Number.isFinite(y)) return null;
 			const price = this.model.yToPrice(y + offsetPx);
-			if (!Number.isFinite(price) || price <= 0) return null;
-			return { ...structuredClone(snapshot), points: [{ time: point.time, price }] };
+			if (!Number.isFinite(price) || (priceScale.mode === 'log' && price <= 0)) return null;
+			return {
+				...structuredClone(snapshot),
+				points: [{ time: point.time, price: price === 0 ? 0 : price }]
+			};
 		}
 		const points = snapshot.points.map((point) => {
 			if (!Number.isFinite(point.price) || (priceScale.mode === 'log' && point.price <= 0)) {
@@ -207,9 +221,9 @@ export class ChartController {
 				!Number.isFinite(time) ||
 				time < 0 ||
 				!Number.isFinite(price) ||
-				price <= 0
+				(priceScale.mode === 'log' && price <= 0)
 				? null
-				: { time, price };
+				: { time, price: price === 0 ? 0 : price };
 		});
 		const firstPoint = points[0];
 		const secondPoint = points[1];
@@ -255,7 +269,11 @@ export class ChartController {
 			activeTool: this.interaction.activeTool
 		});
 		state.lockAllDrawings = this.interaction.lockAllDrawings;
+		state.hideVolume = this.hideVolume;
 		const magnetTarget = this.interaction.getMagnetTarget(state);
+		const adaptiveStep = this.model.isAdaptivePrecision
+			? estimatePriceScaleStep(state.priceScale.min, state.priceScale.max, state.layout.plotHeight)
+			: undefined;
 		return {
 			...state,
 			magnetTarget,
@@ -264,7 +282,12 @@ export class ChartController {
 					? {
 							...state.crosshair,
 							...magnetTarget,
-							priceLabel: formatPrice(magnetTarget.price, state.priceDecimals, state.assetClass)
+							priceLabel: formatPrice(
+								magnetTarget.price,
+								state.priceDecimals,
+								state.assetClass,
+								this.model.isAdaptivePrecision ? { adaptive: true, step: adaptiveStep } : undefined
+							)
 						}
 					: state.crosshair
 		};

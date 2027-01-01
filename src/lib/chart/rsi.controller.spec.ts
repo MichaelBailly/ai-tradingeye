@@ -875,3 +875,110 @@ it('requires closed Candle history throughout a failure swing, not just around i
 	controller.setCandles(data);
 	expect(controller.getRenderState().rsi!.failureSwings).toEqual([]);
 });
+
+it('restarts RSI warm-up across undefined-calculation gaps while staying continuous across market closures', () => {
+	const controller = new ChartController(testDrawingEditing({ instrument: '' }));
+	controller.resize(900, 500);
+	controller.applyIndicatorSettings({
+		...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+		rsi: { enabled: true, length: 2 }
+	});
+
+	// Fri, Mon (weekend omitted), Tue -> continuous 3-candle segment (RSI ready at index 2 = 100)
+	// Wed -> undefined gap (resets RSI)
+	// Thu, Fri, Mon (weekend omitted) -> fresh warm-up (indices 4 & 5 null, index 6 = 0)
+	const series: Candle[] = [
+		{ openTime: 1704412800, open: 10, high: 11, low: 9, close: 10, volume: 0, isClosed: true },
+		{ openTime: 1704672000, open: 12, high: 13, low: 11, close: 12, volume: 0, isClosed: true },
+		{ openTime: 1704758400, open: 14, high: 15, low: 13, close: 14, volume: 0, isClosed: true },
+		{
+			openTime: 1704844800,
+			open: Number.NaN,
+			high: Number.NaN,
+			low: Number.NaN,
+			close: Number.NaN,
+			volume: 0,
+			isClosed: true,
+			gapReason: 'Denominator range includes zero'
+		},
+		{ openTime: 1704931200, open: 30, high: 31, low: 29, close: 30, volume: 0, isClosed: true },
+		{ openTime: 1705017600, open: 28, high: 29, low: 27, close: 28, volume: 0, isClosed: true },
+		{ openTime: 1705276800, open: 26, high: 27, low: 25, close: 26, volume: 0, isClosed: false }
+	];
+
+	controller.setCandles(series);
+	const values = controller.getRenderState().rsi!.values;
+	expect(values[0]).toBeNull();
+	expect(values[1]).toBeNull();
+	expect(values[2]).toBe(100);
+	expect(values[3]).toBeNull();
+	expect(values[4]).toBeNull();
+	expect(values[5]).toBeNull();
+	expect(values[6]).toBe(0);
+});
+
+it('detects RSI Divergence using theoretical wicks on either side of a gap and never spans across a gap', () => {
+	// Segment with a bullish divergence: two confirmed RSI lows (indices 3 and 7)
+	// where index 7 has a lower theoretical wick low (85 < 90) and higher RSI than index 3
+	const makeSegment = (baseTime: number): Candle[] => {
+		const prices = [100, 102, 98, 94, 97, 100, 98, 96.5, 99, 101];
+		const seg = prices.map((close, i) => ({
+			openTime: baseTime + i * 86400,
+			open: close,
+			high: close + 1,
+			low: close - 1,
+			close,
+			volume: 0,
+			isClosed: true
+		}));
+		// Set theoretical low wick at second turning point lower than first
+		seg[3].low = 90;
+		seg[7].low = 85;
+		return seg;
+	};
+
+	const seg1 = makeSegment(1704067200);
+	const gapIndex = seg1.length;
+	const gap: Candle = {
+		openTime: 1704067200 + gapIndex * 86400,
+		open: Number.NaN,
+		high: Number.NaN,
+		low: Number.NaN,
+		close: Number.NaN,
+		volume: 0,
+		isClosed: true,
+		gapReason: 'Denominator range includes zero'
+	};
+	const seg2 = makeSegment(1704067200 + (gapIndex + 1) * 86400);
+	// Make seg2's first turning point low even lower than seg1's last low so a naive cross-gap scan would pair them
+	seg2[3].low = 70;
+	seg2[7].low = 65;
+
+	const controller = new ChartController(testDrawingEditing({ instrument: '' }));
+	controller.resize(900, 500);
+	controller.setCandles([...seg1, gap, ...seg2]);
+	controller.applyIndicatorSettings({
+		...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+		rsi: {
+			enabled: true,
+			length: 2,
+			swingStrength: 1,
+			maxPatternSpan: 30,
+			divergenceEnabled: true
+		}
+	});
+
+	const divergences = controller.getRenderState().rsi!.divergences;
+	// Should detect one bullish divergence inside seg1 and one inside seg2, and never span across gapIndex
+	expect(divergences).toHaveLength(2);
+	expect(divergences[0]).toMatchObject({
+		direction: 'bullish',
+		from: { index: 3 },
+		to: { index: 7 }
+	});
+	expect(divergences[1]).toMatchObject({
+		direction: 'bullish',
+		from: { index: gapIndex + 1 + 3 },
+		to: { index: gapIndex + 1 + 7 }
+	});
+});

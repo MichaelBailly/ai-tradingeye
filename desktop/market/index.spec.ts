@@ -215,3 +215,120 @@ it('finishes Kraken catalog refresh during an OKX Region change', async () => {
 	);
 	await expect(catalog).resolves.toMatchObject({ stale: false, instruments: [{ id: instrument }] });
 });
+
+it('supports concurrent live subscriptions across Instruments and isolates unsubscribe and provider resets', async () => {
+	const { market, send } = ctx;
+	const krakenSub = { id: 'sub-kraken', generation: 1 };
+	const okxSub = { id: 'sub-okx', generation: 2 };
+
+	await market.subscribeLive({
+		instrument: 'KRAKEN:BTC/USD',
+		timeframe: '1D',
+		subscription: krakenSub
+	});
+	await market.subscribeLive({
+		instrument: 'OKX:BTC/USDT',
+		timeframe: '1D',
+		subscription: okxSub
+	});
+
+	// Both subscriptions remain active and acknowledge independently
+	expect(await market.ackLive({ subscription: krakenSub, sequence: 1 })).toEqual({
+		state: 'active'
+	});
+	expect(await market.ackLive({ subscription: okxSub, sequence: 1 })).toEqual({
+		state: 'active'
+	});
+	expect(send.mock.calls.some(([frame]) => frame.subscription.id === krakenSub.id)).toBe(true);
+	expect(send.mock.calls.some(([frame]) => frame.subscription.id === okxSub.id)).toBe(true);
+
+	// Changing OKX Region stops only the OKX subscription while keeping Kraken active
+	market.changeOkxRegion();
+	expect(await market.ackLive({ subscription: okxSub, sequence: 1 })).toEqual({
+		state: 'expired'
+	});
+	expect(await market.ackLive({ subscription: krakenSub, sequence: 1 })).toEqual({
+		state: 'active'
+	});
+
+	// Re-subscribing a second concurrent stream and unsubscribing only one keeps the other active
+	const krakenSub2 = { id: 'sub-kraken-2', generation: 3 };
+	await market.subscribeLive({
+		instrument: 'KRAKEN:ETH/USD',
+		timeframe: '1D',
+		subscription: krakenSub2
+	});
+	await market.unsubscribeLive({ subscription: krakenSub });
+	expect(await market.ackLive({ subscription: krakenSub, sequence: 1 })).toEqual({
+		state: 'expired'
+	});
+	expect(await market.ackLive({ subscription: krakenSub2, sequence: 1 })).toEqual({
+		state: 'active'
+	});
+});
+
+it('enforces the 10-subscription budget without disrupting active deliveries and frees slots on unsubscribe or expiry', async () => {
+	const { market } = ctx;
+	const tokens = Array.from({ length: 10 }, (_, idx) => ({
+		id: `sub-${idx + 1}`,
+		generation: idx + 1
+	}));
+
+	for (let i = 0; i < tokens.length; i += 1) {
+		await expect(
+			market.subscribeLive({
+				instrument: `KRAKEN:ASSET${i}/USD`,
+				timeframe: '1D',
+				subscription: tokens[i]
+			})
+		).resolves.toEqual({ subscription: tokens[i] });
+	}
+
+	// 11th concurrent subscription is rejected without disrupting active deliveries
+	const eleventh = { id: 'sub-11', generation: 11 };
+	await expect(
+		market.subscribeLive({
+			instrument: 'KRAKEN:ASSET10/USD',
+			timeframe: '1D',
+			subscription: eleventh
+		})
+	).rejects.toMatchObject({ code: 'invalid_input' });
+
+	for (const token of tokens) {
+		expect(await market.ackLive({ subscription: token, sequence: 1 })).toEqual({
+			state: 'active'
+		});
+	}
+
+	// Replacing an existing subscription id does not double-count against the budget
+	const replacedFirst = { id: 'sub-1', generation: 12 };
+	await expect(
+		market.subscribeLive({
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1D',
+			subscription: replacedFirst
+		})
+	).resolves.toEqual({ subscription: replacedFirst });
+
+	// Unsubscribing one active subscription frees a slot
+	await market.unsubscribeLive({ subscription: tokens[1] });
+	const twelfth = { id: 'sub-12', generation: 13 };
+	await expect(
+		market.subscribeLive({
+			instrument: 'KRAKEN:ETH/USD',
+			timeframe: '1D',
+			subscription: twelfth
+		})
+	).resolves.toEqual({ subscription: twelfth });
+
+	// Expiring abandoned subscriptions after 60s frees their slots for new subscriptions
+	vi.advanceTimersByTime(60_000);
+	const afterExpiry = { id: 'sub-13', generation: 14 };
+	await expect(
+		market.subscribeLive({
+			instrument: 'KRAKEN:SOL/USD',
+			timeframe: '1D',
+			subscription: afterExpiry
+		})
+	).resolves.toEqual({ subscription: afterExpiry });
+});

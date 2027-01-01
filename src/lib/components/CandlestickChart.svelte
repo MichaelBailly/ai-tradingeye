@@ -34,7 +34,7 @@
 		savePriceScalePreferences,
 		type PriceScalePreferences
 	} from '#lib/chart/preferences.ts';
-	import { formatPrice } from '#lib/chart/priceScale.ts';
+	import { estimatePriceScaleStep, formatPrice } from '#lib/chart/priceScale.ts';
 	import { createChartRenderer } from '#lib/chart/renderer.ts';
 	import type { TimezoneMode } from '#lib/chart/timezone.ts';
 	import type { ChartRenderState, PriceScaleMode } from '#lib/chart/types.ts';
@@ -48,7 +48,9 @@
 	import type { BollingerValue } from '#lib/chart/bollinger.ts';
 	import RsiSettingsModal from './RsiSettingsModal.svelte';
 	import SettingsGearIcon from './SettingsGearIcon.svelte';
+	import { isChartExpression } from '#lib/expressions/index.ts';
 	import {
+		isGapCandle,
 		parseInstrumentId,
 		type AssetClass,
 		type Candle,
@@ -116,6 +118,8 @@
 	const maxRsiHeightPercent = MAX_RSI_PANE_HEIGHT * 100;
 	let rsiHeightPercent = $state(DEFAULT_RSI_PANE_HEIGHT * 100);
 	let priceScaleMode: PriceScaleMode = $state('linear');
+	let preferredPriceScaleMode: PriceScaleMode = $state('linear');
+	let adaptivePriceStep = $state<number | undefined>(undefined);
 	let hoveredCandleIndex: number | null = $state(null);
 	let nowMs = $state(Date.now());
 	let selectedDrawing = $state<Drawing | null>(null);
@@ -178,7 +182,9 @@
 		void editing.delete(id);
 	}
 
+	const isExpression = $derived(isChartExpression(instrument));
 	const effectiveAssetClass = $derived.by((): AssetClass | undefined => {
+		if (isExpression) return undefined;
 		if (assetClass) return assetClass;
 		const parsed = parseInstrumentId(instrument);
 		if (!parsed) return undefined;
@@ -190,13 +196,24 @@
 			: null
 	);
 	const latestCandle = $derived(candles.length > 0 ? candles[candles.length - 1] : null);
+	const lastDefinedCandle = $derived.by((): Candle | null => {
+		for (let i = candles.length - 1; i >= 0; i -= 1) {
+			if (!isGapCandle(candles[i])) return candles[i];
+		}
+		return null;
+	});
 	const legendCandle = $derived(hoveredCandle ?? latestCandle);
+	const priceFormatOptions = $derived(
+		isExpression ? { adaptive: true, step: adaptivePriceStep } : undefined
+	);
 	const lastPriceLabel = $derived(
-		latestCandle ? formatPrice(latestCandle.close, priceDecimals, effectiveAssetClass) : ''
+		lastDefinedCandle
+			? formatPrice(lastDefinedCandle.close, priceDecimals, effectiveAssetClass, priceFormatOptions)
+			: ''
 	);
 	const countdownLabel = $derived(
-		showCountdown && latestCandle
-			? formatCandleCountdown(timeframe, nowMs, latestCandle.openTime)
+		showCountdown && lastDefinedCandle && lastDefinedCandle === latestCandle
+			? formatCandleCountdown(timeframe, nowMs, lastDefinedCandle.openTime)
 			: ''
 	);
 
@@ -224,6 +241,7 @@
 		controller.setPriceScaleMode(saved.mode);
 		autoFit = saved.autoFit;
 		priceScaleMode = saved.mode;
+		preferredPriceScaleMode = saved.mode;
 	}
 
 	$effect(syncCandles);
@@ -271,6 +289,8 @@
 	function syncPriceDecimals() {
 		controller.setPriceDecimals(priceDecimals);
 		controller.setAssetClass(effectiveAssetClass);
+		controller.setHideVolume(isExpression);
+		controller.setAdaptivePrecision(isExpression);
 	}
 
 	$effect(syncTimeframe);
@@ -314,13 +334,23 @@
 		let lastFrameTime: number | null = null;
 
 		const syncPriceScaleControls = (state: ChartRenderState) => {
-			const { priceScale } = state;
-			if (priceScale.autoFit !== autoFit || priceScale.mode !== priceScaleMode) {
-				autoFit = priceScale.autoFit;
+			const { priceScale, layout } = state;
+			const nextPreferredMode = priceScale.preferredMode ?? priceScale.mode;
+			if (priceScale.mode !== priceScaleMode) {
 				priceScaleMode = priceScale.mode;
+			}
+			const nextStep = isExpression
+				? estimatePriceScaleStep(priceScale.min, priceScale.max, layout.plotHeight)
+				: undefined;
+			if (nextStep !== adaptivePriceStep) {
+				adaptivePriceStep = nextStep;
+			}
+			if (priceScale.autoFit !== autoFit || nextPreferredMode !== preferredPriceScaleMode) {
+				autoFit = priceScale.autoFit;
+				preferredPriceScaleMode = nextPreferredMode;
 				const nextPrefs = {
 					autoFit: priceScale.autoFit,
-					mode: priceScale.mode
+					mode: nextPreferredMode
 				};
 				if (onPriceScaleChange) {
 					onPriceScaleChange(nextPrefs);
@@ -539,6 +569,9 @@
 	data-instrument={instrument}
 	data-timeframe={timeframe}
 	data-price-decimals={priceDecimals ?? ''}
+	data-hide-volume={isExpression ? 'true' : 'false'}
+	data-price-scale-mode={priceScaleMode}
+	data-preferred-price-scale-mode={preferredPriceScaleMode}
 	data-stale={stale ? 'true' : 'false'}
 	data-last-price={lastPriceLabel}
 	data-countdown={countdownLabel}
@@ -550,6 +583,10 @@
 		candle={legendCandle}
 		{priceDecimals}
 		{volumeDecimals}
+		hideVolume={isExpression}
+		adaptivePrecision={isExpression}
+		priceStep={adaptivePriceStep}
+		theoreticalBounds={isExpression}
 		assetClass={effectiveAssetClass}
 		backdropColor={effectiveTopBg}
 		bullishColor={chartAppearance.candles.body.bullish}
@@ -571,17 +608,32 @@
 			<span>Bollinger Bands ({bollinger.length}, {bollinger.multiplier})</span>
 			<span class="text-[#4285f4]">
 				Upper {bollingerValue
-					? formatPrice(bollingerValue.upper, priceDecimals, effectiveAssetClass)
+					? formatPrice(
+							bollingerValue.upper,
+							priceDecimals,
+							effectiveAssetClass,
+							priceFormatOptions
+						)
 					: '—'}
 			</span>
 			<span class="text-[#f5b942]">
 				Middle {bollingerValue
-					? formatPrice(bollingerValue.middle, priceDecimals, effectiveAssetClass)
+					? formatPrice(
+							bollingerValue.middle,
+							priceDecimals,
+							effectiveAssetClass,
+							priceFormatOptions
+						)
 					: '—'}
 			</span>
 			<span class="text-[#4285f4]">
 				Lower {bollingerValue
-					? formatPrice(bollingerValue.lower, priceDecimals, effectiveAssetClass)
+					? formatPrice(
+							bollingerValue.lower,
+							priceDecimals,
+							effectiveAssetClass,
+							priceFormatOptions
+						)
 					: '—'}
 			</span>
 			{#if !bollingerValue}<span>Insufficient history</span>{/if}
@@ -907,7 +959,9 @@
 			type="button"
 			data-testid="toggle-log"
 			aria-pressed={priceScaleMode === 'log'}
-			title="Toggle logarithmic Price Scale"
+			title={preferredPriceScaleMode === 'log' && priceScaleMode === 'linear'
+				? 'Logarithmic scale paused for non-positive values (will restore automatically)'
+				: 'Toggle logarithmic Price Scale'}
 			onclick={handleToggleLog}
 			class="rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors {priceScaleMode ===
 			'log'

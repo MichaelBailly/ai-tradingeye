@@ -2036,3 +2036,276 @@ it('blocks workspace on fatal storage failure and recovers via Retry', async () 
 	await expect.element(page.getByTestId('desktop-chart-page')).toBeVisible();
 	expect(loadPreferences).toHaveBeenCalledTimes(2);
 });
+
+it('restores a persisted Chart Expression without substituting an unavailable OKX constituent and offers OKX Region switching', async () => {
+	const restored = cloneDesktopPreferences(DEFAULT_DESKTOP_PREFERENCES);
+	restored.instrument = '2 * OKX:BTC/USDT';
+	restored.timeframe = '4H';
+	const loadPreferences = vi.fn<() => Promise<LoadPreferencesResult>>().mockResolvedValue({
+		preferences: restored,
+		warning: null
+	});
+	const savePreferences = vi
+		.fn<(preferences: DesktopPreferences) => Promise<void>>()
+		.mockResolvedValue();
+	const { persistence } = createSpyDrawingPersistence();
+	const loadCandles = vi.fn().mockImplementation(({ instrument, timeframe }) => {
+		if (instrument === 'KRAKEN:ETH/USD') {
+			return Promise.resolve({
+				instrument,
+				timeframe,
+				candles: ETH_CANDLES,
+				stale: false
+			});
+		}
+		return Promise.resolve({
+			instrument: 'OKX:BTC/USDT',
+			timeframe: '4H',
+			candles: [
+				{
+					openTime: 1704067200,
+					open: 50000,
+					high: 51000,
+					low: 49000,
+					close: 50500,
+					volume: 100,
+					isClosed: true
+				}
+			],
+			stale: true
+		});
+	});
+	const listInstruments = vi.fn().mockImplementation((_signal: AbortSignal, provider: string) => {
+		if (provider === 'okx') {
+			// OKX:BTC/USDT is unavailable in the active OKX Region; Kraken still has BTC/USDT
+			return Promise.resolve({
+				instruments: [],
+				stale: false,
+				syncedAt: Date.now(),
+				providers: { okx: { available: true, stale: false } }
+			});
+		}
+		return Promise.resolve({
+			instruments: CATALOG,
+			stale: false,
+			syncedAt: Date.now(),
+			providers: { [provider]: { available: true, stale: false } }
+		});
+	});
+
+	await render(DesktopChartPage, {
+		loadPreferences,
+		savePreferences,
+		saveDebounceMs: 0,
+		drawingPersistence: persistence,
+		createLiveClient: createMockLiveClient,
+		transport: { loadCandles, listInstruments }
+	});
+
+	const chartPage = page.getByTestId('desktop-chart-page');
+	await expect.element(chartPage).toHaveAttribute('data-selected-instrument', '2 * OKX:BTC/USDT');
+	await expect.element(chartPage).toHaveAttribute('data-loaded-instrument', '2 * OKX:BTC/USDT');
+	await expect.element(chartPage).toHaveAttribute('data-loaded-timeframe', '4H');
+	await expect.element(chartPage).toHaveAttribute('data-latest-close', '101000');
+
+	const unavailableBanner = page.getByTestId('pair-unavailable');
+	await expect.element(unavailableBanner).toBeVisible();
+	await expect
+		.element(unavailableBanner)
+		.toHaveTextContent('2 * OKX:BTC/USDT is unavailable. Choose another Pair Change OKX Region');
+	await expect
+		.element(unavailableBanner.getByRole('button', { name: 'Change OKX Region' }))
+		.toBeVisible();
+
+	// Switching back to an ordinary Instrument clears the unavailable state and persists it
+	await page.getByTestId('instrument-switcher-trigger').click();
+	const searchInput = page.getByTestId('instrument-search-input');
+	await expect.element(searchInput).toHaveValue('2 * OKX:BTC/USDT');
+	await searchInput.fill('ETH/USD');
+	await page.getByTestId('instrument-option').filter({ hasText: 'ETH/USD' }).click();
+	await expect.element(chartPage).toHaveAttribute('data-loaded-instrument', 'KRAKEN:ETH/USD');
+	await expect.element(unavailableBanner).not.toBeInTheDocument();
+	await vi.waitFor(() => {
+		expect(savePreferences).toHaveBeenCalledWith(
+			expect.objectContaining({
+				instrument: 'KRAKEN:ETH/USD',
+				timeframe: '4H'
+			})
+		);
+	});
+});
+
+it('shows aggregate and per-constituent feed statuses for Chart Expressions, pauses on constituent failure, and recovers on Retry (#206)', async () => {
+	const restored = cloneDesktopPreferences(DEFAULT_DESKTOP_PREFERENCES);
+	restored.instrument = 'KRAKEN:BTC/USD / NASDAQ:AAPL';
+	restored.timeframe = '1D';
+	const loadPreferences = vi.fn<() => Promise<LoadPreferencesResult>>().mockResolvedValue({
+		preferences: restored,
+		warning: null
+	});
+	const savePreferences = vi
+		.fn<(preferences: DesktopPreferences) => Promise<void>>()
+		.mockResolvedValue();
+	const { persistence } = createSpyDrawingPersistence();
+
+	const openTime = 1704067200;
+	let btcClose = 40_000;
+	let aaplClose = 200;
+	const loadCandles = vi.fn().mockImplementation(({ instrument, timeframe }) => {
+		if (instrument === 'KRAKEN:BTC/USD') {
+			return Promise.resolve({
+				instrument,
+				timeframe,
+				candles: [
+					{
+						openTime,
+						open: 40_000,
+						high: Math.max(41_000, btcClose),
+						low: 39_000,
+						close: btcClose,
+						volume: 100,
+						isClosed: false
+					}
+				],
+				stale: false
+			});
+		}
+		return Promise.resolve({
+			instrument,
+			timeframe,
+			candles: [
+				{
+					openTime,
+					open: 200,
+					high: Math.max(210, aaplClose),
+					low: 195,
+					close: aaplClose,
+					volume: 1_000_000,
+					isClosed: false
+				}
+			],
+			stale: false
+		});
+	});
+	const listInstruments = vi.fn().mockResolvedValue({
+		instruments: CATALOG,
+		stale: false,
+		syncedAt: Date.now(),
+		providers: { kraken: { available: true }, alpaca: { available: true } }
+	});
+
+	const liveClients: Array<{
+		callbacks: LiveClientCallbacks;
+		activeInstrument: string | null;
+	}> = [];
+	const createLiveClient = (callbacks: LiveClientCallbacks) => {
+		const entry = { callbacks, activeInstrument: null as string | null };
+		liveClients.push(entry);
+		return {
+			connect: (instrument: string) => {
+				entry.activeInstrument = instrument;
+			},
+			subscribe: (instrument: string) => {
+				entry.activeInstrument = instrument;
+			},
+			disconnect: () => {
+				entry.activeInstrument = null;
+			},
+			getStatus: () => 'reconnecting' as const
+		};
+	};
+	const clientFor = (instrument: string) =>
+		[...liveClients].reverse().find((c) => c.activeInstrument === instrument);
+
+	await render(DesktopChartPage, {
+		loadPreferences,
+		savePreferences,
+		saveDebounceMs: 0,
+		drawingPersistence: persistence,
+		createLiveClient,
+		transport: { loadCandles, listInstruments }
+	});
+
+	const chartPage = page.getByTestId('desktop-chart-page');
+	await expect
+		.element(chartPage)
+		.toHaveAttribute('data-loaded-instrument', 'KRAKEN:BTC/USD / NASDAQ:AAPL');
+	await expect.element(chartPage).toHaveAttribute('data-latest-close', '200');
+
+	const btcClient = clientFor('KRAKEN:BTC/USD')!;
+	const aaplClient = clientFor('NASDAQ:AAPL')!;
+
+	// Live + 15m delayed -> Delayed 15m visible on badge, both visible in popover, updates continue
+	btcClient.callbacks.onStatusChange?.('live');
+	aaplClient.callbacks.onStatusChange?.('delayed');
+
+	const badge = page.getByTestId('connection-status');
+	await expect.element(badge).toHaveAttribute('data-status', 'delayed');
+	await badge.click();
+	const popover = page.getByTestId('constituent-status-popover');
+	await expect.element(popover).toBeVisible();
+	await expect.element(popover.getByText('KRAKEN:BTC/USD')).toBeVisible();
+	await expect.element(popover.getByText('Live')).toBeVisible();
+	await expect.element(popover.getByText('NASDAQ:AAPL')).toBeVisible();
+	await expect.element(popover.getByText('Delayed 15m')).toBeVisible();
+
+	// Live BTC update continues while AAPL is delayed
+	btcClient.callbacks.onUpdate([
+		{
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1D',
+			volumeMode: 'total',
+			openTime,
+			open: 40_000,
+			high: 42_000,
+			low: 39_000,
+			close: 42_000,
+			volume: 120,
+			isClosed: false
+		}
+	]);
+	await expect.element(chartPage).toHaveAttribute('data-latest-close', '210');
+
+	// Market closed on AAPL is distinguished from failure
+	aaplClient.callbacks.onStatusChange?.('market_closed');
+	await expect.element(badge).toHaveAttribute('data-status', 'live');
+	await expect.element(popover.getByText('Market Closed')).toBeVisible();
+
+	// AAPL feed fails -> badge becomes stale, identifies AAPL, retains 210, pauses BTC updates
+	aaplClient.callbacks.onStatusChange?.('stale');
+	await expect.element(badge).toHaveAttribute('data-status', 'stale');
+	await expect.element(chartPage).toHaveAttribute('data-stale', 'true');
+	await expect.element(popover.getByText('NASDAQ:AAPL feed is unavailable')).toBeVisible();
+
+	btcClient.callbacks.onUpdate([
+		{
+			instrument: 'KRAKEN:BTC/USD',
+			timeframe: '1D',
+			volumeMode: 'total',
+			openTime,
+			open: 40_000,
+			high: 50_000,
+			low: 39_000,
+			close: 50_000,
+			volume: 150,
+			isClosed: false
+		}
+	]);
+	await expect.element(chartPage).toHaveAttribute('data-latest-close', '210');
+
+	// Retry recovers complete data -> clears stale and updates close
+	btcClose = 46_000;
+	aaplClose = 200;
+	const callsBeforeRetry = loadCandles.mock.calls.length;
+	await badge.click();
+	await expect.element(popover).not.toBeInTheDocument();
+	await page.getByTestId('market-stale-retry').click();
+	await vi.waitFor(
+		() => {
+			expect(loadCandles.mock.calls.length).toBeGreaterThan(callsBeforeRetry);
+		},
+		{ timeout: 2000 }
+	);
+	await expect.element(chartPage, { timeout: 2000 }).toHaveAttribute('data-stale', 'false');
+	await expect.element(chartPage, { timeout: 2000 }).toHaveAttribute('data-latest-close', '230');
+});

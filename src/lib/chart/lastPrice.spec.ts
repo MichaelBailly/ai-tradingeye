@@ -122,4 +122,57 @@ describe('lastPrice & candle close countdown', () => {
 		expect(closedState?.priceLabel).toBe('42,500.0');
 		expect(closedState?.countdownLabel).toBeNull();
 	});
+
+	it('skips trailing undefined-calculation gap candles and returns null when all candles are gaps', () => {
+		const layout = {
+			width: 800,
+			height: 500,
+			plotWidth: 724,
+			plotHeight: 472,
+			priceScaleWidth: 76,
+			timeScaleHeight: 28
+		};
+		const gap: Candle = {
+			openTime: Date.UTC(2024, 0, 2) / 1000,
+			open: Number.NaN,
+			high: Number.NaN,
+			low: Number.NaN,
+			close: Number.NaN,
+			volume: 0,
+			isClosed: false,
+			gapReason: 'Denominator range includes zero'
+		};
+		const defined: Candle = {
+			openTime: Date.UTC(2024, 0, 1) / 1000,
+			open: 20,
+			high: 22,
+			low: 19,
+			close: 21,
+			volume: 0,
+			isClosed: true
+		};
+
+		const state = resolveLastPrice({
+			candles: [defined, gap],
+			timeframe: '1D',
+			priceScale: { mode: 'linear', autoFit: true, min: 15, max: 25 },
+			layout,
+			nowMs: Date.UTC(2024, 0, 2, 12, 0, 0),
+			adaptivePrecision: true
+		});
+		expect(state).not.toBeNull();
+		expect(state?.price).toBe(21);
+		expect(state?.priceLabel).toBe('21');
+		expect(state?.countdownLabel).toBeNull();
+
+		const allGaps = resolveLastPrice({
+			candles: [gap],
+			timeframe: '1D',
+			priceScale: { mode: 'linear', autoFit: true, min: 15, max: 25 },
+			layout,
+			nowMs: Date.UTC(2024, 0, 2, 12, 0, 0),
+			adaptivePrecision: true
+		});
+		expect(allGaps).toBeNull();
+	});
 });

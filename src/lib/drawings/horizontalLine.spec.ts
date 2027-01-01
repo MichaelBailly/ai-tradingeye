@@ -13,7 +13,7 @@ import {
 import { validateCreateDrawingTemplateInput } from '#lib/types/drawingTemplates.ts';
 
 describe('Horizontal Line schema validation', () => {
-	it('accepts a 1-point Horizontal Line and rejects 2-point or non-positive payloads', () => {
+	it('accepts a 1-point Horizontal Line (including zero and negative prices) and rejects 2-point or non-finite payloads', () => {
 		const valid = validateCreateDrawingInput({
 			instrument: 'KRAKEN:BTC/USD',
 			type: 'horizontal_line',
@@ -44,7 +44,12 @@ describe('Horizontal Line schema validation', () => {
 				{ time: 2, price: 20 }
 			]).ok
 		).toBe(false);
-		expect(validateHorizontalLinePoints([{ time: 1, price: 0 }]).ok).toBe(false);
+		expect(validateHorizontalLinePoints([{ time: 1, price: 0 }]).ok).toBe(true);
+		expect(validateHorizontalLinePoints([{ time: 1, price: -12.5 }]).ok).toBe(true);
+		expect(validateHorizontalLinePoints([{ time: 1, price: Number.NaN }]).ok).toBe(false);
+		expect(validateHorizontalLinePoints([{ time: 1, price: Number.POSITIVE_INFINITY }]).ok).toBe(
+			false
+		);
 		expect(validateHorizontalLineStyle({ showPriceLabel: 'yes' }).ok).toBe(false);
 		expect(validateHorizontalLineStyle({ lineWidth: 5 }).ok).toBe(false);
 	});

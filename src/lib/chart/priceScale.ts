@@ -1,4 +1,4 @@
-import type { AssetClass, Candle } from '#lib/types/market.ts';
+import { isGapCandle, type AssetClass, type Candle } from '#lib/types/market.ts';
 import type { PriceScaleMode, PriceTick, ViewportIndexSlice } from './types';
 
 const MIN_LOG_PRICE = 1e-12;
@@ -19,7 +19,7 @@ export function fitPriceRange(
 
 	for (let i = viewportRange.startIndex; i <= viewportRange.endIndex; i++) {
 		const c = candles[i];
-		if (!c) continue;
+		if (!c || isGapCandle(c)) continue;
 		if (mode === 'log') {
 			if (c.low > 0 && c.low < low) low = c.low;
 			if (c.high > 0 && c.high > high) high = c.high;
@@ -56,7 +56,8 @@ export function fitPriceRange(
 
 	const span = high - low;
 	if (span <= 0) {
-		const fallbackPad = Math.max(Math.abs(high) * 0.01, 1);
+		const absHigh = Math.abs(high);
+		const fallbackPad = absHigh > 0 ? Math.max(absHigh * 0.01, Number.MIN_VALUE) : 1;
 		return { min: low - fallbackPad, max: high + fallbackPad };
 	}
 
@@ -93,7 +94,8 @@ export function fitPriceRangeCenteredOnPrice(
 	}
 
 	const rawHalfSpan = Math.max(fitted.max - anchorPrice, anchorPrice - fitted.min);
-	const halfSpan = rawHalfSpan > 0 ? rawHalfSpan : Math.max(Math.abs(anchorPrice) * 0.01, 1e-6);
+	const absAnchor = Math.abs(anchorPrice);
+	const halfSpan = rawHalfSpan > 0 ? rawHalfSpan : absAnchor > 0 ? absAnchor * 0.01 : 1;
 	return {
 		min: anchorPrice - halfSpan,
 		max: anchorPrice + halfSpan
@@ -151,37 +153,121 @@ function niceStep(rawStep: number): number {
 	return 10 * base;
 }
 
+export interface PriceFormatOptions {
+	adaptive?: boolean;
+	significantDigits?: number;
+	step?: number;
+}
+
+export function estimatePriceScaleStep(
+	min: number,
+	max: number,
+	plotHeight: number,
+	minTickSpacingPx = 48
+): number | undefined {
+	if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min || plotHeight <= 0) {
+		return undefined;
+	}
+	const targetCount = Math.max(2, Math.floor(plotHeight / minTickSpacingPx));
+	return niceStep((max - min) / targetCount);
+}
+
+function formatAdaptivePrice(price: number, significantDigits = 6, step?: number): string {
+	if (!Number.isFinite(price)) return '—';
+	if (price === 0) return '0';
+
+	const sign = price < 0 ? '-' : '';
+	const abs = Math.abs(price);
+	const exp = Math.floor(Math.log10(abs));
+
+	let stepDecimals = 0;
+	if (step !== undefined && Number.isFinite(step) && step > 0) {
+		const stepExp = Math.floor(Math.log10(step));
+		const mantissa = step / Math.pow(10, stepExp);
+		const extra = Math.abs(mantissa - Math.round(mantissa)) > 1e-6 ? 1 : 0;
+		stepDecimals = Math.max(0, -stepExp + extra);
+	}
+
+	if (abs < 1e-6 || abs >= 1e12) {
+		let effectiveSigFigs = significantDigits;
+		if (step !== undefined && Number.isFinite(step) && step > 0 && step < abs) {
+			const stepExp = Math.floor(Math.log10(step));
+			effectiveSigFigs = Math.max(significantDigits, Math.min(12, exp - stepExp + 2));
+		}
+		const raw = abs.toExponential(Math.max(0, effectiveSigFigs - 1));
+		const [mantissaStr, expPart] = raw.split('e');
+		const trimmedMantissa = mantissaStr.includes('.')
+			? mantissaStr.replace(/\.?0+$/, '')
+			: mantissaStr;
+		return `${sign}${trimmedMantissa}e${expPart}`;
+	}
+
+	const sigDecimals = Math.max(0, significantDigits - 1 - exp);
+	const decimals = Math.min(12, Math.max(sigDecimals, stepDecimals));
+	const fixed = abs.toFixed(decimals);
+	const [intPart, fracPart] = fixed.split('.');
+	const formattedInt = intPart.length > 3 ? intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',') : intPart;
+	const trimmedFrac = fracPart ? fracPart.replace(/0+$/, '') : '';
+	return trimmedFrac.length > 0
+		? `${sign}${formattedInt}.${trimmedFrac}`
+		: `${sign}${formattedInt}`;
+}
+
 export function formatPrice(
 	price: number,
 	priceDecimals?: number,
-	assetClass?: AssetClass
+	assetClass?: AssetClass,
+	options?: PriceFormatOptions
 ): string {
-	const abs = Math.abs(price);
+	if (!Number.isFinite(price)) return '—';
+	const normalized = price === 0 ? 0 : price;
+	const abs = Math.abs(normalized);
 	if (priceDecimals !== undefined && Number.isFinite(priceDecimals)) {
 		const baseDecimals = Math.max(0, Math.min(20, Math.floor(priceDecimals)));
 		const decimals =
 			assetClass === 'us_equity' && abs > 0 && abs < 1 && baseDecimals < 4 ? 4 : baseDecimals;
 		if (abs >= 1000) {
-			return price.toLocaleString('en-US', {
+			return normalized.toLocaleString('en-US', {
 				minimumFractionDigits: decimals,
 				maximumFractionDigits: decimals
 			});
 		}
-		return price.toFixed(decimals);
+		return normalized.toFixed(decimals);
+	}
+	if (options?.adaptive || (abs > 0 && abs < 1e-4)) {
+		return formatAdaptivePrice(normalized, options?.significantDigits ?? 6, options?.step);
 	}
 	if (abs >= 1000) {
-		return price.toLocaleString('en-US', {
+		return normalized.toLocaleString('en-US', {
 			minimumFractionDigits: 1,
 			maximumFractionDigits: 1
 		});
 	}
 	if (abs >= 1) {
-		return price.toFixed(2);
+		return normalized.toFixed(2);
 	}
 	if (abs >= 0.01) {
-		return price.toFixed(4);
+		return normalized.toFixed(4);
 	}
-	return price.toFixed(6);
+	return normalized.toFixed(6);
+}
+
+export function formatCandleChange(
+	open: number,
+	close: number,
+	priceDecimals?: number,
+	assetClass?: AssetClass,
+	options?: PriceFormatOptions
+): string {
+	const diff = close - open;
+	const absSign = diff >= 0 ? '+' : '-';
+	const absLabel = `${absSign}${formatPrice(Math.abs(diff), priceDecimals, assetClass, options)}`;
+	if (open > 0) {
+		const pct = (diff / open) * 100;
+		const pctSign = pct >= 0 ? '+' : '';
+		return `${absLabel} (${pctSign}${pct.toFixed(2)}%)`;
+	}
+	return `${absLabel} (—)`;
 }
 
 export function computePriceTicks(
@@ -191,26 +277,39 @@ export function computePriceTicks(
 	minTickSpacingPx = 48,
 	mode: PriceScaleMode = 'linear',
 	priceDecimals?: number,
-	assetClass?: AssetClass
+	assetClass?: AssetClass,
+	adaptive = false
 ): PriceTick[] {
 	if (plotHeight <= 0 || max <= min) return [];
 
 	if (mode === 'log') {
-		return computeLogPriceTicks(min, max, plotHeight, minTickSpacingPx, priceDecimals, assetClass);
+		return computeLogPriceTicks(
+			min,
+			max,
+			plotHeight,
+			minTickSpacingPx,
+			priceDecimals,
+			assetClass,
+			adaptive
+		);
 	}
 
 	const targetCount = Math.max(2, Math.floor(plotHeight / minTickSpacingPx));
 	const step = niceStep((max - min) / targetCount);
 	const firstTick = Math.ceil(min / step) * step;
+	const formatOptions: PriceFormatOptions | undefined = adaptive
+		? { adaptive: true, step }
+		: undefined;
 
 	const ticks: PriceTick[] = [];
-	for (let price = firstTick; price <= max; price += step) {
+	for (let rawPrice = firstTick; rawPrice <= max + step * 1e-9; rawPrice += step) {
+		const price = Math.abs(rawPrice) < step * 1e-9 ? 0 : rawPrice;
 		const y = priceToY(price, min, max, plotHeight, 'linear');
 		if (y < 10 || y > plotHeight - 10) continue;
 		ticks.push({
 			price,
 			y,
-			label: formatPrice(price, priceDecimals, assetClass)
+			label: formatPrice(price, priceDecimals, assetClass, formatOptions)
 		});
 	}
 
@@ -225,18 +324,21 @@ function computeLogPriceTicks(
 	plotHeight: number,
 	minTickSpacingPx: number,
 	priceDecimals?: number,
-	assetClass?: AssetClass
+	assetClass?: AssetClass,
+	adaptive = false
 ): PriceTick[] {
 	const safeMin = Math.max(min, MIN_LOG_PRICE);
 	const safeMax = Math.max(max, safeMin * (1 + 1e-9));
 	const logRatio = Math.log10(safeMax / safeMin);
 
 	const candidates: number[] = [];
+	let linearStep: number | undefined;
 
 	if (logRatio < 0.4) {
 		// Narrow range (< 2.5x): nice linear steps mapped onto the log axis
 		const targetCount = Math.max(2, Math.floor(plotHeight / minTickSpacingPx));
 		const step = niceStep((safeMax - safeMin) / targetCount);
+		linearStep = step;
 		const firstTick = Math.ceil(safeMin / step) * step;
 		for (let price = firstTick; price <= safeMax; price += step) {
 			if (price > 0) candidates.push(price);
@@ -255,6 +357,9 @@ function computeLogPriceTicks(
 		}
 	}
 
+	const formatOptions: PriceFormatOptions | undefined = adaptive
+		? { adaptive: true, step: linearStep }
+		: undefined;
 	const ticks: PriceTick[] = [];
 	let lastY = Infinity;
 
@@ -265,7 +370,7 @@ function computeLogPriceTicks(
 		ticks.push({
 			price,
 			y,
-			label: formatPrice(price, priceDecimals, assetClass)
+			label: formatPrice(price, priceDecimals, assetClass, formatOptions)
 		});
 		lastY = y;
 	}

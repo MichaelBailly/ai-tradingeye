@@ -34,6 +34,7 @@ export type PriceScaleMode = 'linear' | 'log';
 
 export interface PriceScaleState {
 	mode: PriceScaleMode;
+	preferredMode?: PriceScaleMode;
 	autoFit: boolean;
 	min: number;
 	max: number;
@@ -88,6 +89,7 @@ export interface ChartRenderState {
 	bollinger?: (BollingerSettings & { values: readonly (BollingerValue | null)[] }) | null;
 	rsi?: RsiState | null;
 	priceDecimals?: number;
+	hideVolume?: boolean;
 	assetClass?: AssetClass;
 	candles: readonly Candle[];
 	timeframe: Timeframe;
