@@ -2271,3 +2271,563 @@ describe('Multi-Instrument Chart Expressions in Market Data Session', () => {
 		h.session.dispose();
 	});
 });
+
+describe('Chart Expression constituent feed status and failure recovery (#206)', () => {
+	it('reports per-constituent statuses, aggregates least reliable status, keeps live + delayed updating, and distinguishes market_closed from failure', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const openTime = 1704067200;
+		const btcCandle: Candle = {
+			openTime,
+			open: 40_000,
+			high: 41_000,
+			low: 39_000,
+			close: 40_000,
+			volume: 100,
+			isClosed: false
+		};
+		const aaplCandle: Candle = {
+			openTime,
+			open: 200,
+			high: 210,
+			low: 195,
+			close: 200,
+			volume: 1_000_000,
+			isClosed: false
+		};
+
+		h.transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'KRAKEN:BTC/USD') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [btcCandle],
+					stale: false
+				});
+			}
+			if (sel.instrument === 'NASDAQ:AAPL') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [aaplCandle],
+					stale: false
+				});
+			}
+			return Promise.reject(new Error(`Unexpected instrument ${sel.instrument}`));
+		});
+
+		await h.session.select({ instrument: 'KRAKEN:BTC/USD / NASDAQ:AAPL', timeframe: '1D' });
+
+		const btcClient = h.clientFor('KRAKEN:BTC/USD')!;
+		const aaplClient = h.clientFor('NASDAQ:AAPL')!;
+
+		// Live + 15m delayed -> aggregate is 'delayed', both constituents exposed, updates continue
+		btcClient.callbacks.onStatusChange?.('live');
+		aaplClient.callbacks.onStatusChange?.('delayed');
+		expect(h.snapshot.status).toBe('delayed');
+		expect(h.snapshot.stale).toBe(false);
+		expect(h.snapshot.constituentStatuses).toEqual([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				status: 'live',
+				stale: false,
+				unavailable: false,
+				error: null
+			},
+			{
+				instrument: 'NASDAQ:AAPL',
+				status: 'delayed',
+				stale: false,
+				unavailable: false,
+				error: null
+			}
+		]);
+
+		// Updates continue while one constituent is delayed
+		btcClient.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime,
+				open: 40_000,
+				high: 42_000,
+				low: 39_000,
+				close: 42_000,
+				volume: 120,
+				isClosed: false
+			}
+		]);
+		expect(h.snapshot.candles[0].close).toBe(210);
+
+		// Market closed on AAPL is distinguished from failure: aggregate stays 'live' and updates continue
+		aaplClient.callbacks.onStatusChange?.('market_closed');
+		expect(h.snapshot.status).toBe('live');
+		expect(h.snapshot.stale).toBe(false);
+		expect(h.snapshot.constituentStatuses).toEqual([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				status: 'live',
+				stale: false,
+				unavailable: false,
+				error: null
+			},
+			{
+				instrument: 'NASDAQ:AAPL',
+				status: 'market_closed',
+				stale: false,
+				unavailable: false,
+				error: null
+			}
+		]);
+
+		btcClient.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime,
+				open: 40_000,
+				high: 44_000,
+				low: 39_000,
+				close: 44_000,
+				volume: 130,
+				isClosed: false
+			}
+		]);
+		expect(h.snapshot.candles[0].close).toBe(220);
+
+		// Reconnecting outranks delayed
+		aaplClient.callbacks.onStatusChange?.('delayed');
+		btcClient.callbacks.onStatusChange?.('reconnecting');
+		expect(h.snapshot.status).toBe('reconnecting');
+
+		// All market_closed -> market_closed
+		btcClient.callbacks.onStatusChange?.('market_closed');
+		aaplClient.callbacks.onStatusChange?.('market_closed');
+		expect(h.snapshot.status).toBe('market_closed');
+
+		h.session.dispose();
+	});
+
+	it('identifies an unavailable constituent, retains last successful candles as stale, pauses updates, and resumes only from complete data', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const openTime = 1704067200;
+		const btcCandle: Candle = {
+			openTime,
+			open: 40_000,
+			high: 41_000,
+			low: 39_000,
+			close: 40_000,
+			volume: 100,
+			isClosed: false
+		};
+		const aaplCandle: Candle = {
+			openTime,
+			open: 200,
+			high: 210,
+			low: 195,
+			close: 200,
+			volume: 1_000_000,
+			isClosed: false
+		};
+
+		h.transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'KRAKEN:BTC/USD') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [btcCandle],
+					stale: false
+				});
+			}
+			if (sel.instrument === 'NASDAQ:AAPL') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [aaplCandle],
+					stale: false
+				});
+			}
+			return Promise.reject(new Error(`Unexpected instrument ${sel.instrument}`));
+		});
+
+		await h.session.select({ instrument: 'KRAKEN:BTC/USD / NASDAQ:AAPL', timeframe: '1D' });
+		const btcClient = h.clientFor('KRAKEN:BTC/USD')!;
+		const aaplClient = h.clientFor('NASDAQ:AAPL')!;
+		btcClient.callbacks.onStatusChange?.('live');
+		aaplClient.callbacks.onStatusChange?.('live');
+		expect(h.snapshot.candles[0].close).toBe(200);
+
+		// AAPL live feed becomes unavailable/stale while BTC stays live
+		aaplClient.callbacks.onStatusChange?.('stale');
+		expect(h.snapshot.status).toBe('stale');
+		expect(h.snapshot.stale).toBe(true);
+		expect(h.snapshot.loadedInstrument).toBe('KRAKEN:BTC/USD / NASDAQ:AAPL');
+		expect(h.snapshot.error).toContain('NASDAQ:AAPL');
+		expect(h.snapshot.constituentStatuses).toEqual([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				status: 'live',
+				stale: false,
+				unavailable: false,
+				error: null
+			},
+			expect.objectContaining({
+				instrument: 'NASDAQ:AAPL',
+				status: 'stale',
+				stale: true,
+				unavailable: true
+			})
+		]);
+
+		// Healthy BTC updates must be paused and cannot mutate the retained stale chart
+		btcClient.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime,
+				open: 40_000,
+				high: 50_000,
+				low: 39_000,
+				close: 50_000,
+				volume: 200,
+				isClosed: false
+			}
+		]);
+		expect(h.snapshot.candles[0].close).toBe(200);
+
+		// Partial failure on refresh: BTC succeeds, AAPL fails -> retains last chart as stale, identifies AAPL
+		h.transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'KRAKEN:BTC/USD') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [{ ...btcCandle, close: 46_000 }],
+					stale: false
+				});
+			}
+			return Promise.reject(new Error('Alpaca feed unavailable'));
+		});
+
+		await h.session.refresh();
+		expect(h.snapshot.loadedInstrument).toBe('KRAKEN:BTC/USD / NASDAQ:AAPL');
+		expect(h.snapshot.candles[0].close).toBe(200);
+		expect(h.snapshot.stale).toBe(true);
+		expect(h.snapshot.status).toBe('stale');
+		expect(h.snapshot.error).toContain('NASDAQ:AAPL');
+		expect(h.snapshot.constituentStatuses).toEqual([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				status: 'live',
+				stale: false,
+				unavailable: false,
+				error: null
+			},
+			{
+				instrument: 'NASDAQ:AAPL',
+				status: 'stale',
+				stale: true,
+				unavailable: true,
+				error: 'Alpaca feed unavailable'
+			}
+		]);
+
+		// Complete recovery: both return fresh non-stale data -> clears stale & resumes live
+		h.transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'KRAKEN:BTC/USD') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [{ ...btcCandle, close: 46_000, high: 46_000 }],
+					stale: false
+				});
+			}
+			return Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [{ ...aaplCandle, close: 230, high: 230 }],
+				stale: false
+			});
+		});
+
+		await h.session.refresh();
+		expect(h.snapshot.stale).toBe(false);
+		expect(h.snapshot.error).toBeNull();
+		expect(h.snapshot.candles[0].close).toBe(200); // 46000 / 230 = 200
+		const recoveredBtc = h.clientFor('KRAKEN:BTC/USD')!;
+		const recoveredAapl = h.clientFor('NASDAQ:AAPL')!;
+		recoveredBtc.callbacks.onStatusChange?.('live');
+		recoveredAapl.callbacks.onStatusChange?.('delayed');
+		expect(h.snapshot.status).toBe('delayed');
+		expect(h.snapshot.constituentStatuses).toEqual([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				status: 'live',
+				stale: false,
+				unavailable: false,
+				error: null
+			},
+			{
+				instrument: 'NASDAQ:AAPL',
+				status: 'delayed',
+				stale: false,
+				unavailable: false,
+				error: null
+			}
+		]);
+
+		// Live updates resume cleanly
+		recoveredBtc.callbacks.onUpdate([
+			{
+				instrument: 'KRAKEN:BTC/USD',
+				timeframe: '1D',
+				volumeMode: 'total',
+				openTime,
+				open: 40_000,
+				high: 48_300,
+				low: 39_000,
+				close: 48_300,
+				volume: 220,
+				isClosed: false
+			}
+		]);
+		expect(h.snapshot.candles[0].close).toBe(210); // 48300 / 230 = 210
+
+		h.session.dispose();
+	});
+
+	it('retains candles and identifies the failing constituent during live recovery, retries until complete data, and ignores superseded recovery completions', async () => {
+		const transport = {
+			loadCandles: vi.fn<MarketDataTransport['loadCandles']>(),
+			listInstruments: vi
+				.fn<MarketDataTransport['listInstruments']>()
+				.mockResolvedValue({ instruments: [], stale: false, syncedAt: null })
+		};
+		const clients: Array<{
+			callbacks: LiveClientCallbacks;
+			activeInstrument: string | null;
+			live: {
+				connect: ReturnType<typeof vi.fn>;
+				subscribe: ReturnType<typeof vi.fn>;
+				disconnect: ReturnType<typeof vi.fn>;
+				getStatus: () => 'reconnecting';
+			};
+		}> = [];
+		const createLiveClient = vi.fn((options: LiveClientCallbacks) => {
+			const entry = {
+				callbacks: options,
+				activeInstrument: null as string | null,
+				live: {
+					connect: vi.fn((instrument: string) => {
+						entry.activeInstrument = instrument;
+					}),
+					subscribe: vi.fn((instrument: string) => {
+						entry.activeInstrument = instrument;
+					}),
+					disconnect: vi.fn(() => {
+						entry.activeInstrument = null;
+					}),
+					getStatus: () => 'reconnecting' as const
+				}
+			};
+			clients.push(entry);
+			return entry.live;
+		});
+		const session = createMarketDataSession(initial, {
+			transport,
+			createLiveClient,
+			initialRecoveryBackoffMs: 10,
+			maxRecoveryBackoffMs: 20
+		});
+		let snapshot!: import('#lib/market/session.ts').MarketDataSnapshot;
+		session.subscribe((value) => {
+			snapshot = value;
+		});
+		const clientFor = (instrument: string) =>
+			[...clients].reverse().find((c) => c.activeInstrument === instrument);
+
+		session.start();
+		const openTime = 1704067200;
+		const btcCandle: Candle = {
+			openTime,
+			open: 40_000,
+			high: 41_000,
+			low: 39_000,
+			close: 40_000,
+			volume: 100,
+			isClosed: false
+		};
+		const okxCandle: Candle = {
+			openTime,
+			open: 20_000,
+			high: 21_000,
+			low: 19_000,
+			close: 20_000,
+			volume: 100,
+			isClosed: false
+		};
+
+		transport.loadCandles.mockImplementation((sel) =>
+			Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [sel.instrument === 'KRAKEN:BTC/USD' ? btcCandle : okxCandle],
+				stale: false
+			})
+		);
+
+		await session.select({ instrument: 'KRAKEN:BTC/USD / OKX:ETH/USD', timeframe: '1D' });
+		expect(snapshot.candles[0].close).toBe(2);
+
+		// First recovery attempt: OKX returns stale while Kraken succeeds -> retains old chart, identifies OKX
+		const retryOkx = deferred<CandlesResponse>();
+		let okxCalls = 0;
+		transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'KRAKEN:BTC/USD') {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [{ ...btcCandle, close: 44_000, high: 44_000 }],
+					stale: false
+				});
+			}
+			okxCalls += 1;
+			if (okxCalls === 1) {
+				return Promise.resolve({
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [{ ...okxCandle, close: 10_000 }],
+					stale: true,
+					error: 'OKX upstream offline'
+				});
+			}
+			return retryOkx.promise;
+		});
+
+		const okxClient = clientFor('OKX:ETH/USD')!;
+		okxClient.callbacks.onRecoveryRequired?.({ reason: 'delivery_failure' });
+		await vi.waitFor(() => {
+			expect(snapshot.stale).toBe(true);
+			expect(snapshot.error).toContain('OKX:ETH/USD');
+		});
+		// Retained last successful ratio (2), not overwritten by stale 44000/10000 = 4.4
+		expect(snapshot.candles[0].close).toBe(2);
+		expect(snapshot.constituentStatuses).toEqual([
+			expect.objectContaining({
+				instrument: 'KRAKEN:BTC/USD',
+				stale: false,
+				unavailable: false,
+				error: null
+			}),
+			{
+				instrument: 'OKX:ETH/USD',
+				status: 'stale',
+				stale: true,
+				unavailable: true,
+				error: 'OKX upstream offline'
+			}
+		]);
+
+		// Backoff retry kicks off; complete data resolves -> resumes with fresh ratio 44000/22000 = 2
+		await vi.waitFor(() => {
+			expect(okxCalls).toBe(2);
+		});
+		retryOkx.resolve({
+			instrument: 'OKX:ETH/USD',
+			timeframe: '1D',
+			candles: [{ ...okxCandle, close: 22_000, high: 22_000, volume: 150 }],
+			stale: false
+		});
+		await vi.waitFor(() => {
+			expect(snapshot.stale).toBe(false);
+			expect(snapshot.error).toBeNull();
+		});
+		expect(snapshot.candles[0].close).toBe(2);
+
+		// Start another recovery, then switch away before it finishes -> late recovery cannot overwrite new chart
+		const lateRecovery = deferred<CandlesResponse>();
+		transport.loadCandles.mockImplementation((sel) => {
+			if (sel.instrument === 'KRAKEN:ETH/USD') {
+				return Promise.resolve({
+					instrument: 'KRAKEN:ETH/USD',
+					timeframe: sel.timeframe,
+					candles: [{ ...okxCandle, close: 3_000 }],
+					stale: false
+				});
+			}
+			return lateRecovery.promise;
+		});
+		clientFor('OKX:ETH/USD')!.callbacks.onRecoveryRequired?.({ reason: 'overflow' });
+		await session.select({ instrument: 'KRAKEN:ETH/USD', timeframe: '1D' });
+		lateRecovery.reject(new Error('late failure from old expression'));
+		await Promise.resolve();
+		expect(snapshot.loadedInstrument).toBe('KRAKEN:ETH/USD');
+		expect(snapshot.candles[0].close).toBe(3_000);
+		expect(snapshot.stale).toBe(false);
+
+		session.dispose();
+	});
+
+	it('identifies provider-specific unavailable constituents on disconnectProvider and catalog removal', async () => {
+		const h = multiHarness();
+		h.session.start();
+
+		const openTime = 1704067200;
+		const candleFor = (close: number): Candle => ({
+			openTime,
+			open: close,
+			high: close + 10,
+			low: close - 10,
+			close,
+			volume: 100,
+			isClosed: false
+		});
+
+		h.transport.loadCandles.mockImplementation((sel) =>
+			Promise.resolve({
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [candleFor(sel.instrument === 'KRAKEN:BTC/USD' ? 40_000 : 200)],
+				stale: false
+			})
+		);
+
+		await h.session.select({ instrument: 'KRAKEN:BTC/USD / NASDAQ:AAPL', timeframe: '1D' });
+		h.clientFor('KRAKEN:BTC/USD')!.callbacks.onStatusChange?.('live');
+		h.clientFor('NASDAQ:AAPL')!.callbacks.onStatusChange?.('delayed');
+		expect(h.snapshot.candles[0].close).toBe(200);
+
+		// Clearing Alpaca credentials marks only the Alpaca constituent unavailable while retaining candles
+		h.session.disconnectProvider('Configure Alpaca to continue.', 'provider_unavailable', 'alpaca');
+		expect(h.snapshot.stale).toBe(true);
+		expect(h.snapshot.status).toBe('stale');
+		expect(h.snapshot.candles[0].close).toBe(200);
+		expect(h.snapshot.constituentStatuses).toEqual([
+			expect.objectContaining({
+				instrument: 'KRAKEN:BTC/USD',
+				unavailable: false,
+				error: null
+			}),
+			{
+				instrument: 'NASDAQ:AAPL',
+				status: 'stale',
+				stale: true,
+				unavailable: true,
+				error: 'Configure Alpaca to continue.'
+			}
+		]);
+
+		// Reconnecting restores both constituents cleanly
+		await h.session.reconnectProvider();
+		expect(h.snapshot.stale).toBe(false);
+		expect(h.snapshot.error).toBeNull();
+		expect(h.snapshot.constituentStatuses.every((c) => !c.unavailable && !c.stale)).toBe(true);
+
+		h.session.dispose();
+	});
+});

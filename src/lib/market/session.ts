@@ -36,6 +36,14 @@ export interface MarketDataSeed extends MarketSelection {
 	providers?: ProviderCatalogMetadata;
 }
 
+export interface ConstituentFeedStatus {
+	instrument: string;
+	status: ConnectionStatus;
+	stale: boolean;
+	unavailable: boolean;
+	error: string | null;
+}
+
 export interface MarketDataSnapshot {
 	unavailable: boolean;
 	selectedInstrument: string;
@@ -57,6 +65,7 @@ export interface MarketDataSnapshot {
 	loadingTimeframe: Timeframe | null;
 	connectionStatus: ConnectionStatus;
 	status: ConnectionStatus;
+	constituentStatuses: ConstituentFeedStatus[];
 }
 
 export interface MarketDataTransport {
@@ -102,6 +111,19 @@ function constituentsFor(instrument: string): string[] {
 
 function hasOkxConstituent(instrument: string): boolean {
 	return constituentsFor(instrument).some((id) => id.startsWith('OKX:'));
+}
+
+function formatConstituentError(instrument: string, message: string): string {
+	return message.includes(instrument) ? message : `${instrument}: ${message}`;
+}
+
+function extractErrorCode(error: unknown): string | null {
+	return typeof error === 'object' &&
+		error !== null &&
+		'code' in error &&
+		typeof (error as { code?: unknown }).code === 'string'
+		? (error as { code: string }).code
+		: null;
 }
 
 function evaluateExpressionSeries(
@@ -201,7 +223,14 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		loadingInstrument: false,
 		loadingTimeframe: null,
 		connectionStatus: 'reconnecting',
-		status: initial.stale ? 'stale' : 'reconnecting'
+		status: initial.stale ? 'stale' : 'reconnecting',
+		constituentStatuses: initialConstituents.map((id) => ({
+			instrument: id,
+			status: initial.stale ? 'stale' : 'reconnecting',
+			stale: initial.stale,
+			unavailable: false,
+			error: initial.error
+		}))
 	};
 	let mergesByInstrument = new Map<string, ReturnType<typeof createFormingCandleMerge>>(
 		initialConstituents.map((id) => [
@@ -262,9 +291,23 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		);
 		const confirmed =
 			matchingPairs.length > 0 && payload && !payload.stale && providers[provider]?.available;
-		const unavailable = confirmed
-			? matchingPairs.some((id) => !results.some((item) => item.id === id))
-			: state.unavailable;
+		const missingPairs = confirmed
+			? matchingPairs.filter((id) => !results.some((item) => item.id === id))
+			: [];
+		if (confirmed) {
+			for (const id of matchingPairs) {
+				if (missingPairs.includes(id)) {
+					constituentIssues.set(id, {
+						stale: true,
+						unavailable: true,
+						error: `${id} is unavailable`
+					});
+				} else {
+					constituentIssues.delete(id);
+				}
+			}
+		}
+		const unavailable = confirmed ? missingPairs.length > 0 : state.unavailable;
 		if (unavailable && !state.unavailable) {
 			cancelRecovery();
 			cancelArchive();
@@ -427,7 +470,26 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 	let extraLiveGeneration = 0;
 	const extraLiveClients = new Map<string, LiveClient>();
 	const constituentStatuses = new Map<string, ConnectionStatus>();
+	const constituentIssues = new Map<
+		string,
+		{ stale: boolean; unavailable: boolean; error: string | null }
+	>();
 	let livePaused = false;
+	function buildConstituentStatuses(instrument: string): ConstituentFeedStatus[] {
+		return constituentsFor(instrument).map((id) => {
+			const issue = constituentIssues.get(id);
+			const liveStatus = constituentStatuses.get(id) ?? 'reconnecting';
+			const stale = Boolean(issue?.stale);
+			const unavailable = Boolean(issue?.unavailable);
+			return {
+				instrument: id,
+				status: stale || unavailable ? 'stale' : liveStatus,
+				stale,
+				unavailable,
+				error: issue?.error ?? null
+			};
+		});
+	}
 	let recoveryInFlight: Promise<void> | null = null;
 	let recoveryRetryTimer: ReturnType<typeof setTimeout> | null = null;
 	let recoveryAttempts = 0;
@@ -501,6 +563,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		) {
 			subscribeLiveForLoaded(false);
 		}
+		state.constituentStatuses = buildConstituentStatuses(state.loadedInstrument);
 		for (const listener of listeners) listener(state);
 	}
 	function publishHistory(
@@ -532,8 +595,15 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		);
 		publish({ ...patch, candles: evaluated });
 	}
+	function hasExpressionConstituentFailure(): boolean {
+		if (!loadedExpression) return false;
+		return loadedExpression.instruments.some((id) => {
+			const issue = constituentIssues.get(id);
+			return Boolean(issue?.unavailable || issue?.stale || constituentStatuses.get(id) === 'stale');
+		});
+	}
 	function handleLiveUpdates(constituentId: string | null, updates: LiveOhlcUpdate[]) {
-		if (disposed || livePaused || !constituentId) return;
+		if (disposed || livePaused || !constituentId || hasExpressionConstituentFailure()) return;
 		const merge = mergesByInstrument.get(constituentId);
 		if (!merge) return;
 		const currentRaw = rawCandlesByInstrument.get(constituentId) ?? [];
@@ -556,6 +626,20 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		}
 		constituentStatuses.set(constituentId, nextStatus);
 		const constituents = constituentsFor(state.loadedInstrument);
+		if (loadedExpression && nextStatus === 'stale') {
+			const message = `${constituentId} feed is unavailable`;
+			constituentIssues.set(constituentId, {
+				stale: true,
+				unavailable: true,
+				error: message
+			});
+			publish({
+				stale: true,
+				error: state.error ?? message,
+				connectionStatus: aggregateConnectionStatus(constituents, constituentStatuses)
+			});
+			return;
+		}
 		publish({ connectionStatus: aggregateConnectionStatus(constituents, constituentStatuses) });
 	}
 	function scheduleRecoveryRetry(reason: LiveRecoveryReason, expectedGeneration: number) {
@@ -631,7 +715,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 		let task: Promise<void> | null = null;
 		task = (async () => {
 			try {
-				const payloads = await Promise.all(
+				const settled = await Promise.allSettled(
 					constituents.map(async (id) => {
 						const req: MarketSelection = {
 							...baseSelection,
@@ -645,6 +729,50 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					})
 				);
 				if (!ownsRecovery()) return;
+
+				const failures: Array<{ instrument: string; message: string; errorCode: string | null }> =
+					[];
+				const payloads: CandlesResponse[] = [];
+				for (let i = 0; i < settled.length; i += 1) {
+					const outcome = settled[i];
+					const id = constituents[i];
+					if (outcome.status === 'fulfilled') {
+						payloads.push(outcome.value);
+					} else {
+						const err = outcome.reason;
+						failures.push({
+							instrument: id,
+							message: err instanceof Error ? err.message : 'Unable to load market data',
+							errorCode: extractErrorCode(err)
+						});
+					}
+				}
+
+				if (failures.length > 0) {
+					for (const payload of payloads) {
+						constituentIssues.delete(payload.instrument);
+					}
+					for (const failure of failures) {
+						constituentIssues.set(failure.instrument, {
+							stale: true,
+							unavailable: true,
+							error: failure.message
+						});
+					}
+					const message = targetExpr
+						? failures.map((f) => formatConstituentError(f.instrument, f.message)).join('; ')
+						: failures[0].message;
+					const errorCode = failures.find((f) => f.errorCode)?.errorCode ?? null;
+					publish({
+						error: message,
+						errorCode,
+						stale: true,
+						connectionStatus: 'stale'
+					});
+					scheduleRecoveryRetry(reason, myGeneration);
+					return;
+				}
+
 				const nextTimeframe = payloads[0].timeframe;
 				const nextRawMap = new Map<string, Candle[]>();
 				for (const payload of payloads) {
@@ -657,30 +785,57 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 							: payload.candles;
 					nextRawMap.set(payload.instrument, nextCandles);
 				}
-				const anyStale = payloads.some((p) => Boolean(p.stale));
-				const firstError = payloads.find((p) => p.error)?.error ?? null;
+				const stalePayloads = payloads.filter((p) => Boolean(p.stale));
+				const anyStale = stalePayloads.length > 0;
+				const firstError = targetExpr
+					? stalePayloads
+							.map((p) =>
+								formatConstituentError(p.instrument, p.error ?? `${p.instrument} data is stale`)
+							)
+							.join('; ') || null
+					: (payloads.find((p) => p.error)?.error ?? null);
+				for (const payload of payloads) {
+					if (payload.stale) {
+						constituentIssues.set(payload.instrument, {
+							stale: true,
+							unavailable: true,
+							error: payload.error ?? `${payload.instrument} data is stale`
+						});
+					} else {
+						constituentIssues.delete(payload.instrument);
+					}
+				}
 				const primaryPayload = payloads[0];
 				if (anyStale) {
-					publishHistory(
-						{
-							loadedInstrument: targetSelection,
-							loadedTimeframe: nextTimeframe,
-							candles: [],
+					if (targetExpr && state.candles.length > 0 && targetSelection === state.loadedInstrument) {
+						publish({
 							stale: true,
 							error: firstError,
 							errorCode: null,
-							connectionStatus: 'stale',
-							priceDecimals: targetExpr
-								? undefined
-								: (primaryPayload.priceDecimals ??
-									precision(baseSelection, primaryPayload.instrument)),
-							volumeDecimals: targetExpr
-								? undefined
-								: (primaryPayload.volumeDecimals ??
-									volumePrecision(baseSelection, primaryPayload.instrument))
-						},
-						nextRawMap
-					);
+							connectionStatus: 'stale'
+						});
+					} else {
+						publishHistory(
+							{
+								loadedInstrument: targetSelection,
+								loadedTimeframe: nextTimeframe,
+								candles: [],
+								stale: true,
+								error: firstError,
+								errorCode: null,
+								connectionStatus: 'stale',
+								priceDecimals: targetExpr
+									? undefined
+									: (primaryPayload.priceDecimals ??
+										precision(baseSelection, primaryPayload.instrument)),
+								volumeDecimals: targetExpr
+									? undefined
+									: (primaryPayload.volumeDecimals ??
+										volumePrecision(baseSelection, primaryPayload.instrument))
+							},
+							nextRawMap
+						);
+					}
 					scheduleRecoveryRetry(reason, myGeneration);
 					return;
 				}
@@ -713,23 +868,6 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					subscribeLiveForLoaded(false);
 				}
 				startArchive();
-			} catch (error) {
-				if (!ownsRecovery()) return;
-				const message = error instanceof Error ? error.message : 'Unable to load market data';
-				const errorCode =
-					typeof error === 'object' &&
-					error !== null &&
-					'code' in error &&
-					typeof (error as { code?: unknown }).code === 'string'
-						? (error as { code: string }).code
-						: null;
-				publish({
-					error: message,
-					errorCode,
-					stale: true,
-					connectionStatus: 'stale'
-				});
-				scheduleRecoveryRetry(reason, myGeneration);
 			} finally {
 				if (candleRequest === controller) {
 					candleRequest = null;
@@ -836,7 +974,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				errorCode: instrument === state.loadedInstrument ? state.errorCode : null
 			});
 			try {
-				const payloads = await Promise.all(
+				const settled = await Promise.allSettled(
 					targetConstituents.map(async (id) => {
 						const req: MarketSelection = state.unavailable
 							? { ...selection, instrument: id, cachedOnly: true }
@@ -847,6 +985,72 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 					})
 				);
 				if (!ownsRequest()) return;
+
+				const failures: Array<{ instrument: string; message: string; errorCode: string | null }> =
+					[];
+				const payloads: CandlesResponse[] = [];
+				for (let i = 0; i < settled.length; i += 1) {
+					const outcome = settled[i];
+					const id = targetConstituents[i];
+					if (outcome.status === 'fulfilled') {
+						payloads.push(outcome.value);
+					} else {
+						const err = outcome.reason;
+						failures.push({
+							instrument: id,
+							message: err instanceof Error ? err.message : 'Unable to load market data',
+							errorCode: extractErrorCode(err)
+						});
+					}
+				}
+
+				if (failures.length > 0) {
+					for (const payload of payloads) {
+						constituentIssues.delete(payload.instrument);
+					}
+					for (const failure of failures) {
+						constituentIssues.set(failure.instrument, {
+							stale: true,
+							unavailable: true,
+							error: failure.message
+						});
+					}
+					const errorMessage = targetExpr
+						? failures.map((f) => formatConstituentError(f.instrument, f.message)).join('; ')
+						: failures[0].message;
+					const errorCode = failures.find((f) => f.errorCode)?.errorCode ?? null;
+					if (instrument === state.loadedInstrument) {
+						publish({
+							error: errorMessage,
+							errorCode,
+							stale: true,
+							...(targetExpr ? { connectionStatus: 'stale' as const } : {})
+						});
+					} else {
+						if (targetExpr) {
+							livePaused = true;
+							disconnectAllLiveClients();
+						}
+						publishHistory(
+							{
+								error: errorMessage,
+								errorCode,
+								stale: true,
+								...(targetExpr ? { connectionStatus: 'stale' as const } : {}),
+								loadedInstrument: instrument,
+								loadedTimeframe: timeframe,
+								candles: [],
+								priceDecimals: targetExpr ? undefined : precision(selection, targetConstituents[0]),
+								volumeDecimals: targetExpr
+									? undefined
+									: volumePrecision(selection, targetConstituents[0])
+							},
+							new Map()
+						);
+					}
+					return;
+				}
+
 				const nextTimeframe = payloads[0].timeframe;
 				const identityChanged =
 					state.loadedInstrument !== instrument || state.loadedTimeframe !== nextTimeframe;
@@ -859,10 +1063,42 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 							: payload.candles;
 					nextRawMap.set(payload.instrument, nextCandles);
 				}
-				const anyStale = payloads.some((p) => Boolean(p.stale));
-				const firstError = payloads.find((p) => p.error)?.error ?? null;
+				const stalePayloads = payloads.filter((p) => Boolean(p.stale));
+				const anyStale = stalePayloads.length > 0;
+				const firstError = targetExpr
+					? stalePayloads
+							.map((p) =>
+								formatConstituentError(p.instrument, p.error ?? `${p.instrument} data is stale`)
+							)
+							.join('; ') || null
+					: (payloads.find((p) => p.error)?.error ?? null);
+				for (const payload of payloads) {
+					if (payload.stale) {
+						constituentIssues.set(payload.instrument, {
+							stale: true,
+							unavailable: true,
+							error: payload.error ?? `${payload.instrument} data is stale`
+						});
+					} else {
+						constituentIssues.delete(payload.instrument);
+					}
+				}
 				const primaryPayload = payloads[0];
-				const shouldResumeLive = livePaused && !anyStale && !state.unavailable;
+				if (targetExpr && anyStale) {
+					livePaused = true;
+					disconnectAllLiveClients();
+					if (!identityChanged && state.candles.length > 0) {
+						publish({
+							stale: true,
+							error: firstError,
+							errorCode: null,
+							connectionStatus: 'stale'
+						});
+						return;
+					}
+				}
+				const hadExpressionStale = targetExpr !== null && state.stale;
+				const shouldResumeLive = (livePaused || hadExpressionStale) && !anyStale && !state.unavailable;
 				if (shouldResumeLive || (identityChanged && !anyStale && !state.unavailable)) {
 					livePaused = false;
 				}
@@ -874,6 +1110,7 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 						stale: anyStale,
 						error: firstError,
 						errorCode: null,
+						...(targetExpr && anyStale ? { connectionStatus: 'stale' as const } : {}),
 						priceDecimals: targetExpr
 							? undefined
 							: (primaryPayload.priceDecimals ?? precision(selection, primaryPayload.instrument)),
@@ -886,35 +1123,6 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				);
 				if (shouldResumeLive && !identityChanged) {
 					subscribeLiveForLoaded(false);
-				}
-			} catch (error) {
-				if (!ownsRequest()) return;
-				const message = error instanceof Error ? error.message : 'Unable to load market data';
-				const errorCode =
-					typeof error === 'object' &&
-					error !== null &&
-					'code' in error &&
-					typeof (error as { code?: unknown }).code === 'string'
-						? (error as { code: string }).code
-						: null;
-				if (instrument === state.loadedInstrument) {
-					publish({ error: message, errorCode, stale: true });
-				} else {
-					publishHistory(
-						{
-							error: message,
-							errorCode,
-							stale: true,
-							loadedInstrument: instrument,
-							loadedTimeframe: timeframe,
-							candles: [],
-							priceDecimals: targetExpr ? undefined : precision(selection, targetConstituents[0]),
-							volumeDecimals: targetExpr
-								? undefined
-								: volumePrecision(selection, targetConstituents[0])
-						},
-						new Map()
-					);
 				}
 			} finally {
 				if (ownsRequest()) {
@@ -1008,7 +1216,11 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 				{ force: true }
 			);
 		},
-		disconnectProvider(message: string, errorCode: string | null = 'provider_unavailable') {
+		disconnectProvider(
+			message: string,
+			errorCode: string | null = 'provider_unavailable',
+			provider?: DataProvider
+		) {
 			if (disposed) return;
 			cancelRecovery();
 			cancelArchive();
@@ -1017,6 +1229,16 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 			previous?.abort();
 			livePaused = true;
 			disconnectAllLiveClients();
+			const affected = constituentsFor(state.loadedInstrument).filter(
+				(id) => !provider || providerOwnsInstrument(provider, id)
+			);
+			for (const id of affected) {
+				constituentIssues.set(id, {
+					stale: true,
+					unavailable: true,
+					error: message
+				});
+			}
 			publish({
 				stale: true,
 				connectionStatus: 'stale',
