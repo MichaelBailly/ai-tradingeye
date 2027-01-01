@@ -2068,10 +2068,25 @@ describe('Multi-Instrument Chart Expressions in Market Data Session', () => {
 
 		h.transport.loadCandles.mockImplementation(async (sel) => {
 			if (sel.instrument === 'NASDAQ:AAPL')
-				return { instrument: sel.instrument, timeframe: sel.timeframe, candles: [aaplCandle], stale: false };
+				return {
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [aaplCandle],
+					stale: false
+				};
 			if (sel.instrument === 'NASDAQ:NVDA')
-				return { instrument: sel.instrument, timeframe: sel.timeframe, candles: [nvdaCandle], stale: false };
-			return { instrument: sel.instrument, timeframe: sel.timeframe, candles: [btcCandle], stale: false };
+				return {
+					instrument: sel.instrument,
+					timeframe: sel.timeframe,
+					candles: [nvdaCandle],
+					stale: false
+				};
+			return {
+				instrument: sel.instrument,
+				timeframe: sel.timeframe,
+				candles: [btcCandle],
+				stale: false
+			};
 		});
 
 		await h.session.select({ instrument: 'NASDAQ:AAPL / NASDAQ:NVDA', timeframe: '1D' });

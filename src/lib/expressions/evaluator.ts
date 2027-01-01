@@ -45,7 +45,9 @@ function areSameNode(a: ResolvedExpressionNode, b: ResolvedExpressionNode): bool
 		case 'instrument':
 			return a.id === (b as typeof a).id;
 		case 'unary':
-			return a.operator === (b as typeof a).operator && areSameNode(a.operand, (b as typeof a).operand);
+			return (
+				a.operator === (b as typeof a).operator && areSameNode(a.operand, (b as typeof a).operand)
+			);
 		case 'binary': {
 			const other = b as typeof a;
 			return (

@@ -125,7 +125,9 @@ function evaluateExpressionSeries(
 		return evaluated;
 	}
 
-	const maps = ids.map((id) => new Map((rawByInstrument.get(id) ?? []).map((c) => [c.openTime, c])));
+	const maps = ids.map(
+		(id) => new Map((rawByInstrument.get(id) ?? []).map((c) => [c.openTime, c]))
+	);
 	const primary = rawByInstrument.get(ids[0]) ?? [];
 	const evaluated: Candle[] = [];
 
@@ -173,7 +175,9 @@ function aggregateConnectionStatus(
 /** One page's market state. Construction and subscription never start I/O. */
 export function createMarketDataSession(initial: MarketDataSeed, adapters: MarketDataAdapters) {
 	let loadedExpression: ResolvedExpression | null = parseResolvedExpression(initial.instrument);
-	const initialConstituents = loadedExpression ? loadedExpression.instruments : [initial.instrument];
+	const initialConstituents = loadedExpression
+		? loadedExpression.instruments
+		: [initial.instrument];
 	let rawCandlesByInstrument = new Map<string, Candle[]>(
 		initialConstituents.length === 1 ? [[initialConstituents[0], initial.candles]] : []
 	);
@@ -668,7 +672,8 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 							connectionStatus: 'stale',
 							priceDecimals: targetExpr
 								? undefined
-								: (primaryPayload.priceDecimals ?? precision(baseSelection, primaryPayload.instrument)),
+								: (primaryPayload.priceDecimals ??
+									precision(baseSelection, primaryPayload.instrument)),
 							volumeDecimals: targetExpr
 								? undefined
 								: (primaryPayload.volumeDecimals ??
@@ -695,7 +700,8 @@ export function createMarketDataSession(initial: MarketDataSeed, adapters: Marke
 						connectionStatus: 'reconnecting',
 						priceDecimals: targetExpr
 							? undefined
-							: (primaryPayload.priceDecimals ?? precision(baseSelection, primaryPayload.instrument)),
+							: (primaryPayload.priceDecimals ??
+								precision(baseSelection, primaryPayload.instrument)),
 						volumeDecimals: targetExpr
 							? undefined
 							: (primaryPayload.volumeDecimals ??
