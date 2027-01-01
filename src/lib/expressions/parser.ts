@@ -10,10 +10,20 @@ import {
 
 const EQUITY_EXCHANGES = new Set<string>(ALPACA_US_EQUITY_EXCHANGES);
 
-type TokenKind = 'number' | 'identifier' | 'operator' | 'lparen' | 'rparen' | 'eof';
+const COMPACT_CRYPTO_PAIR_RE =
+	/^[A-Z0-9]{3,}(?:USDT|USDC|USD|EUR|GBP|JPY|CAD|AUD|CHF|BTC|XBT|ETH)$/;
 
-interface Token {
-	kind: TokenKind;
+export type ExpressionTokenKind =
+	| 'number'
+	| 'identifier'
+	| 'operator'
+	| 'lparen'
+	| 'rparen'
+	| 'other'
+	| 'eof';
+
+export interface ExpressionToken {
+	kind: ExpressionTokenKind;
 	value: string;
 	start: number;
 	end: number;
@@ -40,8 +50,12 @@ function fail(
 	return { ok: false, error: { code, message, start, end } };
 }
 
-function tokenize(input: string, maxLength: number): ExpressionResult<Token[]> {
-	if (input.length > maxLength) {
+function scanTokens(
+	input: string,
+	options: { faultTolerant: boolean; maxLength?: number }
+): ExpressionResult<ExpressionToken[]> {
+	const { faultTolerant, maxLength } = options;
+	if (!faultTolerant && maxLength !== undefined && input.length > maxLength) {
 		return fail(
 			'limit_exceeded',
 			`Expression exceeds the maximum length of ${MAX_EXPRESSION_LENGTH} characters.`,
@@ -50,7 +64,7 @@ function tokenize(input: string, maxLength: number): ExpressionResult<Token[]> {
 		);
 	}
 
-	const tokens: Token[] = [];
+	const tokens: ExpressionToken[] = [];
 	let i = 0;
 
 	while (i < input.length) {
@@ -85,7 +99,7 @@ function tokenize(input: string, maxLength: number): ExpressionResult<Token[]> {
 			let hasDot = false;
 			while (i < input.length && (isDigit(input[i]) || input[i] === '.')) {
 				if (input[i] === '.') {
-					if (hasDot) {
+					if (hasDot && !faultTolerant) {
 						return fail('syntax', 'Invalid number literal.', start, i + 1);
 					}
 					hasDot = true;
@@ -100,7 +114,7 @@ function tokenize(input: string, maxLength: number): ExpressionResult<Token[]> {
 				tokens.push({ kind: 'identifier', value: input.slice(start, i), start, end: i });
 				continue;
 			}
-			if (i < input.length && isAlpha(input[i])) {
+			if (!faultTolerant && i < input.length && isAlpha(input[i])) {
 				return fail('syntax', 'Invalid number literal.', start, i + 1);
 			}
 			tokens.push({ kind: 'number', value: input.slice(start, i), start, end: i });
@@ -120,23 +134,35 @@ function tokenize(input: string, maxLength: number): ExpressionResult<Token[]> {
 				while (i < input.length && isIdentChar(input[i])) {
 					i++;
 				}
-				if (i === symStart) {
+				if (!faultTolerant && i === symStart) {
 					return fail('syntax', 'Expected Instrument symbol after ":".', start, i);
 				}
-				// For non-equity exchanges (e.g. KRAKEN:BTC/USD or KRAKEN:BTC-USD), consume a single /QUOTE or -QUOTE
-				// when followed by an alphabetic quote segment not followed by ':'.
+				const baseSymbol = input.slice(symStart, i).toUpperCase();
+				// For non-equity exchanges (e.g. KRAKEN:BTC/USD or OKX:BTC-USDT), consume a single
+				// /QUOTE or -QUOTE when the base is not already a compact crypto Pair (e.g. BTCUSD)
+				// and the quote segment is not itself a compact Pair or followed by ':'.
 				if (
+					i > symStart &&
 					!EQUITY_EXCHANGES.has(exchange) &&
+					!COMPACT_CRYPTO_PAIR_RE.test(baseSymbol) &&
 					i < input.length &&
 					(input[i] === '/' || input[i] === '-')
 				) {
 					const sepIndex = i;
 					let j = sepIndex + 1;
-					if (j < input.length && isAlpha(input[j])) {
+					if (j >= input.length) {
+						if (faultTolerant) {
+							i = j;
+						}
+					} else if (isAlpha(input[j])) {
 						while (j < input.length && (isAlpha(input[j]) || isDigit(input[j]))) {
 							j++;
 						}
-						if (j >= input.length || input[j] !== ':') {
+						const quoteCandidate = input.slice(sepIndex + 1, j).toUpperCase();
+						if (
+							(j >= input.length || input[j] !== ':') &&
+							!COMPACT_CRYPTO_PAIR_RE.test(quoteCandidate)
+						) {
 							i = j;
 						}
 					}
@@ -146,11 +172,33 @@ function tokenize(input: string, maxLength: number): ExpressionResult<Token[]> {
 			continue;
 		}
 
+		if (faultTolerant) {
+			tokens.push({ kind: 'other', value: ch, start: i, end: i + 1 });
+			i++;
+			continue;
+		}
+
 		return fail('syntax', `Unexpected character "${ch}".`, i, i + 1);
 	}
 
-	tokens.push({ kind: 'eof', value: '', start: input.length, end: input.length });
+	if (!faultTolerant) {
+		tokens.push({ kind: 'eof', value: '', start: input.length, end: input.length });
+	}
 	return { ok: true, value: tokens };
+}
+
+/**
+ * Fault-tolerant lexical scan for cursor-aware operand extraction.
+ * Shares exact token boundary rules with parseExpression while tolerating partial drafts
+ * such as "AAPL / KRAKEN:" or "KRAKEN:BTC/".
+ */
+export function scanDraftExpressionTokens(input: string): ExpressionToken[] {
+	const result = scanTokens(input, { faultTolerant: true });
+	return result.ok ? result.value : [];
+}
+
+function tokenize(input: string, maxLength: number): ExpressionResult<ExpressionToken[]> {
+	return scanTokens(input, { faultTolerant: false, maxLength });
 }
 
 export function evaluateConstantSubtree(node: ParsedExpressionNode): number | null {
@@ -244,11 +292,11 @@ export function parseExpression(
 	let pos = 0;
 	let parenDepth = 0;
 
-	function peek(): Token {
+	function peek(): ExpressionToken {
 		return tokens[pos];
 	}
 
-	function consume(): Token {
+	function consume(): ExpressionToken {
 		return tokens[pos++];
 	}
 

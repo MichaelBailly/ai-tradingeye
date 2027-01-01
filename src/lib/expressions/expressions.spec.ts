@@ -277,6 +277,32 @@ describe('Chart Expressions', () => {
 		if (exchangeCompare.ok) {
 			expect(exchangeCompare.value.canonical).toBe('KRAKEN:BTC/USDT / OKX:BTC/USDT');
 		}
+
+		// Space-free / and - after compact Exchange-qualified crypto Pairs
+		const compactCrossRatio = resolveChartExpression('KRAKEN:BTCUSD/AAPL', CATALOG);
+		expect(compactCrossRatio.ok).toBe(true);
+		if (compactCrossRatio.ok) {
+			expect(compactCrossRatio.value.canonical).toBe('KRAKEN:BTC/USD / NASDAQ:AAPL');
+		}
+
+		const compactCryptoSpread = resolveChartExpression('KRAKEN:BTCUSD-ETHUSD', CATALOG);
+		expect(compactCryptoSpread.ok).toBe(true);
+		if (compactCryptoSpread.ok) {
+			expect(compactCryptoSpread.value.canonical).toBe('KRAKEN:BTC/USD - KRAKEN:ETH/USD');
+		}
+
+		// Space-free / after slash or hyphen Exchange-qualified crypto Pairs
+		const slashPairRatio = resolveChartExpression('KRAKEN:BTC/USD/OKX:BTC/USDT', CATALOG);
+		expect(slashPairRatio.ok).toBe(true);
+		if (slashPairRatio.ok) {
+			expect(slashPairRatio.value.canonical).toBe('KRAKEN:BTC/USD / OKX:BTC/USDT');
+		}
+
+		const hyphenPairDiv = resolveChartExpression('OKX:BTC-USDT/2', CATALOG);
+		expect(hyphenPairDiv.ok).toBe(true);
+		if (hyphenPairDiv.ok) {
+			expect(hyphenPairDiv.value.canonical).toBe('OKX:BTC/USDT / 2');
+		}
 	});
 
 	it('extracts and replaces only the operand at the cursor across arithmetic expressions', () => {
@@ -319,6 +345,32 @@ describe('Chart Expressions', () => {
 			query: 'OKX:BTC/USDT',
 			start: 18,
 			end: 30,
+			isNumber: false
+		});
+
+		// Space-free operator after compact Exchange-qualified crypto Pair splits operands
+		expect(extractOperandAtCursor('KRAKEN:BTCUSD/AAPL', 10)).toEqual({
+			query: 'KRAKEN:BTCUSD',
+			start: 0,
+			end: 13,
+			isNumber: false
+		});
+		expect(extractOperandAtCursor('KRAKEN:BTCUSD/AAPL', 16)).toEqual({
+			query: 'AAPL',
+			start: 14,
+			end: 18,
+			isNumber: false
+		});
+		expect(extractOperandAtCursor('KRAKEN:BTCUSD/', 14)).toEqual({
+			query: '',
+			start: 14,
+			end: 14,
+			isNumber: false
+		});
+		expect(extractOperandAtCursor('KRAKEN:BTC/', 11)).toEqual({
+			query: 'KRAKEN:BTC/',
+			start: 0,
+			end: 11,
 			isNumber: false
 		});
 

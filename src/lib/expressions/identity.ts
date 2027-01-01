@@ -22,27 +22,34 @@ function precedence(node: ResolvedExpressionNode): number {
 	}
 }
 
-export function formatCanonicalExpression(node: ResolvedExpressionNode): string {
+export function formatExpressionAst(
+	node: ResolvedExpressionNode,
+	formatInstrument: (id: string) => string
+): string {
 	switch (node.type) {
 		case 'number':
 			return Object.is(node.value, -0) ? '0' : String(node.value);
 		case 'instrument':
-			return node.id;
+			return formatInstrument(node.id);
 		case 'unary': {
-			const inner = formatCanonicalExpression(node.operand);
+			const inner = formatExpressionAst(node.operand, formatInstrument);
 			return node.operand.type === 'binary' || node.operand.type === 'unary'
 				? `-(${inner})`
 				: `-${inner}`;
 		}
 		case 'binary': {
 			const myPrec = precedence(node);
-			const leftText = formatCanonicalExpression(node.left);
-			const rightText = formatCanonicalExpression(node.right);
+			const leftText = formatExpressionAst(node.left, formatInstrument);
+			const rightText = formatExpressionAst(node.right, formatInstrument);
 			const wrappedLeft = precedence(node.left) < myPrec ? `(${leftText})` : leftText;
 			const wrappedRight = precedence(node.right) <= myPrec ? `(${rightText})` : rightText;
 			return `${wrappedLeft} ${node.operator} ${wrappedRight}`;
 		}
 	}
+}
+
+export function formatCanonicalExpression(node: ResolvedExpressionNode): string {
+	return formatExpressionAst(node, (id) => id);
 }
 
 export function collectExpressionInstruments(node: ResolvedExpressionNode): string[] {
@@ -97,29 +104,11 @@ function toResolvedAst(node: ParsedExpressionNode): ResolvedExpressionNode | nul
 }
 
 function formatUnqualifiedCompact(node: ResolvedExpressionNode): string {
-	switch (node.type) {
-		case 'number':
-			return Object.is(node.value, -0) ? '0' : String(node.value);
-		case 'instrument': {
-			const parsed = parseInstrumentId(node.id);
-			if (!parsed) return node.id;
-			return parsed.symbol.includes('/') ? parsed.symbol.replace('/', '') : parsed.symbol;
-		}
-		case 'unary': {
-			const inner = formatUnqualifiedCompact(node.operand);
-			return node.operand.type === 'binary' || node.operand.type === 'unary'
-				? `-(${inner})`
-				: `-${inner}`;
-		}
-		case 'binary': {
-			const myPrec = precedence(node);
-			const leftText = formatUnqualifiedCompact(node.left);
-			const rightText = formatUnqualifiedCompact(node.right);
-			const wrappedLeft = precedence(node.left) < myPrec ? `(${leftText})` : leftText;
-			const wrappedRight = precedence(node.right) <= myPrec ? `(${rightText})` : rightText;
-			return `${wrappedLeft} ${node.operator} ${wrappedRight}`;
-		}
-	}
+	return formatExpressionAst(node, (id) => {
+		const parsed = parseInstrumentId(id);
+		if (!parsed) return id;
+		return parsed.symbol.includes('/') ? parsed.symbol.replace('/', '') : parsed.symbol;
+	});
 }
 
 /**

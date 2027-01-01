@@ -17,7 +17,7 @@ function normalizeSymbolAlias(raw: string): string {
 		.replace(/\bXBT\b/g, 'BTC');
 }
 
-function compactInstrumentSymbol(instrument: Instrument): string {
+export function compactInstrumentSymbol(instrument: Instrument): string {
 	if (instrument.base && instrument.quote) {
 		return `${instrument.base}${instrument.quote}`.toUpperCase();
 	}
