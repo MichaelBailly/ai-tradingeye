@@ -2832,12 +2832,10 @@ describe('CandlestickChart.svelte', () => {
 				el.dispatchEvent(new Event('input', { bubbles: true }));
 			};
 
-			// 1. Invalid inputs: empty price, non-numeric price, non-positive price, invalid date
+			// 1. Invalid inputs: empty price, non-numeric price, invalid date
 			for (const badCase of [
 				{ p1: '', p2: '41200.25', t1: '2024-01-11 00:00', t2: '2024-01-21 00:00' },
 				{ p1: 'not-a-num', p2: '41200.25', t1: '2024-01-11 00:00', t2: '2024-01-21 00:00' },
-				{ p1: '42500.5', p2: '0', t1: '2024-01-11 00:00', t2: '2024-01-21 00:00' },
-				{ p1: '42500.5', p2: '-50', t1: '2024-01-11 00:00', t2: '2024-01-21 00:00' },
 				{ p1: '42500.5', p2: '41200.25', t1: 'invalid-date', t2: '2024-01-21 00:00' },
 				{ p1: '42500.5', p2: '41200.25', t1: '2024-02-30 12:00', t2: '2024-01-21 00:00' }
 			]) {
@@ -2855,6 +2853,25 @@ describe('CandlestickChart.svelte', () => {
 				expect(pointUpdates).toHaveLength(0);
 				expect(controller.getRenderState().drawings[0].points).toEqual(rectDrawing.points);
 			}
+
+			// 1b. Zero and negative coordinates are accepted and committed
+			setInput(price1Input, '0');
+			setInput(price2Input, '-50.25');
+			setInput(time1Input, '2024-01-11 00:00');
+			setInput(time2Input, '2024-01-21 00:00');
+			await nextPaint();
+			applyBtn.click();
+			await nextPaint();
+			expect(host.querySelector('[data-testid="settings-coordinates-error"]')).toBeNull();
+			expect(pointUpdates).toHaveLength(1);
+			expect(pointUpdates[0]).toEqual({
+				id: 'rect-settings-coords',
+				points: [
+					{ time: rectDrawing.points[0].time, price: 0 },
+					{ time: rectDrawing.points[1].time, price: -50.25 }
+				]
+			});
+			pointUpdates.length = 0;
 
 			// 2. Valid UTC coordinates update Rectangle and persist UTC Unix seconds
 			setInput(price1Input, '43100.75');
