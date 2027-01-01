@@ -1,4 +1,4 @@
-import type { Candle } from '#lib/types/market.ts';
+import { isGapCandle, type Candle } from '#lib/types/market.ts';
 import type { RsiThresholds } from './rsi';
 
 export interface RsiTurningPoint {
@@ -24,7 +24,8 @@ export function confirmedRsiTurningPoints(
 	strength: number
 ): RsiTurningPoint[] {
 	const turns: RsiTurningPoint[] = [];
-	const available = (i: number) => candles[i]?.isClosed && values[i] != null;
+	const available = (i: number) =>
+		Boolean(candles[i] && !isGapCandle(candles[i]) && candles[i].isClosed && values[i] != null);
 	for (let start = 0; start < candles.length; start++) {
 		if (!available(start)) continue;
 		const value = values[start]!;
@@ -66,7 +67,12 @@ export function regularRsiDivergences(
 		const from = previous[to.kind];
 		previous[to.kind] = to;
 		if (!from || to.index - from.index > maxSpan) continue;
-		if (candles.slice(from.index, to.index + 1).some((candle) => !candle.isClosed)) continue;
+		if (
+			candles
+				.slice(from.index, to.index + 1)
+				.some((candle) => !candle.isClosed || isGapCandle(candle))
+		)
+			continue;
 		const bullish = to.kind === 'low';
 		const qualifies = bullish
 			? candles[to.index].low < candles[from.index].low && to.value > from.value
@@ -125,7 +131,12 @@ export function rsiFailureSwings(
 			signed(pullback.value) <= threshold
 		)
 			continue;
-		if (candles.slice(from.index, pullback.index + 1).some((candle) => !candle.isClosed)) continue;
+		if (
+			candles
+				.slice(from.index, pullback.index + 1)
+				.some((candle) => !candle.isClosed || isGapCandle(candle))
+		)
+			continue;
 		// Strength can filter out a threshold violation as a turning point. Every
 		// reading during the pullback must hold through its closed-Candle confirmation.
 		if (
@@ -137,7 +148,7 @@ export function rsiFailureSwings(
 		for (let i = pullback.index + 1; i < candles.length && i - from.index <= maxSpan; i++) {
 			// A new turn or a broken pullback loses this consecutive structure.
 			if (turns[t + 1] && turns[t + 1].index < i) break;
-			if (!candles[i].isClosed || values[i] === null) break;
+			if (!candles[i].isClosed || isGapCandle(candles[i]) || values[i] === null) break;
 			if (signed(values[i]!) <= signed(pullback.value)) break;
 			if (signed(values[i]!) > signed(rebound.value)) {
 				patterns.push({

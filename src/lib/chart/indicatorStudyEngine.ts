@@ -11,7 +11,7 @@ import {
 	type BollingerSettings,
 	type BollingerValue
 } from '#lib/chart/bollinger.ts';
-import type { Candle } from '#lib/types/market.ts';
+import { isGapCandle, type Candle } from '#lib/types/market.ts';
 import { calculateRsi, DEFAULT_RSI_THRESHOLDS } from '#lib/chart/rsi.ts';
 import {
 	confirmedRsiTurningPoints,
@@ -162,7 +162,7 @@ export class IndicatorStudyEngine {
 	candlesWithVisibleBounds(range: ViewportIndexSlice, mode: PriceScaleMode): readonly Candle[] {
 		if (!this.bollingerEnabled) return this.candles;
 		return this.candles.map((candle, index) => {
-			if (index < range.startIndex || index > range.endIndex) return candle;
+			if (index < range.startIndex || index > range.endIndex || isGapCandle(candle)) return candle;
 			const bands = this.bollingerValues[index];
 			if (!bands) return candle;
 			const prices = [candle.low, candle.high, bands.lower, bands.middle, bands.upper].filter(

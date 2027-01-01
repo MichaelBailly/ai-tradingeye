@@ -206,3 +206,60 @@ it('rejects unsupported lengths and multiplier increments and retains the last v
 		expect(chart.getRenderState().bollinger).toEqual(before);
 	}
 });
+
+it('restarts Bollinger Bands across undefined-calculation gaps and preserves continuity across market closures', () => {
+	const chart = new ChartController(testDrawingEditing({ instrument: '' }));
+	chart.resize(900, 500);
+	chart.applyIndicatorSettings({
+		...DEFAULT_APPLIED_INDICATOR_SETTINGS,
+		bollinger: { enabled: true, length: 3, multiplier: 2 }
+	});
+
+	// Fri -> Mon (weekend omitted, continuous), Tue, Wed (undefined gap), Thu, Fri, Mon
+	const timestamps = [
+		1704412800, // Fri
+		1704672000, // Mon (weekend omitted)
+		1704758400, // Tue
+		1704844800, // Wed (gap)
+		1704931200, // Thu
+		1705017600, // Fri
+		1705276800 // Mon (weekend omitted)
+	];
+	const series: Candle[] = [
+		{ openTime: timestamps[0], open: 10, high: 11, low: 9, close: 10, volume: 0, isClosed: true },
+		{ openTime: timestamps[1], open: 12, high: 13, low: 11, close: 12, volume: 0, isClosed: true },
+		{ openTime: timestamps[2], open: 14, high: 15, low: 13, close: 14, volume: 0, isClosed: true },
+		{
+			openTime: timestamps[3],
+			open: Number.NaN,
+			high: Number.NaN,
+			low: Number.NaN,
+			close: Number.NaN,
+			volume: 0,
+			isClosed: true,
+			gapReason: 'Denominator range includes zero'
+		},
+		{ openTime: timestamps[4], open: 20, high: 21, low: 19, close: 20, volume: 0, isClosed: true },
+		{ openTime: timestamps[5], open: 22, high: 23, low: 21, close: 22, volume: 0, isClosed: true },
+		{ openTime: timestamps[6], open: 24, high: 25, low: 23, close: 24, volume: 0, isClosed: false }
+	];
+
+	chart.setCandles(series);
+	const state = chart.getRenderState();
+	const values = state.bollinger!.values;
+
+	// Continuity across Fri -> Mon -> Tue produces value at index 2 (mean 12)
+	expect(values[0]).toBeNull();
+	expect(values[1]).toBeNull();
+	expect(values[2]?.middle).toBeCloseTo(12, 10);
+
+	// Gap at index 3 breaks Bollinger and restarts warm-up for length=3 (indices 4, 5 null; index 6 ready)
+	expect(values[3]).toBeNull();
+	expect(values[4]).toBeNull();
+	expect(values[5]).toBeNull();
+	expect(values[6]?.middle).toBeCloseTo(22, 10);
+
+	// Auto-fit price scale stays finite and ignores the gap candle
+	expect(Number.isFinite(state.priceScale.min)).toBe(true);
+	expect(Number.isFinite(state.priceScale.max)).toBe(true);
+});

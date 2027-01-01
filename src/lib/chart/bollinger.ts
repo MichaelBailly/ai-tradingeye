@@ -1,4 +1,4 @@
-import type { Candle } from '#lib/types/market.ts';
+import { isGapCandle, type Candle } from '#lib/types/market.ts';
 
 export interface BollingerSettings {
 	length: number;
@@ -33,6 +33,14 @@ export function calculateBollinger(
 	const values: (BollingerValue | null)[] = Array<BollingerValue | null>(candles.length).fill(null);
 	if (!isValidBollingerLength(length) || !isValidBollingerMultiplier(multiplier)) return values;
 	for (let i = length - 1; i < candles.length; i++) {
+		let hasGap = false;
+		for (let j = i - length + 1; j <= i; j++) {
+			if (isGapCandle(candles[j])) {
+				hasGap = true;
+				break;
+			}
+		}
+		if (hasGap) continue;
 		// Offset prices before summing to avoid cancellation for nearly flat high prices.
 		const origin = candles[i].close;
 		let sum = 0;
