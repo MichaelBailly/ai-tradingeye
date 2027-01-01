@@ -245,6 +245,10 @@
 					void applyOperandSuggestion(filteredInstruments[highlightedIndex]);
 					return;
 				}
+				if (isActiveExpression && query === activeInstrument) {
+					closeSwitcher();
+					return;
+				}
 				const resolved = resolveChartExpression(query, instruments);
 				if (!resolved.ok) {
 					expressionError = resolved.error;

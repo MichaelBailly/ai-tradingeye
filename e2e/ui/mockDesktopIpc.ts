@@ -20,6 +20,7 @@ import type {
 	UpdateDrawingInput
 } from '../../src/lib/types/drawings.ts';
 import type { DrawingTemplate } from '../../src/lib/types/drawingTemplates.ts';
+import type { Instrument } from '../../src/lib/types/market.ts';
 
 export interface MockDesktopOptions {
 	startupMode?: 'ready' | 'storage_failure_then_ready';
@@ -30,6 +31,7 @@ export interface MockDesktopOptions {
 	initialTimeframe?: '1H' | '4H' | '1D' | '1W' | '1M';
 	preferencesLoadWarning?: string | null;
 	initialPrepareShutdownMode?: 'ready' | 'timeout_then_ready' | 'write_failure_then_ready';
+	extraInstruments?: Instrument[];
 }
 
 interface PersistedMockState {
@@ -314,7 +316,8 @@ export async function installMockDesktopIpc(
 					wireSymbol: 'BRK.B',
 					priceDecimals: 2,
 					volumeDecimals: 0
-				}
+				},
+				...(opts.extraInstruments ?? [])
 			];
 
 			function makeSeries(instrument: string, timeframe: string, closeOverride?: number) {
@@ -791,6 +794,7 @@ export async function installMockDesktopIpc(
 					emitToChannel(active, sequence, records);
 				},
 				getLiveState() {
+					const unsubscribedIds = new Set(unsubscribedTokens.map((t) => t.id));
 					return {
 						subscriptions: liveSubscriptions.map((s) => ({
 							token: s.token,
@@ -798,6 +802,13 @@ export async function installMockDesktopIpc(
 							timeframe: s.timeframe,
 							ackedSequences: [...s.ackedSequences]
 						})),
+						activeSubscriptions: liveSubscriptions
+							.filter((s) => !unsubscribedIds.has(s.token.id))
+							.map((s) => ({
+								token: s.token,
+								instrument: s.instrument,
+								timeframe: s.timeframe
+							})),
 						unsubscribedCount: unsubscribedTokens.length,
 						loadCandlesCalls
 					};
