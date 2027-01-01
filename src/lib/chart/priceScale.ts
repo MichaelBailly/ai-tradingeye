@@ -1,4 +1,4 @@
-import type { AssetClass, Candle } from '#lib/types/market.ts';
+import { isGapCandle, type AssetClass, type Candle } from '#lib/types/market.ts';
 import type { PriceScaleMode, PriceTick, ViewportIndexSlice } from './types';
 
 const MIN_LOG_PRICE = 1e-12;
@@ -19,7 +19,7 @@ export function fitPriceRange(
 
 	for (let i = viewportRange.startIndex; i <= viewportRange.endIndex; i++) {
 		const c = candles[i];
-		if (!c) continue;
+		if (!c || isGapCandle(c)) continue;
 		if (mode === 'log') {
 			if (c.low > 0 && c.low < low) low = c.low;
 			if (c.high > 0 && c.high > high) high = c.high;

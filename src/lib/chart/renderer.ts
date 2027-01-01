@@ -1,4 +1,5 @@
 import { appearanceColor } from '#lib/indicators/appearance.ts';
+import { isGapCandle } from '#lib/types/market.ts';
 import { drawBollinger } from './bollingerRenderer';
 import { snapPixel } from './canvas';
 import { drawCrosshairAxisPills, drawCrosshairLines } from './crosshair';
@@ -32,7 +33,7 @@ function drawCandleGlow(
 	const spread = 2.5 * glow;
 	for (let i = viewportRange.startIndex; i <= viewportRange.endIndex; i++) {
 		const candle = candles[i];
-		if (!candle) continue;
+		if (!candle || isGapCandle(candle)) continue;
 		const x = indexToX(i, viewport, layout.plotWidth);
 		const open = yFor(candle.open);
 		const close = yFor(candle.close);
@@ -158,6 +159,22 @@ function renderChartBase(
 			if (!candle) continue;
 
 			const centerX = indexToX(i, viewport, plotWidth);
+			if (isGapCandle(candle)) {
+				const slotWidth = Math.max(2, Math.floor(viewport.candleStep * 0.8));
+				ctx.save();
+				ctx.fillStyle = 'rgba(120, 123, 134, 0.10)';
+				ctx.fillRect(Math.round(centerX - slotWidth / 2), 0, slotWidth, plotHeight);
+				ctx.strokeStyle = 'rgba(120, 123, 134, 0.35)';
+				ctx.lineWidth = 1;
+				ctx.setLineDash([3, 3]);
+				const gapX = snapPixel(centerX);
+				ctx.beginPath();
+				ctx.moveTo(gapX, 0);
+				ctx.lineTo(gapX, plotHeight);
+				ctx.stroke();
+				ctx.restore();
+				continue;
+			}
 			const openY = yFor(candle.open);
 			const closeY = yFor(candle.close);
 			const highY = yFor(candle.high);

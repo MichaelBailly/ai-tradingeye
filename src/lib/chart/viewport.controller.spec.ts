@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_APPLIED_INDICATOR_SETTINGS } from '#lib/indicators/appliedSettings.ts';
 import type { Candle } from '#lib/types/market.ts';
 import { ChartController } from '#lib/chart/controller.ts';
+import { resolveMagnetTarget } from '#lib/chart/magnet.ts';
 import { priceToY, yToPrice } from '#lib/chart/priceScale.ts';
 import type { ViewportModel } from '#lib/chart/viewportModel.ts';
 
@@ -247,5 +248,46 @@ describe('ViewportModel transitions', () => {
 		model.scalePriceByFactor(0.5);
 		const zoomedSpan = model.priceScale.max - model.priceScale.min;
 		expect(zoomedSpan).toBeCloseTo(initialSpan * 0.5, 14);
+	});
+
+	it('skips undefined-calculation gap candles in price-scale auto-fit, centering, log mode, and Magnet Mode', () => {
+		const model = createViewportModel();
+		model.resize(900, 500);
+		model.setPriceScaleMode('log');
+
+		const base = candles([10, 12, 14]);
+		const gap: Candle = {
+			openTime: base[2].openTime + 86400,
+			open: Number.NaN,
+			high: Number.NaN,
+			low: Number.NaN,
+			close: Number.NaN,
+			volume: 0,
+			isClosed: false,
+			gapReason: 'Denominator range includes zero'
+		};
+		model.setCandles([...base, gap]);
+
+		// Auto-fit and log mode stay valid even when the latest candle is a gap
+		expect(model.priceScale.mode).toBe('log');
+		expect(Number.isFinite(model.priceScale.min)).toBe(true);
+		expect(Number.isFinite(model.priceScale.max)).toBe(true);
+		expect(model.priceScale.min).toBeGreaterThan(0);
+		expect(model.priceScale.max).toBeGreaterThan(14);
+
+		// Magnet Mode returns null on the gap slot and still snaps on defined slots
+		const renderState = model.getRenderState({
+			bollinger: null,
+			rsi: null,
+			drawings: [],
+			draftDrawing: null,
+			selectedDrawingId: null,
+			activeTool: 'select'
+		});
+		const gapX = model.indexToX(3);
+		const definedX = model.indexToX(2);
+		const midY = model.priceToY(14);
+		expect(resolveMagnetTarget({ x: gapX, y: midY }, renderState, 'strong')).toBeNull();
+		expect(resolveMagnetTarget({ x: definedX, y: midY }, renderState, 'strong')).not.toBeNull();
 	});
 });
